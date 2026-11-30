@@ -541,6 +541,7 @@ func _simulate(dt: float) -> void:
 	var key_nitro := Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_N) or Input.is_key_pressed(KEY_F)
 	var key_dash := Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_C)
 
+	var drift_is_1d := _hud.get_drift_style() == GameHud.DRIFT_STYLE_THUMB_1D
 	var pad_connected := _controller_connected()
 	var pad_steer := 0.0
 	var pad_throttle := 0.0
@@ -549,16 +550,21 @@ func _simulate(dt: float) -> void:
 	var pad_nitro := false
 	var pad_dash := false
 	var pad_tail_drift := Vector2.ZERO
+	var pad_tail_drift_1d := 0.0
 	if pad_connected:
 		var sx := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
 		if absf(sx) > 0.12:
 			pad_steer = clampf((absf(sx) - 0.12) / 0.88, 0.0, 1.0) * signf(sx)
 		var rx := Input.get_joy_axis(0, JOY_AXIS_RIGHT_X)
 		var ry := Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y)
-		var r_vec := Vector2(rx, -ry) # Screen right = +X, screen up = +Z
-		var r_len := r_vec.length()
-		if r_len > 0.14:
-			pad_tail_drift = r_vec.normalized() * clampf((r_len - 0.14) / 0.86, 0.0, 1.0)
+		if drift_is_1d:
+			if absf(rx) > 0.14:
+				pad_tail_drift_1d = clampf((absf(rx) - 0.14) / 0.86, 0.0, 1.0) * signf(rx)
+		else:
+			var r_vec := Vector2(rx, -ry) # Screen right = +X, screen up = +Z
+			var r_len := r_vec.length()
+			if r_len > 0.14:
+				pad_tail_drift = r_vec.normalized() * clampf((r_len - 0.14) / 0.86, 0.0, 1.0)
 		pad_throttle = maxf(0.0, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT))
 		pad_brake = maxf(0.0, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT))
 		pad_handbrake = Input.is_joy_button_pressed(0, JOY_BUTTON_B) or Input.is_joy_button_pressed(0, JOY_BUTTON_X) or Input.is_joy_button_pressed(0, JOY_BUTTON_RIGHT_SHOULDER)
@@ -582,7 +588,12 @@ func _simulate(dt: float) -> void:
 		throttle = left_in.y
 	_hud.set_drive_feedback(throttle, brake > 0.05)
 
-	var tail_drift := pad_tail_drift if pad_tail_drift.length_squared() > 0.001 else _sample_right_drift_stick()
+	var tail_drift := Vector2.ZERO
+	var tail_drift_1d := 0.0
+	if drift_is_1d:
+		tail_drift_1d = pad_tail_drift_1d if absf(pad_tail_drift_1d) > 0.01 else _sample_right_drift_1d()
+	else:
+		tail_drift = pad_tail_drift if pad_tail_drift.length_squared() > 0.001 else _sample_right_drift_stick()
 
 	var dash_held := _hud.touch_reverse_dash() or key_dash or pad_dash
 	var reverse_dashing := _update_reverse_dash(dt, dash_held)
@@ -593,12 +604,12 @@ func _simulate(dt: float) -> void:
 	var boost := 0.0 if reverse_dashing else _update_nitrous(dt, nitro_trigger)
 
 	_last_handbrake = handbrake
-	_last_tail_drifting = tail_drift.length() > DRIFT_STICK_DEADZONE
+	_last_tail_drifting = absf(tail_drift_1d) > DRIFT_STICK_DEADZONE or tail_drift.length() > DRIFT_STICK_DEADZONE
 	_last_throttle = 0.0 if reverse_dashing else throttle
 
 	var prev_x := _car.x
 	var prev_z := _car.z
-	_car.step(dt, throttle, brake, steer, handbrake, boost, reverse_dashing, tail_drift)
+	_car.step(dt, throttle, brake, steer, handbrake, boost, reverse_dashing, tail_drift, tail_drift_1d)
 	Perf.mark("input+car")
 	_collide_car_with_world()
 	if _reverse_dash_active:
@@ -732,13 +743,22 @@ func _sample_left_stick(braking: bool) -> Vector2:
 
 
 func _sample_right_drift_stick() -> Vector2:
-	# Right floating 360° joystick: moves the rear wheels in the direction the player slides the stick.
+	# Right floating 360° joystick (2D screen-relative): moves rear wheels in screen direction.
 	# Returns a sim-space (X, Z) vector with length 0..1.
 	var pad := _hud.get_touch_layer()
 	if not pad.right_active or pad.right_magnitude < DRIFT_STICK_DEADZONE:
 		return Vector2.ZERO
 	var mag := SimMath.smoothstep_f(DRIFT_STICK_DEADZONE, 0.92, pad.right_magnitude)
 	return Vector2(pad.right_dir.x, -pad.right_dir.y) * mag
+
+
+func _sample_right_drift_1d() -> float:
+	# Right floating 1D Thumb Drift slider (car-relative): -1 left, +1 right.
+	var pad := _hud.get_touch_layer()
+	if not pad.right_active or absf(pad.right_axis_x) < DRIFT_STICK_DEADZONE:
+		return 0.0
+	var mag := SimMath.smoothstep_f(DRIFT_STICK_DEADZONE, 0.92, absf(pad.right_axis_x))
+	return signf(pad.right_axis_x) * mag
 
 
 func _update_reverse_dash(dt: float, held: bool) -> bool:
