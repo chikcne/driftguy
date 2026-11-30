@@ -4,16 +4,33 @@ extends Node3D
 # horizon-locked counter-rotating screen and native iOS touch + gamepad support.
 
 const MAX_FRAME_SECONDS := 1.0 / 20.0
-const FOG_START := 120.0
-const FOG_END := 320.0
+const FOG_START := 145.0
+const FOG_END := 360.0
 const SUN_DIR_GODOT := Vector3(-0.5, -0.7, -0.42) # Matches sim (-0.5, -0.7, +0.42)
-const CAMERA_OFFSET := Vector3(0.0, 0.8, 0.6) # Normalized in _ready
-const CAMERA_DISTANCE_SLOW := 70.0
-const CAMERA_DISTANCE_FAST := 100.0
-const CAMERA_LOOK_AHEAD_SECONDS := 0.45
-const CAMERA_YAW_FOLLOW_RATE := 10.0
-const CAMERA_FOV_DEG := 31.5
+# Portrait Fixed-North isometric camera (360° analog stick)
+const CAMERA_PITCH_CAR_RAD := deg_to_rad(60.0)
+const CAMERA_DISTANCE_SLOW := 96.0
+const CAMERA_DISTANCE_FAST := 112.0
+const CAMERA_LOOK_AHEAD_SECONDS := 0.26
+const CAMERA_PORTRAIT_SOUTH_BIAS := -4.0
+const CAMERA_FOV_DEG := 56.0
 const TILT_ZOOM_EXTRA := 11.0
+const WORLD_CAM_PITCH_SLOW_RAD := deg_to_rad(59.0)
+const WORLD_CAM_PITCH_FAST_RAD := deg_to_rad(57.0)
+const WORLD_CAM_DISTANCE_SLOW := 98.0
+const WORLD_CAM_DISTANCE_FAST := 114.0
+const WORLD_CAM_FOV_SLOW_DEG := 57.0
+const WORLD_CAM_FOV_FAST_DEG := 59.0
+const WORLD_CAM_LEAD_SLOW := -3.5
+const WORLD_CAM_LEAD_FAST := -1.5
+const WORLD_CAM_NITRO_LEAD := 1.0
+const WORLD_CAM_DASH_LEAD := -5.0
+const WORLD_CAM_VELOCITY_BLEND := 0.50
+const WORLD_CAM_YAW_SMOOTH_TIME := 0.19
+const WORLD_CAM_DASH_YAW_SMOOTH_TIME := 0.36
+const WORLD_CAM_MAX_YAW_SPEED := 3.0
+const WORLD_CAM_NITRO_PULLBACK := 6.5
+const WORLD_CAM_MODE_BLEND_RATE := 5.0
 const CAR_RADIUS := 1.45
 const WALL_BOUNCE := 0.3
 const PLANT_TWIST := 0.35
@@ -64,6 +81,10 @@ const REVERSE_DASH_POWERED_DISTANCE := 25.4 # + ~2.6m arrest skid = ~28m (~half 
 const REVERSE_DASH_MAX_SECONDS := 1.25
 const LEVEL_UP_PICK_GUARD := 0.55
 const THROTTLE_STOP_HAPTIC_MS := 12
+const STICK_DEADZONE := 0.08
+const STICK_FULL_GAS_MAG := 0.78
+const STICK_MIN_GAS := 0.20
+const STICK_FULL_STEER_ERR_RAD := deg_to_rad(30.0)
 
 
 class PendingBlast:
@@ -117,10 +138,18 @@ var _clock := 0.0
 var _track_time := 0.0
 var _invulnerable := 0.0
 var _shake := 0.0
-var _cam_dir := CAMERA_OFFSET.normalized()
-var _cam_target := Vector3.ZERO # Godot space (sim_x, y, -sim_z)
-var _cam_distance := CAMERA_DISTANCE_SLOW
+var _cam_target := Vector3.ZERO # Active look-at point in Godot space (sim_x, y, -sim_z)
+var _cam_car_target := Vector3.ZERO # World-space damped look-ahead target for fixed-north mode
+var _cam_pivot_y := 0.0 # Smoothed terrain height under car for world-rotate chase pivot
+var _cam_car_distance := CAMERA_DISTANCE_SLOW
+var _cam_world_distance := WORLD_CAM_DISTANCE_SLOW
+var _cam_world_pitch := WORLD_CAM_PITCH_SLOW_RAD
+var _cam_world_fov := WORLD_CAM_FOV_SLOW_DEG
+var _cam_fwd_lead := WORLD_CAM_LEAD_SLOW
 var _cam_yaw := 0.0
+var _cam_yaw_vel := 0.0
+var _world_cam_blend := 0.0
+var _cam_foreshortening := 0.8
 var _dust_acc := 0.0
 var _death_timer := 0.0
 var _smoke_output := 0.0
@@ -140,6 +169,7 @@ var _reverse_dash_time := 0.0
 var _pick_guard := 0.0
 var _last_handbrake := false
 var _last_throttle := 0.0
+var _control_scheme := GameHud.SCHEME_STICK
 
 # Edge-triggered keyboard/gamepad state
 var _prev_nitro_key := false
@@ -229,8 +259,6 @@ func _ready() -> void:
 	add_child(_car_model)
 	_car_model.build(shared_mat)
 
-	_stabilizer.apply_defaults(_controller_connected())
-
 	_hud = GameHud.new()
 	_hud.name = "GameHud"
 	add_child(_hud)
@@ -241,9 +269,11 @@ func _ready() -> void:
 	_hud.resume_pressed.connect(func() -> void: _set_phase("playing"))
 	_hud.mute_pressed.connect(_toggle_mute)
 	_hud.recenter_pressed.connect(func() -> void: _stabilizer.recenter())
+	_hud.control_scheme_changed.connect(_set_control_scheme)
 	_hud.upgrade_picked.connect(_apply_upgrade)
 	_hud.throttle_stop_reached.connect(func() -> void: _haptic(THROTTLE_STOP_HAPTIC_MS))
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
+	_set_control_scheme(_control_scheme)
 
 	_cb_player_hit = Callable(self, "_hurt_player")
 	_cb_wreck = Callable(self, "_on_enemy_wrecked")
@@ -270,12 +300,21 @@ func _ready() -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
+	if _hud.is_editing_layout():
+		if event.keycode == KEY_ESCAPE:
+			_hud.end_layout_edit()
+		return
 	var code: Key = event.keycode
 	if code == KEY_M:
 		_toggle_mute()
 		return
 	if code == KEY_R:
 		_stabilizer.recenter()
+		return
+	if code == KEY_TAB:
+		var next := GameHud.SCHEME_GYRO if _control_scheme == GameHud.SCHEME_STICK else GameHud.SCHEME_STICK
+		_hud.set_control_scheme(next)
+		_set_control_scheme(next)
 		return
 	match _phase:
 		"title":
@@ -288,9 +327,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if code == KEY_ESCAPE or code == KEY_P or code == KEY_ENTER or code == KEY_KP_ENTER:
 				_set_phase("playing")
 		"levelup":
-			if code == KEY_A or code == KEY_LEFT:
+			if code == KEY_A or code == KEY_LEFT or code == KEY_W or code == KEY_UP:
 				_hud.move_selection(-1)
-			elif code == KEY_D or code == KEY_RIGHT:
+			elif code == KEY_D or code == KEY_RIGHT or code == KEY_S or code == KEY_DOWN:
 				_hud.move_selection(1)
 			elif code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_SPACE:
 				_hud.confirm_selection()
@@ -339,12 +378,33 @@ func _controller_connected() -> bool:
 
 
 func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
-	_stabilizer.apply_defaults(_controller_connected())
+	pass
+
+
+func _set_control_scheme(scheme: String) -> void:
+	_control_scheme = GameHud.SCHEME_GYRO if scheme == GameHud.SCHEME_GYRO else GameHud.SCHEME_STICK
+	var is_gyro := _control_scheme == GameHud.SCHEME_GYRO
+	_stabilizer.gyro_enabled = is_gyro
+	_stabilizer.gyro_user_set = true
+	_stabilizer.world_rotate = false
+	_stabilizer.world_rotate_user_set = true
+	if is_gyro:
+		if not _stabilizer.counter_rotate_user_set:
+			_stabilizer.counter_rotate_scale = GyroStabilizer.DEFAULT_COUNTER_ROTATE_SCALE
+		_stabilizer.recenter()
+		_car.arcade_drift = false
+	else:
+		_stabilizer.display_roll = 0.0
+		_stabilizer.steer_output = 0.0
+		_car.arcade_drift = true
 	_hud.sync_gyro_settings()
 
 
 func _track_horizon(dt: float) -> void:
-	_stabilizer.update(dt, false, false, Input.is_key_pressed(KEY_Q), false)
+	if _control_scheme == GameHud.SCHEME_GYRO:
+		_stabilizer.update(dt, false, false, Input.is_key_pressed(KEY_Q), false)
+	else:
+		_stabilizer.display_roll = 0.0
 	_aim_camera()
 
 
@@ -406,6 +466,8 @@ func _set_phase(new_phase: String) -> void:
 
 
 func _start_run() -> void:
+	if _control_scheme == GameHud.SCHEME_GYRO:
+		_stabilizer.recenter()
 	_reset_run()
 	_snap_camera()
 	_set_phase("playing")
@@ -487,11 +549,10 @@ func _simulate(dt: float) -> void:
 	_enemy_tracks.set_time(_track_time)
 	_invulnerable -= dt
 
-	# Gather controls from Gyro + Touch + Keyboard + Gamepad
+	# Gather controls from active Control Scheme (Twin Stick OR Original Gyro 75%) + Keyboard + Gamepad
 	var key_left := Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)
 	var key_right := Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)
 	var key_hold_left := Input.is_key_pressed(KEY_Q)
-	var key_hold_right := false # E is nitrous!
 	var key_throttle := Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
 	var key_brake := Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
 	var key_handbrake := Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_SHIFT)
@@ -515,27 +576,45 @@ func _simulate(dt: float) -> void:
 		pad_nitro = Input.is_joy_button_pressed(0, JOY_BUTTON_A)
 		pad_dash = Input.is_joy_button_pressed(0, JOY_BUTTON_Y) or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER)
 
-	_stabilizer.update(dt, key_left, key_right, key_hold_left, key_hold_right)
+	var brake := maxf(maxf(pad_brake, 1.0 if key_brake else 0.0), 1.0 if _hud.touch_brake() else 0.0)
+	var handbrake := _hud.touch_handbrake() or key_handbrake or pad_handbrake
+	var steer := 0.0
+	var throttle := 0.0
 
-	var key_steer := (1.0 if key_right else 0.0) - (1.0 if key_left else 0.0)
-	var steer := pad_steer
-	if absf(steer) <= 0.01:
-		if _stabilizer.gyro_enabled and not _stabilizer.has_hardware_imu:
-			steer = _stabilizer.steer_output
-		elif absf(key_steer) > 0.01:
-			steer = key_steer
+	if _control_scheme == GameHud.SCHEME_GYRO:
+		# Exact original Gyro mode (pre-world-rotate, 75% horizon counter-rotation + swipe-up ThrottlePad)
+		_stabilizer.update(dt, key_left, key_right, key_hold_left, false)
+		var key_steer := (1.0 if key_right else 0.0) - (1.0 if key_left else 0.0)
+		steer = pad_steer
+		if absf(steer) <= 0.01:
+			if _stabilizer.gyro_enabled and not _stabilizer.has_hardware_imu:
+				steer = _stabilizer.steer_output
+			elif absf(key_steer) > 0.01:
+				steer = key_steer
+			else:
+				steer = _stabilizer.steer_output
+		var touch_drive := maxf(0.0, _hud.touch_drive())
+		throttle = pad_throttle
+		if brake <= 0.0:
+			throttle = maxf(throttle, touch_drive)
+			if key_throttle:
+				throttle = 1.0
+	else:
+		# Twin-Stick portrait mode: floating 360° stick for aim + analog gas; handbrake is button-only.
+		_stabilizer.display_roll = 0.0
+		var manual_drive := pad_connected or key_left or key_right or key_throttle or key_brake
+		if manual_drive:
+			var key_steer := (1.0 if key_right else 0.0) - (1.0 if key_left else 0.0)
+			steer = pad_steer if absf(pad_steer) > 0.01 else key_steer
+			if brake <= 0.0:
+				throttle = 1.0 if key_throttle else pad_throttle
 		else:
-			steer = _stabilizer.steer_output
-	var touch_drive := maxf(0.0, _hud.touch_drive())
-	var brake := maxf(maxf(pad_brake, 1.0 if key_brake else 0.0), 1.0 if _hud.touch_brake else 0.0)
-	var handbrake := _hud.touch_handbrake or key_handbrake or pad_handbrake
-	var throttle := pad_throttle
-	if brake <= 0.0:
-		throttle = maxf(throttle, touch_drive)
-		if key_throttle:
-			throttle = 1.0
+			var stick_in := _sample_stick_controls(brake > 0.05)
+			steer = stick_in.x
+			throttle = stick_in.y
+		_hud.set_stick_feedback(throttle, brake > 0.05)
 
-	var dash_held := _hud.touch_reverse_dash or key_dash or pad_dash
+	var dash_held := _hud.touch_reverse_dash() or key_dash or pad_dash
 	var reverse_dashing := _update_reverse_dash(dt, dash_held)
 
 	var nitro_pressed_now := key_nitro or pad_nitro
@@ -637,7 +716,7 @@ func _simulate(dt: float) -> void:
 	)
 	_hud.set_enemy_indicators(_enemies.active, _spawner.threats, _combat.get_pickups(), _car, _camera)
 	Perf.mark("hud.frame+indicators")
-	_hud.set_threats(_spawner.threats, _stabilizer.display_roll, _cam_yaw)
+	_hud.set_threats(_spawner.threats, _stabilizer.display_roll, _cam_yaw, _cam_foreshortening)
 	var nitro_fill := 0.0
 	if _nitro_burn > 0.0:
 		nitro_fill = _nitro_burn / NITROUS_SECONDS
@@ -658,6 +737,31 @@ func _simulate(dt: float) -> void:
 		_hud.open_level_up(Upgrades.roll_choices(_levels, 3, _level), _levels)
 		_pick_guard = LEVEL_UP_PICK_GUARD
 		_set_phase("levelup")
+
+
+func _sample_stick_controls(braking: bool) -> Vector2:
+	# Returns Vector2(steer, throttle) for Twin-Stick floating 360° joystick:
+	# - Thumb lifted or inside deadzone -> 0% throttle (coasting)
+	# - Pull distance from center -> analog throttle (0.20..1.0)
+	# - Handbrake is purely button-driven (DRIFT button or connecting DRIFT+NITRO bridge)
+	var pad := _hud.get_touch_layer()
+	if not pad.stick_active or pad.stick_magnitude < STICK_DEADZONE:
+		return Vector2.ZERO
+
+	var gas_norm := SimMath.smoothstep_f(STICK_DEADZONE, STICK_FULL_GAS_MAG, pad.stick_magnitude)
+	var throttle := 0.0 if braking else lerpf(STICK_MIN_GAS, 1.0, gas_norm)
+
+	var desired := SimMath.wrap_angle(_cam_yaw + atan2(pad.stick_dir.x, -pad.stick_dir.y))
+	var heading_err := SimMath.wrap_angle(desired - _car.heading)
+	var vel_err := heading_err
+	if _car.speed > 4.5 and _car.forward_speed > 1.0:
+		vel_err = SimMath.wrap_angle(desired - atan2(_car.vx, _car.vz))
+	# Blend heading and travel errors safely across the +/-PI wrap boundary.
+	var err_delta := SimMath.wrap_angle(vel_err - heading_err)
+	var steer_err := SimMath.wrap_angle(heading_err + err_delta * 0.38)
+	var mag_scale := SimMath.smoothstep_f(STICK_DEADZONE, 0.42, pad.stick_magnitude)
+	var steer := clampf(steer_err / STICK_FULL_STEER_ERR_RAD, -1.0, 1.0) * mag_scale
+	return Vector2(steer, throttle)
 
 
 func _update_reverse_dash(dt: float, held: bool) -> bool:
@@ -1171,40 +1275,94 @@ func _update_car_visuals(dt: float) -> void:
 
 func _snap_camera() -> void:
 	var h := DesertTerrain.ground_height(_car.x, _car.z)
-	_cam_target = Vector3(_car.x, h, -_car.z)
-	_cam_distance = CAMERA_DISTANCE_SLOW
+	_cam_car_target = Vector3(_car.x, h, -_car.z)
+	_cam_target = _cam_car_target
+	_cam_pivot_y = h
+	_cam_car_distance = CAMERA_DISTANCE_SLOW
+	_cam_world_distance = WORLD_CAM_DISTANCE_SLOW
+	_cam_world_pitch = WORLD_CAM_PITCH_SLOW_RAD
+	_cam_world_fov = WORLD_CAM_FOV_SLOW_DEG
+	_cam_fwd_lead = WORLD_CAM_LEAD_SLOW
 	_cam_yaw = SimMath.wrap_angle(_car.heading) if _stabilizer.world_rotate else 0.0
+	_cam_yaw_vel = 0.0
+	_world_cam_blend = 1.0 if _stabilizer.world_rotate else 0.0
 	_nitro_view = 0.0
 	_nitro_pull = 0.0
 	_nitro_kick = 0.0
 	_update_camera(0.0)
 
 
+func _world_target_yaw() -> float:
+	if _car.reverse_dashing or _car.reverse_dash_momentum:
+		return _car.heading
+	var speed_gate := SimMath.smoothstep_f(2.0, 8.0, _car.speed)
+	var fwd_gate := SimMath.smoothstep_f(-0.5, 2.5, _car.forward_speed)
+	var vel_blend := speed_gate * fwd_gate * WORLD_CAM_VELOCITY_BLEND
+	if vel_blend <= 0.001 or _car.speed <= 0.5:
+		return _car.heading
+	var vel_angle := atan2(_car.vx, _car.vz)
+	return SimMath.wrap_angle(_car.heading + SimMath.wrap_angle(vel_angle - _car.heading) * vel_blend)
+
+
 func _update_camera(dt: float) -> void:
 	var speed_fraction := SimMath.saturate(_car.speed / _stats.top_speed)
+	var forward_fraction := SimMath.saturate(maxf(0.0, _car.forward_speed) / _stats.top_speed)
 	_nitro_view = SimMath.damp(_nitro_view, _nitro_level, 9.0 if _nitro_level > _nitro_view else 2.6, dt)
 	_nitro_pull = SimMath.damp(_nitro_pull, _nitro_level, NITROUS_PULLBACK_EASE_IN if _nitro_level > _nitro_pull else NITROUS_PULLBACK_EASE_OUT, dt)
 	_nitro_kick = maxf(0.0, _nitro_kick - dt * 3.2)
 
 	var look_ahead := CAMERA_LOOK_AHEAD_SECONDS + NITROUS_LOOK_AHEAD * _nitro_view
 	var aim_x := _car.x + _car.vx * look_ahead
-	var aim_z := _car.z + _car.vz * look_ahead
+	var aim_z := _car.z + _car.vz * look_ahead + CAMERA_PORTRAIT_SOUTH_BIAS
 	var aim_y := DesertTerrain.ground_height(_car.x, _car.z)
-	var target_yaw := _car.heading if _stabilizer.world_rotate else 0.0
+	var target_yaw := _world_target_yaw() if _stabilizer.world_rotate else 0.0
+	var target_blend := 1.0 if _stabilizer.world_rotate else 0.0
+	var target_fwd_lead := (
+		WORLD_CAM_DASH_LEAD
+		if (_reverse_dash_active or _car.reverse_dash_momentum)
+		else lerpf(WORLD_CAM_LEAD_SLOW, WORLD_CAM_LEAD_FAST, forward_fraction) + WORLD_CAM_NITRO_LEAD * _nitro_view
+	)
 
 	if dt > 0.0:
-		_cam_target.x = SimMath.damp(_cam_target.x, aim_x, 5.0, dt)
-		_cam_target.z = SimMath.damp(_cam_target.z, -aim_z, 5.0, dt)
-		_cam_target.y = SimMath.damp(_cam_target.y, aim_y, 3.0, dt)
-		_cam_distance = SimMath.damp(_cam_distance, lerpf(CAMERA_DISTANCE_SLOW, CAMERA_DISTANCE_FAST, speed_fraction), 1.5, dt)
-		_cam_yaw = SimMath.damp_angle(_cam_yaw, target_yaw, CAMERA_YAW_FOLLOW_RATE, dt)
+		_world_cam_blend = SimMath.damp(_world_cam_blend, target_blend, WORLD_CAM_MODE_BLEND_RATE, dt)
+		_cam_car_target.x = SimMath.damp(_cam_car_target.x, aim_x, 5.0, dt)
+		_cam_car_target.z = SimMath.damp(_cam_car_target.z, -aim_z, 5.0, dt)
+		_cam_car_target.y = SimMath.damp(_cam_car_target.y, aim_y, 3.0, dt)
+		_cam_pivot_y = SimMath.damp(_cam_pivot_y, aim_y, 4.0, dt)
+		_cam_car_distance = SimMath.damp(_cam_car_distance, lerpf(CAMERA_DISTANCE_SLOW, CAMERA_DISTANCE_FAST, speed_fraction), 1.5, dt)
+		_cam_world_distance = SimMath.damp(_cam_world_distance, lerpf(WORLD_CAM_DISTANCE_SLOW, WORLD_CAM_DISTANCE_FAST, speed_fraction), 2.2, dt)
+		_cam_world_pitch = SimMath.damp(_cam_world_pitch, lerpf(WORLD_CAM_PITCH_SLOW_RAD, WORLD_CAM_PITCH_FAST_RAD, forward_fraction), 2.2, dt)
+		_cam_world_fov = SimMath.damp(_cam_world_fov, lerpf(WORLD_CAM_FOV_SLOW_DEG, WORLD_CAM_FOV_FAST_DEG, forward_fraction), 2.2, dt)
+		_cam_fwd_lead = SimMath.damp(_cam_fwd_lead, target_fwd_lead, 3.8, dt)
+		var yaw_smooth := (
+			WORLD_CAM_DASH_YAW_SMOOTH_TIME
+			if (_reverse_dash_active or _car.reverse_dash_momentum)
+			else (WORLD_CAM_YAW_SMOOTH_TIME if _stabilizer.world_rotate else 0.28)
+		)
+		var yaw_step := SimMath.smooth_damp_angle(
+			_cam_yaw,
+			target_yaw,
+			_cam_yaw_vel,
+			yaw_smooth,
+			WORLD_CAM_MAX_YAW_SPEED,
+			dt,
+		)
+		_cam_yaw = yaw_step.x
+		_cam_yaw_vel = yaw_step.y
 	else:
-		_cam_target = Vector3(aim_x, aim_y, -aim_z)
-		_cam_distance = CAMERA_DISTANCE_SLOW
+		_world_cam_blend = target_blend
+		_cam_car_target = Vector3(aim_x, aim_y, -aim_z)
+		_cam_pivot_y = aim_y
+		_cam_car_distance = CAMERA_DISTANCE_SLOW
+		_cam_world_distance = WORLD_CAM_DISTANCE_SLOW
+		_cam_world_pitch = WORLD_CAM_PITCH_SLOW_RAD
+		_cam_world_fov = WORLD_CAM_FOV_SLOW_DEG
+		_cam_fwd_lead = WORLD_CAM_LEAD_SLOW
 		_cam_yaw = SimMath.wrap_angle(target_yaw)
+		_cam_yaw_vel = 0.0
 
 	_shake = maxf(NITROUS_SHAKE * _nitro_level, _shake - dt * 2.2)
-	var jolt := _shake * _shake * 1.6
+	var jolt := _shake * _shake * lerpf(1.6, 1.4, _world_cam_blend)
 	var shake_vec := Vector3(
 		SimMath.rand_signed(jolt),
 		SimMath.rand_signed(jolt),
@@ -1212,11 +1370,32 @@ func _update_camera(dt: float) -> void:
 	) if jolt > 0.001 else Vector3.ZERO
 
 	var tilt_zoom := TILT_ZOOM_EXTRA * absf(sin(_stabilizer.display_roll)) if _hud.zoom_compensation else 0.0
-	var distance := _cam_distance + NITROUS_PULLBACK * _nitro_pull + tilt_zoom
-	var cam_dir := _cam_dir.rotated(Vector3.UP, -_cam_yaw)
+	var sy := sin(_cam_yaw)
+	var cy := cos(_cam_yaw)
+	var cam_fwd := Vector3(sy, 0.0, -cy)
 
-	_camera.fov = CAMERA_FOV_DEG + NITROUS_FOV_DEG * _nitro_view + NITROUS_FOV_KICK_DEG * _nitro_kick * _nitro_kick
-	_camera.position = _cam_target + cam_dir * distance + shake_vec
+	# Fixed-north isometric rig (Rotate: CAR)
+	var car_sin_p := sin(CAMERA_PITCH_CAR_RAD)
+	var car_cos_p := cos(CAMERA_PITCH_CAR_RAD)
+	var car_dir := -cam_fwd * car_cos_p + Vector3.UP * car_sin_p
+	var car_dist := _cam_car_distance + NITROUS_PULLBACK * _nitro_pull + tilt_zoom
+	var car_pos := _cam_car_target + car_dir * car_dist
+
+	# World-rotate centered swivel rig (Rotate: WORLD)
+	var world_sin_p := sin(_cam_world_pitch)
+	var world_cos_p := cos(_cam_world_pitch)
+	var world_dir := -cam_fwd * world_cos_p + Vector3.UP * world_sin_p
+	var world_pivot := Vector3(_car.x, _cam_pivot_y, -_car.z)
+	var world_target := world_pivot + cam_fwd * _cam_fwd_lead
+	var world_dist := _cam_world_distance + WORLD_CAM_NITRO_PULLBACK * _nitro_pull + tilt_zoom
+	var world_pos := world_target + world_dir * world_dist
+
+	var b := _world_cam_blend
+	_cam_target = _cam_car_target.lerp(world_target, b)
+	_cam_foreshortening = lerpf(car_sin_p, world_sin_p, b)
+	var base_fov := lerpf(CAMERA_FOV_DEG, _cam_world_fov, b)
+	_camera.fov = base_fov + NITROUS_FOV_DEG * _nitro_view + NITROUS_FOV_KICK_DEG * _nitro_kick * _nitro_kick
+	_camera.position = car_pos.lerp(world_pos, b) + shake_vec
 	_aim_camera()
 
 
@@ -1260,7 +1439,7 @@ func _setup_environment() -> void:
 	_sun.light_energy = 1.0
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	_sun.directional_shadow_max_distance = 190.0
+	_sun.directional_shadow_max_distance = 220.0
 	_sun.shadow_bias = 0.05
 	_sun.shadow_normal_bias = 1.2
 	add_child(_sun)

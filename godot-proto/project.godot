@@ -15,19 +15,20 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="Driftguy"
-config/description="Wasteland drift survival game for iOS (Metal) with gyroscope horizon-locked counter-rotating screen."
+config/description="Wasteland drift survival game for iOS (Metal) with portrait 360-degree analog drift controls."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.svg"
 
 [display]
 
-window/size/viewport_width=1278
-window/size/viewport_height=590
-window/size/window_width_override=2480
-window/size/window_height_override=1480
+window/size/viewport_width=590
+window/size/viewport_height=1278
+window/size/window_width_override=460
+window/size/window_height_override=996
 window/stretch/mode="canvas_items"
-window/handheld/orientation="landscape"
+window/stretch/aspect="expand"
+window/handheld/orientation="portrait"
 
 [input_devices]
 

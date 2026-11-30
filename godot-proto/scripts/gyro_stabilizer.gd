@@ -30,8 +30,8 @@ var max_steer_deg := 38.0
 var deadzone_deg := 2.5
 var steer_curve := 1.25
 var gravity_correction := 0.035 # Complementary filter anchor weight per 60Hz tick
-var counter_rotate_scale := 0.0 # 1.0 = full horizon lock, 0.5 = half, 0.0 = off (default 0 in world_rotate, 0.75 in car-rotate)
-var world_rotate := true # When true, camera orbits with car heading so player always drives toward top of screen
+var counter_rotate_scale := DEFAULT_COUNTER_ROTATE_SCALE # 0.75 default (original pre-world-rotate gyro mode)
+var world_rotate := false
 var invert_gyro := false
 var gyro_user_set := false
 var counter_rotate_user_set := false
@@ -49,6 +49,7 @@ var steer_output := 0.0
 var display_roll := 0.0 # Radians to counter-rotate camera (+ = phone turned clockwise)
 
 var _initialized := false
+var _pending_recenter := false
 var _sim_roll := 0.0
 
 
@@ -56,14 +57,13 @@ func apply_defaults(controller_connected: bool) -> void:
 	var tilt_driven := not controller_connected and not is_large_screen()
 	if not gyro_user_set:
 		gyro_enabled = tilt_driven
-	if not world_rotate_user_set:
-		world_rotate = gyro_enabled
+	world_rotate = false
 	sync_default_counter_rotate()
 
 
 func sync_default_counter_rotate() -> void:
 	if not counter_rotate_user_set:
-		counter_rotate_scale = DEFAULT_COUNTER_ROTATE_SCALE if (gyro_enabled and not world_rotate) else 0.0
+		counter_rotate_scale = DEFAULT_COUNTER_ROTATE_SCALE if gyro_enabled else 0.0
 
 
 static func is_large_screen() -> bool:
@@ -98,11 +98,36 @@ static func is_large_screen_metrics(screen_px: Vector2, screen_scale: float, scr
 
 
 func recenter() -> void:
-	zero_offset = fused_roll
+	# Sample live IMU sensors so recentering works accurately even when called from
+	# Title, Pause, or Game Over screens where update() was not running.
+	raw_gyro = Input.get_gyroscope()
+	raw_gravity = Input.get_gravity()
+	if raw_gravity.length_squared() > 0.01 or raw_gyro.length_squared() > 0.0001:
+		has_hardware_imu = true
+	if has_hardware_imu:
+		plane_gravity = sqrt(raw_gravity.x * raw_gravity.x + raw_gravity.y * raw_gravity.y)
+		if plane_gravity > 1.2 or (not _initialized and plane_gravity > 0.25):
+			gravity_roll = atan2(raw_gravity.x, -raw_gravity.y)
+			fused_roll = gravity_roll
+			_initialized = true
+			zero_offset = fused_roll
+			_pending_recenter = false
+		elif _initialized:
+			zero_offset = fused_roll
+			_pending_recenter = false
+		else:
+			zero_offset = 0.0
+			_pending_recenter = true
+	else:
+		zero_offset = fused_roll
+		_pending_recenter = true
+	steer_output = 0.0
+	display_roll = 0.0
 
 
 func reset_zero() -> void:
 	zero_offset = 0.0
+	_pending_recenter = false
 
 
 func update(dt: float, sim_left: bool, sim_right: bool, sim_hold_left: bool, sim_hold_right: bool) -> void:
@@ -155,6 +180,9 @@ func _update_imu(dt: float) -> void:
 	if not _initialized:
 		fused_roll = gravity_roll if plane_gravity > 0.25 else 0.0
 		_initialized = true
+		if _pending_recenter:
+			zero_offset = fused_roll
+			_pending_recenter = false
 		return
 
 	# Integrate instantaneous gyro around screen Z axis (clockwise = -gyro.z)
