@@ -221,7 +221,8 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	var throttle := maxf(in_throttle, boost)
 	var brake := _saturate(in_brake)
 	var speed_limit := top_speed * (1.0 + NITROUS_TOP_SPEED * boost)
-	var ratio := v_f / speed_limit
+	var throttle_limit := speed_limit if boost > 0.01 else speed_limit * lerpf(0.18, 1.0, throttle)
+	var ratio := v_f / maxf(1.0, throttle_limit)
 	var headroom := maxf(0.0, 1.0 - ratio * ratio) if v_f > 0.0 else 1.0
 	var engine := 0.0
 	if brake <= 0.0:
@@ -287,7 +288,7 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		rear_lat_force = -grip_rear * WEIGHT_REAR * rear_grip_factor * _tyre_curve(rear_slip_angle)
 
 	var brake_force := -brake * BRAKE_DECEL * clampf(v_f, -1.0, 1.0)
-	var coasting := ENGINE_BRAKING if throttle <= 0.05 else 0.0
+	var coasting := ENGINE_BRAKING if throttle <= 0.05 else (ENGINE_BRAKING * _saturate(1.0 - throttle) if v_f > throttle_limit else 0.0)
 	var drag_force := -((ROLLING_DRAG + coasting) * tanh(v_f) + LINEAR_DRAG * v_f + OVERSPEED_DRAG * maxf(0.0, v_f - speed_limit))
 	var force_long := engine + boost * NITROUS_THRUST * headroom + brake_force + drag_force + rear_long_force - front_force * sd
 	var force_lat := front_force * cd + rear_lat_force
