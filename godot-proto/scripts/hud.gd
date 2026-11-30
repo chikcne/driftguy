@@ -201,26 +201,28 @@ class TwinStickTouchLayer:
 	const BTN_RADIUS := 42.0
 	const HIT_PAD := 8.0
 	const EDIT_GRID_STEP := 20.0
-	const DRIVE_STICK_RADIUS_MM := 17.0
+	const BTN_GREY := Color(0.42, 0.42, 0.44, 0.78)
+	const BTN_BROWN := Color(0.55, 0.28, 0.14, 0.96)
+	const BTN_BLUE := Color(0.11, 0.68, 0.98, 0.96)
+	const BTN_BLUE_BURN := Color(0.56, 0.90, 1.0, 1.0)
+	const DRIVE_STICK_RADIUS_MM := 14.45
 	const STICK_SCALE_MIN := 0.70
 	const STICK_SCALE_MAX := 1.60
 	const STICK_SCALE_DEFAULT := 1.0
-	const DRIFT_STICK_RADIUS_MM := 15.5
-	const THUMB_DRIFT_HALF_WIDTH_MM := 18.0
+	const DRIFT_STICK_RADIUS_MM := 13.175
+	const THUMB_DRIFT_HALF_WIDTH_MM := 15.3
 	const DRIFT_SCALE_MIN := 0.65
 	const DRIFT_SCALE_MAX := 1.65
 	const DRIFT_SCALE_DEFAULT := 1.0
-	const STICK_DEADZONE_MM := 2.0
+	const STICK_DEADZONE_MM := 1.7
 
 	const DEFAULT_PORTRAIT := {
-		"brake": Vector2(0.16, 0.925),
-		"dash": Vector2(0.50, 0.925),
-		"nitro": Vector2(0.84, 0.925),
+		"dash": Vector2(0.24, 0.925),
+		"nitro": Vector2(0.76, 0.925),
 	}
 	const DEFAULT_LANDSCAPE := {
-		"brake": Vector2(0.27, 0.855),
-		"dash": Vector2(0.70, 0.855),
-		"nitro": Vector2(0.81, 0.855),
+		"dash": Vector2(0.72, 0.855),
+		"nitro": Vector2(0.84, 0.855),
 	}
 
 	var edit_mode := false
@@ -232,31 +234,31 @@ class TwinStickTouchLayer:
 	var left_active := false
 	var left_dir := Vector2.ZERO
 	var left_magnitude := 0.0
+	var left_axis := Vector2.ZERO # x: -1 left..+1 right, y: -1 back(brake)..+1 up(gas)
 
 	var right_active := false
 	var right_dir := Vector2.ZERO
 	var right_magnitude := 0.0
 	var right_axis_x := 0.0
 
-	var brake_held := false
 	var dash_held := false
 	var nitro_held := false
 
 	# Visual feedback
 	var _shown_throttle := 0.0
-	var _shown_braking := false
+	var _shown_brake := 0.0
 	var _nitro_tanks := 2
+	var _nitro_max_tanks := 2
 	var _nitro_burning := false
 	var _dash_cd_frac := 0.0
 	var _dash_cooling := false
 	var _dash_active := false
-	var _dash_text_sub := ""
 
 	# Separate persisted normalized layouts for portrait and landscape
 	var _layout_portrait: Dictionary = {}
 	var _layout_landscape: Dictionary = {}
 
-	# Per-finger ownership: finger_idx -> "left_stick" | "right_stick" | "nitro" | "dash" | "brake"
+	# Per-finger ownership: finger_idx -> "left_stick" | "right_stick" | "nitro" | "dash"
 	var _finger_owner: Dictionary = {}
 
 	# Left drive joystick state
@@ -324,7 +326,7 @@ class TwinStickTouchLayer:
 
 	func save_layout() -> void:
 		var cfg := ConfigFile.new()
-		for k: String in ["nitro", "dash", "brake"]:
+		for k: String in ["nitro", "dash"]:
 			cfg.set_value("portrait", k, _layout_portrait[k])
 			cfg.set_value("landscape", k, _layout_landscape[k])
 		cfg.set_value("settings", "drift_style", drift_style)
@@ -336,7 +338,7 @@ class TwinStickTouchLayer:
 		var cfg := ConfigFile.new()
 		if cfg.load(LAYOUT_SAVE_PATH) != OK:
 			return
-		for k: String in ["nitro", "dash", "brake"]:
+		for k: String in ["nitro", "dash"]:
 			var vp_pos: Variant = cfg.get_value("portrait", k, DEFAULT_PORTRAIT[k])
 			if vp_pos is Vector2:
 				_layout_portrait[k] = Vector2(clampf(vp_pos.x, 0.06, 0.94), clampf(vp_pos.y, 0.14, 0.96))
@@ -393,29 +395,30 @@ class TwinStickTouchLayer:
 			save_layout()
 		queue_redraw()
 
-	func set_feedback(throttle_level: float, braking: bool) -> void:
+	func set_feedback(throttle_level: float, brake_level: float) -> void:
 		var t := clampf(throttle_level, 0.0, 1.0)
-		if absf(t - _shown_throttle) > 0.02 or _shown_braking != braking:
+		var b := clampf(brake_level, 0.0, 1.0)
+		if absf(t - _shown_throttle) > 0.02 or absf(b - _shown_brake) > 0.02:
 			_shown_throttle = t
-			_shown_braking = braking
+			_shown_brake = b
 			if _left_finger != NO_FINGER:
 				queue_redraw()
 
-	func set_nitro_visual(tanks: int, burning: bool) -> void:
-		if tanks != _nitro_tanks or burning != _nitro_burning:
+	func set_nitro_visual(tanks: int, max_tanks: int, burning: bool) -> void:
+		var clamped_max := maxi(1, max_tanks)
+		if tanks != _nitro_tanks or clamped_max != _nitro_max_tanks or burning != _nitro_burning:
 			_nitro_tanks = tanks
+			_nitro_max_tanks = clamped_max
 			_nitro_burning = burning
 			queue_redraw()
 
 	func set_dash_visual(cooldown: float, max_cooldown: float, dashing: bool) -> void:
 		var cooling := not dashing and cooldown > 0.0
 		var frac := 1.0 - clampf(cooldown / maxf(0.01, max_cooldown), 0.0, 1.0) if cooling else 0.0
-		var sub := "%.1fs" % (float(int(ceil(cooldown * 10.0))) * 0.1) if cooling else ""
-		if cooling != _dash_cooling or dashing != _dash_active or absf(frac - _dash_cd_frac) > 0.02 or sub != _dash_text_sub:
+		if cooling != _dash_cooling or dashing != _dash_active or absf(frac - _dash_cd_frac) > 0.005:
 			_dash_cooling = cooling
 			_dash_active = dashing
 			_dash_cd_frac = frac
-			_dash_text_sub = sub
 			queue_redraw()
 
 	func get_button_center(key: String) -> Vector2:
@@ -468,6 +471,7 @@ class TwinStickTouchLayer:
 		left_active = false
 		left_dir = Vector2.ZERO
 		left_magnitude = 0.0
+		left_axis = Vector2.ZERO
 		_left_knob = Vector2.ZERO
 		_right_finger = NO_FINGER
 		right_active = false
@@ -477,7 +481,6 @@ class TwinStickTouchLayer:
 		_right_knob = Vector2.ZERO
 		_edit_finger = NO_FINGER
 		_edit_key = ""
-		brake_held = false
 		dash_held = false
 		nitro_held = false
 		queue_redraw()
@@ -489,7 +492,7 @@ class TwinStickTouchLayer:
 	func _hit_button(pos: Vector2, extra_pad: float = HIT_PAD) -> String:
 		var best := ""
 		var best_dist := INF
-		for k: String in ["nitro", "dash", "brake"]:
+		for k: String in ["nitro", "dash"]:
 			var d := pos.distance_to(get_button_center(k))
 			if d <= BTN_RADIUS + extra_pad and d < best_dist:
 				best = k
@@ -577,7 +580,7 @@ class TwinStickTouchLayer:
 		var owner: String = str(_finger_owner.get(idx, ""))
 		_finger_owner.erase(idx)
 		match owner:
-			"nitro", "dash", "brake":
+			"nitro", "dash":
 				_recompute_buttons()
 			"left_stick":
 				if idx == _left_finger:
@@ -585,6 +588,7 @@ class TwinStickTouchLayer:
 					left_active = false
 					left_dir = Vector2.ZERO
 					left_magnitude = 0.0
+					left_axis = Vector2.ZERO
 					_left_knob = Vector2.ZERO
 					queue_redraw()
 			"right_stick":
@@ -598,18 +602,14 @@ class TwinStickTouchLayer:
 					queue_redraw()
 
 	func _recompute_buttons() -> void:
-		var br := false
 		var dsh := false
 		var ni := false
 		for owner in _finger_owner.values():
 			match str(owner):
-				"brake":
-					br = true
 				"dash":
 					dsh = true
 				"nitro":
 					ni = true
-		brake_held = br
 		dash_held = dsh
 		nitro_held = ni
 		queue_redraw()
@@ -627,11 +627,11 @@ class TwinStickTouchLayer:
 		if short_side < 10.0:
 			short_side = 590.0
 		var upm := _units_per_mm()
-		var base_r := clampf(DRIVE_STICK_RADIUS_MM * upm, short_side * 0.13, short_side * 0.22)
-		return clampf(base_r * stick_scale, short_side * 0.10, short_side * 0.36)
+		var base_r := clampf(DRIVE_STICK_RADIUS_MM * upm, short_side * 0.1105, short_side * 0.187)
+		return clampf(base_r * stick_scale, short_side * 0.08, short_side * 0.32)
 
 	func _calc_left_knob_radius() -> float:
-		return clampf(24.0 * lerpf(1.0, stick_scale, 0.45), 19.0, 31.0)
+		return clampf(20.4 * lerpf(1.0, stick_scale, 0.45), 16.0, 28.0)
 
 	func _grab_left(finger: int, at: Vector2) -> void:
 		var upm := _units_per_mm()
@@ -643,6 +643,7 @@ class TwinStickTouchLayer:
 		_left_knob = Vector2.ZERO
 		left_dir = Vector2.ZERO
 		left_magnitude = 0.0
+		left_axis = Vector2.ZERO
 		queue_redraw()
 
 	func _follow_left(pos: Vector2) -> void:
@@ -656,6 +657,8 @@ class TwinStickTouchLayer:
 		_left_knob = delta
 		left_magnitude = clampf((dist - _left_deadzone) / maxf(1.0, _left_radius - _left_deadzone), 0.0, 1.0)
 		left_dir = delta / dist if dist > 0.5 else Vector2.ZERO
+		var inv_r := 1.0 / maxf(1.0, _left_radius)
+		left_axis = Vector2(delta.x * inv_r, -delta.y * inv_r)
 		queue_redraw()
 
 	func _calc_right_radius() -> float:
@@ -664,10 +667,10 @@ class TwinStickTouchLayer:
 			short_side = 590.0
 		var upm := _units_per_mm()
 		if drift_style == "thumb_1d":
-			var base_r := clampf(THUMB_DRIFT_HALF_WIDTH_MM * upm, short_side * 0.14, short_side * 0.24)
-			return clampf(base_r * drift_scale, short_side * 0.09, short_side * 0.38)
-		var base_2d := clampf(DRIFT_STICK_RADIUS_MM * upm, short_side * 0.12, short_side * 0.20)
-		return clampf(base_2d * drift_scale, short_side * 0.09, short_side * 0.34)
+			var base_r := clampf(THUMB_DRIFT_HALF_WIDTH_MM * upm, short_side * 0.119, short_side * 0.204)
+			return clampf(base_r * drift_scale, short_side * 0.075, short_side * 0.34)
+		var base_2d := clampf(DRIFT_STICK_RADIUS_MM * upm, short_side * 0.102, short_side * 0.17)
+		return clampf(base_2d * drift_scale, short_side * 0.075, short_side * 0.30)
 
 	func _grab_right(finger: int, at: Vector2) -> void:
 		var upm := _units_per_mm()
@@ -734,41 +737,36 @@ class TwinStickTouchLayer:
 				else:
 					_draw_right_drift_stick()
 
-		# 2. The 3 Moveable Action Buttons (NITRO, BACK DASH, BRAKE)
-		var nitro_c := get_button_center("nitro")
-		var nitro_lit := nitro_held or _nitro_burning
-		var nitro_bg := Color(0.35, 0.80, 0.98, 0.96) if nitro_lit else (Color(0.12, 0.35, 0.52, 0.86) if _nitro_tanks > 0 else Color(0.14, 0.19, 0.23, 0.62))
-		var nitro_fg := Palette.INK if nitro_lit else (Color("#d6f3ff") if _nitro_tanks > 0 else Color(0.76, 0.82, 0.86, 0.68))
-		var nitro_sub := "BURN!" if _nitro_burning else ("[%d]" % _nitro_tanks)
-		_draw_round_button(font, nitro_c, nitro_bg, nitro_fg, "NITRO", nitro_sub, nitro_lit, edit_mode and _edit_key == "nitro")
-
-		var dash_c := get_button_center("dash")
-		var dash_bg := Color(0.86, 0.54, 0.20, 0.95) if (dash_held or _dash_active) else (Color(0.32, 0.24, 0.18, 0.68) if _dash_cooling else Color(0.62, 0.36, 0.12, 0.86))
-		var dash_fg := Palette.INK if (dash_held or _dash_active) else Color("#ffecd0")
-		var dash_sub := _dash_text_sub if _dash_cooling else ("GO!" if _dash_active else "DASH")
-		_draw_round_button(font, dash_c, dash_bg, dash_fg, "BACK", dash_sub, dash_held or _dash_active, edit_mode and _edit_key == "dash")
-		if _dash_cooling:
-			draw_arc(dash_c, BTN_RADIUS - 3.0, -PI * 0.5, -PI * 0.5 + TAU * _dash_cd_frac, 36, Palette.SCRAP, 4.0, true)
-
-		var brake_c := get_button_center("brake")
-		var brake_bg := Color(0.56, 0.28, 0.24, 0.94) if brake_held else Color(0.22, 0.15, 0.14, 0.84)
-		_draw_round_button(font, brake_c, brake_bg, Palette.PAPER, "BRAKE", "", brake_held, edit_mode and _edit_key == "brake")
+		# 2. The 2 Minimal Transparent Action Buttons (NITRO, BACK DASH)
+		_draw_nitro_button(get_button_center("nitro"), edit_mode and _edit_key == "nitro")
+		_draw_dash_button(get_button_center("dash"), edit_mode and _edit_key == "dash")
 
 	func _draw_left_stick() -> void:
+		var braking := _shown_brake > 0.02
 		var gas_col := Palette.REPAIR if _shown_throttle >= 0.92 else Palette.SCRAP
-		var accent := Color(0.55, 0.72, 0.84, 0.94) if _shown_braking else gas_col
+		var brake_col := Color(0.92, 0.32, 0.24, 0.95)
+		var accent := brake_col if braking else gas_col
 		draw_circle(_left_origin, _left_radius, Color(0.168, 0.114, 0.102, 0.22))
 		draw_arc(_left_origin, _left_radius * 0.33, 0.0, TAU, 36, Color(0.984, 0.945, 0.875, 0.11), 1.5, true)
 		draw_arc(_left_origin, _left_radius * 0.66, 0.0, TAU, 42, Color(0.984, 0.945, 0.875, 0.15), 1.5, true)
 		draw_arc(_left_origin, _left_radius, 0.0, TAU, 56, Color(0.984, 0.945, 0.875, 0.28), 3.0, true)
-		if _shown_throttle > 0.02:
+		# Subtle crimson brake zone indicator along the lower pull-back arc
+		draw_arc(_left_origin, _left_radius, deg_to_rad(18.0), deg_to_rad(162.0), 28, Color(0.92, 0.32, 0.24, 0.42 if braking else 0.24), 3.2, true)
+		# Subtle horizontal midline ticks separating gas (up/sides) and brake (back)
+		var tick_col := Color(0.984, 0.945, 0.875, 0.30)
+		draw_line(Vector2(_left_origin.x - _left_radius - 3.0, _left_origin.y), Vector2(_left_origin.x - _left_radius + 7.0, _left_origin.y), tick_col, 2.0, true)
+		draw_line(Vector2(_left_origin.x + _left_radius - 7.0, _left_origin.y), Vector2(_left_origin.x + _left_radius + 3.0, _left_origin.y), tick_col, 2.0, true)
+		if braking:
+			var half_span := PI * 0.42 * _shown_brake
+			draw_arc(_left_origin, _left_radius, PI * 0.5 - half_span, PI * 0.5 + half_span, 36, brake_col, 5.5, true)
+		elif _shown_throttle > 0.02:
 			draw_arc(_left_origin, _left_radius, -PI * 0.5, -PI * 0.5 + TAU * _shown_throttle, 56, accent, 5.0, true)
 		draw_circle(_left_origin, 5.5, Color(0.984, 0.945, 0.875, 0.30))
 		var knob := _left_origin + _left_knob
 		if left_magnitude > 0.02:
 			draw_line(_left_origin, knob, accent, 5.5, true)
 		var knob_r := _calc_left_knob_radius()
-		var knob_col := accent if (_shown_braking or _shown_throttle > 0.05) else Color(0.984, 0.945, 0.875, 0.92)
+		var knob_col := accent if (braking or _shown_throttle > 0.05) else Color(0.984, 0.945, 0.875, 0.92)
 		draw_circle(knob, knob_r, knob_col)
 		draw_arc(knob, knob_r, 0.0, TAU, 32, Palette.INK, 2.5, true)
 
@@ -821,7 +819,7 @@ class TwinStickTouchLayer:
 		var center := Vector2(size.x * (0.80 if _is_landscape() else 0.72), size.y * (0.62 if _is_landscape() else 0.58))
 		var pct := int(round(drift_scale * 100.0))
 		if drift_style == "thumb_1d":
-			var track_h := 34.0
+			var track_h := 29.0
 			var half_h := track_h * 0.5
 			var max_half_w := maxf(24.0, minf(center.x - 16.0, size.x - 16.0 - center.x))
 			var draw_r := minf(r, max_half_w)
@@ -835,16 +833,16 @@ class TwinStickTouchLayer:
 			draw_arc(left_pt, half_h, PI * 0.5, PI * 1.5, 16, Palette.CAR_STRIPE, 2.8, true)
 			draw_arc(right_pt, half_h, -PI * 0.5, PI * 0.5, 16, Palette.CAR_STRIPE, 2.8, true)
 			draw_line(Vector2(center.x, center.y - half_h + 5.0), Vector2(center.x, center.y + half_h - 5.0), Color(0.984, 0.945, 0.875, 0.45), 2.0, true)
-			draw_circle(center, 22.0, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.82))
-			draw_arc(center, 22.0, 0.0, TAU, 32, Palette.INK, 2.2, true)
+			draw_circle(center, 19.0, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.82))
+			draw_arc(center, 19.0, 0.0, TAU, 32, Palette.INK, 2.2, true)
 			var lbl := "DRIFT BAR %d%%" % pct
 			var ts := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
 			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - half_h - 14.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.CAR_STRIPE)
 		else:
 			draw_circle(center, r, Color(0.28, 0.10, 0.09, 0.26))
 			draw_arc(center, r, 0.0, TAU, 48, Palette.CAR_STRIPE, 3.0, true)
-			draw_circle(center, 24.0, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.78))
-			draw_arc(center, 24.0, 0.0, TAU, 32, Palette.INK, 2.2, true)
+			draw_circle(center, 20.4, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.78))
+			draw_arc(center, 20.4, 0.0, TAU, 32, Palette.INK, 2.2, true)
 			var lbl := "DRIFT STICK %d%%" % pct
 			var ts := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
 			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - r - 10.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.CAR_STRIPE)
@@ -853,7 +851,7 @@ class TwinStickTouchLayer:
 		var active_tail := absf(right_axis_x) > 0.05
 		var accent := Palette.CAR_STRIPE if active_tail else Color(0.984, 0.945, 0.875, 0.76)
 		var half_w := _right_radius
-		var track_h := 34.0
+		var track_h := 29.0
 		var half_h := track_h * 0.5
 		var left_pt := Vector2(_right_origin.x - half_w, _right_origin.y)
 		var right_pt := Vector2(_right_origin.x + half_w, _right_origin.y)
@@ -898,10 +896,10 @@ class TwinStickTouchLayer:
 			draw_rect(Rect2(fill_x, _right_origin.y - 7.0, fill_w, 14.0), Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.78))
 
 		# Sliding thumb knob
-		draw_circle(knob, 22.0, accent)
-		draw_arc(knob, 22.0, 0.0, TAU, 32, Palette.INK, 2.5, true)
-		draw_line(Vector2(knob.x - 5.0, knob.y - 6.0), Vector2(knob.x - 5.0, knob.y + 6.0), Palette.INK, 2.0, true)
-		draw_line(Vector2(knob.x + 5.0, knob.y - 6.0), Vector2(knob.x + 5.0, knob.y + 6.0), Palette.INK, 2.0, true)
+		draw_circle(knob, 19.0, accent)
+		draw_arc(knob, 19.0, 0.0, TAU, 32, Palette.INK, 2.3, true)
+		draw_line(Vector2(knob.x - 4.2, knob.y - 5.0), Vector2(knob.x - 4.2, knob.y + 5.0), Palette.INK, 1.8, true)
+		draw_line(Vector2(knob.x + 4.2, knob.y - 5.0), Vector2(knob.x + 4.2, knob.y + 5.0), Palette.INK, 1.8, true)
 
 	func _draw_right_drift_stick() -> void:
 		var active_tail := right_magnitude > 0.05
@@ -911,29 +909,93 @@ class TwinStickTouchLayer:
 		draw_circle(_right_origin, 5.0, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.55))
 		var knob := _right_origin + _right_knob
 		if active_tail:
-			draw_line(_right_origin, knob, accent, 6.0, true)
+			draw_line(_right_origin, knob, accent, 5.5, true)
 			# Directional tail chevron at knob edge
 			var perp := Vector2(-right_dir.y, right_dir.x)
-			var tip := knob + right_dir * 12.0
-			draw_line(knob + perp * 8.0, tip, Palette.PAPER, 2.5, true)
-			draw_line(knob - perp * 8.0, tip, Palette.PAPER, 2.5, true)
-		draw_circle(knob, 24.0, accent)
-		draw_arc(knob, 24.0, 0.0, TAU, 32, Palette.INK, 2.5, true)
+			var tip := knob + right_dir * 10.5
+			draw_line(knob + perp * 7.0, tip, Palette.PAPER, 2.3, true)
+			draw_line(knob - perp * 7.0, tip, Palette.PAPER, 2.3, true)
+		draw_circle(knob, 20.4, accent)
+		draw_arc(knob, 20.4, 0.0, TAU, 32, Palette.INK, 2.3, true)
 
-	func _draw_round_button(font: Font, center: Vector2, bg: Color, fg: Color, title_txt: String, sub_txt: String, lit: bool, selected_edit: bool) -> void:
-		draw_circle(center, BTN_RADIUS, bg)
-		var border_col := Palette.SCRAP if selected_edit else (Color(1.0, 0.98, 0.92, 0.95) if lit else Color(fg.r, fg.g, fg.b, 0.42))
-		draw_arc(center, BTN_RADIUS, 0.0, TAU, 40, border_col, 3.5 if (lit or selected_edit) else 2.0, true)
-		if edit_mode:
-			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 32, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
-		if sub_txt == "":
-			var ts := font.get_string_size(title_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 14)
-			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y + 5.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, fg)
+	func _draw_nitro_button(center: Vector2, selected_edit: bool) -> void:
+		var slots := maxi(1, _nitro_max_tanks)
+		var filled := clampi(_nitro_tanks, 0, slots)
+		var has_charge := filled > 0 or _nitro_burning
+		var blue_col := BTN_BLUE_BURN if _nitro_burning else BTN_BLUE
+		var icon_col := blue_col if has_charge else BTN_GREY
+
+		# Transparent interior; whisper-light feedback tint only while pressed or burning
+		if nitro_held or _nitro_burning:
+			var tint_a := 0.16 if _nitro_burning else 0.12
+			draw_circle(center, BTN_RADIUS, Color(icon_col.r, icon_col.g, icon_col.b, tint_a))
+
+		# Circular outline: solid blue when all charges are filled; dynamic N-segment dotted ring otherwise
+		if filled >= slots:
+			draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, blue_col, 4.2 if (nitro_held or _nitro_burning) else 3.8, true)
+		elif slots == 1:
+			draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, BTN_GREY, 3.4, true)
 		else:
-			var ts := font.get_string_size(title_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 14)
-			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - 1.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, fg)
-			var ss := font.get_string_size(sub_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 11)
-			draw_string(font, Vector2(center.x - ss.x * 0.5, center.y + 15.0), sub_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(fg.r, fg.g, fg.b, 0.86))
+			var seg_step := TAU / float(slots)
+			var gap := clampf(0.22 - float(slots) * 0.012, 0.08, 0.18)
+			var arc_span := maxf(0.08, seg_step - gap)
+			var pts_per_seg := maxi(8, int(round(48.0 / float(slots))))
+			for i in slots:
+				var a0 := -PI * 0.5 + float(i) * seg_step + gap * 0.5
+				var a1 := a0 + arc_span
+				var is_filled := i < filled
+				var seg_col := blue_col if is_filled else BTN_GREY
+				var seg_w := 4.2 if is_filled else 3.2
+				draw_arc(center, BTN_RADIUS, a0, a1, pts_per_seg, seg_col, seg_w, true)
+
+		# Minimal geometric lightning bolt vector icon
+		var bolt := PackedVector2Array([
+			center + Vector2(3.5, -18.5),
+			center + Vector2(-11.5, 2.0),
+			center + Vector2(-1.5, 2.0),
+			center + Vector2(-4.5, 18.5),
+			center + Vector2(11.5, -2.5),
+			center + Vector2(1.5, -2.5),
+		])
+		draw_colored_polygon(bolt, icon_col)
+
+		if edit_mode:
+			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
+
+	func _draw_dash_button(center: Vector2, selected_edit: bool) -> void:
+		var ready := not _dash_cooling and not _dash_active
+		var icon_col := BTN_BROWN if ready else BTN_GREY
+
+		# Transparent interior; whisper-light tint only while actively held
+		if dash_held:
+			draw_circle(center, BTN_RADIUS, Color(icon_col.r, icon_col.g, icon_col.b, 0.12))
+
+		# Circular outline: fully brown when ready; grey base + brown recharging arc while on cooldown
+		if ready:
+			draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, BTN_BROWN, 4.4 if dash_held else 3.8, true)
+		else:
+			draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, BTN_GREY, 3.4, true)
+			if _dash_cooling and _dash_cd_frac > 0.005:
+				draw_arc(center, BTN_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * _dash_cd_frac, 48, BTN_BROWN, 4.0, true)
+
+		# Minimal geometric Back Dash icon: double downward chevrons + top launch bar
+		var stroke := 3.8
+		draw_line(center + Vector2(-10.0, -13.5), center + Vector2(10.0, -13.5), icon_col, 3.0, true)
+		var c1 := PackedVector2Array([
+			center + Vector2(-13.0, -5.0),
+			center + Vector2(0.0, 5.5),
+			center + Vector2(13.0, -5.0),
+		])
+		var c2 := PackedVector2Array([
+			center + Vector2(-13.0, 6.5),
+			center + Vector2(0.0, 17.0),
+			center + Vector2(13.0, 6.5),
+		])
+		draw_polyline(c1, icon_col, stroke, true)
+		draw_polyline(c2, icon_col, stroke, true)
+
+		if edit_mode:
+			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
 
 
 class ThreatMarker:
@@ -1156,14 +1218,10 @@ func _sync_drift_style_ui() -> void:
 		_title_drift_desc_lbl.text = "Slide left/right to whip tail (car-relative)" if is_1d else "Whip rear wheels in screen direction"
 	if _hint_label != null:
 		_hint_label.text = (
-			"LEFT STICK: GAS & STEER  |  RIGHT SLIDER: SLIDE LEFT/RIGHT TO DRIFT"
+			"LEFT STICK: UP = GAS, BACK = BRAKE  |  RIGHT SLIDER: SLIDE LEFT/RIGHT TO DRIFT"
 			if is_1d
-			else "LEFT STICK: GAS & STEER  |  RIGHT STICK: SLIDE REAR TAIL TO DRIFT"
+			else "LEFT STICK: UP = GAS, BACK = BRAKE  |  RIGHT STICK: SLIDE REAR TAIL TO DRIFT"
 		)
-
-
-func touch_brake() -> bool:
-	return _touch_layer.brake_held if _touch_layer != null else false
 
 
 func touch_reverse_dash() -> bool:
@@ -1174,9 +1232,9 @@ func is_editing_layout() -> bool:
 	return _editing_layout
 
 
-func set_drive_feedback(throttle_level: float, braking: bool) -> void:
+func set_drive_feedback(throttle_level: float, brake_level: float) -> void:
 	if _touch_layer != null:
-		_touch_layer.set_feedback(throttle_level, braking)
+		_touch_layer.set_feedback(throttle_level, brake_level)
 
 
 func consume_touch_nitro() -> bool:
@@ -1300,16 +1358,16 @@ func set_nitro(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
 	_nitro_fill.anchor_right = clampf(fill, 0.0, 1.0)
 	_nitro_fill.color = NITRO_BURN_COLOR if burning else Palette.NITRO_CYAN
 
-	var state := -2 if burning else tanks
+	var state := (max_tanks << 9) | ((1 if burning else 0) << 8) | clampi(tanks, 0, 255)
 	if state == _shown_nitro_state:
 		return
 	_shown_nitro_state = state
-	_touch_layer.set_nitro_visual(tanks, burning)
+	_touch_layer.set_nitro_visual(tanks, max_tanks, burning)
 
 
 func set_reverse_dash(cooldown: float, max_cooldown: float, dashing: bool) -> void:
 	var cooling := not dashing and cooldown > 0.0
-	var state := -2 if dashing else (-1 if not cooling else int(ceil(cooldown * 10.0)))
+	var state := -2 if dashing else (-1 if not cooling else int(ceil(cooldown * 60.0)))
 	if state == _shown_dash_state and not cooling:
 		return
 	_shown_dash_state = state
@@ -2167,9 +2225,9 @@ func _build_title_screen() -> void:
 	center.add_child(card_wrap)
 
 	var card := _make_control_card("TWIN-STICK DRIFT CONTROLS", [
-		["LEFT SIDE STICK", "Steer & analog gas (lift to coast)"],
+		["LEFT SIDE STICK", "Up/sides = gas & steer · pull back = analog brake"],
 		["RIGHT SIDE SLIDER", "Slide left/right to whip tail (car-relative)"],
-		["NITRO · DASH · BRAKE", "Moveable buttons · rotate before play"],
+		["NITRO · BACK DASH", "Moveable snap-to-grid buttons · rotate before play"],
 	])
 	card.custom_minimum_size = Vector2(440.0, 0.0)
 	card_wrap.add_child(card)

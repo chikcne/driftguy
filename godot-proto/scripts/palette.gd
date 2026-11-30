@@ -37,8 +37,8 @@ const RAIDER_YELLOW := Color("#e0a52e")
 const RAIDER_BONE := Color("#d9cbb0")
 const RAIDER_PURPLE := Color("#5b3a5e")
 const SCRAP := Color("#ffd45e")
-const SCRAP_PICKUP := Color("#1fc4ff")
-const SCRAP_CORE := Color("#e8fbff")
+const SCRAP_PICKUP := SCRAP
+const SCRAP_CORE := Color("#fff8dc")
 const REPAIR := Color("#2ee866")
 const REPAIR_CORE := Color("#e8ffef")
 

@@ -4,8 +4,8 @@ render_mode unshaded, depth_draw_never, cull_disabled, blend_mix;
 // Tapered vertical energy light pillar rising from scrap pickups.
 // Expects per-instance COLOR.r = animation phase [0, 1], COLOR.g = intensity [0, 1].
 
-uniform vec3 beam_color : source_color = vec3(0.02, 0.64, 1.0);
-uniform vec3 core_color : source_color = vec3(0.28, 0.92, 1.0);
+uniform vec3 beam_color : source_color = vec3(1.0, 0.74, 0.14);
+uniform vec3 core_color : source_color = vec3(1.0, 0.90, 0.50);
 
 varying float v_phase;
 varying float v_intensity;

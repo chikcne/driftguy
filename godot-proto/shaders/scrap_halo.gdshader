@@ -4,8 +4,8 @@ render_mode unshaded, depth_draw_never, cull_disabled, blend_mix;
 // Pulsing ground halo ring and soft contrast shadow underneath scrap pickups.
 // Expects per-instance COLOR.r = animation phase [0, 1], COLOR.g = intensity [0, 1].
 
-uniform vec3 ring_color : source_color = vec3(0.02, 0.68, 1.0);
-uniform vec3 core_color : source_color = vec3(0.32, 0.92, 1.0);
+uniform vec3 ring_color : source_color = vec3(1.0, 0.76, 0.16);
+uniform vec3 core_color : source_color = vec3(1.0, 0.90, 0.48);
 uniform vec3 shadow_color : source_color = vec3(0.16, 0.11, 0.10);
 
 varying float v_phase;

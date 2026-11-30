@@ -170,8 +170,8 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	scrap_mat.roughness = 0.75
 	scrap_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	scrap_mat.emission_enabled = true
-	scrap_mat.emission = Color("#08b8ff")
-	scrap_mat.emission_energy_multiplier = 1.05
+	scrap_mat.emission = Color("#ffb61c")
+	scrap_mat.emission_energy_multiplier = 0.62
 	scrap_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	scrap_mat.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
 	scrap_mat.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
@@ -183,7 +183,7 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	scrap_outline_mat.set_shader_parameter("outline_scale", 1.17)
 	var scrap_sil_mat := ShaderMaterial.new()
 	scrap_sil_mat.shader = sil_shader
-	scrap_sil_mat.set_shader_parameter("veil_color", Color(0.18, 0.85, 1.0, 0.96))
+	scrap_sil_mat.set_shader_parameter("veil_color", Color(1.0, 0.80, 0.24, 0.96))
 	scrap_sil_mat.render_priority = 3
 	scrap_outline_mat.next_pass = scrap_sil_mat
 	scrap_mat.next_pass = scrap_outline_mat

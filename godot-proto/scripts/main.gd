@@ -604,7 +604,7 @@ func _simulate(dt: float) -> void:
 		pad_nitro = Input.is_joy_button_pressed(0, JOY_BUTTON_A)
 		pad_dash = Input.is_joy_button_pressed(0, JOY_BUTTON_Y) or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER)
 
-	var brake := maxf(maxf(pad_brake, 1.0 if key_brake else 0.0), 1.0 if _hud.touch_brake() else 0.0)
+	var brake := maxf(pad_brake, 1.0 if key_brake else 0.0)
 	var handbrake := key_handbrake or pad_handbrake
 	var steer := 0.0
 	var throttle := 0.0
@@ -616,10 +616,11 @@ func _simulate(dt: float) -> void:
 		if brake <= 0.0:
 			throttle = 1.0 if key_throttle else pad_throttle
 	else:
-		var left_in := _sample_left_stick(brake > 0.05)
+		var left_in := _sample_left_stick()
 		steer = left_in.x
 		throttle = left_in.y
-	_hud.set_drive_feedback(throttle, brake > 0.05)
+		brake = maxf(brake, left_in.z)
+	_hud.set_drive_feedback(throttle, brake)
 
 	var tail_drift := Vector2.ZERO
 	var tail_drift_1d := 0.0
@@ -756,17 +757,29 @@ func _simulate(dt: float) -> void:
 		_set_phase("levelup")
 
 
-func _sample_left_stick(braking: bool) -> Vector2:
-	# Left floating 360° joystick: direction = aim-to-steer, pull distance = full-range 0..100% analog gas.
-	# Not holding the stick (or resting inside center deadzone) = 0% gas (foot off the gas pedal).
+func _sample_left_stick() -> Vector3:
+	# Left floating joystick (camera-aligned):
+	# - Upper hemisphere + horizontal sides: aim-to-steer + full-range 0..100% analog gas.
+	# - Pull back / down: smooth 0..100% analog brake + direct left/right trail-brake steering.
+	# - Released or inside center deadzone: 0% gas, 0% brake (foot off pedals -> smooth coasting).
 	var pad := _hud.get_touch_layer()
 	if not pad.left_active or pad.left_magnitude < STICK_DEADZONE:
-		return Vector2.ZERO
+		return Vector3.ZERO
 
+	var sx := pad.left_axis.x
+	var sy := pad.left_axis.y
+	var dir_y := -pad.left_dir.y # +1 up, 0 pure left/right, -1 straight down
+
+	var gas_gate := SimMath.smoothstep_f(-0.26, -0.05, dir_y)
 	var gas_norm := clampf((pad.left_magnitude - STICK_DEADZONE) / (STICK_FULL_GAS_MAG - STICK_DEADZONE), 0.0, 1.0)
-	var throttle := 0.0 if braking else pow(gas_norm, 1.15)
+	var throttle := pow(gas_norm, 1.15) * gas_gate
 
-	var desired := SimMath.wrap_angle(_cam_yaw + atan2(pad.left_dir.x, -pad.left_dir.y))
+	var back_pull := maxf(0.0, -sy)
+	var brake_norm := clampf((back_pull - 0.14) / (STICK_FULL_GAS_MAG - 0.14), 0.0, 1.0)
+	var brake := pow(brake_norm, 1.15) * (1.0 - gas_gate)
+
+	var fwd_ang := atan2(pad.left_dir.x, maxf(0.0, dir_y))
+	var desired := SimMath.wrap_angle(_cam_yaw + fwd_ang)
 	var heading_err := SimMath.wrap_angle(desired - _car.heading)
 	var vel_err := heading_err
 	if _car.speed > 4.5 and _car.forward_speed > 1.0:
@@ -774,8 +787,11 @@ func _sample_left_stick(braking: bool) -> Vector2:
 	var err_delta := SimMath.wrap_angle(vel_err - heading_err)
 	var steer_err := SimMath.wrap_angle(heading_err + err_delta * 0.35)
 	var mag_scale := SimMath.smoothstep_f(STICK_DEADZONE, 0.42, pad.left_magnitude)
-	var steer := clampf(steer_err / STICK_FULL_STEER_ERR_RAD, -1.0, 1.0) * mag_scale
-	return Vector2(steer, throttle)
+	var fwd_steer := clampf(steer_err / STICK_FULL_STEER_ERR_RAD, -1.0, 1.0) * mag_scale
+
+	var brake_steer := clampf(sx / 0.72, -1.0, 1.0) * mag_scale
+	var steer := lerpf(brake_steer, fwd_steer, gas_gate)
+	return Vector3(steer, throttle, brake)
 
 
 func _sample_right_drift_stick() -> Vector2:

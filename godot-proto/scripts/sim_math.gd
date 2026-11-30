@@ -151,6 +151,7 @@ class InstanceBatch:
 	var capacity: int = 0
 	var count: int = 0
 	var _tinted: bool = false
+	var _custom_data: bool = false
 
 	func _init(
 		parent: Node3D,
@@ -160,13 +161,16 @@ class InstanceBatch:
 		tinted: bool = false,
 		casts_shadow: bool = true,
 		batch_name: String = "Batch",
+		custom_data: bool = false,
 	) -> void:
 		capacity = max_count
 		_tinted = tinted
+		_custom_data = custom_data
 
 		multimesh = MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		multimesh.use_colors = tinted
+		multimesh.use_custom_data = custom_data
 		multimesh.mesh = mesh
 		multimesh.instance_count = max_count
 		multimesh.visible_instance_count = 0
@@ -233,6 +237,11 @@ class InstanceBatch:
 		if not _tinted or count <= 0:
 			return
 		multimesh.set_instance_color(count - 1, color)
+
+	func set_custom(data: Color) -> void:
+		if not _custom_data or count <= 0:
+			return
+		multimesh.set_instance_custom_data(count - 1, data)
 
 	func commit() -> void:
 		multimesh.visible_instance_count = count

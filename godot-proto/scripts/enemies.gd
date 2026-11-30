@@ -95,6 +95,12 @@ const WRECK_TILT_MAX := 0.42
 const WRECK_CRASH_SPEED := 7.0
 const WRECK_FX_INTERVAL := 0.05
 const WRECK_FUSE := 0.35
+const WRECK_FLASH_COUNT := 3
+const WRECK_FLASH_ON := 0.095
+const WRECK_FLASH_OFF := 0.080
+const WRECK_FLASH_PERIOD := WRECK_FLASH_ON + WRECK_FLASH_OFF
+const WRECK_FLASH_TOTAL := WRECK_FLASH_COUNT * WRECK_FLASH_ON + (WRECK_FLASH_COUNT - 1) * WRECK_FLASH_OFF
+const WRECK_FLASH_SCALE_POP := 0.14
 const BIKE_LAY_ANGLE := 1.38
 const BIKE_LAY_RATE := 8.0
 const BIKE_SPIN_FADE := 3.2
@@ -572,6 +578,7 @@ var specs: Dictionary = {} # String -> EnemySpec
 var active: Array[Enemy] = []
 var wrecks: Array[Enemy] = []
 var _batches: Dictionary = {} # String -> SimMath.InstanceBatch
+var _wreck_batches: Dictionary = {} # String -> SimMath.InstanceBatch
 var _riders: SimMath.InstanceBatch
 var _legs: SimMath.InstanceBatch
 var _arms: SimMath.InstanceBatch
@@ -617,12 +624,33 @@ func setup(base_material: StandardMaterial3D) -> void:
 	var sil_shader: Shader = load("res://shaders/enemy_silhouette.gdshader")
 	var sil_mat := ShaderMaterial.new()
 	sil_mat.shader = sil_shader
-	sil_mat.render_priority = 1
+	sil_mat.render_priority = 2
 	enemy_mat.next_pass = sil_mat
+
+	# Neutralised wrecks use their own batches so they can triple-flash both on
+	# the visible vehicle body and on the occluded through-smoke silhouette,
+	# drawing silhouette priority ahead of live enemies (1 < 2) while staying
+	# behind the player car silhouette (0).
+	var wreck_mat: StandardMaterial3D = base_material.duplicate()
+	wreck_mat.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
+	wreck_mat.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
+	wreck_mat.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_ALWAYS
+	wreck_mat.stencil_reference = 1
+	var wreck_flash_shader: Shader = load("res://shaders/enemy_wreck_flash.gdshader")
+	var wreck_flash_mat := ShaderMaterial.new()
+	wreck_flash_mat.shader = wreck_flash_shader
+	wreck_flash_mat.render_priority = 0
+	var wreck_sil_shader: Shader = load("res://shaders/enemy_wreck_silhouette.gdshader")
+	var wreck_sil_mat := ShaderMaterial.new()
+	wreck_sil_mat.shader = wreck_sil_shader
+	wreck_sil_mat.render_priority = 1
+	wreck_flash_mat.next_pass = wreck_sil_mat
+	wreck_mat.next_pass = wreck_flash_mat
 
 	var models := Models.build_enemy_models()
 	for kind: String in models.keys():
 		_batches[kind] = SimMath.InstanceBatch.new(self, models[kind], enemy_mat, MAX_ENEMIES, false, true, "Enemy_" + kind)
+		_wreck_batches[kind] = SimMath.InstanceBatch.new(self, models[kind], wreck_mat, MAX_ENEMIES, false, true, "EnemyWreck_" + kind, true)
 
 	var rider_models := Models.build_rider_models()
 	_riders = SimMath.InstanceBatch.new(self, rider_models["body"], enemy_mat, MAX_ENEMIES, false, true, "EnemyRiders")
@@ -1046,15 +1074,25 @@ func _bump_into(wreck: Enemy, on_bump: Callable) -> void:
 func render_all(time_s: float) -> void:
 	for batch: SimMath.InstanceBatch in _batches.values():
 		batch.begin()
+	for batch: SimMath.InstanceBatch in _wreck_batches.values():
+		batch.begin()
 	_riders.begin()
 	_legs.begin()
 	_arms.begin()
 	_pipes.begin()
 	for enemy in active:
 		_draw_enemy(enemy, time_s)
+	# Push actively flashing wrecks ahead of post-flash wrecks so a freshly
+	# neutralised enemy's triple flash wins stencil over overlapping older wrecks.
 	for enemy in wrecks:
-		_draw_wreck(enemy, time_s)
+		if enemy.wreck_age < WRECK_FLASH_TOTAL:
+			_draw_wreck(enemy, time_s)
+	for enemy in wrecks:
+		if enemy.wreck_age >= WRECK_FLASH_TOTAL:
+			_draw_wreck(enemy, time_s)
 	for batch: SimMath.InstanceBatch in _batches.values():
+		batch.commit()
+	for batch: SimMath.InstanceBatch in _wreck_batches.values():
 		batch.commit()
 	_riders.commit()
 	_legs.commit()
@@ -1189,15 +1227,31 @@ func _draw_enemy(enemy: Enemy, time_s: float) -> void:
 			_pipes.push_under(arm_xform, 0.0, 0.0, 0.72, pipe_yaw, pipe_pitch, 0.0, 1.0, 1.0, 1.0)
 
 
+static func _wreck_flash_custom(wreck_age: float) -> Color:
+	if wreck_age < WRECK_FLASH_TOTAL:
+		var cycle_t := fmod(maxf(0.0, wreck_age), WRECK_FLASH_PERIOD)
+		if cycle_t < WRECK_FLASH_ON:
+			var u := cycle_t / WRECK_FLASH_ON
+			var flash := 1.0 - SimMath.smoothstep_f(0.75, 1.0, u) * 0.15
+			var white_core := 1.0 - SimMath.smoothstep_f(0.18, 0.50, u)
+			return Color(flash, white_core, 0.0, 0.0)
+		return Color(0.0, 0.0, 1.0, 0.0)
+	return Color(0.0, 0.0, 0.0, 1.0)
+
+
 func _draw_wreck(enemy: Enemy, time_s: float) -> void:
 	var spec := enemy.spec
 	var slope := DesertTerrain.sample_slope(enemy.x, enemy.z, enemy.heading, spec.half_length, spec.half_width)
 	var shake := enemy.flinch * 0.07 * sin(time_s * 55.0 + enemy.flank * 9.0)
 	var lift := spec.half_width * absf(sin(enemy.tilt))
-	(_batches[spec.kind] as SimMath.InstanceBatch).push(
+	var custom := _wreck_flash_custom(enemy.wreck_age)
+	var pop := 1.0 + WRECK_FLASH_SCALE_POP * custom.r
+	var batch := _wreck_batches[spec.kind] as SimMath.InstanceBatch
+	batch.push(
 		enemy.x, slope.x + lift, enemy.z, enemy.heading, slope.y, slope.z + enemy.tilt + shake,
-		1.0 + shake, 1.0 - shake, 1.0 + shake,
+		(1.0 + shake) * pop, (1.0 - shake) * pop, (1.0 + shake) * pop,
 	)
+	batch.set_custom(custom)
 
 
 func _steer(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, world: World, on_akira: Callable = Callable()) -> void:
