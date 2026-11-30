@@ -7,9 +7,10 @@ stencil_mode write, compare_always, 1;
 
 uniform vec4 outline_color : source_color = vec4(0.169, 0.114, 0.102, 1.0);
 uniform float outline_scale = 1.17;
+uniform float outline_pad = 0.0;
 
 void vertex() {
-	VERTEX *= outline_scale;
+	VERTEX = VERTEX * outline_scale + sign(VERTEX) * outline_pad;
 }
 
 void fragment() {

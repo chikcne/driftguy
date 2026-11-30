@@ -210,10 +210,74 @@ static func build_scrap_beacon_model() -> ArrayMesh:
 
 
 static func build_repair_model() -> ArrayMesh:
-	return ModelKit.new() \
-		.box(Vector3(1.4, 0.44, 0.48), Vector3.ZERO, Palette.REPAIR) \
-		.box(Vector3(0.44, 1.4, 0.48), Vector3.ZERO, Palette.REPAIR) \
-		.build()
+	# Single watertight 12-corner extruded '+' prism with an inlaid bright core on
+	# both faces so the inverted-hull outline expands cleanly with zero internal seams.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var a := 0.74
+	var b := 0.27
+	var ia := 0.46
+	var ib := 0.13
+	var d := 0.28
+
+	var outer := PackedVector2Array([
+		Vector2(-b, a), Vector2(b, a),
+		Vector2(b, b), Vector2(a, b),
+		Vector2(a, -b), Vector2(b, -b),
+		Vector2(b, -a), Vector2(-b, -a),
+		Vector2(-b, -b), Vector2(-a, -b),
+		Vector2(-a, b), Vector2(-b, b),
+	])
+	var inner := PackedVector2Array([
+		Vector2(-ib, ia), Vector2(ib, ia),
+		Vector2(ib, ib), Vector2(ia, ib),
+		Vector2(ia, -ib), Vector2(ib, -ib),
+		Vector2(ib, -ia), Vector2(-ib, -ia),
+		Vector2(-ib, -ib), Vector2(-ia, -ib),
+		Vector2(-ia, ib), Vector2(-ib, ib),
+	])
+	var side_col := Color("#1bc952")
+
+	# Helper closure to emit one flat-shaded triangle (Godot RH outward CCW winding)
+	var emit_tri := func(p0: Vector3, p1: Vector3, p2: Vector3, col: Color) -> void:
+		var n := (p2 - p0).cross(p1 - p0).normalized()
+		st.set_color(col)
+		st.set_normal(n)
+		st.add_vertex(p0)
+		st.add_vertex(p1)
+		st.add_vertex(p2)
+
+	# Front (+Z) and Back (-Z) caps: bright mint core '+' surrounded by vibrant green border
+	for side in [1.0, -1.0]:
+		var z: float = d * side
+		var c0 := Vector3(0.0, 0.0, z)
+		for i in 12:
+			var j := (i + 1) % 12
+			var oi := Vector3(outer[i].x, outer[i].y, z)
+			var oj := Vector3(outer[j].x, outer[j].y, z)
+			var ii := Vector3(inner[i].x, inner[i].y, z)
+			var ij := Vector3(inner[j].x, inner[j].y, z)
+			if side > 0.0:
+				emit_tri.call(c0, ii, ij, Palette.REPAIR_CORE)
+				emit_tri.call(ii, oi, oj, Palette.REPAIR)
+				emit_tri.call(ii, oj, ij, Palette.REPAIR)
+			else:
+				emit_tri.call(c0, ij, ii, Palette.REPAIR_CORE)
+				emit_tri.call(ii, oj, oi, Palette.REPAIR)
+				emit_tri.call(ii, ij, oj, Palette.REPAIR)
+
+	# 12 extruded side walls connecting front (+d) and back (-d)
+	for i in 12:
+		var j := (i + 1) % 12
+		var f0 := Vector3(outer[i].x, outer[i].y, d)
+		var f1 := Vector3(outer[j].x, outer[j].y, d)
+		var b0 := Vector3(outer[i].x, outer[i].y, -d)
+		var b1 := Vector3(outer[j].x, outer[j].y, -d)
+		emit_tri.call(f0, b0, b1, side_col)
+		emit_tri.call(f0, b1, f1, side_col)
+
+	return st.commit()
 
 
 static func build_bullet_model() -> ArrayMesh:

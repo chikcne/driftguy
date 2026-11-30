@@ -138,6 +138,8 @@ var _scrap_batch: SimMath.InstanceBatch
 var _scrap_halo_batch: SimMath.InstanceBatch
 var _scrap_beacon_batch: SimMath.InstanceBatch
 var _repair_batch: SimMath.InstanceBatch
+var _repair_halo_batch: SimMath.InstanceBatch
+var _repair_beacon_batch: SimMath.InstanceBatch
 
 
 func setup(shared_material: StandardMaterial3D) -> void:
@@ -187,29 +189,58 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	scrap_mat.next_pass = scrap_outline_mat
 	_scrap_batch = SimMath.InstanceBatch.new(self, Models.build_scrap_model(), scrap_mat, MAX_PICKUPS, false, true, "ScrapPickups")
 
+	var scrap_halo_mesh := Models.build_scrap_halo_model()
+	var scrap_beacon_mesh := Models.build_scrap_beacon_model()
+
 	var scrap_halo_mat := ShaderMaterial.new()
 	scrap_halo_mat.shader = halo_shader
 	scrap_halo_mat.render_priority = 2
-	_scrap_halo_batch = SimMath.InstanceBatch.new(self, Models.build_scrap_halo_model(), scrap_halo_mat, MAX_PICKUPS, true, false, "ScrapHalos")
+	_scrap_halo_batch = SimMath.InstanceBatch.new(self, scrap_halo_mesh, scrap_halo_mat, MAX_PICKUPS, true, false, "ScrapHalos")
 
 	var scrap_beacon_mat := ShaderMaterial.new()
 	scrap_beacon_mat.shader = beacon_shader
 	scrap_beacon_mat.render_priority = 4
-	_scrap_beacon_batch = SimMath.InstanceBatch.new(self, Models.build_scrap_beacon_model(), scrap_beacon_mat, MAX_PICKUPS, true, false, "ScrapBeacons")
+	_scrap_beacon_batch = SimMath.InstanceBatch.new(self, scrap_beacon_mesh, scrap_beacon_mat, MAX_PICKUPS, true, false, "ScrapBeacons")
 
-	var repair_mat: StandardMaterial3D = shared_material.duplicate()
+	var repair_mat := StandardMaterial3D.new()
+	repair_mat.vertex_color_use_as_albedo = true
+	repair_mat.vertex_color_is_srgb = true
+	repair_mat.roughness = 0.75
+	repair_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	repair_mat.emission_enabled = true
-	repair_mat.emission = Palette.REPAIR * 0.35
+	repair_mat.emission = Color("#18e058")
+	repair_mat.emission_energy_multiplier = 0.95
+	repair_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	repair_mat.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
 	repair_mat.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
 	repair_mat.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_ALWAYS
 	repair_mat.stencil_reference = 1
+	var repair_outline_mat := ShaderMaterial.new()
+	repair_outline_mat.shader = outline_shader
+	repair_outline_mat.set_shader_parameter("outline_color", Palette.INK)
+	repair_outline_mat.set_shader_parameter("outline_scale", 1.0)
+	repair_outline_mat.set_shader_parameter("outline_pad", 0.095)
 	var repair_sil_mat := ShaderMaterial.new()
 	repair_sil_mat.shader = sil_shader
-	repair_sil_mat.set_shader_parameter("veil_color", Color(0.14, 0.88, 0.36, 0.90))
+	repair_sil_mat.set_shader_parameter("veil_color", Color(0.18, 0.94, 0.42, 0.96))
 	repair_sil_mat.render_priority = 2
-	repair_mat.next_pass = repair_sil_mat
+	repair_outline_mat.next_pass = repair_sil_mat
+	repair_mat.next_pass = repair_outline_mat
 	_repair_batch = SimMath.InstanceBatch.new(self, Models.build_repair_model(), repair_mat, 64, false, true, "RepairPickups")
+
+	var repair_halo_mat := ShaderMaterial.new()
+	repair_halo_mat.shader = halo_shader
+	repair_halo_mat.set_shader_parameter("ring_color", Color(0.08, 0.88, 0.34))
+	repair_halo_mat.set_shader_parameter("core_color", Color(0.56, 1.0, 0.70))
+	repair_halo_mat.render_priority = 2
+	_repair_halo_batch = SimMath.InstanceBatch.new(self, scrap_halo_mesh, repair_halo_mat, 64, true, false, "RepairHalos")
+
+	var repair_beacon_mat := ShaderMaterial.new()
+	repair_beacon_mat.shader = beacon_shader
+	repair_beacon_mat.set_shader_parameter("beam_color", Color(0.08, 0.86, 0.34))
+	repair_beacon_mat.set_shader_parameter("core_color", Color(0.52, 1.0, 0.68))
+	repair_beacon_mat.render_priority = 4
+	_repair_beacon_batch = SimMath.InstanceBatch.new(self, scrap_beacon_mesh, repair_beacon_mat, 64, true, false, "RepairBeacons")
 
 
 func get_pickups() -> Array[Pickup]:
@@ -703,8 +734,11 @@ func render_all(time_s: float) -> void:
 	_scrap_halo_batch.begin()
 	_scrap_beacon_batch.begin()
 	_repair_batch.begin()
+	_repair_halo_batch.begin()
+	_repair_beacon_batch.begin()
 	for item in _pickups:
 		var ground_h := DesertTerrain.ground_height(item.x, item.z)
+		var phase_01 := fposmod(item.phase / TAU, 1.0)
 		if item.kind == "scrap":
 			var tier_sz := 1.55 if item.value >= 5.0 else (1.25 if item.value >= 2.0 else 1.0)
 			var base_sz := tier_sz * SCRAP_RENDER_SCALE
@@ -716,7 +750,6 @@ func render_all(time_s: float) -> void:
 			var y := ground_h + SCRAP_HOVER_HEIGHT + sin(time_s * 3.6 + item.phase) * 0.24
 			_scrap_batch.push(item.x, y, item.z, spin, tilt, 0.0, sz, sz, sz)
 
-			var phase_01 := fposmod(item.phase / TAU, 1.0)
 			var halo_diam := base_sz * 2.45
 			var halo_intensity := 0.45 if item.attracted else 1.0
 			_scrap_halo_batch.push(item.x, ground_h + 0.36, item.z, 0.0, 0.0, 0.0, halo_diam, 1.0, halo_diam)
@@ -728,11 +761,29 @@ func render_all(time_s: float) -> void:
 			_scrap_beacon_batch.push(item.x, ground_h + 0.35, item.z, 0.0, 0.0, 0.0, beam_w, beam_h, beam_w)
 			_scrap_beacon_batch.tint(Color(phase_01, beam_intensity, 0.0, 1.0))
 		else:
-			var y := ground_h + HOVER_HEIGHT + sin(time_s * 3.0 + item.phase) * 0.15
-			var spin := time_s * 2.4 + item.phase
-			var sz := 2.0 if item.value > REPAIR_DROP_VALUE else 1.2
-			_repair_batch.push(item.x, y + 0.55 * sz, item.z, spin, 0.0, 0.0, sz, sz, sz)
+			var is_crate := item.value > REPAIR_DROP_VALUE
+			var base_sz := 2.0 if is_crate else 1.35
+			var pulse := 1.0 + 0.07 * sin(time_s * 4.6 + item.phase)
+			var sz := base_sz * pulse * (1.10 if item.attracted else 1.0)
+			var spin_rate := 6.5 if item.attracted else 2.4
+			var spin := time_s * spin_rate + item.phase
+			var tilt := 0.40 + 0.14 * sin(time_s * 2.4 + item.phase)
+			var y := ground_h + HOVER_HEIGHT + 0.55 * base_sz + sin(time_s * 3.2 + item.phase) * 0.20
+			_repair_batch.push(item.x, y, item.z, spin, tilt, 0.0, sz, sz, sz)
+
+			var halo_diam := base_sz * 2.85
+			var halo_intensity := 0.45 if item.attracted else 1.0
+			_repair_halo_batch.push(item.x, ground_h + 0.36, item.z, 0.0, 0.0, 0.0, halo_diam, 1.0, halo_diam)
+			_repair_halo_batch.tint(Color(phase_01, halo_intensity, 0.0, 1.0))
+
+			var beam_h := (8.8 if is_crate else 6.2) * (0.45 if item.attracted else 1.0)
+			var beam_w := base_sz * 0.82
+			var beam_intensity := 0.22 if item.attracted else (0.96 if is_crate else 0.84)
+			_repair_beacon_batch.push(item.x, ground_h + 0.35, item.z, 0.0, 0.0, 0.0, beam_w, beam_h, beam_w)
+			_repair_beacon_batch.tint(Color(phase_01, beam_intensity, 0.0, 1.0))
 	_scrap_batch.commit()
 	_scrap_halo_batch.commit()
 	_scrap_beacon_batch.commit()
 	_repair_batch.commit()
+	_repair_halo_batch.commit()
+	_repair_beacon_batch.commit()
