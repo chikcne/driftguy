@@ -24,6 +24,7 @@ const YAW_DAMPING := 0.9
 const REVERSE_DASH_SPEED := 26.0
 const REVERSE_DASH_ACCEL := 165.0 # ~0.16s ramp from 0 to top speed
 const REVERSE_DASH_STOP_DECEL := 130.0 # ~0.20s / ~2.6m arrest skid
+const REVERSE_DASH_THROTTLE_ARREST_DECEL := 90.0 # extra rapid halt when accelerating forward out of a reverse dash
 const REVERSE_DASH_YAW_DAMP := 12.0
 const REVERSE_DASH_LAT_DAMP := 14.0
 const REVERSE_DASH_MOMENTUM_MIN_SPEED := 4.0
@@ -335,7 +336,8 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		scrub += OVERSPEED_DRAG * (spd_total - speed_limit) / spd_total
 	if _reverse_dash_arresting:
 		# Rapidly arrest any residual reverse-dash speed without ever reversing under normal controls.
-		var arrest_rate := REVERSE_DASH_STOP_DECEL + throttle * engine_accel * 2.0 + brake * BRAKE_DECEL
+		# Accelerating forward halts the reverse dash significantly faster than normal acceleration.
+		var arrest_rate := REVERSE_DASH_STOP_DECEL + throttle * REVERSE_DASH_THROTTLE_ARREST_DECEL + brake * BRAKE_DECEL
 		var next_vf := minf(0.0, v_f + arrest_rate * dt)
 		var next_vr := v_r * exp(-REVERSE_DASH_LAT_DAMP * dt)
 		vx = fx * next_vf + rx * next_vr

@@ -27,6 +27,7 @@ const NITRO_BURN_COLOR := Color("#e0f7ff")
 const RUSH_SPEED_COLOR := Color("#c9efff")
 
 var touch_nitro_queued := false
+var touch_reverse_dash_queued := false
 
 var _root: Control
 var _current_phase := "title"
@@ -189,6 +190,7 @@ class TwinStickTouchLayer:
 	# - 3 moveable buttons only: NITRO, BACK DASH, BRAKE (saved separately per orientation)
 
 	signal nitro_triggered
+	signal dash_triggered
 
 	const NO_FINGER := -1
 	const MM_PER_INCH := 25.4
@@ -494,6 +496,8 @@ class TwinStickTouchLayer:
 			_finger_owner[idx] = hit
 			if hit == "nitro":
 				nitro_triggered.emit()
+			elif hit == "dash":
+				dash_triggered.emit()
 			_recompute_buttons()
 			return
 
@@ -1035,6 +1039,13 @@ func consume_touch_nitro() -> bool:
 	return false
 
 
+func consume_touch_reverse_dash() -> bool:
+	if touch_reverse_dash_queued:
+		touch_reverse_dash_queued = false
+		return true
+	return false
+
+
 func show_phase(phase: String) -> void:
 	_current_phase = phase
 	if _editing_layout:
@@ -1046,6 +1057,7 @@ func show_phase(phase: String) -> void:
 	_gameover_screen.visible = phase == "gameover"
 	if phase != "playing":
 		touch_nitro_queued = false
+		touch_reverse_dash_queued = false
 		_touch_layer.release_all()
 	else:
 		_hint_timer = 4.6
@@ -1700,6 +1712,7 @@ func _build_playing_hud() -> void:
 	_touch_layer.name = "TwinStickTouchLayer"
 	_touch_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_touch_layer.nitro_triggered.connect(func() -> void: touch_nitro_queued = true)
+	_touch_layer.dash_triggered.connect(func() -> void: touch_reverse_dash_queued = true)
 	_hud_layer.add_child(_touch_layer)
 
 	_enemy_arrows = Control.new()

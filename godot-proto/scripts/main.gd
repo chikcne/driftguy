@@ -89,6 +89,8 @@ const NITROUS_FLAME_PUFFS_PER_SECOND := 36.0
 const REVERSE_DASH_COOLDOWN := 2.0
 const REVERSE_DASH_POWERED_DISTANCE := 25.4 # + ~2.6m arrest skid = ~28m (~half gameplay screen)
 const REVERSE_DASH_MAX_SECONDS := 1.25
+const REVERSE_DASH_CANCEL_THROTTLE := 0.20
+const REVERSE_DASH_CANCEL_REARM_THROTTLE := 0.12
 const LEVEL_UP_PICK_GUARD := 0.55
 const STICK_DEADZONE := 0.06
 const STICK_FULL_GAS_MAG := 0.98
@@ -176,6 +178,7 @@ var _reverse_dash_active := false
 var _reverse_dash_cooldown := 0.0
 var _reverse_dash_distance := 0.0
 var _reverse_dash_time := 0.0
+var _reverse_dash_cancel_armed := false
 var _pick_guard := 0.0
 var _last_handbrake := false
 var _last_tail_drifting := false
@@ -508,6 +511,7 @@ func _reset_run() -> void:
 	_reverse_dash_cooldown = 0.0
 	_reverse_dash_distance = 0.0
 	_reverse_dash_time = 0.0
+	_reverse_dash_cancel_armed = false
 	_prev_reverse_dash_input = false
 	_dust_acc = 0.0
 	_smoke_output = 0.0
@@ -624,8 +628,10 @@ func _simulate(dt: float) -> void:
 	else:
 		tail_drift = pad_tail_drift if pad_tail_drift.length_squared() > 0.001 else _sample_right_drift_stick()
 
-	var dash_held := _hud.touch_reverse_dash() or key_dash or pad_dash
-	var reverse_dashing := _update_reverse_dash(dt, dash_held)
+	var dash_pressed_now := key_dash or pad_dash
+	var dash_trigger := (dash_pressed_now and not _prev_reverse_dash_input) or _hud.consume_touch_reverse_dash()
+	_prev_reverse_dash_input = dash_pressed_now
+	var reverse_dashing := _update_reverse_dash(dt, dash_trigger, throttle)
 
 	var nitro_pressed_now := key_nitro or pad_nitro
 	var nitro_trigger := (nitro_pressed_now and not _prev_nitro_key) or _hud.consume_touch_nitro()
@@ -792,28 +798,29 @@ func _sample_right_drift_1d() -> float:
 	return signf(pad.right_axis_x) * mag
 
 
-func _update_reverse_dash(dt: float, held: bool) -> bool:
-	var pressed_edge := held and not _prev_reverse_dash_input
-	_prev_reverse_dash_input = held
-
+func _update_reverse_dash(dt: float, trigger: bool, throttle: float) -> bool:
 	if _reverse_dash_active:
-		if not held or _reverse_dash_distance >= REVERSE_DASH_POWERED_DISTANCE or _reverse_dash_time >= REVERSE_DASH_MAX_SECONDS:
+		if not _reverse_dash_cancel_armed and throttle < REVERSE_DASH_CANCEL_REARM_THROTTLE:
+			_reverse_dash_cancel_armed = true
+		var throttle_cancel := _reverse_dash_cancel_armed and throttle >= REVERSE_DASH_CANCEL_THROTTLE
+		if throttle_cancel or _reverse_dash_distance >= REVERSE_DASH_POWERED_DISTANCE or _reverse_dash_time >= REVERSE_DASH_MAX_SECONDS:
 			_end_reverse_dash()
 			return false
 		_reverse_dash_time += dt
 		return true
 
 	_reverse_dash_cooldown = maxf(0.0, _reverse_dash_cooldown - dt)
-	if pressed_edge and _reverse_dash_cooldown <= 0.0:
-		_begin_reverse_dash()
+	if trigger and _reverse_dash_cooldown <= 0.0:
+		_begin_reverse_dash(throttle)
 		return true
 	return false
 
 
-func _begin_reverse_dash() -> void:
+func _begin_reverse_dash(throttle: float) -> void:
 	_reverse_dash_active = true
 	_reverse_dash_distance = 0.0
 	_reverse_dash_time = 0.0
+	_reverse_dash_cancel_armed = throttle < REVERSE_DASH_CANCEL_REARM_THROTTLE
 	_nitro_burn = 0.0
 	_nitro_level = 0.0
 	_car.start_reverse_dash()
@@ -838,6 +845,7 @@ func _begin_reverse_dash() -> void:
 
 func _end_reverse_dash() -> void:
 	_reverse_dash_active = false
+	_reverse_dash_cancel_armed = false
 	_reverse_dash_cooldown = REVERSE_DASH_COOLDOWN
 	_car.reverse_dashing = false
 
@@ -1262,6 +1270,7 @@ func _die() -> void:
 	_nitro_burn = 0.0
 	_nitro_level = 0.0
 	_reverse_dash_active = false
+	_reverse_dash_cancel_armed = false
 	_reverse_dash_cooldown = 0.0
 	_car.reverse_dashing = false
 	_car.reverse_dash_momentum = false
