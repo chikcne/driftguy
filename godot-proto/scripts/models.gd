@@ -154,9 +154,59 @@ static func build_enemy_models() -> Dictionary:
 
 static func build_scrap_model() -> ArrayMesh:
 	return ModelKit.new() \
-		.cylinder(0.7, 0.7, 0.2, 6, Vector3.ZERO, Palette.SCRAP_PICKUP, Vector3(HALF_PI, 0.0, 0.0)) \
-		.box(Vector3(0.26, 0.26, 0.26), Vector3.ZERO, Palette.METAL_DARK) \
+		.cylinder(1.05, 1.05, 0.56, 6, Vector3.ZERO, Palette.SCRAP_PICKUP, Vector3(HALF_PI, 0.0, 0.0)) \
+		.cylinder(0.52, 0.52, 0.72, 6, Vector3.ZERO, Palette.SCRAP_CORE, Vector3(HALF_PI, 0.0, 0.0)) \
 		.build()
+
+
+static func build_scrap_halo_model() -> PlaneMesh:
+	var mesh := PlaneMesh.new()
+	mesh.size = Vector2(1.0, 1.0)
+	return mesh
+
+
+static func build_scrap_beacon_model() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sides := 8
+	var r_bot := 0.5
+	var r_top := 0.24
+	for i in sides:
+		var a0 := (float(i) / float(sides)) * TAU
+		var a1 := (float(i + 1) / float(sides)) * TAU
+		var c0 := cos(a0)
+		var s0 := sin(a0)
+		var c1 := cos(a1)
+		var s1 := sin(a1)
+		var u0 := float(i) / float(sides)
+		var u1 := float(i + 1) / float(sides)
+		var n0 := Vector3(c0, 0.0, s0)
+		var n1 := Vector3(c1, 0.0, s1)
+		var b0 := Vector3(c0 * r_bot, 0.0, s0 * r_bot)
+		var b1 := Vector3(c1 * r_bot, 0.0, s1 * r_bot)
+		var t0 := Vector3(c0 * r_top, 1.0, s0 * r_top)
+		var t1 := Vector3(c1 * r_top, 1.0, s1 * r_top)
+
+		st.set_normal(n0)
+		st.set_uv(Vector2(u0, 0.0))
+		st.add_vertex(b0)
+		st.set_normal(n1)
+		st.set_uv(Vector2(u1, 0.0))
+		st.add_vertex(b1)
+		st.set_normal(n1)
+		st.set_uv(Vector2(u1, 1.0))
+		st.add_vertex(t1)
+
+		st.set_normal(n0)
+		st.set_uv(Vector2(u0, 0.0))
+		st.add_vertex(b0)
+		st.set_normal(n1)
+		st.set_uv(Vector2(u1, 1.0))
+		st.add_vertex(t1)
+		st.set_normal(n0)
+		st.set_uv(Vector2(u0, 1.0))
+		st.add_vertex(t0)
+	return st.commit()
 
 
 static func build_repair_model() -> ArrayMesh:

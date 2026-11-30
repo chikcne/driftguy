@@ -73,6 +73,8 @@ var _arrows_shown := 0
 var _layout_edit_bar: PanelContainer
 var _stick_size_label: Label
 var _stick_size_slider: HSlider
+var _drift_size_label: Label
+var _drift_size_slider: HSlider
 
 # Scratch buffers for set_enemy_indicators(), reused every frame.
 var _pts_scrap := PackedFloat64Array()
@@ -117,6 +119,7 @@ var _cards_container: BoxContainer
 var _pause_screen: Control
 var _pause_drift_btn: Button
 var _pause_stick_btn: Button
+var _pause_drift_size_btn: Button
 var _pause_mute_btn: Button
 var _gameover_screen: Control
 var _gameover_survived: Label
@@ -197,12 +200,16 @@ class TwinStickTouchLayer:
 	const FALLBACK_SHORT_MM := 68.0
 	const BTN_RADIUS := 42.0
 	const HIT_PAD := 8.0
+	const EDIT_GRID_STEP := 20.0
 	const DRIVE_STICK_RADIUS_MM := 17.0
 	const STICK_SCALE_MIN := 0.70
 	const STICK_SCALE_MAX := 1.60
 	const STICK_SCALE_DEFAULT := 1.0
 	const DRIFT_STICK_RADIUS_MM := 15.5
 	const THUMB_DRIFT_HALF_WIDTH_MM := 18.0
+	const DRIFT_SCALE_MIN := 0.65
+	const DRIFT_SCALE_MAX := 1.65
+	const DRIFT_SCALE_DEFAULT := 1.0
 	const STICK_DEADZONE_MM := 2.0
 
 	const DEFAULT_PORTRAIT := {
@@ -219,6 +226,7 @@ class TwinStickTouchLayer:
 	var edit_mode := false
 	var drift_style := "thumb_1d"
 	var stick_scale := STICK_SCALE_DEFAULT
+	var drift_scale := DRIFT_SCALE_DEFAULT
 
 	# Live outputs
 	var left_active := false
@@ -300,6 +308,7 @@ class TwinStickTouchLayer:
 		else:
 			_layout_portrait = DEFAULT_PORTRAIT.duplicate()
 		stick_scale = STICK_SCALE_DEFAULT
+		drift_scale = DRIFT_SCALE_DEFAULT
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -308,6 +317,7 @@ class TwinStickTouchLayer:
 		_layout_portrait = DEFAULT_PORTRAIT.duplicate()
 		_layout_landscape = DEFAULT_LANDSCAPE.duplicate()
 		stick_scale = STICK_SCALE_DEFAULT
+		drift_scale = DRIFT_SCALE_DEFAULT
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -319,6 +329,7 @@ class TwinStickTouchLayer:
 			cfg.set_value("landscape", k, _layout_landscape[k])
 		cfg.set_value("settings", "drift_style", drift_style)
 		cfg.set_value("settings", "stick_scale", stick_scale)
+		cfg.set_value("settings", "drift_scale", drift_scale)
 		cfg.save(LAYOUT_SAVE_PATH)
 
 	func load_layout() -> void:
@@ -338,6 +349,9 @@ class TwinStickTouchLayer:
 		var saved_scale: Variant = cfg.get_value("settings", "stick_scale", STICK_SCALE_DEFAULT)
 		if saved_scale is float or saved_scale is int:
 			stick_scale = clampf(float(saved_scale), STICK_SCALE_MIN, STICK_SCALE_MAX)
+		var saved_drift_scale: Variant = cfg.get_value("settings", "drift_scale", DRIFT_SCALE_DEFAULT)
+		if saved_drift_scale is float or saved_drift_scale is int:
+			drift_scale = clampf(float(saved_drift_scale), DRIFT_SCALE_MIN, DRIFT_SCALE_MAX)
 
 	func set_stick_scale(scale_val: float, save_now: bool = true) -> void:
 		var next_scale := clampf(scale_val, STICK_SCALE_MIN, STICK_SCALE_MAX)
@@ -346,6 +360,18 @@ class TwinStickTouchLayer:
 		stick_scale = next_scale
 		_left_radius = _calc_left_radius()
 		_left_deadzone = minf(STICK_DEADZONE_MM * _units_per_mm(), _left_radius * 0.18)
+		if save_now:
+			save_layout()
+		queue_redraw()
+
+	func set_drift_scale(scale_val: float, save_now: bool = true) -> void:
+		var next_scale := clampf(scale_val, DRIFT_SCALE_MIN, DRIFT_SCALE_MAX)
+		if absf(drift_scale - next_scale) < 0.001:
+			return
+		drift_scale = next_scale
+		_right_radius = _calc_right_radius()
+		var dz_frac := 0.14 if drift_style == "thumb_1d" else 0.18
+		_right_deadzone = minf(STICK_DEADZONE_MM * _units_per_mm(), _right_radius * dz_frac)
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -404,16 +430,32 @@ class TwinStickTouchLayer:
 			clampf(n.y * vp.y, _top_ignore_y() + BTN_RADIUS, vp.y - _bottom_safe() - BTN_RADIUS),
 		)
 
+	func _snap_to_edit_grid(px: Vector2, vp: Vector2) -> Vector2:
+		var side := _side_safe()
+		var min_x := BTN_RADIUS + side
+		var max_x := vp.x - BTN_RADIUS - side
+		var min_y := _top_ignore_y() + BTN_RADIUS
+		var max_y := vp.y - _bottom_safe() - BTN_RADIUS
+
+		var mid_x := vp.x * 0.5
+		var sx := mid_x + roundf((px.x - mid_x) / EDIT_GRID_STEP) * EDIT_GRID_STEP
+		var sy := roundf(px.y / EDIT_GRID_STEP) * EDIT_GRID_STEP
+		if sx < min_x:
+			sx = mid_x + ceilf((min_x - mid_x) / EDIT_GRID_STEP) * EDIT_GRID_STEP
+		elif sx > max_x:
+			sx = mid_x + floorf((max_x - mid_x) / EDIT_GRID_STEP) * EDIT_GRID_STEP
+		if sy < min_y:
+			sy = ceilf(min_y / EDIT_GRID_STEP) * EDIT_GRID_STEP
+		elif sy > max_y:
+			sy = floorf(max_y / EDIT_GRID_STEP) * EDIT_GRID_STEP
+		return Vector2(clampf(sx, min_x, max_x), clampf(sy, min_y, max_y))
+
 	func set_button_center(key: String, px: Vector2) -> void:
 		var vp := size
 		if vp.x < 10.0 or vp.y < 10.0:
 			vp = Vector2(590.0, 1278.0)
-		var side := _side_safe()
-		var clamped := Vector2(
-			clampf(px.x, BTN_RADIUS + side, vp.x - BTN_RADIUS - side),
-			clampf(px.y, _top_ignore_y() + BTN_RADIUS, vp.y - _bottom_safe() - BTN_RADIUS),
-		)
-		var norm := Vector2(clamped.x / vp.x, clamped.y / vp.y)
+		var snapped := _snap_to_edit_grid(px, vp)
+		var norm := Vector2(snapped.x / vp.x, snapped.y / vp.y)
 		if _is_landscape():
 			_layout_landscape[key] = norm
 		else:
@@ -616,15 +658,22 @@ class TwinStickTouchLayer:
 		left_dir = delta / dist if dist > 0.5 else Vector2.ZERO
 		queue_redraw()
 
-	func _grab_right(finger: int, at: Vector2) -> void:
+	func _calc_right_radius() -> float:
 		var short_side := minf(size.x, size.y)
+		if short_side < 10.0:
+			short_side = 590.0
 		var upm := _units_per_mm()
 		if drift_style == "thumb_1d":
-			_right_radius = clampf(THUMB_DRIFT_HALF_WIDTH_MM * upm, short_side * 0.14, short_side * 0.24)
-			_right_deadzone = minf(STICK_DEADZONE_MM * upm, _right_radius * 0.14)
-		else:
-			_right_radius = clampf(DRIFT_STICK_RADIUS_MM * upm, short_side * 0.12, short_side * 0.20)
-			_right_deadzone = minf(STICK_DEADZONE_MM * upm, _right_radius * 0.18)
+			var base_r := clampf(THUMB_DRIFT_HALF_WIDTH_MM * upm, short_side * 0.14, short_side * 0.24)
+			return clampf(base_r * drift_scale, short_side * 0.09, short_side * 0.38)
+		var base_2d := clampf(DRIFT_STICK_RADIUS_MM * upm, short_side * 0.12, short_side * 0.20)
+		return clampf(base_2d * drift_scale, short_side * 0.09, short_side * 0.34)
+
+	func _grab_right(finger: int, at: Vector2) -> void:
+		var upm := _units_per_mm()
+		_right_radius = _calc_right_radius()
+		var dz_frac := 0.14 if drift_style == "thumb_1d" else 0.18
+		_right_deadzone = minf(STICK_DEADZONE_MM * upm, _right_radius * dz_frac)
 		_right_finger = finger
 		right_active = true
 		_right_origin = at
@@ -673,7 +722,9 @@ class TwinStickTouchLayer:
 
 		# 1. Floating Left Drive Stick + Floating Right Drift Control (1D Thumb Slider or 2D Stick)
 		if edit_mode:
+			_draw_edit_grid()
 			_draw_left_stick_preview(font)
+			_draw_right_drift_preview(font)
 		else:
 			if _left_finger != NO_FINGER:
 				_draw_left_stick()
@@ -721,6 +772,36 @@ class TwinStickTouchLayer:
 		draw_circle(knob, knob_r, knob_col)
 		draw_arc(knob, knob_r, 0.0, TAU, 32, Palette.INK, 2.5, true)
 
+	func _draw_edit_grid() -> void:
+		var side := _side_safe()
+		var min_x := BTN_RADIUS + side
+		var max_x := size.x - BTN_RADIUS - side
+		var min_y := _top_ignore_y() + BTN_RADIUS
+		var max_y := size.y - _bottom_safe() - BTN_RADIUS
+		if max_x <= min_x or max_y <= min_y:
+			return
+
+		var mid_x := size.x * 0.5
+		var k_min := int(ceilf((min_x - mid_x) / EDIT_GRID_STEP))
+		var k_max := int(floorf((max_x - mid_x) / EDIT_GRID_STEP))
+		var j_min := int(ceilf(min_y / EDIT_GRID_STEP))
+		var j_max := int(floorf(max_y / EDIT_GRID_STEP))
+
+		var dot_col := Color(0.984, 0.945, 0.875, 0.16)
+		var major_col := Color(0.984, 0.945, 0.875, 0.28)
+		for k in range(k_min, k_max + 1):
+			var gx := mid_x + float(k) * EDIT_GRID_STEP
+			for j in range(j_min, j_max + 1):
+				var gy := float(j) * EDIT_GRID_STEP
+				var is_major := (k == 0) or (k % 4 == 0 and j % 4 == 0)
+				draw_circle(Vector2(gx, gy), 1.9 if is_major else 1.2, major_col if is_major else dot_col)
+
+		if _edit_key != "":
+			var c := get_button_center(_edit_key)
+			var guide_col := Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.36)
+			draw_line(Vector2(c.x, min_y), Vector2(c.x, max_y), guide_col, 1.5, true)
+			draw_line(Vector2(min_x, c.y), Vector2(max_x, c.y), guide_col, 1.5, true)
+
 	func _draw_left_stick_preview(font: Font) -> void:
 		var r := _calc_left_radius()
 		var knob_r := _calc_left_knob_radius()
@@ -734,6 +815,39 @@ class TwinStickTouchLayer:
 		var lbl := "LEFT STICK %d%%" % int(round(stick_scale * 100.0))
 		var ts := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
 		draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - r - 10.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.SCRAP)
+
+	func _draw_right_drift_preview(font: Font) -> void:
+		var r := _calc_right_radius()
+		var center := Vector2(size.x * (0.80 if _is_landscape() else 0.72), size.y * (0.62 if _is_landscape() else 0.58))
+		var pct := int(round(drift_scale * 100.0))
+		if drift_style == "thumb_1d":
+			var track_h := 34.0
+			var half_h := track_h * 0.5
+			var max_half_w := maxf(24.0, minf(center.x - 16.0, size.x - 16.0 - center.x))
+			var draw_r := minf(r, max_half_w)
+			var left_pt := Vector2(center.x - draw_r, center.y)
+			var right_pt := Vector2(center.x + draw_r, center.y)
+			draw_rect(Rect2(left_pt.x, center.y - half_h, draw_r * 2.0, track_h), Color(0.28, 0.10, 0.09, 0.30))
+			draw_circle(left_pt, half_h, Color(0.28, 0.10, 0.09, 0.30))
+			draw_circle(right_pt, half_h, Color(0.28, 0.10, 0.09, 0.30))
+			draw_line(Vector2(left_pt.x, center.y - half_h), Vector2(right_pt.x, center.y - half_h), Palette.CAR_STRIPE, 2.8, true)
+			draw_line(Vector2(left_pt.x, center.y + half_h), Vector2(right_pt.x, center.y + half_h), Palette.CAR_STRIPE, 2.8, true)
+			draw_arc(left_pt, half_h, PI * 0.5, PI * 1.5, 16, Palette.CAR_STRIPE, 2.8, true)
+			draw_arc(right_pt, half_h, -PI * 0.5, PI * 0.5, 16, Palette.CAR_STRIPE, 2.8, true)
+			draw_line(Vector2(center.x, center.y - half_h + 5.0), Vector2(center.x, center.y + half_h - 5.0), Color(0.984, 0.945, 0.875, 0.45), 2.0, true)
+			draw_circle(center, 22.0, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.82))
+			draw_arc(center, 22.0, 0.0, TAU, 32, Palette.INK, 2.2, true)
+			var lbl := "DRIFT BAR %d%%" % pct
+			var ts := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
+			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - half_h - 14.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.CAR_STRIPE)
+		else:
+			draw_circle(center, r, Color(0.28, 0.10, 0.09, 0.26))
+			draw_arc(center, r, 0.0, TAU, 48, Palette.CAR_STRIPE, 3.0, true)
+			draw_circle(center, 24.0, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.78))
+			draw_arc(center, 24.0, 0.0, TAU, 32, Palette.INK, 2.2, true)
+			var lbl := "DRIFT STICK %d%%" % pct
+			var ts := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
+			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - r - 10.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.CAR_STRIPE)
 
 	func _draw_right_thumb_slider() -> void:
 		var active_tail := absf(right_axis_x) > 0.05
@@ -854,6 +968,7 @@ func setup() -> void:
 	_apply_responsive_layout()
 	_sync_drift_style_ui()
 	_sync_stick_scale_ui()
+	_sync_drift_scale_ui()
 
 
 func _process(delta: float) -> void:
@@ -913,7 +1028,7 @@ func _apply_responsive_layout() -> void:
 	_layout_edit_bar.offset_left = side_safe
 	_layout_edit_bar.offset_right = -side_safe
 	_layout_edit_bar.offset_top = top_safe + 10.0
-	_layout_edit_bar.offset_bottom = top_safe + 158.0
+	_layout_edit_bar.offset_bottom = top_safe + 194.0
 
 	# Bottom-center pass-through gauges (above bottom buttons in portrait, centered between buttons in landscape)
 	_gauges_box.offset_left = -126.0
@@ -960,6 +1075,7 @@ func set_drift_style(style: String) -> void:
 	if _touch_layer != null:
 		_touch_layer.set_drift_style(style, true)
 	_sync_drift_style_ui()
+	_sync_drift_scale_ui()
 
 
 func toggle_drift_style() -> void:
@@ -994,7 +1110,38 @@ func _sync_stick_scale_ui() -> void:
 	if _stick_size_slider != null and absf(_stick_size_slider.value - get_stick_scale()) > 0.005:
 		_stick_size_slider.set_value_no_signal(get_stick_scale())
 	if _pause_stick_btn != null:
-		_pause_stick_btn.text = "Left Stick Size: %d%%" % pct
+		_pause_stick_btn.text = "Left Stick: %d%%" % pct
+
+
+func get_drift_scale() -> float:
+	return _touch_layer.drift_scale if _touch_layer != null else TwinStickTouchLayer.DRIFT_SCALE_DEFAULT
+
+
+func set_drift_scale(scale_val: float) -> void:
+	if _touch_layer != null:
+		_touch_layer.set_drift_scale(scale_val, true)
+	_sync_drift_scale_ui()
+
+
+func cycle_drift_scale() -> void:
+	var cur := get_drift_scale()
+	var steps: Array[float] = [0.75, 1.00, 1.25, 1.50]
+	for s in steps:
+		if s > cur + 0.04:
+			set_drift_scale(s)
+			return
+	set_drift_scale(steps[0])
+
+
+func _sync_drift_scale_ui() -> void:
+	var pct := int(round(get_drift_scale() * 100.0))
+	var is_1d := get_drift_style() == DRIFT_STYLE_THUMB_1D
+	if _drift_size_label != null:
+		_drift_size_label.text = ("DRIFT BAR: %d%%" if is_1d else "DRIFT STICK: %d%%") % pct
+	if _drift_size_slider != null and absf(_drift_size_slider.value - get_drift_scale()) > 0.005:
+		_drift_size_slider.set_value_no_signal(get_drift_scale())
+	if _pause_drift_size_btn != null:
+		_pause_drift_size_btn.text = ("Drift Bar: %d%%" if is_1d else "Drift Stick: %d%%") % pct
 
 
 func _sync_drift_style_ui() -> void:
@@ -1286,8 +1433,8 @@ func set_enemy_indicators(enemies: Array, threats: Array, pickups: Array, car: C
 		_pts_enemy.append(enemy.z)
 
 	_arrows_used = 0
-	_append_indicator_arrows(_pts_scrap, false, Palette.SCRAP_PICKUP, car, camera, inv_cam, vp_size, cx, cy, reach_x, reach_y)
-	_append_indicator_arrows(_pts_repair, false, Palette.REPAIR, car, camera, inv_cam, vp_size, cx, cy, reach_x, reach_y)
+	_append_indicator_arrows(_pts_scrap, false, Palette.SCRAP_PICKUP, car, camera, inv_cam, vp_size, cx, cy, reach_x, reach_y, 0.80)
+	_append_indicator_arrows(_pts_repair, false, Palette.REPAIR, car, camera, inv_cam, vp_size, cx, cy, reach_x, reach_y, 0.72)
 	_append_indicator_arrows(_pts_enemy, true, Palette.CAR_STRIPE, car, camera, inv_cam, vp_size, cx, cy, reach_x, reach_y)
 	for i in range(_arrows_used, _arrows_shown):
 		_arrow_pool[i].visible = false
@@ -1306,6 +1453,7 @@ func _append_indicator_arrows(
 	cy: float,
 	reach_x: float,
 	reach_y: float,
+	min_scale: float = 0.48,
 ) -> void:
 	if points.is_empty():
 		return
@@ -1401,8 +1549,9 @@ func _append_indicator_arrows(
 		var reach := minf(reach_x / maxf(absf(dir_x), 0.0001), reach_y / maxf(absf(dir_y), 0.0001))
 		var closeness := SimMath.saturate((INDICATOR_MAX_RANGE - _cl_dist[i]) / (INDICATOR_MAX_RANGE - INDICATOR_CLOSE_RANGE))
 		var pack := allow_pack and _cl_count[i] >= 3
-		var sc := lerpf(0.48, 1.45, closeness) * (1.12 if pack else 1.0)
-		_place_arrow(Vector2(cx + dir_x * reach, cy + dir_y * reach), angle, sc, 0.62 + 0.36 * closeness, pack, color)
+		var sc := lerpf(min_scale, 1.45, closeness) * (1.12 if pack else 1.0)
+		var min_alpha := 0.78 if min_scale > 0.6 else 0.62
+		_place_arrow(Vector2(cx + dir_x * reach, cy + dir_y * reach), angle, sc, lerpf(min_alpha, 0.98, closeness), pack, color)
 
 
 func _place_arrow(pos: Vector2, angle: float, sc: float, alpha: float, pack: bool, color: Color) -> void:
@@ -1891,7 +2040,7 @@ func _build_layout_edit_bar() -> void:
 	_layout_edit_bar.add_child(col)
 
 	var info := Label.new()
-	info.text = "DRAG NITRO, BACK DASH, OR BRAKE · RESIZE LEFT STICK"
+	info.text = "DRAG BUTTONS (SNAP TO GRID) · RESIZE CONTROLS"
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	info.add_theme_font_size_override("font_size", 11)
 	info.add_theme_color_override("font_color", Palette.PAPER)
@@ -1927,6 +2076,36 @@ func _build_layout_edit_bar() -> void:
 	plus_btn.pressed.connect(func() -> void: set_stick_scale(get_stick_scale() + 0.10))
 	stick_row.add_child(plus_btn)
 
+	var drift_row := HBoxContainer.new()
+	drift_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	drift_row.add_theme_constant_override("separation", 8)
+	col.add_child(drift_row)
+
+	_drift_size_label = Label.new()
+	_drift_size_label.text = "DRIFT BAR: 100%"
+	_drift_size_label.custom_minimum_size = Vector2(118.0, 0.0)
+	_drift_size_label.add_theme_font_size_override("font_size", 11)
+	_drift_size_label.add_theme_color_override("font_color", Palette.CAR_STRIPE)
+	drift_row.add_child(_drift_size_label)
+
+	var d_minus_btn := _make_pill_button("-", Color("#3c2823"), Palette.PAPER)
+	d_minus_btn.pressed.connect(func() -> void: set_drift_scale(get_drift_scale() - 0.10))
+	drift_row.add_child(d_minus_btn)
+
+	_drift_size_slider = HSlider.new()
+	_drift_size_slider.min_value = TwinStickTouchLayer.DRIFT_SCALE_MIN
+	_drift_size_slider.max_value = TwinStickTouchLayer.DRIFT_SCALE_MAX
+	_drift_size_slider.step = 0.05
+	_drift_size_slider.value = get_drift_scale()
+	_drift_size_slider.custom_minimum_size = Vector2(150.0, 22.0)
+	_drift_size_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_drift_size_slider.value_changed.connect(func(v: float) -> void: set_drift_scale(v))
+	drift_row.add_child(_drift_size_slider)
+
+	var d_plus_btn := _make_pill_button("+", Color("#3c2823"), Palette.PAPER)
+	d_plus_btn.pressed.connect(func() -> void: set_drift_scale(get_drift_scale() + 0.10))
+	drift_row.add_child(d_plus_btn)
+
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 12)
@@ -1936,6 +2115,7 @@ func _build_layout_edit_bar() -> void:
 	reset_btn.pressed.connect(func() -> void:
 		_touch_layer.reset_current_layout(true)
 		_sync_stick_scale_ui()
+		_sync_drift_scale_ui()
 	)
 	row.add_child(reset_btn)
 
@@ -2093,16 +2273,20 @@ func _build_pause_screen() -> void:
 
 	var tune_row := HBoxContainer.new()
 	tune_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	tune_row.add_theme_constant_override("separation", 10)
+	tune_row.add_theme_constant_override("separation", 8)
 	center.add_child(tune_row)
 
-	_pause_stick_btn = _make_pill_button("Left Stick Size: 100%", Color("#3c2823"), Palette.PAPER)
+	_pause_stick_btn = _make_pill_button("Left Stick: 100%", Color("#3c2823"), Palette.PAPER)
 	_pause_stick_btn.pressed.connect(cycle_stick_scale)
 	tune_row.add_child(_pause_stick_btn)
 
-	var move_btn := _make_pill_button("Layout & Stick", Color("#4e2d20"), Palette.SCRAP)
+	_pause_drift_size_btn = _make_pill_button("Drift Bar: 100%", Color("#3c2823"), Palette.PAPER)
+	_pause_drift_size_btn.pressed.connect(cycle_drift_scale)
+	tune_row.add_child(_pause_drift_size_btn)
+
+	var move_btn := _make_pill_button("Layout & Controls", Color("#4e2d20"), Palette.SCRAP)
 	move_btn.pressed.connect(begin_layout_edit)
-	tune_row.add_child(move_btn)
+	center.add_child(move_btn)
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER

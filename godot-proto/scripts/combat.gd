@@ -46,7 +46,8 @@ const MAGNET_ACCEL := 90.0
 const MAGNET_TOP_SPEED := 55.0
 const SCATTER_FRICTION := 3.5
 const HOVER_HEIGHT := 0.7
-const SCRAP_RENDER_SCALE := 1.5
+const SCRAP_HOVER_HEIGHT := 1.4
+const SCRAP_RENDER_SCALE := 2.1
 const SCRAP_XP_MULTIPLIER := 3.0
 const BARREL_SCRAP_PIECES := 4
 
@@ -134,6 +135,8 @@ var _grenade_spark_batch: SimMath.InstanceBatch
 
 var _pickups: Array[Pickup] = []
 var _scrap_batch: SimMath.InstanceBatch
+var _scrap_halo_batch: SimMath.InstanceBatch
+var _scrap_beacon_batch: SimMath.InstanceBatch
 var _repair_batch: SimMath.InstanceBatch
 
 
@@ -155,25 +158,44 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	_grenade_spark_batch = SimMath.InstanceBatch.new(self, Models.build_grenade_spark_model(), beacon_mat, MAX_GRENADES, true, false, "GrenadeSparks")
 
 	var sil_shader: Shader = load("res://shaders/enemy_silhouette.gdshader")
+	var outline_shader: Shader = load("res://shaders/scrap_outline.gdshader")
+	var halo_shader: Shader = load("res://shaders/scrap_halo.gdshader")
+	var beacon_shader: Shader = load("res://shaders/scrap_beacon.gdshader")
 
 	var scrap_mat := StandardMaterial3D.new()
 	scrap_mat.vertex_color_use_as_albedo = true
 	scrap_mat.vertex_color_is_srgb = true
-	scrap_mat.roughness = 0.85
+	scrap_mat.roughness = 0.75
 	scrap_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	scrap_mat.emission_enabled = true
-	scrap_mat.emission = Palette.SCRAP_PICKUP * 0.55
+	scrap_mat.emission = Color("#08b8ff")
+	scrap_mat.emission_energy_multiplier = 1.05
 	scrap_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	scrap_mat.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
 	scrap_mat.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
 	scrap_mat.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_ALWAYS
 	scrap_mat.stencil_reference = 1
+	var scrap_outline_mat := ShaderMaterial.new()
+	scrap_outline_mat.shader = outline_shader
+	scrap_outline_mat.set_shader_parameter("outline_color", Palette.INK)
+	scrap_outline_mat.set_shader_parameter("outline_scale", 1.17)
 	var scrap_sil_mat := ShaderMaterial.new()
 	scrap_sil_mat.shader = sil_shader
-	scrap_sil_mat.set_shader_parameter("veil_color", Color(0.06, 0.55, 0.96, 0.94))
+	scrap_sil_mat.set_shader_parameter("veil_color", Color(0.18, 0.85, 1.0, 0.96))
 	scrap_sil_mat.render_priority = 3
-	scrap_mat.next_pass = scrap_sil_mat
-	_scrap_batch = SimMath.InstanceBatch.new(self, Models.build_scrap_model(), scrap_mat, MAX_PICKUPS, false, false, "ScrapPickups")
+	scrap_outline_mat.next_pass = scrap_sil_mat
+	scrap_mat.next_pass = scrap_outline_mat
+	_scrap_batch = SimMath.InstanceBatch.new(self, Models.build_scrap_model(), scrap_mat, MAX_PICKUPS, false, true, "ScrapPickups")
+
+	var scrap_halo_mat := ShaderMaterial.new()
+	scrap_halo_mat.shader = halo_shader
+	scrap_halo_mat.render_priority = 2
+	_scrap_halo_batch = SimMath.InstanceBatch.new(self, Models.build_scrap_halo_model(), scrap_halo_mat, MAX_PICKUPS, true, false, "ScrapHalos")
+
+	var scrap_beacon_mat := ShaderMaterial.new()
+	scrap_beacon_mat.shader = beacon_shader
+	scrap_beacon_mat.render_priority = 4
+	_scrap_beacon_batch = SimMath.InstanceBatch.new(self, Models.build_scrap_beacon_model(), scrap_beacon_mat, MAX_PICKUPS, true, false, "ScrapBeacons")
 
 	var repair_mat: StandardMaterial3D = shared_material.duplicate()
 	repair_mat.emission_enabled = true
@@ -602,7 +624,7 @@ func place_pickup_cluster(kind: String, x: float, z: float, pieces: int, value_e
 		place_pickup(kind, x, z, value_each, true)
 		return
 	var base_angle := randf() * TAU
-	var ring_r := 0.95
+	var ring_r := 2.45
 	for i in pieces:
 		var angle := base_angle + (float(i) / float(pieces)) * TAU + randf_range(-0.2, 0.2)
 		var dist := ring_r * randf_range(0.8, 1.15)
@@ -678,15 +700,39 @@ func render_all(time_s: float) -> void:
 	_grenade_spark_batch.commit()
 
 	_scrap_batch.begin()
+	_scrap_halo_batch.begin()
+	_scrap_beacon_batch.begin()
 	_repair_batch.begin()
 	for item in _pickups:
-		var y := DesertTerrain.ground_height(item.x, item.z) + HOVER_HEIGHT + sin(time_s * 3.0 + item.phase) * 0.15
-		var spin := time_s * 2.4 + item.phase
+		var ground_h := DesertTerrain.ground_height(item.x, item.z)
 		if item.kind == "scrap":
-			var sz := (1.5 if item.value >= 5.0 else (1.15 if item.value >= 2.0 else 0.9)) * SCRAP_RENDER_SCALE
-			_scrap_batch.push(item.x, y, item.z, spin, 0.4, 0.0, sz, sz, sz)
+			var tier_sz := 1.55 if item.value >= 5.0 else (1.25 if item.value >= 2.0 else 1.0)
+			var base_sz := tier_sz * SCRAP_RENDER_SCALE
+			var pulse := 1.0 + 0.08 * sin(time_s * 5.2 + item.phase)
+			var sz := base_sz * pulse * (1.12 if item.attracted else 1.0)
+			var spin_rate := 7.2 if item.attracted else 2.6
+			var spin := time_s * spin_rate + item.phase
+			var tilt := 0.44 + 0.16 * sin(time_s * 2.8 + item.phase)
+			var y := ground_h + SCRAP_HOVER_HEIGHT + sin(time_s * 3.6 + item.phase) * 0.24
+			_scrap_batch.push(item.x, y, item.z, spin, tilt, 0.0, sz, sz, sz)
+
+			var phase_01 := fposmod(item.phase / TAU, 1.0)
+			var halo_diam := base_sz * 2.45
+			var halo_intensity := 0.45 if item.attracted else 1.0
+			_scrap_halo_batch.push(item.x, ground_h + 0.36, item.z, 0.0, 0.0, 0.0, halo_diam, 1.0, halo_diam)
+			_scrap_halo_batch.tint(Color(phase_01, halo_intensity, 0.0, 1.0))
+
+			var beam_h := (9.2 if item.value >= 5.0 else (7.0 if item.value >= 2.0 else 5.4)) * (0.45 if item.attracted else 1.0)
+			var beam_w := base_sz * 0.72
+			var beam_intensity := 0.22 if item.attracted else (1.0 if item.value >= 5.0 else (0.9 if item.value >= 2.0 else 0.82))
+			_scrap_beacon_batch.push(item.x, ground_h + 0.35, item.z, 0.0, 0.0, 0.0, beam_w, beam_h, beam_w)
+			_scrap_beacon_batch.tint(Color(phase_01, beam_intensity, 0.0, 1.0))
 		else:
+			var y := ground_h + HOVER_HEIGHT + sin(time_s * 3.0 + item.phase) * 0.15
+			var spin := time_s * 2.4 + item.phase
 			var sz := 2.0 if item.value > REPAIR_DROP_VALUE else 1.2
 			_repair_batch.push(item.x, y + 0.55 * sz, item.z, spin, 0.0, 0.0, sz, sz, sz)
 	_scrap_batch.commit()
+	_scrap_halo_batch.commit()
+	_scrap_beacon_batch.commit()
 	_repair_batch.commit()
