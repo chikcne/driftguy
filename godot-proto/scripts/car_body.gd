@@ -37,23 +37,29 @@ const SLIDE_SCRUB := 0.38
 const HANDBRAKE_DRIFT_ANGLE_LIMIT := 1.25
 const DRIFT_CATCH_STIFFNESS := 16.0
 const DRIFT_CATCH_DAMPING := 3.0
-# Arcade-drift touch tuning: easy auto-drift on hard turns, momentum-keeping
-# handbrake whips, stronger spin-out guard, and clean straight-line exit.
+# Arcade-drift + Twin-Stick rear-tail drift tuning:
+# Left stick steers cleanly; right drift stick breaks rear traction and swings
+# the rear wheels directly toward the right-stick direction.
 const ARCADE_STEER_LOCK_MULT := 1.28
 const ARCADE_STEER_SPEED_MULT := 1.45
-const ARCADE_AUTO_DRIFT_GRIP_DROP := 0.26
-const ARCADE_TURN_IN_YAW := 2.8
+const ARCADE_AUTO_DRIFT_GRIP_DROP := 0.12
+const ARCADE_TURN_IN_YAW := 1.2
 const ARCADE_HANDBRAKE_ENGINE_KEEP := 0.58
 const ARCADE_HANDBRAKE_LAT_FRICTION := 0.42
 const ARCADE_HANDBRAKE_LONG_DRAG := 0.28
 const ARCADE_HANDBRAKE_YAW := 5.6
 const ARCADE_DRIFT_ANGLE_LIMIT := 0.78
-const ARCADE_HANDBRAKE_ANGLE_LIMIT := 1.22
+const ARCADE_HANDBRAKE_ANGLE_LIMIT := 1.24
 const ARCADE_DRIFT_CATCH_STIFFNESS := 21.0
 const ARCADE_DRIFT_CATCH_DAMPING := 3.8
-const ARCADE_SLIDE_SCRUB := 0.17
+const ARCADE_SLIDE_SCRUB := 0.16
 const ARCADE_STRAIGHTEN_STIFFNESS := 5.5
 const ARCADE_STRAIGHTEN_DAMP := 1.8
+const TAIL_DRIFT_MIN_REAR_GRIP := 0.32
+const TAIL_DRIFT_LAT_PUSH := 5.2
+const TAIL_DRIFT_YAW_TORQUE := 10.5
+const TAIL_DRIFT_YAW_DAMP := 2.0
+const TAIL_DRIFT_FULL_ERR_RAD := deg_to_rad(50.0)
 const NITROUS_THRUST := 21.0
 const NITROUS_TOP_SPEED := 0.45
 const OVERSPEED_DRAG := 1.6
@@ -90,6 +96,7 @@ var arcade_drift := true
 
 var _leftover := 0.0
 var _auto_drift := 0.0
+var _reverse_dash_arresting := false
 
 
 static func _saturate(v: float) -> float:
@@ -120,6 +127,7 @@ func reset() -> void:
 	reverse_dash_momentum = false
 	_leftover = 0.0
 	_auto_drift = 0.0
+	_reverse_dash_arresting = false
 
 
 func start_reverse_dash() -> void:
@@ -133,20 +141,21 @@ func start_reverse_dash() -> void:
 	burnout = 0.0
 	reverse_dashing = true
 	reverse_dash_momentum = true
+	_reverse_dash_arresting = true
 
 
 func get_drift_angle() -> float:
 	return atan2(lateral_speed, absf(forward_speed) + 0.5)
 
 
-func step(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_reverse_dash: bool = false) -> void:
+func step(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_reverse_dash: bool = false, in_tail_drift: Vector2 = Vector2.ZERO) -> void:
 	_leftover += minf(dt, 0.05)
 	while _leftover >= SUBSTEP:
-		_substep(SUBSTEP, in_throttle, in_brake, in_steer, in_handbrake, in_boost, in_reverse_dash)
+		_substep(SUBSTEP, in_throttle, in_brake, in_steer, in_handbrake, in_boost, in_reverse_dash, in_tail_drift)
 		_leftover -= SUBSTEP
 
 
-func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_reverse_dash: bool) -> void:
+func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_reverse_dash: bool, in_tail_drift: Vector2) -> void:
 	var fx := sin(heading)
 	var fz := cos(heading)
 	var rx := fz
@@ -159,6 +168,7 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	if in_reverse_dash:
 		reverse_dashing = true
 		reverse_dash_momentum = true
+		_reverse_dash_arresting = true
 		steer_angle = move_toward(steer_angle, 0.0, steer_speed * dt)
 		var next_vf := move_toward(v_f, -REVERSE_DASH_SPEED, REVERSE_DASH_ACCEL * dt)
 		var next_vr := v_r * exp(-REVERSE_DASH_LAT_DAMP * dt)
@@ -223,6 +233,22 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	else:
 		_auto_drift = lerpf(_auto_drift, 0.0, 1.0 - exp(-6.0 * dt))
 
+	var tail_mag := clampf(in_tail_drift.length(), 0.0, 1.0)
+	var tail_active := tail_mag > 0.05
+	var tail_lat := 0.0
+	var tail_err := 0.0
+	var tail_speed_gate := 0.0
+	if tail_active:
+		var tx := in_tail_drift.x / tail_mag
+		var tz := in_tail_drift.y / tail_mag
+		tail_lat = tx * rx + tz * rz
+		var desired_tail := atan2(tx, tz)
+		tail_err = SimMath.wrap_angle(desired_tail - (heading + PI))
+		if absf(tail_err) > 2.95:
+			var tie_sign := signf(w) if absf(w) > 0.3 else (-signf(in_steer) if absf(in_steer) > 0.1 else 1.0)
+			tail_err = tie_sign * absf(tail_err)
+		tail_speed_gate = _saturate((sqrt(v_f * v_f + v_r * v_r) - 1.2) / 5.5)
+
 	var traction_use := minf(0.97, absf(engine) / TRACTION_LIMIT)
 	var rear_grip_factor := sqrt(1.0 - traction_use * traction_use)
 	rear_grip_factor *= 1.0 - BRAKE_REAR_UNLOAD * brake * _saturate(abs_f / 6.0)
@@ -230,6 +256,8 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		rear_grip_factor *= 1.0 - LIFT_OFF_REAR_UNLOAD
 	if arcade_drift and not in_handbrake:
 		rear_grip_factor *= 1.0 - ARCADE_AUTO_DRIFT_GRIP_DROP * _auto_drift
+	if tail_active:
+		rear_grip_factor *= lerpf(1.0, TAIL_DRIFT_MIN_REAR_GRIP, tail_mag)
 
 	var rear_lat_force := 0.0
 	var rear_long_force := 0.0
@@ -247,14 +275,20 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		var rear_slip_angle := atan2(rear_lat, abs_f + LOW_SPEED_SOFTENING)
 		rear_lat_force = -grip_rear * WEIGHT_REAR * rear_grip_factor * _tyre_curve(rear_slip_angle)
 
-	var brake_force := -brake * BRAKE_DECEL * _saturate(v_f) if v_f > 0.0 else 0.0
+	var brake_force := -brake * BRAKE_DECEL * clampf(v_f, -1.0, 1.0)
 	var coasting := ENGINE_BRAKING if throttle <= 0.05 else 0.0
 	var drag_force := -((ROLLING_DRAG + coasting) * tanh(v_f) + LINEAR_DRAG * v_f + OVERSPEED_DRAG * maxf(0.0, v_f - speed_limit))
 	var force_long := engine + boost * NITROUS_THRUST * headroom + brake_force + drag_force + rear_long_force - front_force * sd
 	var force_lat := front_force * cd + rear_lat_force
+	if tail_active:
+		# Push the rear axle sideways in the direction the player slides the right joystick.
+		force_lat += tail_lat * tail_mag * TAIL_DRIFT_LAT_PUSH * tail_speed_gate
 
 	var arcade_yaw := 0.0
-	if arcade_drift and v_f > 4.0:
+	if tail_active:
+		var tail_cmd := clampf(tail_err / TAIL_DRIFT_FULL_ERR_RAD, -1.0, 1.0)
+		arcade_yaw += (tail_cmd * TAIL_DRIFT_YAW_TORQUE - w * TAIL_DRIFT_YAW_DAMP) * tail_mag * tail_speed_gate
+	elif arcade_drift and v_f > 4.0:
 		var slip_now := atan2(v_r, v_f)
 		var abs_slip := absf(slip_now)
 		if in_handbrake:
@@ -274,12 +308,12 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		((AXLE_FRONT * front_force * cd - AXLE_REAR * rear_lat_force) / (AXLE_FRONT * AXLE_REAR)) * yaw_response
 		- w * YAW_DAMPING
 		+ arcade_yaw
-		+ _drift_catch(v_f, v_r, w, in_handbrake)
+		+ _drift_catch(v_f, v_r, w, in_handbrake, tail_mag)
 	)
 
 	var scrub_coeff := ARCADE_SLIDE_SCRUB if arcade_drift else SLIDE_SCRUB
-	var scrub := 0.0 if in_handbrake else (scrub_coeff * maxf(0.0, absf(rear_lat) - 2.0)) / (sqrt(v_f * v_f + v_r * v_r) + 0.5)
-	if v_f < 0.0:
+	var scrub := 0.0 if (in_handbrake or tail_active) else (scrub_coeff * maxf(0.0, absf(rear_lat) - 2.0)) / (sqrt(v_f * v_f + v_r * v_r) + 0.5)
+	if _reverse_dash_arresting:
 		# Rapidly arrest any residual reverse-dash speed without ever reversing under normal controls.
 		var arrest_rate := REVERSE_DASH_STOP_DECEL + throttle * engine_accel * 2.0 + brake * BRAKE_DECEL
 		var next_vf := minf(0.0, v_f + arrest_rate * dt)
@@ -292,7 +326,13 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		z += vz * dt
 		v_f = next_vf
 		v_r = next_vr
+		if v_f >= -0.05:
+			vx -= fx * v_f
+			vz -= fz * v_f
+			v_f = 0.0
+			_reverse_dash_arresting = false
 	else:
+		var prev_vf := v_f
 		vx += (fx * force_long + rx * force_lat - vx * scrub) * dt
 		vz += (fz * force_long + rz * force_lat - vz * scrub) * dt
 		yaw_rate += yaw_accel * dt
@@ -300,7 +340,8 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		x += vx * dt
 		z += vz * dt
 		v_f = vx * fx + vz * fz
-		if v_f < 0.0 and brake > 0.0:
+		v_r = vx * rx + vz * rz
+		if brake > 0.0 and ((prev_vf >= 0.0 and v_f < 0.0) or (prev_vf <= 0.0 and v_f > 0.0)):
 			# Normal braking never pushes the car into reverse.
 			vx -= fx * v_f
 			vz -= fz * v_f
@@ -309,16 +350,17 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	speed = sqrt(vx * vx + vz * vz)
 	forward_speed = v_f
 	lateral_speed = v_r
-	reverse_dash_momentum = v_f < -REVERSE_DASH_MOMENTUM_MIN_SPEED
+	reverse_dash_momentum = _reverse_dash_arresting and v_f < -REVERSE_DASH_MOMENTUM_MIN_SPEED
 	var arrest_slip := absf(v_f) * 0.25 if reverse_dash_momentum else 0.0
-	rear_slip_speed = maxf(arrest_slip, sqrt(v_f * v_f + rear_lat * rear_lat) if in_handbrake else absf(rear_lat))
+	var tail_slip := (absf(rear_lat) + tail_mag * tail_speed_gate * 3.2) if tail_active else absf(rear_lat)
+	rear_slip_speed = maxf(arrest_slip, sqrt(v_f * v_f + rear_lat * rear_lat) if in_handbrake else tail_slip)
 	front_slip_speed = maxf(arrest_slip * 0.6, absf(wheel_lat))
 	burnout = 0.0 if (in_handbrake or v_f < -0.5) else traction_use * throttle * _saturate(1.0 - abs_f / (top_speed * 0.6))
 	long_accel = lerpf(long_accel, force_long, 0.02)
 	lat_accel = lerpf(lat_accel, force_lat, 0.02)
 
 
-func _drift_catch(v_f: float, v_r: float, w: float, in_handbrake: bool) -> float:
+func _drift_catch(v_f: float, v_r: float, w: float, in_handbrake: bool, tail_mag: float = 0.0) -> float:
 	var spd := sqrt(v_f * v_f + v_r * v_r)
 	if spd < 3.0:
 		return 0.0
@@ -326,8 +368,9 @@ func _drift_catch(v_f: float, v_r: float, w: float, in_handbrake: bool) -> float
 	var limit: float
 	var stiff: float
 	var damp: float
-	if arcade_drift:
-		limit = ARCADE_HANDBRAKE_ANGLE_LIMIT if in_handbrake else ARCADE_DRIFT_ANGLE_LIMIT
+	if arcade_drift or tail_mag > 0.05:
+		var tail_blend := 1.0 if in_handbrake else _saturate(tail_mag / 0.6)
+		limit = lerpf(ARCADE_DRIFT_ANGLE_LIMIT, ARCADE_HANDBRAKE_ANGLE_LIMIT, tail_blend)
 		stiff = ARCADE_DRIFT_CATCH_STIFFNESS
 		damp = ARCADE_DRIFT_CATCH_DAMPING
 	else:

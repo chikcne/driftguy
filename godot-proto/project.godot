@@ -15,7 +15,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="Driftguy"
-config/description="Wasteland drift survival game for iOS (Metal) with portrait 360-degree analog drift controls."
+config/description="Wasteland drift survival game for iOS (Metal) with true twin-stick rear-drift controls."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.svg"
@@ -23,18 +23,18 @@ config/icon="res://icon.svg"
 [display]
 
 window/size/viewport_width=590
-window/size/viewport_height=1278
+window/size/viewport_height=590
 window/size/window_width_override=460
 window/size/window_height_override=996
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation="portrait"
+window/handheld/orientation="sensor"
 
 [input_devices]
 
-sensors/enable_accelerometer=true
-sensors/enable_gravity=true
-sensors/enable_gyroscope=true
+sensors/enable_accelerometer=false
+sensors/enable_gravity=false
+sensors/enable_gyroscope=false
 pointing/emulate_touch_from_mouse=true
 
 [rendering]

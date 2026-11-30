@@ -1,41 +1,20 @@
 class_name GameHud
 extends CanvasLayer
 
-# Portrait Driftguy HUD & screens with TWO control schemes and moveable bridged buttons:
-# 1) SCHEME_STICK ("stick"): Twin-stick style portrait — Floating 360° Analog Joystick
-#    (direction = aim-to-drift, pull distance = analog gas, lift = coast) + right-thumb buttons.
-#    Handbrake is purely a button (no auto-handbrake on sharp turns).
-# 2) SCHEME_GYRO ("gyro"): Exact original Gyro mode (pre-world-rotate, 75% counter-rotation,
-#    swipe-up ThrottlePad, tilt zoom comp, Gyro tuning drawer, horizon bar, counter-rotated level-up).
-#
-# Action buttons (shared across both schemes, all moveable via "Move Buttons" setting):
-# - DRIFT (Handbrake) & NITRO are linked by a live automatic Connecting Bridge so tapping
-#   the bridge presses BOTH at once, and sliding your thumb seamlessly glides DRIFT <-> BOTH <-> NITRO.
-# - BACK DASH and BRAKE are separate moveable buttons.
+# Responsive Portrait + Landscape Driftguy HUD with True Twin-Stick Touch Controls:
+# - Left half of screen: Floating 360° Drive Joystick (direction = steer, distance = analog gas, lift = coast)
+# - Right half of screen: Floating 360° Rear-Drift Joystick (moves the rear wheels in the joystick's direction)
+# - Only 3 action buttons: NITRO, BACK DASH, and BRAKE — all moveable via Settings ("Move Buttons"),
+#   persisted separately for Portrait and Landscape orientations.
 
 signal start_pressed
 signal retry_pressed
 signal pause_pressed
 signal resume_pressed
 signal mute_pressed
-signal recenter_pressed
-signal control_scheme_changed(scheme: String)
 signal upgrade_picked(upgrade: Upgrades.UpgradeDef)
-signal throttle_stop_reached
 
-const SCHEME_STICK := "stick"
-const SCHEME_GYRO := "gyro"
-
-const LAYOUT_SAVE_PATH := "user://button_layout.cfg"
-const TOP_SAFE_INSET := 52.0
-const BOTTOM_SAFE_INSET := 30.0
-const THREAT_SIDE_MARGIN := 52.0
-const THREAT_TOP_MARGIN := 126.0
-const THREAT_BOTTOM_MARGIN := 142.0
-const THREAT_TAG_OFFSET := 46.0
-const ENEMY_EDGE_SIDE_MARGIN := 20.0
-const ENEMY_EDGE_TOP_MARGIN := 66.0
-const ENEMY_EDGE_BOTTOM_MARGIN := 52.0
+const LAYOUT_SAVE_PATH := "user://button_layout_v2.cfg"
 const INDICATOR_MAX_RANGE := 185.0
 const INDICATOR_CLOSE_RANGE := 30.0
 const INDICATOR_CLUSTER_ANGLE := 0.22
@@ -45,21 +24,11 @@ const GROUND_FORESHORTENING := 0.8
 const NITRO_BURN_COLOR := Color("#e0f7ff")
 const RUSH_SPEED_COLOR := Color("#c9efff")
 
-const LOCK_MODES := [1.0, 0.75, 0.5, 0.0]
-const LOCK_LABELS := ["LOCK 100%", "LOCK 75%", "HALF 50%", "OFF 0%"]
-const LEVELUP_SCREEN_MARGIN := 16.0
-const TILT_ANGLES := [25.0, 38.0, 50.0, 65.0]
-const FUSION_VALUES := [0.015, 0.035, 0.08, 0.0]
-const FUSION_LABELS := ["SNAPPY", "BALANCED", "FIRM", "PURE GYRO"]
-
-var control_scheme := SCHEME_STICK
-var zoom_compensation := true
-var show_horizon := false
 var touch_nitro_queued := false
 
-var _stabilizer: GyroStabilizer
 var _root: Control
 var _current_phase := "title"
+var _is_landscape := false
 var _editing_layout := false
 var _edit_return_phase := "paused"
 
@@ -73,11 +42,14 @@ var _rush_kick := 0.0
 
 # Gameplay HUD container
 var _hud_layer: Control
-var _touch_layer: TouchControlsLayer
+var _touch_layer: TwinStickTouchLayer
+var _xp_bg: ColorRect
 var _xp_fill: ColorRect
+var _top_bar: HBoxContainer
 var _level_label: Label
 var _timer_label: Label
 var _kills_label: Label
+var _gauges_box: VBoxContainer
 var _speed_label: Label
 var _hull_fill: ColorRect
 var _hull_label: Label
@@ -86,8 +58,6 @@ var _nitro_fill: ColorRect
 var _nitro_tanks_box: HBoxContainer
 var _nitro_pips: Array[ColorRect] = []
 var _mute_btn: Button
-var _scheme_btn: Button
-var _gyro_drawer_btn: Button
 var _hint_label: Label
 var _hint_timer := 0.0
 var _loadout_flow: HFlowContainer
@@ -98,24 +68,6 @@ var _arrows_shown := 0
 
 # Layout edit overlay banner
 var _layout_edit_bar: PanelContainer
-
-# Horizon bar (Gyro verification tool)
-var _horizon_anchor: Control
-var _horizon_pivot: Control
-var _horizon_angle_label: Label
-
-# Original Gyro tuning drawer
-var _tuning_panel: PanelContainer
-var _telemetry_label: Label
-var _lock_btn: Button
-var _tilt_btn: Button
-var _fusion_btn: Button
-var _zoom_btn: Button
-var _horizon_btn: Button
-var _invert_btn: Button
-var _lock_idx := 1 # 0.75 default
-var _tilt_idx := 1 # 38 deg default
-var _fusion_idx := 1 # 0.035 default
 
 # Scratch buffers for set_enemy_indicators(), reused every frame.
 var _pts_scrap := PackedFloat64Array()
@@ -147,18 +99,15 @@ var _threat_markers: Array[ThreatMarker] = []
 
 # Screens
 var _title_screen: Control
+var _title_margin: MarginContainer
+var _title_lbl: Label
 var _title_btn: Button
-var _title_stick_btn: Button
-var _title_gyro_btn: Button
-var _title_guide_heading: Label
-var _title_guide_rows: GridContainer
 var _levelup_screen: Control
-var _levelup_box: VBoxContainer
-var _cards_col: VBoxContainer
+var _levelup_margin: MarginContainer
+var _levelup_heading: Label
+var _cards_container: BoxContainer
 var _pause_screen: Control
 var _pause_mute_btn: Button
-var _pause_scheme_btn: Button
-var _pause_zero_btn: Button
 var _gameover_screen: Control
 var _gameover_survived: Label
 var _gameover_kills: Label
@@ -166,6 +115,7 @@ var _gameover_level: Label
 var _retry_btn: Button
 
 var _choices: Array[Upgrades.UpgradeDef] = []
+var _levels_snapshot: Dictionary = {}
 var _card_buttons: Array[Button] = []
 var _selected_card := 0
 var _pulse_clock := 0.0
@@ -222,95 +172,81 @@ class ThreatArrow:
 		draw_polyline(outline, Palette.INK, 2.5, true)
 
 
-class TouchControlsLayer:
+class TwinStickTouchLayer:
 	extends Control
-	# Unified multi-touch router so left-thumb steering/throttle and right-thumb
-	# bridged DRIFT <-> NITRO / BACK DASH / BRAKE never steal each other's fingers.
-	# Also implements live drag-to-reposition Layout Edit mode where DRIFT and NITRO
-	# stay automatically connected by a dynamic dual-press connecting bridge.
+	# True Twin-Stick Multi-Touch Layer:
+	# - Left half of screen: Floating 360° Drive Joystick (steer + manual analog gas)
+	# - Right half of screen: Floating 360° Rear-Drift Joystick (swings rear wheels in joystick direction)
+	# - 3 moveable buttons only: NITRO, BACK DASH, BRAKE (saved separately per orientation)
 
 	signal nitro_triggered
-	signal throttle_end_stop_reached
 
 	const NO_FINGER := -1
 	const MM_PER_INCH := 25.4
-	const FALLBACK_SCREEN_WIDTH_MM := 68.0
-	const FALLBACK_SCREEN_HEIGHT_MM := 147.0
-	const TOP_IGNORE_Y := 142.0
-
-	# Moveable button radii & connecting bridge geometry
-	const COMBO_RADIUS := 46.0
-	const AUX_RADIUS := 39.0
-	const BRIDGE_HALF_WIDTH := 25.0
+	const FALLBACK_SHORT_MM := 68.0
+	const BTN_RADIUS := 42.0
 	const HIT_PAD := 8.0
+	const DRIVE_STICK_RADIUS_MM := 17.0
+	const DRIFT_STICK_RADIUS_MM := 15.5
+	const STICK_DEADZONE_MM := 2.0
 
-	# Floating 360° stick constants (Twin-Stick mode)
-	const STICK_RADIUS_MM := 17.5
-	const STICK_DEADZONE_MM := 2.2
-
-	# Original swipe-up ThrottlePad constants (Gyro mode)
-	const THROTTLE_FORWARD_MM := 18.0
-	const THROTTLE_DEAD_MM := 2.0
-	const THROTTLE_MAX_AXIS_RAD := PI * 0.25
-	const THROTTLE_MIN_FRAC := 0.08
-	const THROTTLE_MAX_FRAC := 0.24
-	const END_STOP_REARM := 0.9
-
-	const DEFAULT_NORM := {
-		"drift": Vector2(0.72, 0.895),
-		"nitro": Vector2(0.875, 0.840),
-		"dash": Vector2(0.72, 0.805),
-		"brake": Vector2(0.875, 0.935),
+	const DEFAULT_PORTRAIT := {
+		"brake": Vector2(0.16, 0.925),
+		"dash": Vector2(0.50, 0.925),
+		"nitro": Vector2(0.84, 0.925),
+	}
+	const DEFAULT_LANDSCAPE := {
+		"brake": Vector2(0.27, 0.855),
+		"dash": Vector2(0.70, 0.855),
+		"nitro": Vector2(0.81, 0.855),
 	}
 
-	var scheme := SCHEME_STICK
 	var edit_mode := false
+	var show_split_guide := false
 
-	# Live outputs read by main.gd
-	var stick_active := false
-	var stick_dir := Vector2.ZERO
-	var stick_magnitude := 0.0
-	var gyro_throttle := 0.0
-	var handbrake_held := false
+	# Live outputs
+	var left_active := false
+	var left_dir := Vector2.ZERO
+	var left_magnitude := 0.0
+
+	var right_active := false
+	var right_dir := Vector2.ZERO
+	var right_magnitude := 0.0
+
 	var brake_held := false
 	var dash_held := false
-	var bridge_active := false
 	var nitro_held := false
 
-	# Visual state updated from HUD
+	# Visual feedback
+	var _shown_throttle := 0.0
+	var _shown_braking := false
 	var _nitro_tanks := 2
 	var _nitro_burning := false
 	var _dash_cd_frac := 0.0
 	var _dash_cooling := false
 	var _dash_active := false
 	var _dash_text_sub := ""
-	var _shown_throttle := 0.0
-	var _shown_braking := false
 
-	# Persisted normalized positions (0..1 of viewport size)
-	var _layout_norm: Dictionary = {}
+	# Separate persisted normalized layouts for portrait and landscape
+	var _layout_portrait: Dictionary = {}
+	var _layout_landscape: Dictionary = {}
 
-	# Per-finger ownership: finger_idx -> "stick" | "throttle" | "combo" | "dash" | "brake" | "edit"
+	# Per-finger ownership: finger_idx -> "left_stick" | "right_stick" | "nitro" | "dash" | "brake"
 	var _finger_owner: Dictionary = {}
-	# Per-combo-finger zone: finger_idx -> "drift" | "nitro" | "both"
-	var _combo_zone: Dictionary = {}
 
-	# Stick state
-	var _stick_finger := NO_FINGER
-	var _stick_origin := Vector2.ZERO
-	var _stick_knob := Vector2.ZERO
-	var _stick_radius := 96.0
-	var _stick_deadzone := 12.0
+	# Left drive joystick state
+	var _left_finger := NO_FINGER
+	var _left_origin := Vector2.ZERO
+	var _left_knob := Vector2.ZERO
+	var _left_radius := 96.0
+	var _left_deadzone := 11.0
 
-	# Gyro swipe-up ThrottlePad state (exact original behavior)
-	var _throttle_finger := NO_FINGER
-	var _throttle_origin := Vector2.ZERO
-	var _throttle_axis := Vector2.UP
-	var _throttle_axis_locked := false
-	var _throttle_pull := 0.0
-	var _throttle_travel := 120.0
-	var _throttle_dead := 12.0
-	var _throttle_end_armed := true
+	# Right rear-drift joystick state
+	var _right_finger := NO_FINGER
+	var _right_origin := Vector2.ZERO
+	var _right_knob := Vector2.ZERO
+	var _right_radius := 88.0
+	var _right_deadzone := 10.0
 
 	# Layout editor drag state
 	var _edit_finger := NO_FINGER
@@ -318,52 +254,75 @@ class TouchControlsLayer:
 	var _edit_grab_offset := Vector2.ZERO
 
 	func _init() -> void:
-		reset_layout(false)
+		reset_all_layouts(false)
 		load_layout()
 
-	func set_scheme(new_scheme: String) -> void:
-		if scheme == new_scheme:
-			return
-		scheme = new_scheme
-		release_all()
+	func _is_landscape() -> bool:
+		return size.x > size.y
+
+	func _active_layout() -> Dictionary:
+		return _layout_landscape if _is_landscape() else _layout_portrait
+
+	func _top_ignore_y() -> float:
+		return 88.0 if _is_landscape() else 138.0
+
+	func _bottom_safe() -> float:
+		return 18.0 if _is_landscape() else 28.0
+
+	func _side_safe() -> float:
+		return 36.0 if _is_landscape() else 14.0
 
 	func set_edit_mode(enabled: bool) -> void:
 		edit_mode = enabled
 		release_all()
 		queue_redraw()
 
-	func reset_layout(save_now: bool = true) -> void:
-		_layout_norm = {
-			"drift": DEFAULT_NORM["drift"],
-			"nitro": DEFAULT_NORM["nitro"],
-			"dash": DEFAULT_NORM["dash"],
-			"brake": DEFAULT_NORM["brake"],
-		}
+	func set_split_guide(visible_guide: bool) -> void:
+		if show_split_guide != visible_guide:
+			show_split_guide = visible_guide
+			queue_redraw()
+
+	func reset_current_layout(save_now: bool = true) -> void:
+		if _is_landscape():
+			_layout_landscape = DEFAULT_LANDSCAPE.duplicate()
+		else:
+			_layout_portrait = DEFAULT_PORTRAIT.duplicate()
+		if save_now:
+			save_layout()
+		queue_redraw()
+
+	func reset_all_layouts(save_now: bool = true) -> void:
+		_layout_portrait = DEFAULT_PORTRAIT.duplicate()
+		_layout_landscape = DEFAULT_LANDSCAPE.duplicate()
 		if save_now:
 			save_layout()
 		queue_redraw()
 
 	func save_layout() -> void:
 		var cfg := ConfigFile.new()
-		for k: String in ["drift", "nitro", "dash", "brake"]:
-			cfg.set_value("buttons", k, _layout_norm[k])
+		for k: String in ["nitro", "dash", "brake"]:
+			cfg.set_value("portrait", k, _layout_portrait[k])
+			cfg.set_value("landscape", k, _layout_landscape[k])
 		cfg.save(LAYOUT_SAVE_PATH)
 
 	func load_layout() -> void:
 		var cfg := ConfigFile.new()
 		if cfg.load(LAYOUT_SAVE_PATH) != OK:
 			return
-		for k: String in ["drift", "nitro", "dash", "brake"]:
-			var v: Variant = cfg.get_value("buttons", k, DEFAULT_NORM[k])
-			if v is Vector2:
-				_layout_norm[k] = Vector2(clampf(v.x, 0.08, 0.92), clampf(v.y, 0.16, 0.96))
+		for k: String in ["nitro", "dash", "brake"]:
+			var vp_pos: Variant = cfg.get_value("portrait", k, DEFAULT_PORTRAIT[k])
+			if vp_pos is Vector2:
+				_layout_portrait[k] = Vector2(clampf(vp_pos.x, 0.06, 0.94), clampf(vp_pos.y, 0.14, 0.96))
+			var vl_pos: Variant = cfg.get_value("landscape", k, DEFAULT_LANDSCAPE[k])
+			if vl_pos is Vector2:
+				_layout_landscape[k] = Vector2(clampf(vl_pos.x, 0.06, 0.94), clampf(vl_pos.y, 0.16, 0.94))
 
-	func set_stick_feedback(throttle_level: float, braking: bool) -> void:
+	func set_feedback(throttle_level: float, braking: bool) -> void:
 		var t := clampf(throttle_level, 0.0, 1.0)
 		if absf(t - _shown_throttle) > 0.02 or _shown_braking != braking:
 			_shown_throttle = t
 			_shown_braking = braking
-			if _stick_finger != NO_FINGER:
+			if _left_finger != NO_FINGER:
 				queue_redraw()
 
 	func set_nitro_visual(tanks: int, burning: bool) -> void:
@@ -383,51 +342,50 @@ class TouchControlsLayer:
 			_dash_text_sub = sub
 			queue_redraw()
 
-	func _btn_radius(key: String) -> float:
-		return COMBO_RADIUS if (key == "drift" or key == "nitro") else AUX_RADIUS
-
 	func get_button_center(key: String) -> Vector2:
 		var vp := size
 		if vp.x < 10.0 or vp.y < 10.0:
 			vp = Vector2(590.0, 1278.0)
-		var n: Vector2 = _layout_norm.get(key, DEFAULT_NORM[key])
-		var r := _btn_radius(key)
+		var lay := _active_layout()
+		var n: Vector2 = lay.get(key, DEFAULT_LANDSCAPE[key] if _is_landscape() else DEFAULT_PORTRAIT[key])
+		var side := _side_safe()
 		return Vector2(
-			clampf(n.x * vp.x, r + 12.0, vp.x - r - 12.0),
-			clampf(n.y * vp.y, TOP_IGNORE_Y + r, vp.y - BOTTOM_SAFE_INSET - r),
+			clampf(n.x * vp.x, BTN_RADIUS + side, vp.x - BTN_RADIUS - side),
+			clampf(n.y * vp.y, _top_ignore_y() + BTN_RADIUS, vp.y - _bottom_safe() - BTN_RADIUS),
 		)
 
 	func set_button_center(key: String, px: Vector2) -> void:
 		var vp := size
 		if vp.x < 10.0 or vp.y < 10.0:
 			vp = Vector2(590.0, 1278.0)
-		var r := _btn_radius(key)
+		var side := _side_safe()
 		var clamped := Vector2(
-			clampf(px.x, r + 12.0, vp.x - r - 12.0),
-			clampf(px.y, TOP_IGNORE_Y + r, vp.y - BOTTOM_SAFE_INSET - r),
+			clampf(px.x, BTN_RADIUS + side, vp.x - BTN_RADIUS - side),
+			clampf(px.y, _top_ignore_y() + BTN_RADIUS, vp.y - _bottom_safe() - BTN_RADIUS),
 		)
-		_layout_norm[key] = Vector2(clamped.x / vp.x, clamped.y / vp.y)
+		var norm := Vector2(clamped.x / vp.x, clamped.y / vp.y)
+		if _is_landscape():
+			_layout_landscape[key] = norm
+		else:
+			_layout_portrait[key] = norm
 		queue_redraw()
 
 	func release_all() -> void:
 		_finger_owner.clear()
-		_combo_zone.clear()
-		_stick_finger = NO_FINGER
-		stick_active = false
-		stick_dir = Vector2.ZERO
-		stick_magnitude = 0.0
-		_stick_knob = Vector2.ZERO
-		_throttle_finger = NO_FINGER
-		_throttle_axis = Vector2.UP
-		_throttle_axis_locked = false
-		_throttle_pull = 0.0
-		gyro_throttle = 0.0
+		_left_finger = NO_FINGER
+		left_active = false
+		left_dir = Vector2.ZERO
+		left_magnitude = 0.0
+		_left_knob = Vector2.ZERO
+		_right_finger = NO_FINGER
+		right_active = false
+		right_dir = Vector2.ZERO
+		right_magnitude = 0.0
+		_right_knob = Vector2.ZERO
 		_edit_finger = NO_FINGER
 		_edit_key = ""
-		handbrake_held = false
 		brake_held = false
 		dash_held = false
-		bridge_active = false
 		nitro_held = false
 		queue_redraw()
 
@@ -435,45 +393,12 @@ class TouchControlsLayer:
 		if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 			release_all()
 
-	func _hits_combo(pos: Vector2) -> bool:
-		var a := get_button_center("drift")
-		var b := get_button_center("nitro")
-		if pos.distance_to(a) <= COMBO_RADIUS + HIT_PAD or pos.distance_to(b) <= COMBO_RADIUS + HIT_PAD:
-			return true
-		var ab := b - a
-		var len_sq := ab.length_squared()
-		if len_sq < 4.0:
-			return false
-		var t := clampf((pos - a).dot(ab) / len_sq, 0.0, 1.0)
-		var closest := a + ab * t
-		return pos.distance_to(closest) <= BRIDGE_HALF_WIDTH + HIT_PAD
-
-	func _classify_combo_zone(pos: Vector2) -> String:
-		var a := get_button_center("drift")
-		var b := get_button_center("nitro")
-		var ab := b - a
-		var dist := ab.length()
-		var da := pos.distance_to(a)
-		var db := pos.distance_to(b)
-		if dist <= COMBO_RADIUS * 1.35:
-			if da <= COMBO_RADIUS and db <= COMBO_RADIUS:
-				return "both"
-			return "drift" if da <= db else "nitro"
-		var inner_r := minf(COMBO_RADIUS * 0.78, dist * 0.34)
-		if da <= inner_r:
-			return "drift"
-		if db <= inner_r:
-			return "nitro"
-		return "both"
-
-	func _hit_edit_button(pos: Vector2) -> String:
+	func _hit_button(pos: Vector2, extra_pad: float = HIT_PAD) -> String:
 		var best := ""
 		var best_dist := INF
-		for k: String in ["drift", "nitro", "dash", "brake"]:
-			var c := get_button_center(k)
-			var r := _btn_radius(k) + 12.0
-			var d := pos.distance_to(c)
-			if d <= r and d < best_dist:
+		for k: String in ["nitro", "dash", "brake"]:
+			var d := pos.distance_to(get_button_center(k))
+			if d <= BTN_RADIUS + extra_pad and d < best_dist:
 				best = k
 				best_dist = d
 		return best
@@ -497,7 +422,7 @@ class TouchControlsLayer:
 
 	func _handle_edit_touch(touch: InputEventScreenTouch) -> void:
 		if touch.pressed and _edit_finger == NO_FINGER:
-			var hit := _hit_edit_button(touch.position)
+			var hit := _hit_button(touch.position, 14.0)
 			if hit != "":
 				_edit_finger = touch.index
 				_edit_key = hit
@@ -514,312 +439,230 @@ class TouchControlsLayer:
 			set_button_center(_edit_key, drag.position + _edit_grab_offset)
 
 	func _handle_play_press(idx: int, pos: Vector2) -> void:
-		# 1. Connected DRIFT <-> BRIDGE <-> NITRO combo region
-		if _hits_combo(pos):
-			_finger_owner[idx] = "combo"
-			var zone := _classify_combo_zone(pos)
-			_combo_zone[idx] = zone
-			if zone == "nitro" or zone == "both":
+		# 1. Check the 3 moveable action buttons first
+		var hit := _hit_button(pos)
+		if hit != "":
+			_finger_owner[idx] = hit
+			if hit == "nitro":
 				nitro_triggered.emit()
 			_recompute_buttons()
 			return
 
-		# 2. Separate BACK DASH button
-		if pos.distance_to(get_button_center("dash")) <= AUX_RADIUS + HIT_PAD:
-			_finger_owner[idx] = "dash"
-			_recompute_buttons()
+		# 2. Ignore top HUD strip
+		if pos.y < _top_ignore_y():
 			return
 
-		# 3. Separate BRAKE button
-		if pos.distance_to(get_button_center("brake")) <= AUX_RADIUS + HIT_PAD:
-			_finger_owner[idx] = "brake"
-			_recompute_buttons()
-			return
-
-		# 4. Open playfield: Floating 360° Stick (Twin-Stick) OR Swipe-Up ThrottlePad (Gyro)
-		if pos.y < TOP_IGNORE_Y:
-			return
-		if scheme == SCHEME_STICK:
-			if _stick_finger == NO_FINGER:
-				_finger_owner[idx] = "stick"
-				_grab_stick(idx, pos)
+		# 3. Left half -> Floating Drive Joystick; Right half -> Floating Rear-Drift Joystick
+		if pos.x < size.x * 0.5:
+			if _left_finger == NO_FINGER:
+				_finger_owner[idx] = "left_stick"
+				_grab_left(idx, pos)
 		else:
-			if _throttle_finger == NO_FINGER:
-				_finger_owner[idx] = "throttle"
-				_grab_throttle(idx, pos)
+			if _right_finger == NO_FINGER:
+				_finger_owner[idx] = "right_stick"
+				_grab_right(idx, pos)
 
 	func _handle_play_drag(idx: int, pos: Vector2) -> void:
 		var owner: String = str(_finger_owner.get(idx, ""))
 		match owner:
-			"combo":
-				var prev_zone: String = str(_combo_zone.get(idx, ""))
-				var next_zone := _classify_combo_zone(pos)
-				if next_zone != prev_zone:
-					_combo_zone[idx] = next_zone
-					var was_nitro := prev_zone == "nitro" or prev_zone == "both"
-					var is_nitro := next_zone == "nitro" or next_zone == "both"
-					if is_nitro and not was_nitro:
-						nitro_triggered.emit()
-					_recompute_buttons()
-			"stick":
-				_follow_stick(pos)
-			"throttle":
-				_follow_throttle(pos)
+			"left_stick":
+				_follow_left(pos)
+			"right_stick":
+				_follow_right(pos)
 			"":
-				if pos.y >= TOP_IGNORE_Y:
-					if scheme == SCHEME_STICK and _stick_finger == NO_FINGER:
-						_finger_owner[idx] = "stick"
-						_grab_stick(idx, pos)
-					elif scheme == SCHEME_GYRO and _throttle_finger == NO_FINGER:
-						_finger_owner[idx] = "throttle"
-						_grab_throttle(idx, pos)
+				if pos.y >= _top_ignore_y() and _hit_button(pos) == "":
+					if pos.x < size.x * 0.5 and _left_finger == NO_FINGER:
+						_finger_owner[idx] = "left_stick"
+						_grab_left(idx, pos)
+					elif pos.x >= size.x * 0.5 and _right_finger == NO_FINGER:
+						_finger_owner[idx] = "right_stick"
+						_grab_right(idx, pos)
 
 	func _handle_play_release(idx: int) -> void:
 		var owner: String = str(_finger_owner.get(idx, ""))
 		_finger_owner.erase(idx)
 		match owner:
-			"combo":
-				_combo_zone.erase(idx)
+			"nitro", "dash", "brake":
 				_recompute_buttons()
-			"dash", "brake":
-				_recompute_buttons()
-			"stick":
-				if idx == _stick_finger:
-					_stick_finger = NO_FINGER
-					stick_active = false
-					stick_dir = Vector2.ZERO
-					stick_magnitude = 0.0
-					_stick_knob = Vector2.ZERO
+			"left_stick":
+				if idx == _left_finger:
+					_left_finger = NO_FINGER
+					left_active = false
+					left_dir = Vector2.ZERO
+					left_magnitude = 0.0
+					_left_knob = Vector2.ZERO
 					queue_redraw()
-			"throttle":
-				if idx == _throttle_finger:
-					_throttle_finger = NO_FINGER
-					_throttle_axis = Vector2.UP
-					_throttle_axis_locked = false
-					_throttle_pull = 0.0
-					_set_gyro_throttle(0.0)
+			"right_stick":
+				if idx == _right_finger:
+					_right_finger = NO_FINGER
+					right_active = false
+					right_dir = Vector2.ZERO
+					right_magnitude = 0.0
+					_right_knob = Vector2.ZERO
+					queue_redraw()
 
 	func _recompute_buttons() -> void:
-		var hb := false
-		var ni := false
 		var br := false
 		var dsh := false
-		var bdg := false
-		for zone in _combo_zone.values():
-			match str(zone):
-				"drift":
-					hb = true
-				"nitro":
-					ni = true
-				"both":
-					hb = true
-					ni = true
-					bdg = true
+		var ni := false
 		for owner in _finger_owner.values():
 			match str(owner):
 				"brake":
 					br = true
 				"dash":
 					dsh = true
-		handbrake_held = hb
-		nitro_held = ni
-		bridge_active = bdg
+				"nitro":
+					ni = true
 		brake_held = br
 		dash_held = dsh
+		nitro_held = ni
 		queue_redraw()
 
-	func _grab_stick(finger: int, at: Vector2) -> void:
-		var upm := _units_per_mm_x()
-		_stick_radius = clampf(STICK_RADIUS_MM * upm, size.x * 0.13, size.x * 0.24)
-		_stick_deadzone = minf(STICK_DEADZONE_MM * upm, _stick_radius * 0.20)
-		_stick_finger = finger
-		stick_active = true
-		_stick_origin = at
-		_stick_knob = Vector2.ZERO
-		stick_dir = Vector2.ZERO
-		stick_magnitude = 0.0
-		queue_redraw()
-
-	func _follow_stick(pos: Vector2) -> void:
-		var delta := pos - _stick_origin
-		var dist := delta.length()
-		if dist > _stick_radius:
-			var dir := delta / dist
-			_stick_origin = pos - dir * _stick_radius
-			delta = dir * _stick_radius
-			dist = _stick_radius
-		_stick_knob = delta
-		stick_magnitude = clampf((dist - _stick_deadzone) / maxf(1.0, _stick_radius - _stick_deadzone), 0.0, 1.0)
-		stick_dir = delta / dist if dist > 0.5 else Vector2.ZERO
-		queue_redraw()
-
-	func _grab_throttle(finger: int, at: Vector2) -> void:
-		var upm := _units_per_mm_y()
-		var shortest := size.y * THROTTLE_MIN_FRAC
-		var longest := size.y * THROTTLE_MAX_FRAC
-		_throttle_finger = finger
-		_throttle_origin = at
-		_throttle_axis = Vector2.UP
-		_throttle_axis_locked = false
-		_throttle_pull = 0.0
-		_throttle_travel = clampf(THROTTLE_FORWARD_MM * upm, shortest, longest)
-		_throttle_dead = minf(THROTTLE_DEAD_MM * upm, shortest * 0.5)
-		_set_gyro_throttle(0.0)
-
-	func _follow_throttle(pos: Vector2) -> void:
-		var delta := pos - _throttle_origin
-		if not _throttle_axis_locked and delta.y < -_throttle_dead * 0.25:
-			var angle := clampf(atan2(delta.x, -delta.y), -THROTTLE_MAX_AXIS_RAD, THROTTLE_MAX_AXIS_RAD)
-			var candidate := Vector2(sin(angle), -cos(angle))
-			if delta.dot(candidate) > _throttle_dead:
-				_throttle_axis = candidate
-				_throttle_axis_locked = true
-		var pull := delta.dot(_throttle_axis)
-		if pull > _throttle_travel:
-			_throttle_origin += _throttle_axis * (pull - _throttle_travel)
-			pull = _throttle_travel
-		elif pull < 0.0:
-			_throttle_origin += _throttle_axis * pull
-			pull = 0.0
-		_throttle_pull = pull
-		var level := clampf((pull - _throttle_dead) / maxf(1.0, _throttle_travel - _throttle_dead), 0.0, 1.0)
-		_set_gyro_throttle(level)
-
-	func _set_gyro_throttle(value: float) -> void:
-		gyro_throttle = value
-		if value < END_STOP_REARM:
-			_throttle_end_armed = true
-		elif value >= 1.0 and _throttle_end_armed:
-			_throttle_end_armed = false
-			throttle_end_stop_reached.emit()
-		queue_redraw()
-
-	func _units_per_mm_x() -> float:
+	func _units_per_mm() -> float:
+		var short_side := minf(size.x, size.y)
 		var ppu := get_viewport().get_final_transform().get_scale().x
 		var dpi := DisplayServer.screen_get_dpi(DisplayServer.window_get_current_screen())
 		if ppu <= 0.0 or dpi <= 0:
-			return maxf(1.0, size.x) / FALLBACK_SCREEN_WIDTH_MM
+			return maxf(1.0, short_side) / FALLBACK_SHORT_MM
 		return float(dpi) / MM_PER_INCH / ppu
 
-	func _units_per_mm_y() -> float:
-		var ppu := get_viewport().get_final_transform().get_scale().y
-		var dpi := DisplayServer.screen_get_dpi(DisplayServer.window_get_current_screen())
-		if ppu <= 0.0 or dpi <= 0:
-			return maxf(1.0, size.y) / FALLBACK_SCREEN_HEIGHT_MM
-		return float(dpi) / MM_PER_INCH / ppu
+	func _grab_left(finger: int, at: Vector2) -> void:
+		var short_side := minf(size.x, size.y)
+		var upm := _units_per_mm()
+		_left_radius = clampf(DRIVE_STICK_RADIUS_MM * upm, short_side * 0.13, short_side * 0.22)
+		_left_deadzone = minf(STICK_DEADZONE_MM * upm, _left_radius * 0.18)
+		_left_finger = finger
+		left_active = true
+		_left_origin = at
+		_left_knob = Vector2.ZERO
+		left_dir = Vector2.ZERO
+		left_magnitude = 0.0
+		queue_redraw()
+
+	func _follow_left(pos: Vector2) -> void:
+		var delta := pos - _left_origin
+		var dist := delta.length()
+		if dist > _left_radius:
+			var dir := delta / dist
+			_left_origin = pos - dir * _left_radius
+			delta = dir * _left_radius
+			dist = _left_radius
+		_left_knob = delta
+		left_magnitude = clampf((dist - _left_deadzone) / maxf(1.0, _left_radius - _left_deadzone), 0.0, 1.0)
+		left_dir = delta / dist if dist > 0.5 else Vector2.ZERO
+		queue_redraw()
+
+	func _grab_right(finger: int, at: Vector2) -> void:
+		var short_side := minf(size.x, size.y)
+		var upm := _units_per_mm()
+		_right_radius = clampf(DRIFT_STICK_RADIUS_MM * upm, short_side * 0.12, short_side * 0.20)
+		_right_deadzone = minf(STICK_DEADZONE_MM * upm, _right_radius * 0.18)
+		_right_finger = finger
+		right_active = true
+		_right_origin = at
+		_right_knob = Vector2.ZERO
+		right_dir = Vector2.ZERO
+		right_magnitude = 0.0
+		queue_redraw()
+
+	func _follow_right(pos: Vector2) -> void:
+		var delta := pos - _right_origin
+		var dist := delta.length()
+		if dist > _right_radius:
+			var dir := delta / dist
+			_right_origin = pos - dir * _right_radius
+			delta = dir * _right_radius
+			dist = _right_radius
+		_right_knob = delta
+		right_magnitude = clampf((dist - _right_deadzone) / maxf(1.0, _right_radius - _right_deadzone), 0.0, 1.0)
+		right_dir = delta / dist if dist > 0.5 else Vector2.ZERO
+		queue_redraw()
 
 	func _draw() -> void:
 		var font := ThemeDB.fallback_font
-		# 1. Floating 360° stick (Twin-Stick mode) or Swipe-Up ThrottlePad (Gyro mode)
+
+		# Subtle center split hairline while hint is visible or in edit mode
+		if show_split_guide or edit_mode:
+			var mid_x := size.x * 0.5
+			var top_y := _top_ignore_y() + 14.0
+			var bot_y := size.y - _bottom_safe() - 104.0
+			if bot_y > top_y + 40.0:
+				draw_line(Vector2(mid_x, top_y), Vector2(mid_x, bot_y), Color(0.984, 0.945, 0.875, 0.14), 1.5, true)
+
+		# 1. Floating Left Drive Stick + Floating Right Rear-Drift Stick
 		if not edit_mode:
-			if scheme == SCHEME_STICK and _stick_finger != NO_FINGER:
-				_draw_stick()
-			elif scheme == SCHEME_GYRO and _throttle_finger != NO_FINGER:
-				_draw_throttle_pad()
+			if _left_finger != NO_FINGER:
+				_draw_left_stick()
+			if _right_finger != NO_FINGER:
+				_draw_right_drift_stick()
 
-		# 2. Connecting Bridge between DRIFT and NITRO (auto-updates whenever either moves!)
-		var drift_c := get_button_center("drift")
+		# 2. The 3 Moveable Action Buttons (NITRO, BACK DASH, BRAKE)
 		var nitro_c := get_button_center("nitro")
-		_draw_combo_bridge(font, drift_c, nitro_c)
-
-		# 3. DRIFT (Handbrake) button
-		var drift_bg := Color(0.95, 0.34, 0.22, 0.96) if handbrake_held else Color(0.76, 0.23, 0.16, 0.84)
-		var drift_fg := Palette.INK if handbrake_held else Palette.PAPER
-		_draw_round_button(font, drift_c, COMBO_RADIUS, drift_bg, drift_fg, "DRIFT", "HB", handbrake_held, edit_mode and _edit_key == "drift")
-
-		# 4. NITRO button
 		var nitro_lit := nitro_held or _nitro_burning
 		var nitro_bg := Color(0.35, 0.80, 0.98, 0.96) if nitro_lit else (Color(0.12, 0.35, 0.52, 0.86) if _nitro_tanks > 0 else Color(0.14, 0.19, 0.23, 0.62))
 		var nitro_fg := Palette.INK if nitro_lit else (Color("#d6f3ff") if _nitro_tanks > 0 else Color(0.76, 0.82, 0.86, 0.68))
 		var nitro_sub := "BURN!" if _nitro_burning else ("[%d]" % _nitro_tanks)
-		_draw_round_button(font, nitro_c, COMBO_RADIUS, nitro_bg, nitro_fg, "NITRO", nitro_sub, nitro_lit, edit_mode and _edit_key == "nitro")
+		_draw_round_button(font, nitro_c, nitro_bg, nitro_fg, "NITRO", nitro_sub, nitro_lit, edit_mode and _edit_key == "nitro")
 
-		# 5. Separate BACK DASH button (with cooldown fill ring)
 		var dash_c := get_button_center("dash")
 		var dash_bg := Color(0.86, 0.54, 0.20, 0.95) if (dash_held or _dash_active) else (Color(0.32, 0.24, 0.18, 0.68) if _dash_cooling else Color(0.62, 0.36, 0.12, 0.86))
 		var dash_fg := Palette.INK if (dash_held or _dash_active) else Color("#ffecd0")
 		var dash_sub := _dash_text_sub if _dash_cooling else ("GO!" if _dash_active else "DASH")
-		_draw_round_button(font, dash_c, AUX_RADIUS, dash_bg, dash_fg, "BACK", dash_sub, dash_held or _dash_active, edit_mode and _edit_key == "dash")
+		_draw_round_button(font, dash_c, dash_bg, dash_fg, "BACK", dash_sub, dash_held or _dash_active, edit_mode and _edit_key == "dash")
 		if _dash_cooling:
-			draw_arc(dash_c, AUX_RADIUS - 3.0, -PI * 0.5, -PI * 0.5 + TAU * _dash_cd_frac, 36, Palette.SCRAP, 4.0, true)
+			draw_arc(dash_c, BTN_RADIUS - 3.0, -PI * 0.5, -PI * 0.5 + TAU * _dash_cd_frac, 36, Palette.SCRAP, 4.0, true)
 
-		# 6. Separate BRAKE button
 		var brake_c := get_button_center("brake")
 		var brake_bg := Color(0.56, 0.28, 0.24, 0.94) if brake_held else Color(0.22, 0.15, 0.14, 0.84)
-		_draw_round_button(font, brake_c, AUX_RADIUS, brake_bg, Palette.PAPER, "BRAKE", "", brake_held, edit_mode and _edit_key == "brake")
+		_draw_round_button(font, brake_c, brake_bg, Palette.PAPER, "BRAKE", "", brake_held, edit_mode and _edit_key == "brake")
 
-	func _draw_stick() -> void:
+	func _draw_left_stick() -> void:
 		var gas_col := Palette.REPAIR if _shown_throttle >= 0.92 else Palette.SCRAP
 		var accent := Color(0.55, 0.72, 0.84, 0.94) if _shown_braking else gas_col
-		draw_circle(_stick_origin, _stick_radius, Color(0.168, 0.114, 0.102, 0.26))
-		draw_arc(_stick_origin, _stick_radius * 0.55, 0.0, TAU, 36, Color(0.984, 0.945, 0.875, 0.14), 1.5, true)
-		draw_arc(_stick_origin, _stick_radius, 0.0, TAU, 48, Color(0.984, 0.945, 0.875, 0.28), 3.0, true)
+		draw_circle(_left_origin, _left_radius, Color(0.168, 0.114, 0.102, 0.24))
+		draw_arc(_left_origin, _left_radius * 0.55, 0.0, TAU, 36, Color(0.984, 0.945, 0.875, 0.14), 1.5, true)
+		draw_arc(_left_origin, _left_radius, 0.0, TAU, 48, Color(0.984, 0.945, 0.875, 0.28), 3.0, true)
 		if _shown_throttle > 0.02:
-			draw_arc(_stick_origin, _stick_radius, -PI * 0.5, -PI * 0.5 + TAU * _shown_throttle, 48, accent, 4.5, true)
-		draw_circle(_stick_origin, 5.0, Color(0.984, 0.945, 0.875, 0.30))
-		var knob := _stick_origin + _stick_knob
-		if stick_magnitude > 0.02:
-			draw_line(_stick_origin, knob, accent, 5.5, true)
+			draw_arc(_left_origin, _left_radius, -PI * 0.5, -PI * 0.5 + TAU * _shown_throttle, 48, accent, 4.5, true)
+		draw_circle(_left_origin, 5.0, Color(0.984, 0.945, 0.875, 0.30))
+		var knob := _left_origin + _left_knob
+		if left_magnitude > 0.02:
+			draw_line(_left_origin, knob, accent, 5.5, true)
 		var knob_col := accent if (_shown_braking or _shown_throttle > 0.05) else Color(0.984, 0.945, 0.875, 0.92)
-		draw_circle(knob, 25.0, knob_col)
-		draw_arc(knob, 25.0, 0.0, TAU, 32, Palette.INK, 2.5, true)
+		draw_circle(knob, 24.0, knob_col)
+		draw_arc(knob, 24.0, 0.0, TAU, 32, Palette.INK, 2.5, true)
 
-	func _draw_throttle_pad() -> void:
-		var top := _throttle_origin + _throttle_axis * _throttle_travel
-		var knob := _throttle_origin + _throttle_axis * _throttle_pull
-		var ends := Vector2(-_throttle_axis.y, _throttle_axis.x) * 14.0
-		var track := Color(0.984, 0.945, 0.875, 0.34)
-		draw_line(top, _throttle_origin, track, 6.0, true)
-		draw_line(top - ends, top + ends, track, 6.0, true)
-		draw_line(_throttle_origin - ends, _throttle_origin + ends, track, 6.0, true)
-		if gyro_throttle > 0.0:
-			draw_line(_throttle_origin, knob, Palette.REPAIR, 6.0, true)
-		draw_circle(knob, 22.0, Color(0.984, 0.945, 0.875, 0.9) if gyro_throttle <= 0.0 else Palette.REPAIR)
-		draw_arc(knob, 22.0, 0.0, TAU, 32, Palette.INK, 2.0, true)
+	func _draw_right_drift_stick() -> void:
+		var active_tail := right_magnitude > 0.05
+		var accent := Palette.CAR_STRIPE if active_tail else Color(0.984, 0.945, 0.875, 0.72)
+		draw_circle(_right_origin, _right_radius, Color(0.28, 0.10, 0.09, 0.26))
+		draw_arc(_right_origin, _right_radius, 0.0, TAU, 48, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.65 if active_tail else 0.34), 3.5 if active_tail else 2.5, true)
+		draw_circle(_right_origin, 5.0, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.55))
+		var knob := _right_origin + _right_knob
+		if active_tail:
+			draw_line(_right_origin, knob, accent, 6.0, true)
+			# Directional tail chevron at knob edge
+			var perp := Vector2(-right_dir.y, right_dir.x)
+			var tip := knob + right_dir * 12.0
+			draw_line(knob + perp * 8.0, tip, Palette.PAPER, 2.5, true)
+			draw_line(knob - perp * 8.0, tip, Palette.PAPER, 2.5, true)
+		draw_circle(knob, 24.0, accent)
+		draw_arc(knob, 24.0, 0.0, TAU, 32, Palette.INK, 2.5, true)
 
-	func _draw_combo_bridge(font: Font, a: Vector2, b: Vector2) -> void:
-		var ab := b - a
-		var dist := ab.length()
-		if dist < 4.0:
-			return
-		var u := ab / dist
-		var n := Vector2(-u.y, u.x)
-		var hw := BRIDGE_HALF_WIDTH
-		var poly := PackedVector2Array([
-			a + n * hw,
-			b + n * hw,
-			b - n * hw,
-			a - n * hw,
-		])
-		var fill_col := Color(0.98, 0.80, 0.34, 0.92) if bridge_active else (Color(0.88, 0.66, 0.28, 0.56) if edit_mode else Color(0.34, 0.24, 0.24, 0.72))
-		var edge_col := Color(1.0, 0.96, 0.84, 0.96) if bridge_active else Color(0.984, 0.945, 0.875, 0.45)
-		draw_colored_polygon(poly, fill_col)
-		draw_line(a + n * hw, b + n * hw, edge_col, 2.5, true)
-		draw_line(a - n * hw, b - n * hw, edge_col, 2.5, true)
-		var mid := (a + b) * 0.5
-		var badge_r := 14.0 if bridge_active else 12.0
-		draw_circle(mid, badge_r, Palette.SCRAP if bridge_active else Color(0.18, 0.13, 0.12, 0.88))
-		draw_arc(mid, badge_r, 0.0, TAU, 24, edge_col, 2.0, true)
-		var plus_col := Palette.INK if bridge_active else Palette.SCRAP
-		var sz := font.get_string_size("+", HORIZONTAL_ALIGNMENT_CENTER, -1, 16)
-		draw_string(font, Vector2(mid.x - sz.x * 0.5, mid.y + 5.5), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, plus_col)
-
-	func _draw_round_button(font: Font, center: Vector2, radius: float, bg: Color, fg: Color, title_txt: String, sub_txt: String, lit: bool, selected_edit: bool) -> void:
-		draw_circle(center, radius, bg)
+	func _draw_round_button(font: Font, center: Vector2, bg: Color, fg: Color, title_txt: String, sub_txt: String, lit: bool, selected_edit: bool) -> void:
+		draw_circle(center, BTN_RADIUS, bg)
 		var border_col := Palette.SCRAP if selected_edit else (Color(1.0, 0.98, 0.92, 0.95) if lit else Color(fg.r, fg.g, fg.b, 0.42))
-		draw_arc(center, radius, 0.0, TAU, 40, border_col, 3.5 if (lit or selected_edit) else 2.0, true)
+		draw_arc(center, BTN_RADIUS, 0.0, TAU, 40, border_col, 3.5 if (lit or selected_edit) else 2.0, true)
 		if edit_mode:
-			draw_arc(center, radius + 6.0, 0.0, TAU, 32, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.55), 2.0, true)
-		var top_sz := 14 if radius >= 44.0 else 13
+			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 32, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
 		if sub_txt == "":
-			var ts := font.get_string_size(title_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, top_sz)
-			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y + 5.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, top_sz, fg)
+			var ts := font.get_string_size(title_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 14)
+			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y + 5.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, fg)
 		else:
-			var ts := font.get_string_size(title_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, top_sz)
-			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - 1.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, top_sz, fg)
-			var sub_sz := 11
-			var ss := font.get_string_size(sub_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, sub_sz)
-			draw_string(font, Vector2(center.x - ss.x * 0.5, center.y + 15.0), sub_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_sz, Color(fg.r, fg.g, fg.b, 0.86))
+			var ts := font.get_string_size(title_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 14)
+			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - 1.0), title_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, fg)
+			var ss := font.get_string_size(sub_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 11)
+			draw_string(font, Vector2(center.x - ss.x * 0.5, center.y + 15.0), sub_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(fg.r, fg.g, fg.b, 0.86))
 
 
 class ThreatMarker:
@@ -833,8 +676,7 @@ class ThreatMarker:
 	var shown_kind: String = ""
 
 
-func setup(stabilizer: GyroStabilizer) -> void:
-	_stabilizer = stabilizer
+func setup() -> void:
 	layer = 10
 
 	_root = Control.new()
@@ -850,8 +692,9 @@ func setup(stabilizer: GyroStabilizer) -> void:
 	_build_levelup_screen()
 	_build_pause_screen()
 	_build_gameover_screen()
-	set_control_scheme(control_scheme)
-	sync_gyro_settings()
+
+	get_viewport().size_changed.connect(_apply_responsive_layout)
+	_apply_responsive_layout()
 
 
 func _process(delta: float) -> void:
@@ -872,11 +715,8 @@ func _process(delta: float) -> void:
 		_retry_btn.pivot_offset = _retry_btn.size * 0.5
 		_retry_btn.scale = Vector2(pulse, pulse)
 
-	if _levelup_screen.visible:
-		_counter_rotate_upgrade_picker()
-
 	if _hint_label != null and _hint_label.visible and not _editing_layout:
-		var interacting := _touch_layer.stick_active or _touch_layer.gyro_throttle > 0.05
+		var interacting := _touch_layer.left_active or _touch_layer.right_active
 		if interacting and _hint_timer > 0.0:
 			_hint_timer = maxf(0.0, _hint_timer - delta * 2.2)
 		elif _hint_timer > 0.0:
@@ -884,18 +724,74 @@ func _process(delta: float) -> void:
 		_hint_label.modulate.a = clampf(_hint_timer * 1.4, 0.0, 0.88)
 		if _hint_timer <= 0.0:
 			_hint_label.visible = false
+			_touch_layer.set_split_guide(false)
 
 
-func get_touch_layer() -> TouchControlsLayer:
+func _apply_responsive_layout() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	if vp.x < 10.0 or vp.y < 10.0:
+		return
+	var landscape := vp.x > vp.y
+	var changed := landscape != _is_landscape
+	_is_landscape = landscape
+
+	var top_safe := 10.0 if landscape else 52.0
+	var side_safe := 44.0 if landscape else 16.0
+	var bottom_safe := 18.0 if landscape else 28.0
+
+	_xp_bg.offset_top = top_safe if not landscape else 0.0
+	_xp_bg.offset_bottom = _xp_bg.offset_top + 7.0
+
+	_top_bar.offset_left = side_safe
+	_top_bar.offset_right = -side_safe
+	_top_bar.offset_top = top_safe + 12.0
+	_top_bar.offset_bottom = top_safe + 70.0
+
+	_loadout_flow.offset_left = side_safe
+	_loadout_flow.offset_right = -side_safe
+	_loadout_flow.offset_top = top_safe + 74.0
+	_loadout_flow.offset_bottom = top_safe + 136.0
+
+	_layout_edit_bar.offset_left = side_safe
+	_layout_edit_bar.offset_right = -side_safe
+	_layout_edit_bar.offset_top = top_safe + 10.0
+	_layout_edit_bar.offset_bottom = top_safe + 116.0
+
+	# Bottom-center pass-through gauges (above bottom buttons in portrait, centered between buttons in landscape)
+	_gauges_box.offset_left = -126.0
+	_gauges_box.offset_right = 126.0
+	if landscape:
+		_gauges_box.offset_bottom = -bottom_safe
+		_gauges_box.offset_top = -(bottom_safe + 108.0)
+		_hint_label.offset_bottom = -(bottom_safe + 116.0)
+		_hint_label.offset_top = -(bottom_safe + 140.0)
+	else:
+		_gauges_box.offset_bottom = -(bottom_safe + 138.0)
+		_gauges_box.offset_top = -(bottom_safe + 246.0)
+		_hint_label.offset_bottom = -(bottom_safe + 252.0)
+		_hint_label.offset_top = -(bottom_safe + 276.0)
+
+	# Title screen spacing
+	_title_margin.add_theme_constant_override("margin_left", int(side_safe + 16.0))
+	_title_margin.add_theme_constant_override("margin_right", int(side_safe + 16.0))
+	_title_margin.add_theme_constant_override("margin_top", 24 if landscape else 76)
+	_title_margin.add_theme_constant_override("margin_bottom", 24 if landscape else 56)
+	_title_lbl.add_theme_font_size_override("font_size", 58 if landscape else 68)
+
+	# Level-up screen orientation
+	_levelup_margin.add_theme_constant_override("margin_left", int(side_safe + 8.0))
+	_levelup_margin.add_theme_constant_override("margin_right", int(side_safe + 8.0))
+	_levelup_margin.add_theme_constant_override("margin_top", 20 if landscape else 70)
+	_levelup_margin.add_theme_constant_override("margin_bottom", 20 if landscape else 44)
+	_levelup_heading.add_theme_font_size_override("font_size", 36 if landscape else 30)
+
+	if changed and _levelup_screen.visible and not _choices.is_empty():
+		open_level_up(_choices, _levels_snapshot)
+	_touch_layer.queue_redraw()
+
+
+func get_touch_layer() -> TwinStickTouchLayer:
 	return _touch_layer
-
-
-func touch_drive() -> float:
-	return _touch_layer.gyro_throttle if _touch_layer != null else 0.0
-
-
-func touch_handbrake() -> bool:
-	return _touch_layer.handbrake_held if _touch_layer != null else false
 
 
 func touch_brake() -> bool:
@@ -910,66 +806,9 @@ func is_editing_layout() -> bool:
 	return _editing_layout
 
 
-func set_stick_feedback(throttle_level: float, braking: bool) -> void:
+func set_drive_feedback(throttle_level: float, braking: bool) -> void:
 	if _touch_layer != null:
-		_touch_layer.set_stick_feedback(throttle_level, braking)
-
-
-func set_control_scheme(scheme: String) -> void:
-	control_scheme = SCHEME_GYRO if scheme == SCHEME_GYRO else SCHEME_STICK
-	var is_gyro := control_scheme == SCHEME_GYRO
-	if _touch_layer != null:
-		_touch_layer.set_scheme(control_scheme)
-	if _scheme_btn != null:
-		_scheme_btn.text = "GYRO 75%" if is_gyro else "TWIN STICK"
-	if _gyro_drawer_btn != null:
-		_gyro_drawer_btn.visible = is_gyro
-	if _tuning_panel != null and not is_gyro:
-		_tuning_panel.visible = false
-	if _horizon_anchor != null:
-		_horizon_anchor.visible = is_gyro and show_horizon
-	if _pause_scheme_btn != null:
-		_pause_scheme_btn.text = "Controls: " + ("GYRO 75%" if is_gyro else "TWIN STICK")
-	if _pause_zero_btn != null:
-		_pause_zero_btn.visible = is_gyro
-	if _hint_label != null:
-		_hint_label.text = (
-			"TILT PHONE TO STEER · SWIPE ↑ FOR GAS · BRIDGE = DRIFT+NITRO"
-			if is_gyro
-			else "DRAG LEFT THUMB FOR GAS & AIM · BRIDGE = DRIFT+NITRO"
-		)
-		_hint_timer = 4.5
-		_hint_label.visible = true
-		_hint_label.modulate.a = 0.88
-	_refresh_title_scheme_ui()
-
-
-func sync_gyro_settings() -> void:
-	if _stabilizer == null or _lock_btn == null:
-		return
-	_lock_idx = _find_lock_idx(_stabilizer.counter_rotate_scale)
-	_lock_btn.text = "Screen Lock: " + LOCK_LABELS[_lock_idx]
-
-
-func _counter_rotate_upgrade_picker() -> void:
-	if _levelup_box == null:
-		return
-	var roll := _stabilizer.display_roll if (control_scheme == SCHEME_GYRO and _stabilizer != null) else 0.0
-	if absf(roll) < 0.0005:
-		_levelup_box.rotation = 0.0
-		_levelup_box.scale = Vector2.ONE
-		return
-	var content := _levelup_box.get_combined_minimum_size()
-	var room := _root.size - Vector2(LEVELUP_SCREEN_MARGIN, LEVELUP_SCREEN_MARGIN) * 2.0
-	var across := absf(cos(roll))
-	var along := absf(sin(roll))
-	var fit := minf(
-		room.x / maxf(1.0, content.x * across + content.y * along),
-		room.y / maxf(1.0, content.x * along + content.y * across),
-	)
-	_levelup_box.pivot_offset = _levelup_box.size * 0.5
-	_levelup_box.rotation = -roll
-	_levelup_box.scale = Vector2.ONE * minf(1.0, fit)
+		_touch_layer.set_feedback(throttle_level, braking)
 
 
 func consume_touch_nitro() -> bool:
@@ -991,12 +830,14 @@ func show_phase(phase: String) -> void:
 	if phase != "playing":
 		touch_nitro_queued = false
 		_touch_layer.release_all()
+		_touch_layer.set_split_guide(false)
 	else:
-		_hint_timer = maxf(_hint_timer, 3.6)
+		_hint_timer = 4.6
 		_hint_label.visible = true
 		_hint_label.modulate.a = 0.88
+		_touch_layer.set_split_guide(true)
 	if phase == "dying" or phase == "gameover" or phase == "title":
-		set_threats([], 0.0)
+		set_threats([])
 		clear_enemy_indicators()
 
 
@@ -1010,7 +851,6 @@ func begin_layout_edit() -> void:
 	_levelup_screen.visible = false
 	_gameover_screen.visible = false
 	_hud_layer.visible = true
-	_tuning_panel.visible = false
 	_hint_label.visible = false
 	_layout_edit_bar.visible = true
 	_touch_layer.set_edit_mode(true)
@@ -1041,7 +881,7 @@ func set_frame(
 	kills: int,
 	kmh: float,
 	smoke: float,
-	fps: float,
+	_fps: float,
 ) -> void:
 	var whole_seconds := int(floor(seconds))
 	if whole_seconds != _shown_seconds:
@@ -1066,25 +906,6 @@ func set_frame(
 	_hull_fill.anchor_right = clampf(hp / maxf(1.0, max_hp), 0.0, 1.0)
 	_smoke_fill.anchor_right = clampf(smoke, 0.0, 1.0)
 	_xp_fill.anchor_right = clampf(xp_fraction, 0.0, 1.0)
-
-	if _horizon_anchor.visible and _stabilizer != null:
-		_horizon_pivot.rotation = -_stabilizer.display_roll
-		var roll_deg := rad_to_deg(_stabilizer.fused_roll - _stabilizer.zero_offset)
-		_horizon_angle_label.text = "%+.1f°" % roll_deg
-
-	if _tuning_panel.visible and _stabilizer != null:
-		var roll_deg := rad_to_deg(_stabilizer.fused_roll - _stabilizer.zero_offset)
-		_telemetry_label.text = (
-			"%d FPS · %s\n"
-			+ "Gyro Z: %+.2f rad/s\n"
-			+ "Fused: %+.1f° | Steer: %+.2f"
-		) % [
-			int(round(fps)),
-			"IMU" if _stabilizer.has_hardware_imu else "DESKTOP",
-			_stabilizer.raw_gyro.z,
-			roll_deg,
-			_stabilizer.steer_output,
-		]
 
 
 func set_nitro(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
@@ -1207,10 +1028,10 @@ func set_enemy_indicators(enemies: Array, threats: Array, pickups: Array, car: C
 		for member in threat.members:
 			tracked[member] = true
 
-	var min_x := ENEMY_EDGE_SIDE_MARGIN
-	var max_x := vp_size.x - ENEMY_EDGE_SIDE_MARGIN
-	var min_y := ENEMY_EDGE_TOP_MARGIN
-	var max_y := vp_size.y - ENEMY_EDGE_BOTTOM_MARGIN
+	var min_x := 30.0 if _is_landscape else 20.0
+	var max_x := vp_size.x - min_x
+	var min_y := 24.0 if _is_landscape else 66.0
+	var max_y := vp_size.y - (26.0 if _is_landscape else 48.0)
 	var cx := (min_x + max_x) * 0.5
 	var cy := (min_y + max_y) * 0.5
 	var reach_x := maxf(1.0, (max_x - min_x) * 0.5)
@@ -1375,20 +1196,18 @@ func _place_arrow(pos: Vector2, angle: float, sc: float, alpha: float, pack: boo
 	arrow.visible = true
 
 
-func set_threats(threats: Array, display_roll: float, cam_yaw: float = 0.0, foreshortening: float = GROUND_FORESHORTENING) -> void:
+func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING) -> void:
 	var vp_size := _root.get_viewport_rect().size
 	if vp_size.x < 10.0 or vp_size.y < 10.0:
 		return
-	var min_x := THREAT_SIDE_MARGIN
-	var max_x := vp_size.x - THREAT_SIDE_MARGIN
-	var min_y := THREAT_TOP_MARGIN
-	var max_y := vp_size.y - THREAT_BOTTOM_MARGIN
-	var cx := (min_x + max_x) * 0.5
-	var cy := (min_y + max_y) * 0.5
-	var reach_x := maxf(1.0, (max_x - min_x) * 0.5)
-	var reach_y := maxf(1.0, (max_y - min_y) * 0.5)
-	var cr := cos(-display_roll)
-	var sr := sin(-display_roll)
+	var side_m := 76.0 if _is_landscape else 52.0
+	var top_m := 92.0 if _is_landscape else 126.0
+	var bot_m := 102.0 if _is_landscape else 142.0
+	var tag_off := 52.0 if _is_landscape else 46.0
+	var cx := vp_size.x * 0.5
+	var cy := (top_m + (vp_size.y - bot_m)) * 0.5
+	var reach_x := maxf(1.0, vp_size.x * 0.5 - side_m)
+	var reach_y := maxf(1.0, (vp_size.y - top_m - bot_m) * 0.5)
 
 	for i in threats.size():
 		var threat: EnemySystem.Threat = threats[i]
@@ -1396,26 +1215,20 @@ func set_threats(threats: Array, display_roll: float, cam_yaw: float = 0.0, fore
 			_threat_markers.append(_add_threat_marker())
 		var m := _threat_markers[i]
 		var incoming := threat.countdown > 0.0
-		var rel_bearing := threat.bearing - cam_yaw
-		var raw_x := sin(rel_bearing)
-		var raw_y := -cos(rel_bearing) * foreshortening
-		var rx := raw_x * cr - raw_y * sr
-		var ry := raw_x * sr + raw_y * cr
-		var length := sqrt(rx * rx + ry * ry)
+		var raw_x := sin(threat.bearing)
+		var raw_y := -cos(threat.bearing) * foreshortening
+		var length := sqrt(raw_x * raw_x + raw_y * raw_y)
 		if length < 0.001:
 			length = 1.0
-		var dir_x := rx / length
-		var dir_y := ry / length
+		var dir_x := raw_x / length
+		var dir_y := raw_y / length
 		var reach := minf(reach_x / maxf(absf(dir_x), 0.0001), reach_y / maxf(absf(dir_y), 0.0001))
 
 		m.root.visible = true
 		m.root.position = Vector2(cx + dir_x * reach, cy + dir_y * reach)
 		m.arrow.rotation = atan2(dir_y, dir_x)
-		m.tag.position = Vector2(-dir_x * THREAT_TAG_OFFSET, -dir_y * THREAT_TAG_OFFSET) - m.tag.size * 0.5
-		if incoming:
-			m.arrow.modulate.a = 1.0 if fmod(_pulse_clock, 0.45) < 0.225 else 0.45
-		else:
-			m.arrow.modulate.a = 1.0
+		m.tag.position = Vector2(-dir_x * tag_off, -dir_y * tag_off) - m.tag.size * 0.5
+		m.arrow.modulate.a = (1.0 if fmod(_pulse_clock, 0.45) < 0.225 else 0.45) if incoming else 1.0
 
 		if threat.kind != m.shown_kind:
 			m.shown_kind = threat.kind
@@ -1436,10 +1249,27 @@ func set_threats(threats: Array, display_roll: float, cam_yaw: float = 0.0, fore
 
 func open_level_up(choices: Array[Upgrades.UpgradeDef], levels: Dictionary) -> void:
 	_choices = choices
+	_levels_snapshot = levels
 	_selected_card = mini(1, choices.size() - 1)
 	_card_buttons.clear()
-	for child in _cards_col.get_children():
-		child.queue_free()
+
+	# Switch cards container between HBox (landscape) and VBox (portrait)
+	var parent := _cards_container.get_parent()
+	var idx_in_parent := _cards_container.get_index()
+	parent.remove_child(_cards_container)
+	_cards_container.queue_free()
+	if _is_landscape:
+		var hbox := HBoxContainer.new()
+		hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		hbox.add_theme_constant_override("separation", 16)
+		_cards_container = hbox
+	else:
+		var vbox := VBoxContainer.new()
+		vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		vbox.add_theme_constant_override("separation", 12)
+		_cards_container = vbox
+	parent.add_child(_cards_container)
+	parent.move_child(_cards_container, idx_in_parent)
 
 	for i in choices.size():
 		var u := choices[i]
@@ -1448,80 +1278,126 @@ func open_level_up(choices: Array[Upgrades.UpgradeDef], levels: Dictionary) -> v
 		var accent: Color = Upgrades.CATEGORY_COLORS[u.category]
 		var card := Button.new()
 		card.focus_mode = Control.FOCUS_NONE
-		card.custom_minimum_size = Vector2(0.0, 138.0)
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 		var margin := MarginContainer.new()
 		margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-		margin.add_theme_constant_override("margin_left", 16)
-		margin.add_theme_constant_override("margin_right", 16)
+		margin.add_theme_constant_override("margin_left", 14)
+		margin.add_theme_constant_override("margin_right", 14)
 		margin.add_theme_constant_override("margin_top", 12)
 		margin.add_theme_constant_override("margin_bottom", 12)
 		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(margin)
 
-		var row := HBoxContainer.new()
-		row.alignment = BoxContainer.ALIGNMENT_BEGIN
-		row.add_theme_constant_override("separation", 16)
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		margin.add_child(row)
-
-		var glyph_lbl := Label.new()
-		glyph_lbl.text = u.glyph
-		glyph_lbl.custom_minimum_size = Vector2(54.0, 0.0)
-		glyph_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		glyph_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		glyph_lbl.add_theme_font_size_override("font_size", 42)
-		glyph_lbl.add_theme_color_override("font_color", accent)
-		row.add_child(glyph_lbl)
-
-		var info := VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info.alignment = BoxContainer.ALIGNMENT_CENTER
-		info.add_theme_constant_override("separation", 4)
-		info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(info)
-
-		var top_line := HBoxContainer.new()
-		top_line.add_theme_constant_override("separation", 8)
-		top_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		info.add_child(top_line)
-
-		var cat_lbl := Label.new()
 		var base_cat: String = Upgrades.CATEGORY_LABELS[u.category]
-		cat_lbl.text = ("★ RARE · %s" % base_cat) if is_rare else base_cat
-		cat_lbl.add_theme_font_size_override("font_size", 11)
-		cat_lbl.add_theme_color_override("font_color", Palette.SCRAP if is_rare else accent)
-		top_line.add_child(cat_lbl)
+		var cat_txt := ("★ RARE · %s" % base_cat) if is_rare else base_cat
+		var tier_txt := "INSTANT" if u.max_level >= 999 else ("NEW" if next_lv == 1 else "TIER %d / %d" % [next_lv, u.max_level])
 
-		var tier_lbl := Label.new()
-		if u.max_level < 999:
-			tier_lbl.text = "NEW" if next_lv == 1 else "TIER %d / %d" % [next_lv, u.max_level]
+		if _is_landscape:
+			card.custom_minimum_size = Vector2(236.0, 224.0)
+			var col := VBoxContainer.new()
+			col.alignment = BoxContainer.ALIGNMENT_CENTER
+			col.add_theme_constant_override("separation", 7)
+			col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			margin.add_child(col)
+
+			var g := Label.new()
+			g.text = u.glyph
+			g.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			g.add_theme_font_size_override("font_size", 40)
+			g.add_theme_color_override("font_color", accent)
+			col.add_child(g)
+
+			var c := Label.new()
+			c.text = cat_txt
+			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			c.add_theme_font_size_override("font_size", 11)
+			c.add_theme_color_override("font_color", Palette.SCRAP if is_rare else accent)
+			col.add_child(c)
+
+			var nm := Label.new()
+			nm.text = u.name.to_upper()
+			nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			nm.add_theme_font_size_override("font_size", 17)
+			nm.add_theme_color_override("font_color", Palette.PAPER)
+			col.add_child(nm)
+
+			var desc := Label.new()
+			desc.text = u.describe(next_lv)
+			desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			desc.add_theme_font_size_override("font_size", 12)
+			desc.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.9))
+			col.add_child(desc)
+
+			var tr := Label.new()
+			tr.text = tier_txt
+			tr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			tr.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			tr.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+			tr.add_theme_font_size_override("font_size", 11)
+			tr.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.72))
+			col.add_child(tr)
 		else:
-			tier_lbl.text = "INSTANT"
-		tier_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tier_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		tier_lbl.add_theme_font_size_override("font_size", 11)
-		tier_lbl.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.72))
-		top_line.add_child(tier_lbl)
+			card.custom_minimum_size = Vector2(0.0, 134.0)
+			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var row := HBoxContainer.new()
+			row.alignment = BoxContainer.ALIGNMENT_BEGIN
+			row.add_theme_constant_override("separation", 14)
+			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			margin.add_child(row)
 
-		var name_lbl := Label.new()
-		name_lbl.text = u.name.to_upper()
-		name_lbl.add_theme_font_size_override("font_size", 20)
-		name_lbl.add_theme_color_override("font_color", Palette.PAPER)
-		info.add_child(name_lbl)
+			var g := Label.new()
+			g.text = u.glyph
+			g.custom_minimum_size = Vector2(52.0, 0.0)
+			g.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			g.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			g.add_theme_font_size_override("font_size", 40)
+			g.add_theme_color_override("font_color", accent)
+			row.add_child(g)
 
-		var desc_lbl := Label.new()
-		desc_lbl.text = u.describe(next_lv)
-		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_lbl.add_theme_font_size_override("font_size", 14)
-		desc_lbl.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.9))
-		info.add_child(desc_lbl)
+			var info := VBoxContainer.new()
+			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			info.alignment = BoxContainer.ALIGNMENT_CENTER
+			info.add_theme_constant_override("separation", 4)
+			info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(info)
+
+			var top_line := HBoxContainer.new()
+			top_line.add_theme_constant_override("separation", 8)
+			top_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			info.add_child(top_line)
+
+			var c := Label.new()
+			c.text = cat_txt
+			c.add_theme_font_size_override("font_size", 11)
+			c.add_theme_color_override("font_color", Palette.SCRAP if is_rare else accent)
+			top_line.add_child(c)
+
+			var tr := Label.new()
+			tr.text = tier_txt
+			tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			tr.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			tr.add_theme_font_size_override("font_size", 11)
+			tr.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.72))
+			top_line.add_child(tr)
+
+			var nm := Label.new()
+			nm.text = u.name.to_upper()
+			nm.add_theme_font_size_override("font_size", 19)
+			nm.add_theme_color_override("font_color", Palette.PAPER)
+			info.add_child(nm)
+
+			var desc := Label.new()
+			desc.text = u.describe(next_lv)
+			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			desc.add_theme_font_size_override("font_size", 13)
+			desc.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.9))
+			info.add_child(desc)
 
 		var idx := i
 		card.mouse_entered.connect(func() -> void: _select_card(idx))
 		card.pressed.connect(func() -> void: upgrade_picked.emit(_choices[idx]))
-		_cards_col.add_child(card)
+		_cards_container.add_child(card)
 		_card_buttons.append(card)
 
 	_select_card(_selected_card)
@@ -1547,10 +1423,16 @@ func _select_card(index: int) -> void:
 		var st := StyleBoxFlat.new()
 		st.bg_color = Color(0.22, 0.145, 0.125, 0.96) if selected else Color(0.168, 0.114, 0.102, 0.9)
 		st.set_corner_radius_all(10)
-		st.border_width_left = 5
-		st.border_width_top = 2 if selected else 1
-		st.border_width_right = 2 if selected else 1
-		st.border_width_bottom = 2 if selected else 1
+		if _is_landscape:
+			st.border_width_top = 4
+			st.border_width_left = 3 if selected else 1
+			st.border_width_right = 3 if selected else 1
+			st.border_width_bottom = 3 if selected else 1
+		else:
+			st.border_width_left = 5
+			st.border_width_top = 2 if selected else 1
+			st.border_width_right = 2 if selected else 1
+			st.border_width_bottom = 2 if selected else 1
 		st.border_color = accent if selected else Color(accent.r, accent.g, accent.b, 0.45)
 		card.add_theme_stylebox_override("normal", st)
 		card.add_theme_stylebox_override("hover", st)
@@ -1598,12 +1480,10 @@ func _build_playing_hud() -> void:
 	_hud_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_hud_layer)
 
-	# Unified multi-touch control layer (floating stick/throttle + bridged DRIFT/NITRO + BACK DASH + BRAKE)
-	_touch_layer = TouchControlsLayer.new()
-	_touch_layer.name = "TouchControlsLayer"
+	_touch_layer = TwinStickTouchLayer.new()
+	_touch_layer.name = "TwinStickTouchLayer"
 	_touch_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_touch_layer.nitro_triggered.connect(func() -> void: touch_nitro_queued = true)
-	_touch_layer.throttle_end_stop_reached.connect(func() -> void: throttle_stop_reached.emit())
 	_hud_layer.add_child(_touch_layer)
 
 	_enemy_arrows = Control.new()
@@ -1616,14 +1496,11 @@ func _build_playing_hud() -> void:
 	_threats_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_threats_layer)
 
-	# Top XP bar below Dynamic Island
-	var xp_bg := ColorRect.new()
-	xp_bg.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	xp_bg.offset_top = TOP_SAFE_INSET
-	xp_bg.offset_bottom = TOP_SAFE_INSET + 7.0
-	xp_bg.color = Color(0.168, 0.114, 0.102, 0.55)
-	xp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_layer.add_child(xp_bg)
+	_xp_bg = ColorRect.new()
+	_xp_bg.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_xp_bg.color = Color(0.168, 0.114, 0.102, 0.55)
+	_xp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_layer.add_child(_xp_bg)
 
 	_xp_fill = ColorRect.new()
 	_xp_fill.anchor_left = 0.0
@@ -1632,35 +1509,30 @@ func _build_playing_hud() -> void:
 	_xp_fill.anchor_right = 0.0
 	_xp_fill.color = Palette.SCRAP
 	_xp_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	xp_bg.add_child(_xp_fill)
+	_xp_bg.add_child(_xp_fill)
 
-	# Top HUD bar
-	var top_bar := HBoxContainer.new()
-	top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top_bar.offset_left = 16.0
-	top_bar.offset_right = -16.0
-	top_bar.offset_top = TOP_SAFE_INSET + 14.0
-	top_bar.offset_bottom = TOP_SAFE_INSET + 72.0
-	top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_layer.add_child(top_bar)
+	_top_bar = HBoxContainer.new()
+	_top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	_top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_layer.add_child(_top_bar)
 
 	var left_cluster := HBoxContainer.new()
 	left_cluster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_cluster.add_theme_constant_override("separation", 7)
+	left_cluster.add_theme_constant_override("separation", 8)
 	left_cluster.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_bar.add_child(left_cluster)
+	_top_bar.add_child(left_cluster)
 
 	var lv_col := VBoxContainer.new()
 	lv_col.add_theme_constant_override("separation", -2)
 	lv_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left_cluster.add_child(lv_col)
 	lv_col.add_child(_make_caption("LVL"))
-	_level_label = _make_big_stat("1", 26)
+	_level_label = _make_big_stat("1", 28)
 	lv_col.add_child(_level_label)
 
 	var util_row := HBoxContainer.new()
-	util_row.add_theme_constant_override("separation", 5)
+	util_row.add_theme_constant_override("separation", 6)
 	util_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	left_cluster.add_child(util_row)
 
@@ -1672,103 +1544,40 @@ func _build_playing_hud() -> void:
 	_mute_btn.pressed.connect(func() -> void: mute_pressed.emit())
 	util_row.add_child(_mute_btn)
 
-	_timer_label = _make_big_stat("00:00", 28)
+	_timer_label = _make_big_stat("00:00", 32)
 	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_timer_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top_bar.add_child(_timer_label)
+	_top_bar.add_child(_timer_label)
 
 	var right_cluster := HBoxContainer.new()
 	right_cluster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_cluster.alignment = BoxContainer.ALIGNMENT_END
-	right_cluster.add_theme_constant_override("separation", 6)
 	right_cluster.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_bar.add_child(right_cluster)
-
-	_scheme_btn = _make_pill_button("TWIN STICK", Color("#4e2d20"), Palette.SCRAP)
-	_scheme_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_scheme_btn.pressed.connect(_toggle_control_scheme)
-	right_cluster.add_child(_scheme_btn)
-
-	_gyro_drawer_btn = _make_pill_button("⚙", Palette.INK, Palette.SCRAP)
-	_gyro_drawer_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_gyro_drawer_btn.visible = false
-	right_cluster.add_child(_gyro_drawer_btn)
+	_top_bar.add_child(right_cluster)
 
 	var kills_col := VBoxContainer.new()
 	kills_col.add_theme_constant_override("separation", -2)
 	kills_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	right_cluster.add_child(kills_col)
-	var k_cap := _make_caption("KILLS")
+	var k_cap := _make_caption("WRECKED")
 	k_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	kills_col.add_child(k_cap)
-	_kills_label = _make_big_stat("0", 26)
+	_kills_label = _make_big_stat("0", 28)
 	_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	kills_col.add_child(_kills_label)
 
-	# Horizon bar (for Gyro mode tuning)
-	_horizon_anchor = Control.new()
-	_horizon_anchor.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_horizon_anchor.offset_top = TOP_SAFE_INSET + 90.0
-	_horizon_anchor.visible = false
-	_horizon_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_layer.add_child(_horizon_anchor)
-
-	_horizon_pivot = Control.new()
-	_horizon_pivot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_horizon_anchor.add_child(_horizon_pivot)
-
-	var hline := ColorRect.new()
-	hline.color = Color(0.984, 0.945, 0.875, 0.8)
-	hline.position = Vector2(-60.0, -1.5)
-	hline.size = Vector2(120.0, 3.0)
-	hline.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_horizon_pivot.add_child(hline)
-
-	var htick := ColorRect.new()
-	htick.color = Palette.CAR_STRIPE
-	htick.position = Vector2(-2.0, -8.0)
-	htick.size = Vector2(4.0, 16.0)
-	htick.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_horizon_pivot.add_child(htick)
-
-	_horizon_angle_label = Label.new()
-	_horizon_angle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_horizon_angle_label.position = Vector2(-50.0, 10.0)
-	_horizon_angle_label.size = Vector2(100.0, 20.0)
-	_horizon_angle_label.add_theme_font_size_override("font_size", 12)
-	_horizon_angle_label.add_theme_color_override("font_color", Palette.PAPER)
-	_horizon_anchor.add_child(_horizon_angle_label)
-
-	# Gyro Tuning Drawer (exact original tuning controls when Gyro scheme is active)
-	var drawer_holder := VBoxContainer.new()
-	drawer_holder.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	drawer_holder.offset_left = -260.0
-	drawer_holder.offset_right = -16.0
-	drawer_holder.offset_top = TOP_SAFE_INSET + 76.0
-	drawer_holder.offset_bottom = TOP_SAFE_INSET + 420.0
-	drawer_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_layer.add_child(drawer_holder)
-	_build_gyro_drawer(drawer_holder, _gyro_drawer_btn)
-
-	# Loadout chips right beneath top HUD bar
 	_loadout_flow = HFlowContainer.new()
 	_loadout_flow.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_loadout_flow.offset_left = 16.0
-	_loadout_flow.offset_right = -16.0
-	_loadout_flow.offset_top = TOP_SAFE_INSET + 76.0
-	_loadout_flow.offset_bottom = TOP_SAFE_INSET + 148.0
 	_loadout_flow.add_theme_constant_override("h_separation", 6)
 	_loadout_flow.add_theme_constant_override("v_separation", 4)
 	_loadout_flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_loadout_flow)
 
-	# Brief contextual hint above bottom dock
 	_hint_label = Label.new()
+	_hint_label.text = "LEFT STICK: GAS & STEER  |  RIGHT STICK: SLIDE REAR TAIL TO DRIFT"
 	_hint_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_hint_label.offset_left = 20.0
-	_hint_label.offset_right = -20.0
-	_hint_label.offset_bottom = -(BOTTOM_SAFE_INSET + 266.0)
-	_hint_label.offset_top = -(BOTTOM_SAFE_INSET + 290.0)
+	_hint_label.offset_left = 18.0
+	_hint_label.offset_right = -18.0
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.add_theme_font_size_override("font_size", 11)
 	_hint_label.add_theme_color_override("font_color", Palette.PAPER)
@@ -1777,47 +1586,44 @@ func _build_playing_hud() -> void:
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_hint_label)
 
-	# Bottom-left pass-through gauges (never blocks left-thumb joystick/throttle!)
-	var gauges := VBoxContainer.new()
-	gauges.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	gauges.offset_left = 18.0
-	gauges.offset_right = 276.0
-	gauges.offset_bottom = -BOTTOM_SAFE_INSET
-	gauges.offset_top = -(BOTTOM_SAFE_INSET + 114.0)
-	gauges.alignment = BoxContainer.ALIGNMENT_END
-	gauges.add_theme_constant_override("separation", 5)
-	gauges.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_layer.add_child(gauges)
+	# Pass-through compact gauges
+	_gauges_box = VBoxContainer.new()
+	_gauges_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_gauges_box.alignment = BoxContainer.ALIGNMENT_END
+	_gauges_box.add_theme_constant_override("separation", 4)
+	_gauges_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_layer.add_child(_gauges_box)
 
 	var speed_row := HBoxContainer.new()
-	speed_row.add_theme_constant_override("separation", 6)
+	speed_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	speed_row.add_theme_constant_override("separation", 5)
 	speed_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gauges.add_child(speed_row)
+	_gauges_box.add_child(speed_row)
 
-	_speed_label = _make_big_stat("0", 34)
+	_speed_label = _make_big_stat("0", 30)
 	speed_row.add_child(_speed_label)
 	var kmh_lbl := _make_caption("KM/H")
 	kmh_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	speed_row.add_child(kmh_lbl)
 
-	var hull_bar := _make_bar(18.0, Palette.CAR_STRIPE)
+	var hull_bar := _make_bar(16.0, Palette.CAR_STRIPE)
 	_hull_fill = hull_bar["fill"]
 	_hull_label = hull_bar["label"]
 	_hull_label.text = "HULL 100 / 100"
-	gauges.add_child(hull_bar["root"])
+	_gauges_box.add_child(hull_bar["root"])
 
-	var smoke_bar := _make_bar(10.0, Palette.PAPER)
+	var smoke_bar := _make_bar(9.0, Palette.PAPER)
 	_smoke_fill = smoke_bar["fill"]
 	var sm_lbl: Label = smoke_bar["label"]
 	sm_lbl.text = "SMOKE"
 	sm_lbl.add_theme_font_size_override("font_size", 8)
 	sm_lbl.add_theme_color_override("font_color", Color(0.45, 0.38, 0.35))
-	gauges.add_child(smoke_bar["root"])
+	_gauges_box.add_child(smoke_bar["root"])
 
 	var nitro_row := HBoxContainer.new()
 	nitro_row.add_theme_constant_override("separation", 5)
 	nitro_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gauges.add_child(nitro_row)
+	_gauges_box.add_child(nitro_row)
 
 	var nitro_bar := _make_bar(12.0, Palette.NITRO_CYAN)
 	var nb_root: Control = nitro_bar["root"]
@@ -1838,10 +1644,6 @@ func _build_layout_edit_bar() -> void:
 	_layout_edit_bar = PanelContainer.new()
 	_layout_edit_bar.visible = false
 	_layout_edit_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_layout_edit_bar.offset_left = 16.0
-	_layout_edit_bar.offset_right = -16.0
-	_layout_edit_bar.offset_top = TOP_SAFE_INSET + 10.0
-	_layout_edit_bar.offset_bottom = TOP_SAFE_INSET + 124.0
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.168, 0.114, 0.102, 0.94)
 	st.border_width_bottom = 3
@@ -1860,9 +1662,9 @@ func _build_layout_edit_bar() -> void:
 	_layout_edit_bar.add_child(col)
 
 	var info := Label.new()
-	info.text = "DRAG ANY BUTTON TO MOVE\nDRIFT & NITRO STAY AUTOMATICALLY CONNECTED"
+	info.text = "DRAG NITRO, BACK DASH, OR BRAKE TO REPOSITION\nSAVED SEPARATELY FOR PORTRAIT & LANDSCAPE"
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	info.add_theme_font_size_override("font_size", 12)
+	info.add_theme_font_size_override("font_size", 11)
 	info.add_theme_color_override("font_color", Palette.PAPER)
 	col.add_child(info)
 
@@ -1872,7 +1674,7 @@ func _build_layout_edit_bar() -> void:
 	col.add_child(row)
 
 	var reset_btn := _make_pill_button("RESET DEFAULT", Color("#5a241d"), Palette.PAPER)
-	reset_btn.pressed.connect(func() -> void: _touch_layer.reset_layout(true))
+	reset_btn.pressed.connect(func() -> void: _touch_layer.reset_current_layout(true))
 	row.add_child(reset_btn)
 
 	var done_btn := _make_pill_button("DONE", Palette.SCRAP, Palette.INK)
@@ -1880,75 +1682,18 @@ func _build_layout_edit_bar() -> void:
 	row.add_child(done_btn)
 
 
-func _build_gyro_drawer(holder: VBoxContainer, toggle_btn: Button) -> void:
-	_tuning_panel = PanelContainer.new()
-	_tuning_panel.visible = false
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.168, 0.114, 0.102, 0.90)
-	st.set_corner_radius_all(8)
-	st.content_margin_left = 10
-	st.content_margin_right = 10
-	st.content_margin_top = 8
-	st.content_margin_bottom = 8
-	_tuning_panel.add_theme_stylebox_override("panel", st)
-	holder.add_child(_tuning_panel)
-
-	toggle_btn.pressed.connect(func() -> void: _tuning_panel.visible = not _tuning_panel.visible)
-
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 5)
-	_tuning_panel.add_child(list)
-
-	_lock_btn = _make_pill_button("Screen Lock: " + LOCK_LABELS[_lock_idx], Color("#3c2823"), Palette.SCRAP)
-	_lock_btn.pressed.connect(_cycle_lock)
-	list.add_child(_lock_btn)
-
-	_tilt_btn = _make_pill_button("Max Tilt: %d°" % int(TILT_ANGLES[_tilt_idx]), Color("#3c2823"), Palette.PAPER)
-	_tilt_btn.pressed.connect(_cycle_tilt)
-	list.add_child(_tilt_btn)
-
-	_fusion_btn = _make_pill_button("Fusion: " + FUSION_LABELS[_fusion_idx], Color("#3c2823"), Palette.PAPER)
-	_fusion_btn.pressed.connect(_cycle_fusion)
-	list.add_child(_fusion_btn)
-
-	_zoom_btn = _make_pill_button("Tilt Zoom Comp: ON", Color("#3c2823"), Palette.PAPER)
-	_zoom_btn.pressed.connect(_toggle_zoom)
-	list.add_child(_zoom_btn)
-
-	_horizon_btn = _make_pill_button("Horizon Bar: OFF", Color("#3c2823"), Palette.PAPER)
-	_horizon_btn.pressed.connect(_toggle_horizon)
-	list.add_child(_horizon_btn)
-
-	_invert_btn = _make_pill_button("Invert Roll: OFF", Color("#3c2823"), Palette.PAPER)
-	_invert_btn.pressed.connect(_toggle_invert)
-	list.add_child(_invert_btn)
-
-	var zero_btn := _make_pill_button("ZERO TILT NOW", Color("#593728"), Palette.SCRAP)
-	zero_btn.pressed.connect(func() -> void: recenter_pressed.emit())
-	list.add_child(zero_btn)
-
-	_telemetry_label = Label.new()
-	_telemetry_label.add_theme_font_size_override("font_size", 11)
-	_telemetry_label.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.85))
-	list.add_child(_telemetry_label)
-
-
 func _build_title_screen() -> void:
 	_title_screen = _make_screen_backdrop()
 	_root.add_child(_title_screen)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 28)
-	margin.add_theme_constant_override("margin_right", 28)
-	margin.add_theme_constant_override("margin_top", 80)
-	margin.add_theme_constant_override("margin_bottom", 64)
-	_title_screen.add_child(margin)
+	_title_margin = MarginContainer.new()
+	_title_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_title_screen.add_child(_title_margin)
 
 	var center := VBoxContainer.new()
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_theme_constant_override("separation", 16)
-	margin.add_child(center)
+	center.add_theme_constant_override("separation", 14)
+	_title_margin.add_child(center)
 
 	var eyebrow := Label.new()
 	eyebrow.text = "A WASTELAND DRIFT SURVIVAL"
@@ -1957,71 +1702,35 @@ func _build_title_screen() -> void:
 	eyebrow.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
 	center.add_child(eyebrow)
 
-	var title := Label.new()
-	title.text = "DRIFTGUY"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 68)
-	title.add_theme_color_override("font_color", Palette.PAPER)
-	title.add_theme_color_override("font_shadow_color", Palette.CAR_STRIPE)
-	title.add_theme_constant_override("shadow_offset_x", 4)
-	title.add_theme_constant_override("shadow_offset_y", 4)
-	center.add_child(title)
+	_title_lbl = Label.new()
+	_title_lbl.text = "DRIFTGUY"
+	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_lbl.add_theme_font_size_override("font_size", 68)
+	_title_lbl.add_theme_color_override("font_color", Palette.PAPER)
+	_title_lbl.add_theme_color_override("font_shadow_color", Palette.CAR_STRIPE)
+	_title_lbl.add_theme_constant_override("shadow_offset_x", 4)
+	_title_lbl.add_theme_constant_override("shadow_offset_y", 4)
+	center.add_child(_title_lbl)
 
 	var tagline := Label.new()
-	tagline.text = "Your smoke is your weapon. Slide wide, choke the raiders, grab their scrap. Hurting them fills your nitrous."
+	tagline.text = "Your smoke is your weapon. Whip the tail wide, choke the raiders, grab their scrap."
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tagline.add_theme_font_size_override("font_size", 14)
 	tagline.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.92))
 	center.add_child(tagline)
 
-	var mode_heading := Label.new()
-	mode_heading.text = "CONTROL SCHEME"
-	mode_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	mode_heading.add_theme_font_size_override("font_size", 11)
-	mode_heading.add_theme_color_override("font_color", Palette.SCRAP)
-	center.add_child(mode_heading)
+	var card_wrap := HBoxContainer.new()
+	card_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	center.add_child(card_wrap)
 
-	var seg_row := HBoxContainer.new()
-	seg_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	seg_row.add_theme_constant_override("separation", 12)
-	center.add_child(seg_row)
-
-	_title_stick_btn = _make_mode_choice_button("TWIN STICK\n360° Joystick")
-	_title_stick_btn.pressed.connect(func() -> void: _pick_control_scheme(SCHEME_STICK))
-	seg_row.add_child(_title_stick_btn)
-
-	_title_gyro_btn = _make_mode_choice_button("ORIGINAL GYRO\n75% Horizon Lock")
-	_title_gyro_btn.pressed.connect(func() -> void: _pick_control_scheme(SCHEME_GYRO))
-	seg_row.add_child(_title_gyro_btn)
-
-	var guide_panel := PanelContainer.new()
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.168, 0.114, 0.102, 0.84)
-	st.border_width_top = 3
-	st.border_color = Palette.SCRAP
-	st.set_corner_radius_all(6)
-	st.content_margin_left = 18
-	st.content_margin_right = 18
-	st.content_margin_top = 12
-	st.content_margin_bottom = 12
-	guide_panel.add_theme_stylebox_override("panel", st)
-	center.add_child(guide_panel)
-
-	var guide_col := VBoxContainer.new()
-	guide_col.add_theme_constant_override("separation", 7)
-	guide_panel.add_child(guide_col)
-
-	_title_guide_heading = Label.new()
-	_title_guide_heading.add_theme_font_size_override("font_size", 12)
-	_title_guide_heading.add_theme_color_override("font_color", Palette.SCRAP)
-	guide_col.add_child(_title_guide_heading)
-
-	_title_guide_rows = GridContainer.new()
-	_title_guide_rows.columns = 2
-	_title_guide_rows.add_theme_constant_override("h_separation", 16)
-	_title_guide_rows.add_theme_constant_override("v_separation", 5)
-	guide_col.add_child(_title_guide_rows)
+	var card := _make_control_card("TWIN-STICK DRIFT CONTROLS", [
+		["LEFT SIDE STICK", "Steer & analog gas (lift to coast)"],
+		["RIGHT SIDE STICK", "Whip rear wheels in stick direction"],
+		["NITRO · DASH · BRAKE", "Moveable buttons · rotate before play"],
+	])
+	card.custom_minimum_size = Vector2(440.0, 0.0)
+	card_wrap.add_child(card)
 
 	var btn_wrap := HBoxContainer.new()
 	btn_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2046,16 +1755,14 @@ func _build_levelup_screen() -> void:
 	_levelup_screen.visible = false
 	_root.add_child(_levelup_screen)
 
+	_levelup_margin = MarginContainer.new()
+	_levelup_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_levelup_screen.add_child(_levelup_margin)
+
 	var center := VBoxContainer.new()
-	center.set_anchors_preset(Control.PRESET_CENTER)
-	center.offset_left = -265.0
-	center.offset_right = 265.0
-	center.offset_top = -290.0
-	center.offset_bottom = 290.0
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
 	center.add_theme_constant_override("separation", 14)
-	_levelup_screen.add_child(center)
-	_levelup_box = center
+	_levelup_margin.add_child(center)
 
 	var eyebrow := Label.new()
 	eyebrow.text = "SCRAP WELDED"
@@ -2064,17 +1771,15 @@ func _build_levelup_screen() -> void:
 	eyebrow.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
 	center.add_child(eyebrow)
 
-	var h2 := Label.new()
-	h2.text = "CHOOSE AN UPGRADE"
-	h2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	h2.add_theme_font_size_override("font_size", 32)
-	h2.add_theme_color_override("font_color", Palette.PAPER)
-	center.add_child(h2)
+	_levelup_heading = Label.new()
+	_levelup_heading.text = "CHOOSE AN UPGRADE"
+	_levelup_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_levelup_heading.add_theme_font_size_override("font_size", 32)
+	_levelup_heading.add_theme_color_override("font_color", Palette.PAPER)
+	center.add_child(_levelup_heading)
 
-	_cards_col = VBoxContainer.new()
-	_cards_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	_cards_col.add_theme_constant_override("separation", 12)
-	center.add_child(_cards_col)
+	_cards_container = VBoxContainer.new()
+	center.add_child(_cards_container)
 
 	var hint := Label.new()
 	hint.text = "TAP A CARD TO BOLT IT ON"
@@ -2111,11 +1816,7 @@ func _build_pause_screen() -> void:
 	resume_btn.pressed.connect(func() -> void: resume_pressed.emit())
 	center.add_child(resume_btn)
 
-	_pause_scheme_btn = _make_pill_button("Controls: TWIN STICK", Color("#4e2d20"), Palette.SCRAP)
-	_pause_scheme_btn.pressed.connect(_toggle_control_scheme)
-	center.add_child(_pause_scheme_btn)
-
-	var move_btn := _make_pill_button("Move Buttons", Color("#4e2d20"), Palette.PAPER)
+	var move_btn := _make_pill_button("Move Buttons", Color("#4e2d20"), Palette.SCRAP)
 	move_btn.pressed.connect(begin_layout_edit)
 	center.add_child(move_btn)
 
@@ -2127,11 +1828,6 @@ func _build_pause_screen() -> void:
 	_pause_mute_btn = _make_pill_button("Audio: ON", Color("#3c2823"), Palette.PAPER)
 	_pause_mute_btn.pressed.connect(func() -> void: mute_pressed.emit())
 	row.add_child(_pause_mute_btn)
-
-	_pause_zero_btn = _make_pill_button("Zero Tilt", Color("#3c2823"), Palette.SCRAP)
-	_pause_zero_btn.pressed.connect(func() -> void: recenter_pressed.emit())
-	_pause_zero_btn.visible = false
-	row.add_child(_pause_zero_btn)
 
 	var restart_btn := _make_pill_button("Restart Run", Color("#5a241d"), Palette.PAPER)
 	restart_btn.pressed.connect(func() -> void: retry_pressed.emit())
@@ -2151,7 +1847,7 @@ func _build_gameover_screen() -> void:
 
 	var center := VBoxContainer.new()
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_theme_constant_override("separation", 20)
+	center.add_theme_constant_override("separation", 18)
 	margin.add_child(center)
 
 	var eyebrow := Label.new()
@@ -2195,108 +1891,6 @@ func _build_gameover_screen() -> void:
 	_retry_btn = _make_cta_button("ROLL OUT AGAIN")
 	_retry_btn.pressed.connect(func() -> void: retry_pressed.emit())
 	btn_wrap.add_child(_retry_btn)
-
-
-func _pick_control_scheme(scheme: String) -> void:
-	if control_scheme == scheme:
-		return
-	set_control_scheme(scheme)
-	control_scheme_changed.emit(control_scheme)
-
-
-func _toggle_control_scheme() -> void:
-	var next := SCHEME_GYRO if control_scheme == SCHEME_STICK else SCHEME_STICK
-	set_control_scheme(next)
-	control_scheme_changed.emit(control_scheme)
-
-
-func _refresh_title_scheme_ui() -> void:
-	if _title_stick_btn == null or _title_gyro_btn == null:
-		return
-	var is_stick := control_scheme == SCHEME_STICK
-	_style_mode_choice_button(_title_stick_btn, is_stick)
-	_style_mode_choice_button(_title_gyro_btn, not is_stick)
-
-	for child in _title_guide_rows.get_children():
-		child.queue_free()
-
-	var rows: Array
-	if is_stick:
-		_title_guide_heading.text = "TWIN STICK · PORTRAIT TOUCH"
-		rows = [
-			["DRAG ANYWHERE", "360° aim & analog gas (lift to coast)"],
-			["DRIFT + NITRO", "Connected buttons · tap bridge for BOTH"],
-			["SLIDE BRIDGE", "Glide thumb smoothly DRIFT ↔ NITRO"],
-			["BACK DASH · BRAKE", "Separate moveable right buttons"],
-		]
-	else:
-		_title_guide_heading.text = "ORIGINAL GYRO · 75% HORIZON LOCK"
-		rows = [
-			["TILT PHONE", "Steer with 75% counter-rotated horizon"],
-			["SWIPE UP", "Analog throttle rail (hold)"],
-			["DRIFT + NITRO", "Connected buttons · tap bridge for BOTH"],
-			["BACK DASH · BRAKE", "Separate moveable buttons · ⚙ tuning"],
-		]
-
-	for pair in rows:
-		var k := Label.new()
-		k.text = pair[0]
-		k.add_theme_font_size_override("font_size", 11)
-		k.add_theme_color_override("font_color", Palette.PAPER)
-		_title_guide_rows.add_child(k)
-
-		var v := Label.new()
-		v.text = pair[1]
-		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		v.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_theme_font_size_override("font_size", 11)
-		v.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.82))
-		_title_guide_rows.add_child(v)
-
-
-func _cycle_lock() -> void:
-	_stabilizer.counter_rotate_scale = LOCK_MODES[(_lock_idx + 1) % LOCK_MODES.size()]
-	_stabilizer.counter_rotate_user_set = true
-	sync_gyro_settings()
-
-
-static func _find_lock_idx(scale: float) -> int:
-	var best_idx := 0
-	var best_dist := INF
-	for i in LOCK_MODES.size():
-		var dist := absf(LOCK_MODES[i] - scale)
-		if dist < best_dist:
-			best_dist = dist
-			best_idx = i
-	return best_idx
-
-
-func _cycle_tilt() -> void:
-	_tilt_idx = (_tilt_idx + 1) % TILT_ANGLES.size()
-	_stabilizer.max_steer_deg = TILT_ANGLES[_tilt_idx]
-	_tilt_btn.text = "Max Tilt: %d°" % int(TILT_ANGLES[_tilt_idx])
-
-
-func _cycle_fusion() -> void:
-	_fusion_idx = (_fusion_idx + 1) % FUSION_VALUES.size()
-	_stabilizer.gravity_correction = FUSION_VALUES[_fusion_idx]
-	_fusion_btn.text = "Fusion: " + FUSION_LABELS[_fusion_idx]
-
-
-func _toggle_zoom() -> void:
-	zoom_compensation = not zoom_compensation
-	_zoom_btn.text = "Tilt Zoom Comp: " + ("ON" if zoom_compensation else "OFF")
-
-
-func _toggle_horizon() -> void:
-	show_horizon = not show_horizon
-	_horizon_anchor.visible = show_horizon and control_scheme == SCHEME_GYRO
-	_horizon_btn.text = "Horizon Bar: " + ("ON" if show_horizon else "OFF")
-
-
-func _toggle_invert() -> void:
-	_stabilizer.invert_gyro = not _stabilizer.invert_gyro
-	_invert_btn.text = "Invert Roll: " + ("ON" if _stabilizer.invert_gyro else "OFF")
 
 
 func _add_threat_marker() -> ThreatMarker:
@@ -2410,6 +2004,53 @@ static func _make_bar(height: float, fill_col: Color) -> Dictionary:
 	return { "root": root, "fill": fill, "label": lbl }
 
 
+static func _make_control_card(heading: String, rows: Array) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.168, 0.114, 0.102, 0.84)
+	st.border_width_top = 3
+	st.border_color = Palette.SCRAP
+	st.set_corner_radius_all(6)
+	st.content_margin_left = 18
+	st.content_margin_right = 18
+	st.content_margin_top = 12
+	st.content_margin_bottom = 12
+	panel.add_theme_stylebox_override("panel", st)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 7)
+	panel.add_child(vbox)
+
+	var h := Label.new()
+	h.text = heading
+	h.add_theme_font_size_override("font_size", 12)
+	h.add_theme_color_override("font_color", Palette.SCRAP)
+	vbox.add_child(h)
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 5)
+	vbox.add_child(grid)
+
+	for pair in rows:
+		var k := Label.new()
+		k.text = pair[0]
+		k.add_theme_font_size_override("font_size", 11)
+		k.add_theme_color_override("font_color", Palette.PAPER)
+		grid.add_child(k)
+
+		var v := Label.new()
+		v.text = pair[1]
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_theme_font_size_override("font_size", 11)
+		v.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.82))
+		grid.add_child(v)
+
+	return panel
+
+
 static func _make_result_cell(caption: String) -> Dictionary:
 	var col := VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2429,35 +2070,6 @@ static func _make_result_cell(caption: String) -> Dictionary:
 	val.add_theme_color_override("font_color", Palette.PAPER)
 	col.add_child(val)
 	return { "root": col, "val": val }
-
-
-static func _make_mode_choice_button(label: String) -> Button:
-	var btn := Button.new()
-	btn.text = label
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2(0.0, 62.0)
-	btn.add_theme_font_size_override("font_size", 13)
-	return btn
-
-
-static func _style_mode_choice_button(btn: Button, selected: bool) -> void:
-	var fg := Palette.INK if selected else Palette.PAPER
-	btn.add_theme_color_override("font_color", fg)
-	btn.add_theme_color_override("font_hover_color", fg)
-	btn.add_theme_color_override("font_pressed_color", fg)
-	var st := StyleBoxFlat.new()
-	st.bg_color = Palette.SCRAP if selected else Color(0.20, 0.14, 0.12, 0.88)
-	st.set_corner_radius_all(8)
-	st.set_border_width_all(2)
-	st.border_color = Palette.PAPER if selected else Color(0.98, 0.94, 0.87, 0.25)
-	st.content_margin_left = 10
-	st.content_margin_right = 10
-	st.content_margin_top = 8
-	st.content_margin_bottom = 8
-	btn.add_theme_stylebox_override("normal", st)
-	btn.add_theme_stylebox_override("hover", st)
-	btn.add_theme_stylebox_override("pressed", st)
 
 
 static func _make_cta_button(label: String) -> Button:
