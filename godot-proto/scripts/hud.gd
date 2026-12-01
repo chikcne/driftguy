@@ -53,7 +53,7 @@ var _top_bar: HBoxContainer
 var _level_label: Label
 var _timer_label: Label
 var _kills_label: Label
-var _mute_btn: Button
+var _pause_btn: Button
 var _hint_label: Label
 var _hint_timer := 0.0
 var _loadout_flow: HFlowContainer
@@ -437,7 +437,7 @@ class TwinStickTouchLayer:
 		return _layout_landscape if _is_landscape() else _layout_portrait
 
 	func _top_ignore_y() -> float:
-		return 88.0 if _is_landscape() else 138.0
+		return 88.0 if _is_landscape() else 164.0
 
 	func _bottom_safe() -> float:
 		return 18.0 if _is_landscape() else 28.0
@@ -1650,27 +1650,36 @@ func _apply_responsive_layout() -> void:
 	var changed := landscape != _is_landscape
 	_is_landscape = landscape
 
-	var top_safe := 10.0 if landscape else 52.0
+	var top_safe := 10.0 if landscape else 84.0
 	var side_safe := 44.0 if landscape else 16.0
 	var bottom_safe := 18.0 if landscape else 28.0
+
+	if _pause_btn != null:
+		var p_w := 54.0
+		var p_h := 44.0
+		var p_top := 12.0 if landscape else 22.0
+		_pause_btn.offset_right = -side_safe
+		_pause_btn.offset_left = -side_safe - p_w
+		_pause_btn.offset_top = p_top
+		_pause_btn.offset_bottom = p_top + p_h
 
 	_xp_bg.offset_top = top_safe if not landscape else 0.0
 	_xp_bg.offset_bottom = _xp_bg.offset_top + 7.0
 
 	_top_bar.offset_left = side_safe
-	_top_bar.offset_right = -side_safe
+	_top_bar.offset_right = -(side_safe + 66.0) if landscape else -side_safe
 	_top_bar.offset_top = top_safe + 10.0
-	_top_bar.offset_bottom = top_safe + 84.0
+	_top_bar.offset_bottom = top_safe + 74.0
 
 	_loadout_flow.offset_left = side_safe
 	_loadout_flow.offset_right = -side_safe
-	_loadout_flow.offset_top = top_safe + 88.0
-	_loadout_flow.offset_bottom = top_safe + 148.0
+	_loadout_flow.offset_top = top_safe + 78.0
+	_loadout_flow.offset_bottom = top_safe + 138.0
 
 	_hint_label.offset_left = side_safe
 	_hint_label.offset_right = -side_safe
-	_hint_label.offset_top = top_safe + 90.0
-	_hint_label.offset_bottom = top_safe + 112.0
+	_hint_label.offset_top = top_safe + 80.0
+	_hint_label.offset_bottom = top_safe + 102.0
 
 	_layout_edit_bar.offset_left = side_safe
 	_layout_edit_bar.offset_right = -side_safe
@@ -1907,6 +1916,8 @@ func begin_layout_edit() -> void:
 	_enemy_health_bars.visible = false
 	if _car_arcs != null:
 		_car_arcs.visible = false
+	if _pause_btn != null:
+		_pause_btn.visible = false
 	_hint_label.visible = false
 	_layout_edit_bar.visible = true
 	_touch_layer.set_edit_mode(true)
@@ -1921,6 +1932,8 @@ func end_layout_edit() -> void:
 	_enemy_health_bars.visible = true
 	if _car_arcs != null:
 		_car_arcs.visible = true
+	if _pause_btn != null:
+		_pause_btn.visible = true
 	_layout_edit_bar.visible = false
 	show_phase(_edit_return_phase)
 
@@ -2015,7 +2028,6 @@ func flash_damage() -> void:
 
 
 func set_muted(is_muted: bool) -> void:
-	_mute_btn.text = "MUTE" if is_muted else "SFX"
 	_pause_mute_btn.text = "Audio: " + ("MUTED" if is_muted else "ON")
 
 
@@ -2611,19 +2623,6 @@ func _build_playing_hud() -> void:
 	_level_label = _make_big_stat("1", 28)
 	lv_col.add_child(_level_label)
 
-	var util_row := HBoxContainer.new()
-	util_row.add_theme_constant_override("separation", 6)
-	util_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	left_cluster.add_child(util_row)
-
-	var pause_btn := _make_pill_button("II", Palette.INK, Palette.PAPER)
-	pause_btn.pressed.connect(func() -> void: pause_pressed.emit())
-	util_row.add_child(pause_btn)
-
-	_mute_btn = _make_pill_button("SFX", Palette.INK, Palette.PAPER)
-	_mute_btn.pressed.connect(func() -> void: mute_pressed.emit())
-	util_row.add_child(_mute_btn)
-
 	var center_col := VBoxContainer.new()
 	center_col.alignment = BoxContainer.ALIGNMENT_CENTER
 	center_col.add_theme_constant_override("separation", 4)
@@ -2668,6 +2667,15 @@ func _build_playing_hud() -> void:
 	_hint_label.add_theme_constant_override("shadow_offset_y", 1)
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_hint_label)
+
+	_pause_btn = _make_pill_button("II", Palette.INK, Palette.PAPER)
+	_pause_btn.anchor_left = 1.0
+	_pause_btn.anchor_right = 1.0
+	_pause_btn.anchor_top = 0.0
+	_pause_btn.anchor_bottom = 0.0
+	_pause_btn.add_theme_font_size_override("font_size", 18)
+	_pause_btn.pressed.connect(func() -> void: pause_pressed.emit())
+	_hud_layer.add_child(_pause_btn)
 
 
 func _build_layout_edit_bar() -> void:
