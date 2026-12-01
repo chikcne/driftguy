@@ -57,6 +57,7 @@ var _pause_btn: Button
 var _hint_label: Label
 var _hint_timer := 0.0
 var _loadout_flow: HFlowContainer
+var _pause_loadout_empty: Label
 var _enemy_health_bars: EnemyHealthBarsLayer
 var _enemy_arrows: Control
 var _arrow_pool: Array[IndicatorArrow] = []
@@ -437,7 +438,7 @@ class TwinStickTouchLayer:
 		return _layout_landscape if _is_landscape() else _layout_portrait
 
 	func _top_ignore_y() -> float:
-		return 88.0 if _is_landscape() else 164.0
+		return 82.0 if _is_landscape() else 136.0
 
 	func _bottom_safe() -> float:
 		return 18.0 if _is_landscape() else 28.0
@@ -1650,37 +1651,40 @@ func _apply_responsive_layout() -> void:
 	var changed := landscape != _is_landscape
 	_is_landscape = landscape
 
-	var top_safe := 10.0 if landscape else 84.0
+	var top_safe := 10.0 if landscape else 80.0
 	var side_safe := 44.0 if landscape else 16.0
 	var bottom_safe := 18.0 if landscape else 28.0
 
 	if _pause_btn != null:
 		var p_w := 54.0
 		var p_h := 44.0
-		var p_top := 10.0 if landscape else 18.0
-		var p_left := (side_safe + 12.0) if landscape else (side_safe + 64.0)
+		# Clear left and bottom indicator arrows (arrows sit at x~20..34, bottom~48..62 in portrait)
+		var p_left := 54.0 if landscape else 44.0
+		var p_bottom := 50.0 if landscape else 74.0
 		_pause_btn.offset_left = p_left
 		_pause_btn.offset_right = p_left + p_w
-		_pause_btn.offset_top = p_top
-		_pause_btn.offset_bottom = p_top + p_h
+		_pause_btn.offset_bottom = -p_bottom
+		_pause_btn.offset_top = -p_bottom - p_h
 
 	_xp_bg.offset_top = top_safe if not landscape else 0.0
 	_xp_bg.offset_bottom = _xp_bg.offset_top + 7.0
 
-	_top_bar.offset_left = (side_safe + 74.0) if landscape else side_safe
+	# LVL (left) & WRECKED (right) sit at Dynamic Island level in portrait, or below EXP bar in landscape
+	_top_bar.offset_left = side_safe
 	_top_bar.offset_right = -side_safe
-	_top_bar.offset_top = top_safe + 10.0
-	_top_bar.offset_bottom = top_safe + 74.0
+	_top_bar.offset_top = 10.0 if landscape else 18.0
+	_top_bar.offset_bottom = 66.0 if landscape else 72.0
 
-	_loadout_flow.offset_left = side_safe
-	_loadout_flow.offset_right = -side_safe
-	_loadout_flow.offset_top = top_safe + 78.0
-	_loadout_flow.offset_bottom = top_safe + 138.0
+	# Timer sits cleanly below the EXP bar in portrait (clearing Dynamic Island), or inline in landscape
+	_timer_label.offset_left = side_safe
+	_timer_label.offset_right = -side_safe
+	_timer_label.offset_top = 12.0 if landscape else (top_safe + 10.0)
+	_timer_label.offset_bottom = 54.0 if landscape else (top_safe + 50.0)
 
 	_hint_label.offset_left = side_safe
 	_hint_label.offset_right = -side_safe
-	_hint_label.offset_top = top_safe + 80.0
-	_hint_label.offset_bottom = top_safe + 102.0
+	_hint_label.offset_top = 68.0 if landscape else (top_safe + 52.0)
+	_hint_label.offset_bottom = 90.0 if landscape else (top_safe + 74.0)
 
 	_layout_edit_bar.offset_left = side_safe
 	_layout_edit_bar.offset_right = -side_safe
@@ -2033,44 +2037,50 @@ func set_muted(is_muted: bool) -> void:
 
 
 func set_loadout(levels: Dictionary) -> void:
+	if _loadout_flow == null:
+		return
 	for child in _loadout_flow.get_children():
 		child.queue_free()
+	var shown_count := 0
 	for u in Upgrades.all_upgrades():
 		var lv: int = int(levels.get(u.id, 0))
 		if lv <= 0:
 			continue
+		shown_count += 1
 		var accent: Color = Upgrades.CATEGORY_COLORS[u.category]
 		var panel := PanelContainer.new()
 		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0.168, 0.114, 0.102, 0.76)
+		st.bg_color = Color(0.22, 0.15, 0.13, 0.92)
 		st.border_width_left = 3
 		st.border_color = accent
-		st.set_corner_radius_all(3)
-		st.content_margin_left = 6
-		st.content_margin_right = 6
-		st.content_margin_top = 2
-		st.content_margin_bottom = 2
+		st.set_corner_radius_all(5)
+		st.content_margin_left = 8
+		st.content_margin_right = 8
+		st.content_margin_top = 4
+		st.content_margin_bottom = 4
 		panel.add_theme_stylebox_override("panel", st)
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 4)
+		row.add_theme_constant_override("separation", 5)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		panel.add_child(row)
 
 		var nm := Label.new()
 		nm.text = u.name.to_upper()
-		nm.add_theme_font_size_override("font_size", 10)
+		nm.add_theme_font_size_override("font_size", 12)
 		nm.add_theme_color_override("font_color", Palette.PAPER)
 		row.add_child(nm)
 
 		var pips := Label.new()
 		pips.text = "●".repeat(lv) + "○".repeat(maxi(0, u.max_level - lv))
-		pips.add_theme_font_size_override("font_size", 10)
+		pips.add_theme_font_size_override("font_size", 12)
 		pips.add_theme_color_override("font_color", accent)
 		row.add_child(pips)
 
 		_loadout_flow.add_child(panel)
+	if _pause_loadout_empty != null:
+		_pause_loadout_empty.visible = shown_count == 0
 
 
 func clear_enemy_health_bars() -> void:
@@ -2624,16 +2634,6 @@ func _build_playing_hud() -> void:
 	_level_label = _make_big_stat("1", 28)
 	lv_col.add_child(_level_label)
 
-	var center_col := VBoxContainer.new()
-	center_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	center_col.add_theme_constant_override("separation", 4)
-	center_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_top_bar.add_child(center_col)
-
-	_timer_label = _make_big_stat("00:00", 30)
-	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	center_col.add_child(_timer_label)
-
 	var right_cluster := HBoxContainer.new()
 	right_cluster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_cluster.alignment = BoxContainer.ALIGNMENT_END
@@ -2651,12 +2651,11 @@ func _build_playing_hud() -> void:
 	_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	kills_col.add_child(_kills_label)
 
-	_loadout_flow = HFlowContainer.new()
-	_loadout_flow.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_loadout_flow.add_theme_constant_override("h_separation", 6)
-	_loadout_flow.add_theme_constant_override("v_separation", 4)
-	_loadout_flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_layer.add_child(_loadout_flow)
+	_timer_label = _make_big_stat("00:00", 30)
+	_timer_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_timer_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_layer.add_child(_timer_label)
 
 	_hint_label = Label.new()
 	_hint_label.text = "LEFT STICK: UP = GAS, BACK = BRAKE  |  RIGHT SLIDER: SLIDE LEFT/RIGHT TO DRIFT"
@@ -2674,8 +2673,8 @@ func _build_playing_hud() -> void:
 	_pause_btn.focus_mode = Control.FOCUS_NONE
 	_pause_btn.anchor_left = 0.0
 	_pause_btn.anchor_right = 0.0
-	_pause_btn.anchor_top = 0.0
-	_pause_btn.anchor_bottom = 0.0
+	_pause_btn.anchor_top = 1.0
+	_pause_btn.anchor_bottom = 1.0
 	_pause_btn.add_theme_font_size_override("font_size", 18)
 	var pause_col := Color(0.168, 0.114, 0.102, 0.55)
 	var pause_col_pressed := Color(0.168, 0.114, 0.102, 0.80)
@@ -2932,15 +2931,26 @@ func _build_pause_screen() -> void:
 	_pause_screen.visible = false
 	_root.add_child(_pause_screen)
 
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_pause_screen.add_child(scroll)
+
 	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 40)
-	margin.add_theme_constant_override("margin_right", 40)
-	_pause_screen.add_child(margin)
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 56)
+	margin.add_theme_constant_override("margin_bottom", 40)
+	scroll.add_child(margin)
 
 	var center := VBoxContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_theme_constant_override("separation", 12)
+	center.add_theme_constant_override("separation", 14)
 	margin.add_child(center)
 
 	var h2 := Label.new()
@@ -2951,58 +2961,98 @@ func _build_pause_screen() -> void:
 	center.add_child(h2)
 
 	var resume_btn := _make_cta_button("RESUME")
+	resume_btn.custom_minimum_size = Vector2(0.0, 58.0)
+	resume_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	resume_btn.add_theme_font_size_override("font_size", 19)
 	resume_btn.pressed.connect(func() -> void: resume_pressed.emit())
 	center.add_child(resume_btn)
 
+	# Obtained Upgrades card (moved from main gameplay HUD)
+	var loadout_card := PanelContainer.new()
+	loadout_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var lc_st := StyleBoxFlat.new()
+	lc_st.bg_color = Color(0.14, 0.095, 0.085, 0.88)
+	lc_st.border_width_top = 3
+	lc_st.border_color = Palette.SCRAP
+	lc_st.set_corner_radius_all(8)
+	lc_st.content_margin_left = 14
+	lc_st.content_margin_right = 14
+	lc_st.content_margin_top = 10
+	lc_st.content_margin_bottom = 12
+	loadout_card.add_theme_stylebox_override("panel", lc_st)
+	center.add_child(loadout_card)
+
+	var lc_col := VBoxContainer.new()
+	lc_col.add_theme_constant_override("separation", 8)
+	loadout_card.add_child(lc_col)
+
+	var lc_head := Label.new()
+	lc_head.text = "UPGRADES"
+	lc_head.add_theme_font_size_override("font_size", 12)
+	lc_head.add_theme_color_override("font_color", Palette.SCRAP)
+	lc_col.add_child(lc_head)
+
+	_pause_loadout_empty = Label.new()
+	_pause_loadout_empty.text = "No upgrades yet"
+	_pause_loadout_empty.add_theme_font_size_override("font_size", 12)
+	_pause_loadout_empty.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.52))
+	lc_col.add_child(_pause_loadout_empty)
+
+	_loadout_flow = HFlowContainer.new()
+	_loadout_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_loadout_flow.add_theme_constant_override("h_separation", 8)
+	_loadout_flow.add_theme_constant_override("v_separation", 6)
+	lc_col.add_child(_loadout_flow)
+
 	var drift_opt_row := HBoxContainer.new()
-	drift_opt_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	drift_opt_row.add_theme_constant_override("separation", 8)
+	drift_opt_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	drift_opt_row.add_theme_constant_override("separation", 10)
 	center.add_child(drift_opt_row)
 
-	_pause_drift_btn = _make_pill_button("Drift: 1D Thumb (Car)", Color("#4e2d20"), Palette.SCRAP)
+	_pause_drift_btn = _make_pause_button("Drift: 1D Thumb (Car)", Color("#4e2d20"), Palette.SCRAP)
 	_pause_drift_btn.pressed.connect(toggle_drift_style)
 	drift_opt_row.add_child(_pause_drift_btn)
 
-	_pause_invert_btn = _make_pill_button("Invert Drift: OFF", Color("#3c2823"), Palette.PAPER)
+	_pause_invert_btn = _make_pause_button("Invert Drift: OFF", Color("#3c2823"), Palette.PAPER)
 	_pause_invert_btn.pressed.connect(toggle_drift_inverted)
 	drift_opt_row.add_child(_pause_invert_btn)
 
 	var tune_row := HBoxContainer.new()
-	tune_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	tune_row.add_theme_constant_override("separation", 8)
+	tune_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tune_row.add_theme_constant_override("separation", 10)
 	center.add_child(tune_row)
 
-	_pause_stick_btn = _make_pill_button("Left Stick: 100%", Color("#3c2823"), Palette.PAPER)
+	_pause_stick_btn = _make_pause_button("Left Stick: 100%", Color("#3c2823"), Palette.PAPER)
 	_pause_stick_btn.pressed.connect(cycle_stick_scale)
 	tune_row.add_child(_pause_stick_btn)
 
-	_pause_drift_size_btn = _make_pill_button("Drift Bar: 100%", Color("#3c2823"), Palette.PAPER)
+	_pause_drift_size_btn = _make_pause_button("Drift Bar: 100%", Color("#3c2823"), Palette.PAPER)
 	_pause_drift_size_btn.pressed.connect(cycle_drift_scale)
 	tune_row.add_child(_pause_drift_size_btn)
 
 	var layout_row := HBoxContainer.new()
-	layout_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	layout_row.add_theme_constant_override("separation", 8)
+	layout_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layout_row.add_theme_constant_override("separation", 10)
 	center.add_child(layout_row)
 
-	_pause_buttons_btn = _make_pill_button("Action Buttons: OFF", Color("#3c2823"), Palette.PAPER)
+	_pause_buttons_btn = _make_pause_button("Action Buttons: OFF", Color("#3c2823"), Palette.PAPER)
 	_pause_buttons_btn.pressed.connect(toggle_action_buttons)
 	layout_row.add_child(_pause_buttons_btn)
 
-	var move_btn := _make_pill_button("Layout & Controls", Color("#4e2d20"), Palette.SCRAP)
+	var move_btn := _make_pause_button("Layout & Controls", Color("#4e2d20"), Palette.SCRAP)
 	move_btn.pressed.connect(begin_layout_edit)
 	layout_row.add_child(move_btn)
 
 	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", 10)
 	center.add_child(row)
 
-	_pause_mute_btn = _make_pill_button("Audio: ON", Color("#3c2823"), Palette.PAPER)
+	_pause_mute_btn = _make_pause_button("Audio: ON", Color("#3c2823"), Palette.PAPER)
 	_pause_mute_btn.pressed.connect(func() -> void: mute_pressed.emit())
 	row.add_child(_pause_mute_btn)
 
-	var restart_btn := _make_pill_button("Restart Run", Color("#5a241d"), Palette.PAPER)
+	var restart_btn := _make_pause_button("Restart Run", Color("#5a241d"), Palette.PAPER)
 	restart_btn.pressed.connect(func() -> void: retry_pressed.emit())
 	row.add_child(restart_btn)
 
@@ -3286,6 +3336,32 @@ static func _make_pill_button(label: String, bg: Color, fg: Color) -> Button:
 	style.content_margin_right = 9
 	style.content_margin_top = 6
 	style.content_margin_bottom = 6
+	btn.add_theme_stylebox_override("normal", style)
+	var pressed: StyleBoxFlat = style.duplicate()
+	pressed.bg_color = bg.lightened(0.18)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("hover", pressed)
+	return btn
+
+
+static func _make_pause_button(label: String, bg: Color, fg: Color) -> Button:
+	var btn := Button.new()
+	btn.text = label
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(0.0, 50.0)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.add_theme_font_size_override("font_size", 15)
+	btn.add_theme_color_override("font_color", fg)
+	btn.add_theme_color_override("font_hover_color", fg)
+	btn.add_theme_color_override("font_pressed_color", fg)
+	var style := StyleBoxFlat.new()
+	style.bg_color = bg
+	style.bg_color.a = 0.92
+	style.set_corner_radius_all(10)
+	style.content_margin_left = 14
+	style.content_margin_right = 14
+	style.content_margin_top = 12
+	style.content_margin_bottom = 12
 	btn.add_theme_stylebox_override("normal", style)
 	var pressed: StyleBoxFlat = style.duplicate()
 	pressed.bg_color = bg.lightened(0.18)
