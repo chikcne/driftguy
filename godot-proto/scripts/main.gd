@@ -538,6 +538,7 @@ func _reset_run() -> void:
 	_hud.set_loadout(_levels)
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, 0.0, false)
 	_hud.set_reverse_dash(0.0, REVERSE_DASH_COOLDOWN, false)
+	_hud.clear_enemy_health_bars()
 	_hud.set_frame(_hp, _stats.max_hp, 0.0, _level, 0.0, 0, 0.0, 0.0, Engine.get_frames_per_second())
 
 
@@ -622,12 +623,13 @@ func _simulate(dt: float) -> void:
 		brake = maxf(brake, left_in.z)
 	_hud.set_drive_feedback(throttle, brake)
 
+	var drift_sign := -1.0 if _hud.is_drift_inverted() else 1.0
 	var tail_drift := Vector2.ZERO
 	var tail_drift_1d := 0.0
 	if drift_is_1d:
-		tail_drift_1d = pad_tail_drift_1d if absf(pad_tail_drift_1d) > 0.01 else _sample_right_drift_1d()
+		tail_drift_1d = (pad_tail_drift_1d if absf(pad_tail_drift_1d) > 0.01 else _sample_right_drift_1d()) * drift_sign
 	else:
-		tail_drift = pad_tail_drift if pad_tail_drift.length_squared() > 0.001 else _sample_right_drift_stick()
+		tail_drift = (pad_tail_drift if pad_tail_drift.length_squared() > 0.001 else _sample_right_drift_stick()) * drift_sign
 
 	var dash_pressed_now := key_dash or pad_dash
 	var dash_trigger := (dash_pressed_now and not _prev_reverse_dash_input) or _hud.consume_touch_reverse_dash()
@@ -733,6 +735,7 @@ func _simulate(dt: float) -> void:
 		Engine.get_frames_per_second(),
 	)
 	_hud.set_enemy_indicators(_enemies.active, _spawner.threats, _combat.get_pickups(), _car, _camera)
+	_hud.set_enemy_health_bars(_enemies.active, _camera)
 	Perf.mark("hud.frame+indicators")
 	_hud.set_threats(_spawner.threats, _cam_foreshortening, _cam_yaw)
 	var nitro_fill := 0.0

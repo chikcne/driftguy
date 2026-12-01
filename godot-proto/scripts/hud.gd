@@ -52,18 +52,14 @@ var _top_bar: HBoxContainer
 var _level_label: Label
 var _timer_label: Label
 var _kills_label: Label
-var _gauges_box: VBoxContainer
 var _speed_label: Label
 var _hull_fill: ColorRect
 var _hull_label: Label
-var _smoke_fill: ColorRect
-var _nitro_fill: ColorRect
-var _nitro_tanks_box: HBoxContainer
-var _nitro_pips: Array[ColorRect] = []
 var _mute_btn: Button
 var _hint_label: Label
 var _hint_timer := 0.0
 var _loadout_flow: HFlowContainer
+var _enemy_health_bars: EnemyHealthBarsLayer
 var _enemy_arrows: Control
 var _arrow_pool: Array[IndicatorArrow] = []
 var _arrows_used := 0
@@ -110,6 +106,7 @@ var _title_margin: MarginContainer
 var _title_lbl: Label
 var _title_btn: Button
 var _title_drift_btn: Button
+var _title_invert_btn: Button
 var _title_drift_key_lbl: Label
 var _title_drift_desc_lbl: Label
 var _levelup_screen: Control
@@ -118,6 +115,7 @@ var _levelup_heading: Label
 var _cards_container: BoxContainer
 var _pause_screen: Control
 var _pause_drift_btn: Button
+var _pause_invert_btn: Button
 var _pause_stick_btn: Button
 var _pause_drift_size_btn: Button
 var _pause_mute_btn: Button
@@ -132,6 +130,134 @@ var _levels_snapshot: Dictionary = {}
 var _card_buttons: Array[Button] = []
 var _selected_card := 0
 var _pulse_clock := 0.0
+
+
+class EnemyHealthBarsLayer:
+	extends Control
+
+	const BG_COLOR := Color(0.168, 0.114, 0.102, 0.82)
+	const FILL_COLOR := Palette.CAR_STRIPE
+	const BORDER_COLOR := Color(Palette.INK.r, Palette.INK.g, Palette.INK.b, 0.94)
+	const BOSS_BORDER_COLOR := Palette.SCRAP
+	const FLASH_COLOR := Palette.PAPER
+	const SCREEN_LIFT := 8.0
+	const OFFSCREEN_PAD := 40.0
+
+	var _xs := PackedFloat32Array()
+	var _ys := PackedFloat32Array()
+	var _ws := PackedFloat32Array()
+	var _hs := PackedFloat32Array()
+	var _fracs := PackedFloat32Array()
+	var _flinches := PackedFloat32Array()
+	var _bosses := PackedByteArray()
+	var _count := 0
+	var _had_bars := false
+
+	func clear_bars() -> void:
+		_count = 0
+		if _had_bars:
+			_had_bars = false
+			queue_redraw()
+
+	func update_bars(enemies: Array, camera: Camera3D, vp_size: Vector2) -> void:
+		_count = 0
+		if camera != null and not enemies.is_empty():
+			var inv_cam := camera.global_transform.affine_inverse()
+			for enemy: EnemySystem.Enemy in enemies:
+				if enemy.hp <= 0.0 or enemy.max_hp <= 0.0 or enemy.hp >= enemy.max_hp:
+					continue
+				var height_offset := 2.5
+				var bar_w := 30.0
+				var bar_h := 4.5
+				var is_boss := 0
+				match enemy.spec.kind:
+					"bike":
+						height_offset = 2.4
+						bar_w = 24.0
+						bar_h = 4.0
+					"buggy":
+						height_offset = 2.5
+						bar_w = 30.0
+						bar_h = 4.5
+					"interceptor":
+						height_offset = 2.2
+						bar_w = 32.0
+						bar_h = 4.5
+					"truck":
+						height_offset = 3.7
+						bar_w = 38.0
+						bar_h = 5.0
+					"rig":
+						height_offset = 5.3
+						bar_w = 56.0
+						bar_h = 7.0
+						is_boss = 1
+
+				var world_pos := Vector3(enemy.x, DesertTerrain.ground_height(enemy.x, enemy.z) + height_offset, -enemy.z)
+				var cam_local := inv_cam * world_pos
+				if cam_local.z >= -0.5:
+					continue
+				var proj := camera.unproject_position(world_pos)
+				if (
+					proj.x < -OFFSCREEN_PAD
+					or proj.x > vp_size.x + OFFSCREEN_PAD
+					or proj.y < -OFFSCREEN_PAD
+					or proj.y > vp_size.y + OFFSCREEN_PAD
+				):
+					continue
+
+				if _count >= _xs.size():
+					var next_cap := maxi(32, _xs.size() * 2)
+					_xs.resize(next_cap)
+					_ys.resize(next_cap)
+					_ws.resize(next_cap)
+					_hs.resize(next_cap)
+					_fracs.resize(next_cap)
+					_flinches.resize(next_cap)
+					_bosses.resize(next_cap)
+
+				_xs[_count] = proj.x
+				_ys[_count] = proj.y
+				_ws[_count] = bar_w
+				_hs[_count] = bar_h
+				_fracs[_count] = clampf(enemy.hp / enemy.max_hp, 0.0, 1.0)
+				_flinches[_count] = clampf(enemy.flinch, 0.0, 1.0)
+				_bosses[_count] = is_boss
+				_count += 1
+
+		if _count > 0 or _had_bars:
+			_had_bars = _count > 0
+			queue_redraw()
+
+	func _draw() -> void:
+		if _count <= 0:
+			return
+		var has_boss := false
+		for i in _count:
+			if _bosses[i] != 0:
+				has_boss = true
+				continue
+			_draw_bar(i, false)
+		if has_boss:
+			for i in _count:
+				if _bosses[i] != 0:
+					_draw_bar(i, true)
+
+	func _draw_bar(i: int, is_boss: bool) -> void:
+		var w := _ws[i]
+		var h := _hs[i]
+		var x := _xs[i] - w * 0.5
+		var y := _ys[i] - SCREEN_LIFT - h
+		var rect := Rect2(x, y, w, h)
+		draw_rect(rect, BG_COLOR, true)
+		var fill_w := clampf(w * _fracs[i], 1.5, w)
+		var fill_col := FILL_COLOR.lerp(FLASH_COLOR, _flinches[i] * 0.45)
+		draw_rect(Rect2(x, y, fill_w, h), fill_col, true)
+		if is_boss:
+			draw_rect(rect.grow(1.5), BORDER_COLOR, false, 1.5)
+			draw_rect(rect, BOSS_BORDER_COLOR, false, 1.2)
+		else:
+			draw_rect(rect, BORDER_COLOR, false, 1.2)
 
 
 class IndicatorArrow:
@@ -227,6 +353,7 @@ class TwinStickTouchLayer:
 
 	var edit_mode := false
 	var drift_style := "thumb_1d"
+	var drift_inverted := false
 	var stick_scale := STICK_SCALE_DEFAULT
 	var drift_scale := DRIFT_SCALE_DEFAULT
 
@@ -249,6 +376,7 @@ class TwinStickTouchLayer:
 	var _shown_brake := 0.0
 	var _nitro_tanks := 2
 	var _nitro_max_tanks := 2
+	var _nitro_fill_frac := 0.0
 	var _nitro_burning := false
 	var _dash_cd_frac := 0.0
 	var _dash_cooling := false
@@ -330,6 +458,7 @@ class TwinStickTouchLayer:
 			cfg.set_value("portrait", k, _layout_portrait[k])
 			cfg.set_value("landscape", k, _layout_landscape[k])
 		cfg.set_value("settings", "drift_style", drift_style)
+		cfg.set_value("settings", "drift_inverted", drift_inverted)
 		cfg.set_value("settings", "stick_scale", stick_scale)
 		cfg.set_value("settings", "drift_scale", drift_scale)
 		cfg.save(LAYOUT_SAVE_PATH)
@@ -348,6 +477,9 @@ class TwinStickTouchLayer:
 		var saved_style: String = str(cfg.get_value("settings", "drift_style", "thumb_1d"))
 		if saved_style == "thumb_1d" or saved_style == "stick_2d":
 			drift_style = saved_style
+		var saved_inv: Variant = cfg.get_value("settings", "drift_inverted", false)
+		if saved_inv is bool:
+			drift_inverted = saved_inv
 		var saved_scale: Variant = cfg.get_value("settings", "stick_scale", STICK_SCALE_DEFAULT)
 		if saved_scale is float or saved_scale is int:
 			stick_scale = clampf(float(saved_scale), STICK_SCALE_MIN, STICK_SCALE_MAX)
@@ -378,6 +510,14 @@ class TwinStickTouchLayer:
 			save_layout()
 		queue_redraw()
 
+	func set_drift_inverted(inverted: bool, save_now: bool = true) -> void:
+		if drift_inverted == inverted:
+			return
+		drift_inverted = inverted
+		if save_now:
+			save_layout()
+		queue_redraw()
+
 	func set_drift_style(style: String, save_now: bool = true) -> void:
 		var next_style := "stick_2d" if style == "stick_2d" else "thumb_1d"
 		if drift_style == next_style:
@@ -404,11 +544,13 @@ class TwinStickTouchLayer:
 			if _left_finger != NO_FINGER:
 				queue_redraw()
 
-	func set_nitro_visual(tanks: int, max_tanks: int, burning: bool) -> void:
+	func set_nitro_visual(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
 		var clamped_max := maxi(1, max_tanks)
-		if tanks != _nitro_tanks or clamped_max != _nitro_max_tanks or burning != _nitro_burning:
+		var clamped_fill := clampf(fill, 0.0, 1.0)
+		if tanks != _nitro_tanks or clamped_max != _nitro_max_tanks or burning != _nitro_burning or absf(clamped_fill - _nitro_fill_frac) > 0.01:
 			_nitro_tanks = tanks
 			_nitro_max_tanks = clamped_max
+			_nitro_fill_frac = clamped_fill
 			_nitro_burning = burning
 			queue_redraw()
 
@@ -650,9 +792,7 @@ class TwinStickTouchLayer:
 		var delta := pos - _left_origin
 		var dist := delta.length()
 		if dist > _left_radius:
-			var dir := delta / dist
-			_left_origin = pos - dir * _left_radius
-			delta = dir * _left_radius
+			delta = (delta / dist) * _left_radius
 			dist = _left_radius
 		_left_knob = delta
 		left_magnitude = clampf((dist - _left_deadzone) / maxf(1.0, _left_radius - _left_deadzone), 0.0, 1.0)
@@ -930,23 +1070,22 @@ class TwinStickTouchLayer:
 			var tint_a := 0.16 if _nitro_burning else 0.12
 			draw_circle(center, BTN_RADIUS, Color(icon_col.r, icon_col.g, icon_col.b, tint_a))
 
-		# Circular outline: solid blue when all charges are filled; dynamic N-segment dotted ring otherwise
-		if filled >= slots:
-			draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, blue_col, 4.2 if (nitro_held or _nitro_burning) else 3.8, true)
-		elif slots == 1:
-			draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, BTN_GREY, 3.4, true)
-		else:
-			var seg_step := TAU / float(slots)
-			var gap := clampf(0.22 - float(slots) * 0.012, 0.08, 0.18)
-			var arc_span := maxf(0.08, seg_step - gap)
-			var pts_per_seg := maxi(8, int(round(48.0 / float(slots))))
-			for i in slots:
-				var a0 := -PI * 0.5 + float(i) * seg_step + gap * 0.5
-				var a1 := a0 + arc_span
-				var is_filled := i < filled
-				var seg_col := blue_col if is_filled else BTN_GREY
-				var seg_w := 4.2 if is_filled else 3.2
-				draw_arc(center, BTN_RADIUS, a0, a1, pts_per_seg, seg_col, seg_w, true)
+		# Circular outline: always dynamically segmented by max_tanks, with partial fill progress on the next segment
+		var seg_step := TAU / float(slots)
+		var gap := 0.14 if slots == 1 else clampf(0.22 - float(slots) * 0.012, 0.08, 0.18)
+		var arc_span := maxf(0.08, seg_step - gap)
+		var pts_per_seg := maxi(10, int(round(56.0 / float(slots))))
+		for i in slots:
+			var a0 := -PI * 0.5 + float(i) * seg_step + gap * 0.5
+			var a1 := a0 + arc_span
+			if i < filled:
+				draw_arc(center, BTN_RADIUS, a0, a1, pts_per_seg, blue_col, 4.2 if (nitro_held or _nitro_burning) else 4.0, true)
+			else:
+				draw_arc(center, BTN_RADIUS, a0, a1, pts_per_seg, BTN_GREY, 3.2, true)
+				if i == filled and not _nitro_burning and _nitro_fill_frac > 0.01:
+					var fill_a1 := a0 + arc_span * _nitro_fill_frac
+					var fill_pts := maxi(4, int(ceil(float(pts_per_seg) * _nitro_fill_frac)))
+					draw_arc(center, BTN_RADIUS, a0, fill_a1, fill_pts, blue_col, 4.0, true)
 
 		# Minimal geometric lightning bolt vector icon
 		var bolt := PackedVector2Array([
@@ -1029,6 +1168,7 @@ func setup() -> void:
 	get_viewport().size_changed.connect(_apply_responsive_layout)
 	_apply_responsive_layout()
 	_sync_drift_style_ui()
+	_sync_drift_inverted_ui()
 	_sync_stick_scale_ui()
 	_sync_drift_scale_ui()
 
@@ -1079,32 +1219,23 @@ func _apply_responsive_layout() -> void:
 
 	_top_bar.offset_left = side_safe
 	_top_bar.offset_right = -side_safe
-	_top_bar.offset_top = top_safe + 12.0
-	_top_bar.offset_bottom = top_safe + 70.0
+	_top_bar.offset_top = top_safe + 10.0
+	_top_bar.offset_bottom = top_safe + 84.0
 
 	_loadout_flow.offset_left = side_safe
 	_loadout_flow.offset_right = -side_safe
-	_loadout_flow.offset_top = top_safe + 74.0
-	_loadout_flow.offset_bottom = top_safe + 136.0
+	_loadout_flow.offset_top = top_safe + 88.0
+	_loadout_flow.offset_bottom = top_safe + 148.0
+
+	_hint_label.offset_left = side_safe
+	_hint_label.offset_right = -side_safe
+	_hint_label.offset_top = top_safe + 90.0
+	_hint_label.offset_bottom = top_safe + 112.0
 
 	_layout_edit_bar.offset_left = side_safe
 	_layout_edit_bar.offset_right = -side_safe
 	_layout_edit_bar.offset_top = top_safe + 10.0
 	_layout_edit_bar.offset_bottom = top_safe + 194.0
-
-	# Bottom-center pass-through gauges (above bottom buttons in portrait, centered between buttons in landscape)
-	_gauges_box.offset_left = -126.0
-	_gauges_box.offset_right = 126.0
-	if landscape:
-		_gauges_box.offset_bottom = -bottom_safe
-		_gauges_box.offset_top = -(bottom_safe + 108.0)
-		_hint_label.offset_bottom = -(bottom_safe + 116.0)
-		_hint_label.offset_top = -(bottom_safe + 140.0)
-	else:
-		_gauges_box.offset_bottom = -(bottom_safe + 138.0)
-		_gauges_box.offset_top = -(bottom_safe + 246.0)
-		_hint_label.offset_bottom = -(bottom_safe + 252.0)
-		_hint_label.offset_top = -(bottom_safe + 276.0)
 
 	# Title screen spacing
 	_title_margin.add_theme_constant_override("margin_left", int(side_safe + 16.0))
@@ -1143,6 +1274,28 @@ func set_drift_style(style: String) -> void:
 func toggle_drift_style() -> void:
 	var next_style := DRIFT_STYLE_STICK_2D if get_drift_style() == DRIFT_STYLE_THUMB_1D else DRIFT_STYLE_THUMB_1D
 	set_drift_style(next_style)
+
+
+func is_drift_inverted() -> bool:
+	return _touch_layer.drift_inverted if _touch_layer != null else false
+
+
+func set_drift_inverted(inverted: bool) -> void:
+	if _touch_layer != null:
+		_touch_layer.set_drift_inverted(inverted, true)
+	_sync_drift_inverted_ui()
+
+
+func toggle_drift_inverted() -> void:
+	set_drift_inverted(not is_drift_inverted())
+
+
+func _sync_drift_inverted_ui() -> void:
+	var inv := is_drift_inverted()
+	if _title_invert_btn != null:
+		_title_invert_btn.text = "INVERT DRIFT: ON" if inv else "INVERT DRIFT: OFF"
+	if _pause_invert_btn != null:
+		_pause_invert_btn.text = "Invert Drift: ON" if inv else "Invert Drift: OFF"
 
 
 func get_stick_scale() -> float:
@@ -1271,6 +1424,7 @@ func show_phase(phase: String) -> void:
 	if phase == "dying" or phase == "gameover" or phase == "title":
 		set_threats([])
 		clear_enemy_indicators()
+		clear_enemy_health_bars()
 
 
 func begin_layout_edit() -> void:
@@ -1283,6 +1437,7 @@ func begin_layout_edit() -> void:
 	_levelup_screen.visible = false
 	_gameover_screen.visible = false
 	_hud_layer.visible = true
+	_enemy_health_bars.visible = false
 	_hint_label.visible = false
 	_layout_edit_bar.visible = true
 	_touch_layer.set_edit_mode(true)
@@ -1294,6 +1449,7 @@ func end_layout_edit() -> void:
 	_editing_layout = false
 	_touch_layer.save_layout()
 	_touch_layer.set_edit_mode(false)
+	_enemy_health_bars.visible = true
 	_layout_edit_bar.visible = false
 	show_phase(_edit_return_phase)
 
@@ -1336,33 +1492,11 @@ func set_frame(
 		_shown_max_hp = whole_max_hp
 		_hull_label.text = "HULL %d / %d" % [whole_hp, whole_max_hp]
 	_hull_fill.anchor_right = clampf(hp / maxf(1.0, max_hp), 0.0, 1.0)
-	_smoke_fill.anchor_right = clampf(smoke, 0.0, 1.0)
 	_xp_fill.anchor_right = clampf(xp_fraction, 0.0, 1.0)
 
 
 func set_nitro(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
-	if _nitro_pips.size() != max_tanks:
-		for child in _nitro_tanks_box.get_children():
-			child.queue_free()
-		_nitro_pips.clear()
-		for _i in max_tanks:
-			var pip := ColorRect.new()
-			pip.custom_minimum_size = Vector2(8.0, 12.0)
-			pip.color = Color(0.168, 0.114, 0.102, 0.85)
-			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_nitro_tanks_box.add_child(pip)
-			_nitro_pips.append(pip)
-	for i in _nitro_pips.size():
-		_nitro_pips[i].color = Palette.NITRO_CYAN if i < tanks else Color(0.168, 0.114, 0.102, 0.85)
-
-	_nitro_fill.anchor_right = clampf(fill, 0.0, 1.0)
-	_nitro_fill.color = NITRO_BURN_COLOR if burning else Palette.NITRO_CYAN
-
-	var state := (max_tanks << 9) | ((1 if burning else 0) << 8) | clampi(tanks, 0, 255)
-	if state == _shown_nitro_state:
-		return
-	_shown_nitro_state = state
-	_touch_layer.set_nitro_visual(tanks, max_tanks, burning)
+	_touch_layer.set_nitro_visual(tanks, max_tanks, fill, burning)
 
 
 func set_reverse_dash(cooldown: float, max_cooldown: float, dashing: bool) -> void:
@@ -1440,6 +1574,20 @@ func set_loadout(levels: Dictionary) -> void:
 		row.add_child(pips)
 
 		_loadout_flow.add_child(panel)
+
+
+func clear_enemy_health_bars() -> void:
+	if _enemy_health_bars != null:
+		_enemy_health_bars.clear_bars()
+
+
+func set_enemy_health_bars(enemies: Array, camera: Camera3D) -> void:
+	if _enemy_health_bars == null:
+		return
+	var vp_size := _root.get_viewport_rect().size
+	if vp_size.x < 10.0 or vp_size.y < 10.0:
+		return
+	_enemy_health_bars.update_bars(enemies, camera, vp_size)
 
 
 func clear_enemy_indicators() -> void:
@@ -1915,6 +2063,12 @@ func _build_playing_hud() -> void:
 	_hud_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_hud_layer)
 
+	_enemy_health_bars = EnemyHealthBarsLayer.new()
+	_enemy_health_bars.name = "EnemyHealthBars"
+	_enemy_health_bars.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_enemy_health_bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_layer.add_child(_enemy_health_bars)
+
 	_touch_layer = TwinStickTouchLayer.new()
 	_touch_layer.name = "TwinStickTouchLayer"
 	_touch_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1980,10 +2134,23 @@ func _build_playing_hud() -> void:
 	_mute_btn.pressed.connect(func() -> void: mute_pressed.emit())
 	util_row.add_child(_mute_btn)
 
-	_timer_label = _make_big_stat("00:00", 32)
+	var center_col := VBoxContainer.new()
+	center_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	center_col.add_theme_constant_override("separation", 4)
+	center_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_bar.add_child(center_col)
+
+	_timer_label = _make_big_stat("00:00", 30)
 	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_timer_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_top_bar.add_child(_timer_label)
+	center_col.add_child(_timer_label)
+
+	var hull_bar := _make_bar(15.0, Palette.CAR_STRIPE)
+	var hull_root: Control = hull_bar["root"]
+	hull_root.custom_minimum_size = Vector2(156.0, 15.0)
+	_hull_fill = hull_bar["fill"]
+	_hull_label = hull_bar["label"]
+	_hull_label.text = "HULL 100 / 100"
+	center_col.add_child(hull_root)
 
 	var right_cluster := HBoxContainer.new()
 	right_cluster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1998,9 +2165,21 @@ func _build_playing_hud() -> void:
 	var k_cap := _make_caption("WRECKED")
 	k_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	kills_col.add_child(k_cap)
-	_kills_label = _make_big_stat("0", 28)
+	_kills_label = _make_big_stat("0", 26)
 	_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	kills_col.add_child(_kills_label)
+
+	var speed_row := HBoxContainer.new()
+	speed_row.alignment = BoxContainer.ALIGNMENT_END
+	speed_row.add_theme_constant_override("separation", 4)
+	speed_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kills_col.add_child(speed_row)
+
+	_speed_label = _make_big_stat("0", 19)
+	speed_row.add_child(_speed_label)
+	var kmh_lbl := _make_caption("KM/H")
+	kmh_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	speed_row.add_child(kmh_lbl)
 
 	_loadout_flow = HFlowContainer.new()
 	_loadout_flow.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -2010,10 +2189,8 @@ func _build_playing_hud() -> void:
 	_hud_layer.add_child(_loadout_flow)
 
 	_hint_label = Label.new()
-	_hint_label.text = "LEFT STICK: GAS & STEER  |  RIGHT STICK: SLIDE REAR TAIL TO DRIFT"
-	_hint_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_hint_label.offset_left = 18.0
-	_hint_label.offset_right = -18.0
+	_hint_label.text = "LEFT STICK: UP = GAS, BACK = BRAKE  |  RIGHT SLIDER: SLIDE LEFT/RIGHT TO DRIFT"
+	_hint_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.add_theme_font_size_override("font_size", 11)
 	_hint_label.add_theme_color_override("font_color", Palette.PAPER)
@@ -2021,59 +2198,6 @@ func _build_playing_hud() -> void:
 	_hint_label.add_theme_constant_override("shadow_offset_y", 1)
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_hint_label)
-
-	# Pass-through compact gauges
-	_gauges_box = VBoxContainer.new()
-	_gauges_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_gauges_box.alignment = BoxContainer.ALIGNMENT_END
-	_gauges_box.add_theme_constant_override("separation", 4)
-	_gauges_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_layer.add_child(_gauges_box)
-
-	var speed_row := HBoxContainer.new()
-	speed_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	speed_row.add_theme_constant_override("separation", 5)
-	speed_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_gauges_box.add_child(speed_row)
-
-	_speed_label = _make_big_stat("0", 30)
-	speed_row.add_child(_speed_label)
-	var kmh_lbl := _make_caption("KM/H")
-	kmh_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	speed_row.add_child(kmh_lbl)
-
-	var hull_bar := _make_bar(16.0, Palette.CAR_STRIPE)
-	_hull_fill = hull_bar["fill"]
-	_hull_label = hull_bar["label"]
-	_hull_label.text = "HULL 100 / 100"
-	_gauges_box.add_child(hull_bar["root"])
-
-	var smoke_bar := _make_bar(9.0, Palette.PAPER)
-	_smoke_fill = smoke_bar["fill"]
-	var sm_lbl: Label = smoke_bar["label"]
-	sm_lbl.text = "SMOKE"
-	sm_lbl.add_theme_font_size_override("font_size", 8)
-	sm_lbl.add_theme_color_override("font_color", Color(0.45, 0.38, 0.35))
-	_gauges_box.add_child(smoke_bar["root"])
-
-	var nitro_row := HBoxContainer.new()
-	nitro_row.add_theme_constant_override("separation", 5)
-	nitro_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_gauges_box.add_child(nitro_row)
-
-	var nitro_bar := _make_bar(12.0, Palette.NITRO_CYAN)
-	var nb_root: Control = nitro_bar["root"]
-	nb_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_nitro_fill = nitro_bar["fill"]
-	var nb_lbl: Label = nitro_bar["label"]
-	nb_lbl.text = "NITRO"
-	nb_lbl.add_theme_font_size_override("font_size", 8)
-	nitro_row.add_child(nb_root)
-
-	_nitro_tanks_box = HBoxContainer.new()
-	_nitro_tanks_box.add_theme_constant_override("separation", 3)
-	_nitro_tanks_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	nitro_row.add_child(_nitro_tanks_box)
 
 
 func _build_layout_edit_bar() -> void:
@@ -2247,12 +2371,16 @@ func _build_title_screen() -> void:
 
 	var move_row := HBoxContainer.new()
 	move_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	move_row.add_theme_constant_override("separation", 10)
+	move_row.add_theme_constant_override("separation", 8)
 	center.add_child(move_row)
 
 	_title_drift_btn = _make_pill_button("DRIFT: 1D THUMB (CAR)", Color("#4e2d20"), Palette.SCRAP)
 	_title_drift_btn.pressed.connect(toggle_drift_style)
 	move_row.add_child(_title_drift_btn)
+
+	_title_invert_btn = _make_pill_button("INVERT DRIFT: OFF", Color("#3c2823"), Palette.PAPER)
+	_title_invert_btn.pressed.connect(toggle_drift_inverted)
+	move_row.add_child(_title_invert_btn)
 
 	var move_btn := _make_pill_button("LAYOUT & STICK", Color("#3c2823"), Palette.PAPER)
 	move_btn.pressed.connect(begin_layout_edit)
@@ -2325,9 +2453,18 @@ func _build_pause_screen() -> void:
 	resume_btn.pressed.connect(func() -> void: resume_pressed.emit())
 	center.add_child(resume_btn)
 
+	var drift_opt_row := HBoxContainer.new()
+	drift_opt_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	drift_opt_row.add_theme_constant_override("separation", 8)
+	center.add_child(drift_opt_row)
+
 	_pause_drift_btn = _make_pill_button("Drift: 1D Thumb (Car)", Color("#4e2d20"), Palette.SCRAP)
 	_pause_drift_btn.pressed.connect(toggle_drift_style)
-	center.add_child(_pause_drift_btn)
+	drift_opt_row.add_child(_pause_drift_btn)
+
+	_pause_invert_btn = _make_pill_button("Invert Drift: OFF", Color("#3c2823"), Palette.PAPER)
+	_pause_invert_btn.pressed.connect(toggle_drift_inverted)
+	drift_opt_row.add_child(_pause_invert_btn)
 
 	var tune_row := HBoxContainer.new()
 	tune_row.alignment = BoxContainer.ALIGNMENT_CENTER
