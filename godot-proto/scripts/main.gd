@@ -1257,8 +1257,9 @@ func _update_crates(dt: float) -> void:
 	_combat.place_pickup("repair", spot["x"], spot["z"], Combat.REPAIR_CRATE_VALUE)
 
 
-func _on_spawn_cache(bx: float, bz: float) -> void:
-	_combat.place_pickup_cluster("scrap", bx, bz, Combat.BARREL_SCRAP_PIECES, 1.0)
+func _on_spawn_cache(positions: PackedVector2Array) -> void:
+	for pos in positions:
+		_combat.place_pickup("scrap", pos.x, pos.y, 1.0, true)
 
 
 func _collect(kind: String, value: float) -> void:

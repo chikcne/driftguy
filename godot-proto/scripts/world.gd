@@ -21,6 +21,26 @@ const STACK_MIN_SCALE := 1.0
 const STACK_MAX_SCALE := 1.2
 const STACK_SPACING := 1.5
 
+# Scrap grouping distribution: keeps the original ~0.275 groupings/chunk rate,
+# splitting 70% into open plainfields (3 scraps, clear of obstacles) and 30%
+# strewn about wasteland features like abandoned outposts (5-6 scraps).
+const PLAINFIELD_SCRAP_PIECES := 3
+const FEATURE_SCRAP_MIN := 5
+const FEATURE_SCRAP_MAX := 6
+const OUTPOST_SCRAP_CHANCE := 0.65
+const PLAINFIELD_SCRAP_CHANCE := 0.2092
+const SCATTER_FEATURE_SCRAP_CHANCE := 0.0332
+const PLAINFIELD_EDGE_MARGIN := 8.0
+const PLAINFIELD_OBSTACLE_CLEARANCE := 11.5
+const PLAINFIELD_CLUSTER_RADIUS := 2.4
+const PLAINFIELD_ATTEMPTS := 24
+const FEATURE_SCRAP_CLEARANCE := 1.35
+const FEATURE_SCRAP_NEAR_DIST := 4.5
+const OUTPOST_SCRAP_MIN_DIST := 4.4
+const OUTPOST_SCRAP_MAX_DIST := 13.5
+const OUTPOST_SCRAP_SPACING := 3.0
+const FEATURE_SCRAP_SPACING := 2.2
+
 const SCATTER_TABLE := [
 	["rockA", 5.0],
 	["rockB", 4.0],
@@ -32,9 +52,8 @@ const SCATTER_TABLE := [
 	["ribs", 0.5],
 	["pylon", 0.8],
 	["wall", 0.7],
-	["pickup_cache", 0.8],
 ]
-const SCATTER_TOTAL := 20.8
+const SCATTER_TOTAL := 20.0
 
 
 class Contact:
@@ -153,6 +172,7 @@ var _pending_ground: Array[ChunkData] = []
 var _material: StandardMaterial3D
 var _center_cx := 999999
 var _center_cz := 999999
+var _last_placed_footprint := 0.0
 var _resolve_callable: Callable
 var _avoid_obs_x := PackedFloat32Array()
 var _avoid_obs_z := PackedFloat32Array()
@@ -561,9 +581,17 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 	var origin_x := float(cx) * DesertTerrain.CHUNK_SIZE
 	var origin_z := float(cz) * DesertTerrain.CHUNK_SIZE
 
+	var has_outpost := false
+	var outpost_x := 0.0
+	var outpost_z := 0.0
+	var outpost_facing := 0.0
 	if rng.next() < OUTPOST_CHANCE:
-		_place_outpost(chunk, origin_x + lerpf(18.0, 46.0, rng.next()), origin_z + lerpf(18.0, 46.0, rng.next()), rng)
+		outpost_x = origin_x + lerpf(18.0, 46.0, rng.next())
+		outpost_z = origin_z + lerpf(18.0, 46.0, rng.next())
+		outpost_facing = rng.next() * TAU
+		has_outpost = _place_outpost(chunk, outpost_x, outpost_z, outpost_facing, rng)
 
+	var features: Array[Dictionary] = []
 	var scatter_count := 2 + int(floor(rng.next() * 3.0))
 	for _i in scatter_count:
 		var scatter_name := _pick_scatter(rng)
@@ -577,7 +605,16 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 			else:
 				placed = _place(chunk, scatter_name, px, pz, yaw, rng)
 			if placed:
+				features.append({
+					"name": scatter_name,
+					"x": px,
+					"z": pz,
+					"footprint": _last_placed_footprint,
+					"priority": _feature_priority(scatter_name),
+				})
 				break
+
+	_place_chunk_scraps(chunk, origin_x, origin_z, has_outpost, outpost_x, outpost_z, outpost_facing, features, rng)
 
 	for _i in 16:
 		_place(chunk, "pebble", origin_x + rng.next() * DesertTerrain.CHUNK_SIZE, origin_z + rng.next() * DesertTerrain.CHUNK_SIZE, rng.next() * TAU, rng)
@@ -587,18 +624,219 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 	return chunk
 
 
-func _place_outpost(chunk: ChunkData, x: float, z: float, rng: SimMath.SeededRng) -> void:
-	var facing := rng.next() * TAU
-	_place(chunk, "shack", x, z, facing, rng)
-	_place(chunk, "tower", x + sin(facing + 2.2) * 9.0, z + cos(facing + 2.2) * 9.0, rng.next() * TAU, rng)
-	_place(chunk, "wall", x + sin(facing + 0.2) * 13.0, z + cos(facing + 0.2) * 13.0, facing + 0.2 + PI * 0.5, rng)
-	_place(chunk, "wall", x + sin(facing + 3.6) * 14.0, z + cos(facing + 3.6) * 14.0, facing + 3.6 + PI * 0.5, rng)
-	_place(chunk, "wreck", x + sin(facing + 4.4) * 9.5, z + cos(facing + 4.4) * 9.5, rng.next() * TAU, rng)
-	_place_stack(chunk, Props.TIRE_STACK, Props.TIRE_STACK_FOOTPRINT, x + sin(facing + 1.0) * 6.5, z + cos(facing + 1.0) * 6.5, rng.next() * TAU, rng)
-	_place(chunk, "pickup_cache", x + sin(facing + 5.4) * 5.2, z + cos(facing + 5.4) * 5.2, 0.0, rng)
-	_place(chunk, "pickup_cache", x + sin(facing + 5.65) * 6.1, z + cos(facing + 5.65) * 6.1, 0.0, rng)
-	_place(chunk, "pickup_cache", x + sin(facing + 1.5) * 10.5, z + cos(facing + 1.5) * 10.5, 0.0, rng)
-	_place(chunk, "pylon", x + sin(facing + 5.0) * 11.5, z + cos(facing + 5.0) * 11.5, facing, rng)
+func _place_outpost(chunk: ChunkData, x: float, z: float, facing: float, rng: SimMath.SeededRng) -> bool:
+	var placed_any := _place(chunk, "shack", x, z, facing, rng)
+	placed_any = _place(chunk, "tower", x + sin(facing + 2.2) * 9.0, z + cos(facing + 2.2) * 9.0, rng.next() * TAU, rng) or placed_any
+	placed_any = _place(chunk, "wall", x + sin(facing + 0.2) * 13.0, z + cos(facing + 0.2) * 13.0, facing + 0.2 + PI * 0.5, rng) or placed_any
+	placed_any = _place(chunk, "wall", x + sin(facing + 3.6) * 14.0, z + cos(facing + 3.6) * 14.0, facing + 3.6 + PI * 0.5, rng) or placed_any
+	placed_any = _place(chunk, "wreck", x + sin(facing + 4.4) * 9.5, z + cos(facing + 4.4) * 9.5, rng.next() * TAU, rng) or placed_any
+	placed_any = _place_stack(chunk, Props.TIRE_STACK, Props.TIRE_STACK_FOOTPRINT, x + sin(facing + 1.0) * 6.5, z + cos(facing + 1.0) * 6.5, rng.next() * TAU, rng) or placed_any
+	placed_any = _place(chunk, "pylon", x + sin(facing + 5.0) * 11.5, z + cos(facing + 5.0) * 11.5, facing, rng) or placed_any
+	return placed_any
+
+
+static func _feature_priority(prop_name: String) -> int:
+	if prop_name == "wreck" or prop_name == "wall" or prop_name == "spire" or prop_name == "ribs" or prop_name == "tireStack":
+		return 2
+	return 1
+
+
+func _place_chunk_scraps(
+	chunk: ChunkData,
+	origin_x: float,
+	origin_z: float,
+	has_outpost: bool,
+	outpost_x: float,
+	outpost_z: float,
+	outpost_facing: float,
+	features: Array[Dictionary],
+	rng: SimMath.SeededRng,
+) -> void:
+	if has_outpost:
+		if rng.next() < OUTPOST_SCRAP_CHANCE:
+			_place_outpost_scraps(chunk, outpost_x, outpost_z, outpost_facing, rng)
+		return
+
+	var roll := rng.next()
+	if roll < PLAINFIELD_SCRAP_CHANCE:
+		_place_plainfield_scraps(chunk, origin_x, origin_z, features, rng)
+	elif roll < PLAINFIELD_SCRAP_CHANCE + SCATTER_FEATURE_SCRAP_CHANCE:
+		_place_feature_scraps(chunk, features, rng)
+
+
+func _place_plainfield_scraps(
+	chunk: ChunkData,
+	origin_x: float,
+	origin_z: float,
+	features: Array[Dictionary],
+	rng: SimMath.SeededRng,
+) -> void:
+	var span := DesertTerrain.CHUNK_SIZE - PLAINFIELD_EDGE_MARGIN * 2.0
+	for _attempt in PLAINFIELD_ATTEMPTS:
+		var px := origin_x + PLAINFIELD_EDGE_MARGIN + rng.next() * span
+		var pz := origin_z + PLAINFIELD_EDGE_MARGIN + rng.next() * span
+		if sqrt(px * px + pz * pz) < SPAWN_CLEARING:
+			continue
+		if not _is_clear_of_obstacles(chunk, px, pz, PLAINFIELD_OBSTACLE_CLEARANCE):
+			continue
+		var clear_features := true
+		for f in features:
+			var fx: float = f["x"]
+			var fz: float = f["z"]
+			var fp: float = maxf(f["footprint"], 4.5 if f["name"] == "ribs" else 0.0)
+			var dx := fx - px
+			var dz := fz - pz
+			var limit := fp + PLAINFIELD_OBSTACLE_CLEARANCE
+			if dx * dx + dz * dz < limit * limit:
+				clear_features = false
+				break
+		if not clear_features:
+			continue
+
+		var positions := PackedVector2Array()
+		var base_angle := rng.next() * TAU
+		for i in PLAINFIELD_SCRAP_PIECES:
+			var angle := base_angle + (float(i) / float(PLAINFIELD_SCRAP_PIECES)) * TAU + lerpf(-0.22, 0.22, rng.next())
+			var dist := PLAINFIELD_CLUSTER_RADIUS * lerpf(0.85, 1.15, rng.next())
+			positions.append(Vector2(px + sin(angle) * dist, pz + cos(angle) * dist))
+		_emit_scrap_group(chunk, positions)
+		return
+
+
+func _place_outpost_scraps(
+	chunk: ChunkData,
+	outpost_x: float,
+	outpost_z: float,
+	outpost_facing: float,
+	rng: SimMath.SeededRng,
+) -> void:
+	var count := FEATURE_SCRAP_MIN if rng.next() < 0.5 else FEATURE_SCRAP_MAX
+	var positions := PackedVector2Array()
+	var base_angle := outpost_facing + rng.next() * TAU
+	for i in count:
+		var sector_angle := base_angle + (float(i) / float(count)) * TAU
+		var placed := false
+		for _attempt in 16:
+			var angle := sector_angle + lerpf(-0.48, 0.48, rng.next())
+			var dist := lerpf(OUTPOST_SCRAP_MIN_DIST, OUTPOST_SCRAP_MAX_DIST, rng.next())
+			var sx := outpost_x + sin(angle) * dist
+			var sz := outpost_z + cos(angle) * dist
+			if not _valid_feature_scrap_spot(chunk, sx, sz, positions, OUTPOST_SCRAP_SPACING, true):
+				continue
+			positions.append(Vector2(sx, sz))
+			placed = true
+			break
+		if not placed:
+			for _attempt in 12:
+				var angle := rng.next() * TAU
+				var dist := lerpf(OUTPOST_SCRAP_MIN_DIST, OUTPOST_SCRAP_MAX_DIST + 0.5, rng.next())
+				var sx := outpost_x + sin(angle) * dist
+				var sz := outpost_z + cos(angle) * dist
+				if not _valid_feature_scrap_spot(chunk, sx, sz, positions, FEATURE_SCRAP_SPACING, false):
+					continue
+				positions.append(Vector2(sx, sz))
+				break
+	_emit_scrap_group(chunk, positions)
+
+
+func _place_feature_scraps(chunk: ChunkData, features: Array[Dictionary], rng: SimMath.SeededRng) -> void:
+	if features.is_empty():
+		return
+	var best_prio := 0
+	for f in features:
+		best_prio = maxi(best_prio, int(f["priority"]))
+	var candidates: Array[Dictionary] = []
+	for f in features:
+		if int(f["priority"]) == best_prio:
+			candidates.append(f)
+	var chosen: Dictionary = candidates[int(floor(rng.next() * float(candidates.size()))) % candidates.size()]
+	var fx: float = chosen["x"]
+	var fz: float = chosen["z"]
+	var fp: float = chosen["footprint"]
+
+	var count := FEATURE_SCRAP_MIN if rng.next() < 0.5 else FEATURE_SCRAP_MAX
+	var positions := PackedVector2Array()
+	var base_angle := rng.next() * TAU
+	for i in count:
+		var sector_angle := base_angle + (float(i) / float(count)) * TAU
+		for _attempt in 14:
+			var angle := sector_angle + lerpf(-0.35, 0.35, rng.next())
+			var dist := (fp + lerpf(1.4, 4.2, rng.next())) if fp > 0.0 else lerpf(0.6, 5.0, rng.next())
+			var sx := fx + sin(angle) * dist
+			var sz := fz + cos(angle) * dist
+			if not _valid_feature_scrap_spot(chunk, sx, sz, positions, FEATURE_SCRAP_SPACING, false):
+				continue
+			positions.append(Vector2(sx, sz))
+			break
+	_emit_scrap_group(chunk, positions)
+
+
+func _valid_feature_scrap_spot(
+	chunk: ChunkData,
+	sx: float,
+	sz: float,
+	existing: PackedVector2Array,
+	min_spacing: float,
+	require_near_obstacle: bool,
+) -> bool:
+	if sqrt(sx * sx + sz * sz) < SPAWN_CLEARING:
+		return false
+	if not _is_clear_of_obstacles(chunk, sx, sz, FEATURE_SCRAP_CLEARANCE):
+		return false
+	if require_near_obstacle and not _is_near_obstacle(chunk, sx, sz, FEATURE_SCRAP_NEAR_DIST):
+		return false
+	var min_sq := min_spacing * min_spacing
+	for p in existing:
+		var dx := p.x - sx
+		var dz := p.y - sz
+		if dx * dx + dz * dz < min_sq:
+			return false
+	return true
+
+
+func _is_clear_of_obstacles(chunk: ChunkData, x: float, z: float, clearance: float) -> bool:
+	for other in chunk.colliders:
+		var dx := other.x - x
+		var dz := other.z - z
+		var limit := other.r + clearance
+		if dx * dx + dz * dz < limit * limit:
+			return false
+	for other in chunk.rooted:
+		if other.solid:
+			var dx := other.x - x
+			var dz := other.z - z
+			var limit := other.r + clearance
+			if dx * dx + dz * dz < limit * limit:
+				return false
+	return true
+
+
+func _is_near_obstacle(chunk: ChunkData, x: float, z: float, max_dist: float) -> bool:
+	for other in chunk.colliders:
+		var dx := other.x - x
+		var dz := other.z - z
+		var limit := other.r + max_dist
+		if dx * dx + dz * dz <= limit * limit:
+			return true
+	for other in chunk.rooted:
+		if other.solid:
+			var dx := other.x - x
+			var dz := other.z - z
+			var limit := other.r + max_dist
+			if dx * dx + dz * dz <= limit * limit:
+				return true
+	return false
+
+
+func _emit_scrap_group(chunk: ChunkData, positions: PackedVector2Array) -> void:
+	if positions.is_empty():
+		return
+	var cache_id := "%d:%d:%d" % [chunk.cx, chunk.cz, chunk.cache_count]
+	chunk.cache_count += 1
+	if not _spawned_caches.has(cache_id):
+		_spawned_caches[cache_id] = true
+		if on_spawn_cache.is_valid():
+			on_spawn_cache.call(positions)
 
 
 func _fits(chunk: ChunkData, x: float, z: float, footprint: float) -> bool:
@@ -620,6 +858,7 @@ func _place_stack(chunk: ChunkData, parts: Array, footprint: float, x: float, z:
 	var scale := lerpf(STACK_MIN_SCALE, STACK_MAX_SCALE, rng.next())
 	if not _fits(chunk, x, z, footprint * scale):
 		return false
+	_last_placed_footprint = footprint * scale
 	var s := sin(yaw)
 	var c := cos(yaw)
 	var base := DesertTerrain.ground_height(x, z)
@@ -647,26 +886,17 @@ func _place(
 	stack_y: float = 0.0,
 	stack_group: Array = [],
 ) -> bool:
-	if prop_name == "pickup_cache":
-		if not _fits(chunk, x, z, 0.75):
-			return false
-		var cache_id := "%d:%d:%d" % [chunk.cx, chunk.cz, chunk.cache_count]
-		chunk.cache_count += 1
-		if not _spawned_caches.has(cache_id):
-			_spawned_caches[cache_id] = true
-			if on_spawn_cache.is_valid():
-				on_spawn_cache.call(x, z)
-		return true
-
 	var prop: Props.PropDef = _props[prop_name]
 	var scale := stack_scale if is_stack else lerpf(prop.min_scale, prop.max_scale, rng.next())
+	var footprint := 0.0
 	if not is_stack and prop.colliders.size() > 0:
-		var footprint := 0.0
 		for c in prop.colliders:
 			footprint = maxf(footprint, sqrt(c.x * c.x + c.z * c.z) + c.r)
 		footprint *= scale
 		if not _fits(chunk, x, z, footprint):
 			return false
+	if not is_stack:
+		_last_placed_footprint = footprint
 
 	var list: Array
 	if chunk.placements.has(prop_name):
