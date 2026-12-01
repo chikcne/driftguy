@@ -1249,8 +1249,8 @@ class CarHugArcsLayer:
 	const TRACK_COL := Color(0.984, 0.945, 0.875, 0.22)
 	const TICK_COL := Color(0.984, 0.945, 0.875, 0.34)
 	const HALO_COL := Color(0.14, 0.09, 0.08, 0.26)
-	const DASH_READY_COL := Color("#ffb45c")
-	const DASH_CHARGE_COL := Color("#d98448")
+	const DASH_READY_COL := Color("#e84a36")
+	const DASH_CHARGE_COL := Color("#c73828")
 	const NITRO_CHARGE_COL := Color("#38c4ff")
 
 	const DRIFT_SWAY_MAX := 7.0
@@ -2677,19 +2677,20 @@ func _build_playing_hud() -> void:
 	_pause_btn.anchor_top = 0.0
 	_pause_btn.anchor_bottom = 0.0
 	_pause_btn.add_theme_font_size_override("font_size", 18)
-	var pause_fg := Color(0.08, 0.06, 0.06, 0.88)
-	_pause_btn.add_theme_color_override("font_color", pause_fg)
-	_pause_btn.add_theme_color_override("font_hover_color", Color.BLACK)
-	_pause_btn.add_theme_color_override("font_pressed_color", Color.BLACK)
+	var pause_col := Color(0.168, 0.114, 0.102, 0.55)
+	var pause_col_pressed := Color(0.168, 0.114, 0.102, 0.80)
+	_pause_btn.add_theme_color_override("font_color", pause_col)
+	_pause_btn.add_theme_color_override("font_hover_color", pause_col_pressed)
+	_pause_btn.add_theme_color_override("font_pressed_color", pause_col_pressed)
 	var pause_style := StyleBoxFlat.new()
 	pause_style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-	pause_style.border_color = Color(0.08, 0.06, 0.06, 0.86)
+	pause_style.border_color = pause_col
 	pause_style.set_border_width_all(2)
 	pause_style.set_corner_radius_all(10)
 	_pause_btn.add_theme_stylebox_override("normal", pause_style)
 	var pause_pressed_style: StyleBoxFlat = pause_style.duplicate()
-	pause_pressed_style.bg_color = Color(0.0, 0.0, 0.0, 0.14)
-	pause_pressed_style.border_color = Color.BLACK
+	pause_pressed_style.bg_color = Color(0.168, 0.114, 0.102, 0.14)
+	pause_pressed_style.border_color = pause_col_pressed
 	_pause_btn.add_theme_stylebox_override("hover", pause_pressed_style)
 	_pause_btn.add_theme_stylebox_override("pressed", pause_pressed_style)
 	_pause_btn.pressed.connect(func() -> void: pause_pressed.emit())
