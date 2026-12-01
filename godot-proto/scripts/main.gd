@@ -78,11 +78,11 @@ const NITROUS_HARM_PER_TANK := 40.0
 const NITROUS_SECONDS := 1.2
 const NITROUS_ATTACK := 0.1
 const NITROUS_FADE := 0.25
-const NITROUS_PULLBACK := 6.0
-const NITROUS_PULLBACK_EASE_IN := 2.2
-const NITROUS_PULLBACK_EASE_OUT := 1.4
-const NITROUS_FOV_DEG := 2.0
-const NITROUS_FOV_KICK_DEG := 2.0
+const NITROUS_PULLBACK := 24.0
+const NITROUS_PULLBACK_EASE_IN := 6.5
+const NITROUS_PULLBACK_EASE_OUT := 1.8
+const NITROUS_FOV_DEG := 6.0
+const NITROUS_FOV_KICK_DEG := 5.0
 const NITROUS_SHAKE := 0.32
 const NITROUS_LOOK_AHEAD := 0.12
 const NITROUS_FLAME_PUFFS_PER_SECOND := 36.0
@@ -91,6 +91,8 @@ const REVERSE_DASH_POWERED_DISTANCE := 25.4 # + ~2.6m arrest skid = ~28m (~half 
 const REVERSE_DASH_MAX_SECONDS := 1.25
 const REVERSE_DASH_CANCEL_THROTTLE := 0.20
 const REVERSE_DASH_CANCEL_REARM_THROTTLE := 0.12
+const REVERSE_DASH_SHAKE_KICK := 1.15
+const REVERSE_DASH_SHAKE := 0.68
 const LEVEL_UP_PICK_GUARD := 0.55
 const STICK_DEADZONE := 0.06
 const STICK_FULL_GAS_MAG := 0.98
@@ -867,9 +869,9 @@ func _begin_reverse_dash(throttle: float) -> void:
 			fz * 8.0 + SimMath.rand_signed(2.2),
 			randf_range(0.6, 0.95), 1.35, randf_range(0.8, 1.3), 0.75, 0.4,
 		)
-	_shake = maxf(_shake, 0.22)
+	_shake = maxf(_shake, REVERSE_DASH_SHAKE_KICK)
 	_audio.reverse_dash()
-	_haptic(90)
+	_haptic(140)
 
 
 func _end_reverse_dash() -> void:
@@ -1439,7 +1441,11 @@ func _update_camera(dt: float) -> void:
 		_cam_fov = fov_slow
 		_cam_fwd_lead = lead_slow
 
-	_shake = maxf(NITROUS_SHAKE * _nitro_level, _shake - dt * 2.2)
+	var sustain_shake := maxf(
+		NITROUS_SHAKE * _nitro_level,
+		REVERSE_DASH_SHAKE if _reverse_dash_active else 0.0,
+	)
+	_shake = maxf(sustain_shake, _shake - dt * 2.2)
 	var jolt := _shake * _shake * 1.4
 	var shake_vec := Vector3(
 		SimMath.rand_signed(jolt),
@@ -1459,7 +1465,7 @@ func _update_camera(dt: float) -> void:
 	_cam_foreshortening = sin_p
 	_camera.fov = _cam_fov + NITROUS_FOV_DEG * _nitro_view + NITROUS_FOV_KICK_DEG * _nitro_kick * _nitro_kick
 	_camera.position = _cam_target + cam_dir * dist + shake_vec
-	_camera.look_at(_cam_target, Vector3.UP)
+	_camera.look_at(_cam_target + shake_vec, Vector3.UP)
 
 
 func _haptic(ms: int) -> void:
