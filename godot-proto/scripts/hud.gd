@@ -1658,17 +1658,17 @@ func _apply_responsive_layout() -> void:
 		var p_w := 54.0
 		var p_h := 44.0
 		var p_top := 10.0 if landscape else 18.0
-		var p_right := (side_safe + 12.0) if landscape else (side_safe + 64.0)
-		_pause_btn.offset_right = -p_right
-		_pause_btn.offset_left = -p_right - p_w
+		var p_left := (side_safe + 12.0) if landscape else (side_safe + 64.0)
+		_pause_btn.offset_left = p_left
+		_pause_btn.offset_right = p_left + p_w
 		_pause_btn.offset_top = p_top
 		_pause_btn.offset_bottom = p_top + p_h
 
 	_xp_bg.offset_top = top_safe if not landscape else 0.0
 	_xp_bg.offset_bottom = _xp_bg.offset_top + 7.0
 
-	_top_bar.offset_left = side_safe
-	_top_bar.offset_right = -(side_safe + 66.0) if landscape else -side_safe
+	_top_bar.offset_left = (side_safe + 74.0) if landscape else side_safe
+	_top_bar.offset_right = -side_safe
 	_top_bar.offset_top = top_safe + 10.0
 	_top_bar.offset_bottom = top_safe + 74.0
 
@@ -2672,24 +2672,24 @@ func _build_playing_hud() -> void:
 	_pause_btn = Button.new()
 	_pause_btn.text = "II"
 	_pause_btn.focus_mode = Control.FOCUS_NONE
-	_pause_btn.anchor_left = 1.0
-	_pause_btn.anchor_right = 1.0
+	_pause_btn.anchor_left = 0.0
+	_pause_btn.anchor_right = 0.0
 	_pause_btn.anchor_top = 0.0
 	_pause_btn.anchor_bottom = 0.0
 	_pause_btn.add_theme_font_size_override("font_size", 18)
-	var pause_fg := Color(0.984, 0.945, 0.875, 0.88)
+	var pause_fg := Color(0.08, 0.06, 0.06, 0.88)
 	_pause_btn.add_theme_color_override("font_color", pause_fg)
-	_pause_btn.add_theme_color_override("font_hover_color", Palette.PAPER)
-	_pause_btn.add_theme_color_override("font_pressed_color", Palette.PAPER)
+	_pause_btn.add_theme_color_override("font_hover_color", Color.BLACK)
+	_pause_btn.add_theme_color_override("font_pressed_color", Color.BLACK)
 	var pause_style := StyleBoxFlat.new()
-	pause_style.bg_color = Color(0.984, 0.945, 0.875, 0.0)
-	pause_style.border_color = Color(0.984, 0.945, 0.875, 0.82)
+	pause_style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	pause_style.border_color = Color(0.08, 0.06, 0.06, 0.86)
 	pause_style.set_border_width_all(2)
 	pause_style.set_corner_radius_all(10)
 	_pause_btn.add_theme_stylebox_override("normal", pause_style)
 	var pause_pressed_style: StyleBoxFlat = pause_style.duplicate()
-	pause_pressed_style.bg_color = Color(0.984, 0.945, 0.875, 0.14)
-	pause_pressed_style.border_color = Palette.PAPER
+	pause_pressed_style.bg_color = Color(0.0, 0.0, 0.0, 0.14)
+	pause_pressed_style.border_color = Color.BLACK
 	_pause_btn.add_theme_stylebox_override("hover", pause_pressed_style)
 	_pause_btn.add_theme_stylebox_override("pressed", pause_pressed_style)
 	_pause_btn.pressed.connect(func() -> void: pause_pressed.emit())
