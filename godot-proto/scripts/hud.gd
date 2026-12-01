@@ -46,13 +46,13 @@ var _rush_kick := 0.0
 # Gameplay HUD container
 var _hud_layer: Control
 var _touch_layer: TwinStickTouchLayer
+var _car_arcs: CarHugArcsLayer
 var _xp_bg: ColorRect
 var _xp_fill: ColorRect
 var _top_bar: HBoxContainer
 var _level_label: Label
 var _timer_label: Label
 var _kills_label: Label
-var _speed_label: Label
 var _hull_fill: ColorRect
 var _hull_label: Label
 var _mute_btn: Button
@@ -71,6 +71,7 @@ var _stick_size_label: Label
 var _stick_size_slider: HSlider
 var _drift_size_label: Label
 var _drift_size_slider: HSlider
+var _edit_buttons_btn: Button
 
 # Scratch buffers for set_enemy_indicators(), reused every frame.
 var _pts_scrap := PackedFloat64Array()
@@ -118,6 +119,7 @@ var _pause_drift_btn: Button
 var _pause_invert_btn: Button
 var _pause_stick_btn: Button
 var _pause_drift_size_btn: Button
+var _pause_buttons_btn: Button
 var _pause_mute_btn: Button
 var _gameover_screen: Control
 var _gameover_survived: Label
@@ -314,9 +316,9 @@ class ThreatArrow:
 class TwinStickTouchLayer:
 	extends Control
 	# True Twin-Stick Multi-Touch Layer:
-	# - Left half of screen: Floating 360° Drive Joystick (steer + manual analog gas)
-	# - Right half of screen: Floating 360° Rear-Drift Joystick (swings rear wheels in joystick direction)
-	# - 3 moveable buttons only: NITRO, BACK DASH, BRAKE (saved separately per orientation)
+	# - Left half of screen: Floating 360° Drive Joystick (steer + manual analog gas), double-tap to reverse dash
+	# - Right half of screen: Floating 360° Rear-Drift Joystick (swings rear wheels in joystick direction), double-tap to nitro
+	# - Moveable action buttons: NITRO, BACK DASH (saved separately per orientation)
 
 	signal nitro_triggered
 	signal dash_triggered
@@ -341,6 +343,10 @@ class TwinStickTouchLayer:
 	const DRIFT_SCALE_MAX := 1.65
 	const DRIFT_SCALE_DEFAULT := 1.0
 	const STICK_DEADZONE_MM := 1.7
+	const TAP_MAX_HOLD_MS := 240
+	const DOUBLE_TAP_GAP_MS := 280
+	const TAP_MAX_DRAG_MM := 5.0
+	const DOUBLE_TAP_MAX_DIST_MM := 22.0
 
 	const DEFAULT_PORTRAIT := {
 		"dash": Vector2(0.24, 0.925),
@@ -352,6 +358,7 @@ class TwinStickTouchLayer:
 	}
 
 	var edit_mode := false
+	var show_action_buttons := false
 	var drift_style := "thumb_1d"
 	var drift_inverted := false
 	var stick_scale := STICK_SCALE_DEFAULT
@@ -402,6 +409,19 @@ class TwinStickTouchLayer:
 	var _right_knob := Vector2.ZERO
 	var _right_radius := 88.0
 	var _right_deadzone := 10.0
+
+	# Double-tap gesture state (left side -> reverse dash, right side -> nitro)
+	var _left_press_ms := 0
+	var _left_press_pos := Vector2.ZERO
+	var _left_tap_candidate := false
+	var _left_last_tap_ms := -1
+	var _left_last_tap_pos := Vector2.ZERO
+
+	var _right_press_ms := 0
+	var _right_press_pos := Vector2.ZERO
+	var _right_tap_candidate := false
+	var _right_last_tap_ms := -1
+	var _right_last_tap_pos := Vector2.ZERO
 
 	# Layout editor drag state
 	var _edit_finger := NO_FINGER
@@ -461,6 +481,7 @@ class TwinStickTouchLayer:
 		cfg.set_value("settings", "drift_inverted", drift_inverted)
 		cfg.set_value("settings", "stick_scale", stick_scale)
 		cfg.set_value("settings", "drift_scale", drift_scale)
+		cfg.set_value("settings", "show_action_buttons", show_action_buttons)
 		cfg.save(LAYOUT_SAVE_PATH)
 
 	func load_layout() -> void:
@@ -486,6 +507,9 @@ class TwinStickTouchLayer:
 		var saved_drift_scale: Variant = cfg.get_value("settings", "drift_scale", DRIFT_SCALE_DEFAULT)
 		if saved_drift_scale is float or saved_drift_scale is int:
 			drift_scale = clampf(float(saved_drift_scale), DRIFT_SCALE_MIN, DRIFT_SCALE_MAX)
+		var saved_btns: Variant = cfg.get_value("settings", "show_action_buttons", false)
+		if saved_btns is bool:
+			show_action_buttons = saved_btns
 
 	func set_stick_scale(scale_val: float, save_now: bool = true) -> void:
 		var next_scale := clampf(scale_val, STICK_SCALE_MIN, STICK_SCALE_MAX)
@@ -518,6 +542,20 @@ class TwinStickTouchLayer:
 			save_layout()
 		queue_redraw()
 
+	func set_show_action_buttons(enabled: bool, save_now: bool = true) -> void:
+		if show_action_buttons == enabled:
+			return
+		show_action_buttons = enabled
+		if not show_action_buttons:
+			dash_held = false
+			nitro_held = false
+			if _edit_key == "nitro" or _edit_key == "dash":
+				_edit_finger = NO_FINGER
+				_edit_key = ""
+		if save_now:
+			save_layout()
+		queue_redraw()
+
 	func set_drift_style(style: String, save_now: bool = true) -> void:
 		var next_style := "stick_2d" if style == "stick_2d" else "thumb_1d"
 		if drift_style == next_style:
@@ -531,6 +569,8 @@ class TwinStickTouchLayer:
 		right_magnitude = 0.0
 		right_axis_x = 0.0
 		_right_knob = Vector2.ZERO
+		_right_tap_candidate = false
+		_right_last_tap_ms = -1
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -625,6 +665,10 @@ class TwinStickTouchLayer:
 		_edit_key = ""
 		dash_held = false
 		nitro_held = false
+		_left_tap_candidate = false
+		_left_last_tap_ms = -1
+		_right_tap_candidate = false
+		_right_last_tap_ms = -1
 		queue_redraw()
 
 	func _notification(what: int) -> void:
@@ -632,6 +676,8 @@ class TwinStickTouchLayer:
 			release_all()
 
 	func _hit_button(pos: Vector2, extra_pad: float = HIT_PAD) -> String:
+		if not show_action_buttons:
+			return ""
 		var best := ""
 		var best_dist := INF
 		for k: String in ["nitro", "dash"]:
@@ -677,13 +723,19 @@ class TwinStickTouchLayer:
 			set_button_center(_edit_key, drag.position + _edit_grab_offset)
 
 	func _handle_play_press(idx: int, pos: Vector2) -> void:
-		# 1. Check the 3 moveable action buttons first
+		# 1. Check the moveable action buttons first
 		var hit := _hit_button(pos)
 		if hit != "":
 			_finger_owner[idx] = hit
+			if pos.x < size.x * 0.5:
+				_left_last_tap_ms = -1
+			else:
+				_right_last_tap_ms = -1
 			if hit == "nitro":
+				_right_last_tap_ms = -1
 				nitro_triggered.emit()
 			elif hit == "dash":
+				_left_last_tap_ms = -1
 				dash_triggered.emit()
 			_recompute_buttons()
 			return
@@ -692,30 +744,57 @@ class TwinStickTouchLayer:
 		if pos.y < _top_ignore_y():
 			return
 
-		# 3. Left half -> Floating Drive Joystick; Right half -> Floating Rear-Drift Joystick
+		# 3. Left half -> Floating Drive Joystick (double-tap -> reverse dash);
+		#    Right half -> Floating Rear-Drift Joystick (double-tap -> nitro)
+		var now_ms := Time.get_ticks_msec()
+		var max_double_dist := _double_tap_max_dist()
 		if pos.x < size.x * 0.5:
 			if _left_finger == NO_FINGER:
 				_finger_owner[idx] = "left_stick"
 				_grab_left(idx, pos)
+				if _left_last_tap_ms >= 0 and (now_ms - _left_last_tap_ms) <= DOUBLE_TAP_GAP_MS and pos.distance_to(_left_last_tap_pos) <= max_double_dist:
+					_left_last_tap_ms = -1
+					_left_tap_candidate = false
+					dash_triggered.emit()
+				else:
+					_left_last_tap_ms = -1
+					_left_press_ms = now_ms
+					_left_press_pos = pos
+					_left_tap_candidate = true
 		else:
 			if _right_finger == NO_FINGER:
 				_finger_owner[idx] = "right_stick"
 				_grab_right(idx, pos)
+				if _right_last_tap_ms >= 0 and (now_ms - _right_last_tap_ms) <= DOUBLE_TAP_GAP_MS and pos.distance_to(_right_last_tap_pos) <= max_double_dist:
+					_right_last_tap_ms = -1
+					_right_tap_candidate = false
+					nitro_triggered.emit()
+				else:
+					_right_last_tap_ms = -1
+					_right_press_ms = now_ms
+					_right_press_pos = pos
+					_right_tap_candidate = true
 
 	func _handle_play_drag(idx: int, pos: Vector2) -> void:
 		var owner: String = str(_finger_owner.get(idx, ""))
 		match owner:
 			"left_stick":
+				if _left_tap_candidate and pos.distance_to(_left_press_pos) > _tap_max_drag():
+					_left_tap_candidate = false
 				_follow_left(pos)
 			"right_stick":
+				if _right_tap_candidate and pos.distance_to(_right_press_pos) > _tap_max_drag():
+					_right_tap_candidate = false
 				_follow_right(pos)
 			"":
 				if pos.y >= _top_ignore_y() and _hit_button(pos) == "":
 					if pos.x < size.x * 0.5 and _left_finger == NO_FINGER:
 						_finger_owner[idx] = "left_stick"
+						_left_tap_candidate = false
 						_grab_left(idx, pos)
 					elif pos.x >= size.x * 0.5 and _right_finger == NO_FINGER:
 						_finger_owner[idx] = "right_stick"
+						_right_tap_candidate = false
 						_grab_right(idx, pos)
 
 	func _handle_play_release(idx: int) -> void:
@@ -726,6 +805,12 @@ class TwinStickTouchLayer:
 				_recompute_buttons()
 			"left_stick":
 				if idx == _left_finger:
+					if _left_tap_candidate:
+						var now_ms := Time.get_ticks_msec()
+						if (now_ms - _left_press_ms) <= TAP_MAX_HOLD_MS:
+							_left_last_tap_ms = now_ms
+							_left_last_tap_pos = _left_press_pos
+						_left_tap_candidate = false
 					_left_finger = NO_FINGER
 					left_active = false
 					left_dir = Vector2.ZERO
@@ -735,6 +820,12 @@ class TwinStickTouchLayer:
 					queue_redraw()
 			"right_stick":
 				if idx == _right_finger:
+					if _right_tap_candidate:
+						var now_ms := Time.get_ticks_msec()
+						if (now_ms - _right_press_ms) <= TAP_MAX_HOLD_MS:
+							_right_last_tap_ms = now_ms
+							_right_last_tap_pos = _right_press_pos
+						_right_tap_candidate = false
 					_right_finger = NO_FINGER
 					right_active = false
 					right_dir = Vector2.ZERO
@@ -763,6 +854,18 @@ class TwinStickTouchLayer:
 		if ppu <= 0.0 or dpi <= 0:
 			return maxf(1.0, short_side) / FALLBACK_SHORT_MM
 		return float(dpi) / MM_PER_INCH / ppu
+
+	func _tap_max_drag() -> float:
+		var short_side := minf(size.x, size.y)
+		if short_side < 10.0:
+			short_side = 590.0
+		return clampf(TAP_MAX_DRAG_MM * _units_per_mm(), short_side * 0.035, short_side * 0.085)
+
+	func _double_tap_max_dist() -> float:
+		var short_side := minf(size.x, size.y)
+		if short_side < 10.0:
+			short_side = 590.0
+		return clampf(DOUBLE_TAP_MAX_DIST_MM * _units_per_mm(), short_side * 0.18, short_side * 0.42)
 
 	func _calc_left_radius() -> float:
 		var short_side := minf(size.x, size.y)
@@ -877,9 +980,10 @@ class TwinStickTouchLayer:
 				else:
 					_draw_right_drift_stick()
 
-		# 2. The 2 Minimal Transparent Action Buttons (NITRO, BACK DASH)
-		_draw_nitro_button(get_button_center("nitro"), edit_mode and _edit_key == "nitro")
-		_draw_dash_button(get_button_center("dash"), edit_mode and _edit_key == "dash")
+		# 2. Optional Minimal Transparent Action Buttons (NITRO, BACK DASH)
+		if show_action_buttons:
+			_draw_nitro_button(get_button_center("nitro"), edit_mode and _edit_key == "nitro")
+			_draw_dash_button(get_button_center("dash"), edit_mode and _edit_key == "dash")
 
 	func _draw_left_stick() -> void:
 		var braking := _shown_brake > 0.02
@@ -1137,6 +1241,304 @@ class TwinStickTouchLayer:
 			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
 
 
+class CarHugArcsLayer:
+	extends Control
+	# Sleek modern automotive visor HUD projected closely around the car:
+	# - Compact, lightweight translucent left/right visor arcs (Reverse Dash / Nitro)
+	# - Top-right superscript speedometer (e.g. 30^KM/H) moving as one with the arcs
+	# - Sway: zero during normal driving, subtle during drifts, stronger during screen shake
+
+	const TRACK_COL := Color(0.984, 0.945, 0.875, 0.22)
+	const TICK_COL := Color(0.984, 0.945, 0.875, 0.34)
+	const HALO_COL := Color(0.14, 0.09, 0.08, 0.26)
+	const DASH_READY_COL := Color("#ffb45c")
+	const DASH_CHARGE_COL := Color("#d98448")
+	const NITRO_CHARGE_COL := Color("#38c4ff")
+
+	const DRIFT_SWAY_MAX := 7.0
+	const SHAKE_SWAY_MAX := 16.0
+	const SWAY_SPRING_K := 58.0
+	const SWAY_SPRING_D := 11.5
+
+	var _car_screen := Vector2.ZERO
+	var _sway := Vector2.ZERO
+	var _sway_vel := Vector2.ZERO
+	var _shake_offset := Vector2.ZERO
+	var _shake_clock := 0.0
+	var _on_screen := false
+
+	var _kmh := 0
+	var _rush_tinted := false
+
+	var _nitro_tanks := 2
+	var _nitro_max_tanks := 2
+	var _nitro_fill := 0.0
+	var _nitro_burning := false
+	var _nitro_pop := 0.0
+
+	var _dash_cd_frac := 1.0
+	var _dash_cooling := false
+	var _dash_active := false
+	var _dash_pop := 0.0
+	var _anim_clock := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func reset_anchor(car_world: Vector3, camera: Camera3D) -> void:
+		_sway = Vector2.ZERO
+		_sway_vel = Vector2.ZERO
+		_shake_offset = Vector2.ZERO
+		_project(car_world, camera)
+		queue_redraw()
+
+	func clear_anchor() -> void:
+		_on_screen = false
+		_sway = Vector2.ZERO
+		_sway_vel = Vector2.ZERO
+		_shake_offset = Vector2.ZERO
+		queue_redraw()
+
+	func update_follow(dt: float, car_world: Vector3, camera: Camera3D, drifting: bool = false, lateral_slip: float = 0.0, shake: float = 0.0) -> void:
+		if camera == null:
+			_on_screen = false
+			return
+		var step_dt := clampf(dt, 0.001, 0.05)
+		_project(car_world, camera)
+		if not _on_screen:
+			return
+
+		var target_sway := Vector2.ZERO
+		if drifting:
+			# Subtle horizontal drift sway only while actively drifting
+			var drift_x := clampf(-lateral_slip * 0.55, -DRIFT_SWAY_MAX, DRIFT_SWAY_MAX)
+			target_sway = Vector2(drift_x, absf(drift_x) * 0.18)
+
+		# Smooth spring for drift sway (settles cleanly to zero when not drifting)
+		var accel := (target_sway - _sway) * SWAY_SPRING_K - _sway_vel * SWAY_SPRING_D
+		_sway_vel += accel * step_dt
+		_sway += _sway_vel * step_dt
+		if not drifting and _sway.length_squared() < 0.02 and _sway_vel.length_squared() < 0.5:
+			_sway = Vector2.ZERO
+			_sway_vel = Vector2.ZERO
+
+		if shake > 0.01:
+			# More noticeable, snappy visor rattle/sway during screen shake (nitro, damage, blasts)
+			_shake_clock += step_dt * 34.0
+			var mag := minf(SHAKE_SWAY_MAX, (shake * 6.5) + (shake * shake * 12.0))
+			var target_shake := Vector2(
+				sin(_shake_clock * 1.13 + 0.4) * mag,
+				cos(_shake_clock * 1.47 + 1.2) * mag * 0.78,
+			)
+			_shake_offset = _shake_offset.lerp(target_shake, 1.0 - exp(-28.0 * step_dt))
+		else:
+			_shake_offset = _shake_offset.lerp(Vector2.ZERO, 1.0 - exp(-18.0 * step_dt))
+			if _shake_offset.length_squared() < 0.02:
+				_shake_offset = Vector2.ZERO
+
+		queue_redraw()
+
+	func _project(world_pos: Vector3, camera: Camera3D) -> void:
+		if camera == null or camera.is_position_behind(world_pos):
+			_on_screen = false
+			return
+		_car_screen = camera.unproject_position(world_pos)
+		_on_screen = true
+
+	func set_speed(kmh: int) -> void:
+		if kmh != _kmh:
+			_kmh = kmh
+			if _on_screen:
+				queue_redraw()
+
+	func set_rush_tinted(tinted: bool) -> void:
+		if tinted != _rush_tinted:
+			_rush_tinted = tinted
+			if _on_screen:
+				queue_redraw()
+
+	func set_nitro(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
+		var clamped_max := maxi(1, max_tanks)
+		var clamped_fill := clampf(fill, 0.0, 1.0)
+		var changed := (
+			tanks != _nitro_tanks
+			or clamped_max != _nitro_max_tanks
+			or burning != _nitro_burning
+			or absf(clamped_fill - _nitro_fill) > 0.01
+		)
+		if tanks > _nitro_tanks or (burning and not _nitro_burning):
+			_nitro_pop = 1.0
+		_nitro_tanks = tanks
+		_nitro_max_tanks = clamped_max
+		_nitro_fill = clamped_fill
+		_nitro_burning = burning
+		if changed and _on_screen:
+			queue_redraw()
+
+	func set_dash(cooldown: float, max_cooldown: float, dashing: bool) -> void:
+		var cooling := not dashing and cooldown > 0.0
+		var frac := 1.0 - clampf(cooldown / maxf(0.01, max_cooldown), 0.0, 1.0) if cooling else 1.0
+		var changed := (
+			cooling != _dash_cooling
+			or dashing != _dash_active
+			or absf(frac - _dash_cd_frac) > 0.005
+		)
+		if (_dash_cooling and not cooling and not dashing) or (dashing and not _dash_active):
+			_dash_pop = 1.0
+		_dash_cooling = cooling
+		_dash_active = dashing
+		_dash_cd_frac = frac
+		if changed and _on_screen:
+			queue_redraw()
+
+	func _process(delta: float) -> void:
+		var dirty := false
+		if _nitro_pop > 0.0:
+			_nitro_pop = maxf(0.0, _nitro_pop - delta * 2.6)
+			dirty = true
+		if _dash_pop > 0.0:
+			_dash_pop = maxf(0.0, _dash_pop - delta * 2.6)
+			dirty = true
+		if _nitro_burning or _dash_active:
+			_anim_clock += delta
+			dirty = true
+		if dirty and _on_screen:
+			queue_redraw()
+
+	func _draw_visor_tick(c: Vector2, r: float, angle: float, length: float, alpha: float) -> void:
+		var dir := Vector2(cos(angle), sin(angle))
+		var p0 := c + dir * (r - length * 0.5)
+		var p1 := c + dir * (r + length * 0.5)
+		draw_line(p0, p1, Color(TICK_COL.r, TICK_COL.g, TICK_COL.b, TICK_COL.a * alpha), 1.3, true)
+
+	func _draw_chevron_glyph(center: Vector2, alpha: float, col: Color) -> void:
+		var shadow := Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * alpha)
+		var fg := Color(col.r, col.g, col.b, alpha)
+		for dy: float in [-2.0, 2.0]:
+			var pts := PackedVector2Array([
+				center + Vector2(-3.6, dy - 1.4),
+				center + Vector2(0.0, dy + 1.8),
+				center + Vector2(3.6, dy - 1.4),
+			])
+			draw_polyline(pts, shadow, 2.6, true)
+			draw_polyline(pts, fg, 1.4, true)
+
+	func _draw_bolt_glyph(center: Vector2, alpha: float, col: Color) -> void:
+		var bolt := PackedVector2Array([
+			center + Vector2(1.2, -5.2),
+			center + Vector2(-3.4, 0.4),
+			center + Vector2(-0.3, 0.4),
+			center + Vector2(-1.4, 5.2),
+			center + Vector2(3.4, -0.6),
+			center + Vector2(0.3, -0.6),
+		])
+		draw_colored_polygon(bolt, Color(col.r, col.g, col.b, alpha))
+
+	func _draw() -> void:
+		if not _on_screen:
+			return
+		var short_side := minf(size.x, size.y)
+		if short_side < 10.0:
+			short_side = 590.0
+
+		# Compact, sleek visor arcs closely framing the car
+		var radius := clampf(short_side * 0.115, 58.0, 74.0)
+		var c := _car_screen + _sway + _shake_offset
+
+		var arc_span := 1.02 # ~58 deg clean visor bracket
+		var halo_w := 4.8
+		var track_w := 2.0
+		var fill_w := 3.0
+
+		# === LEFT VISOR ARC: REVERSE DASH ===
+		var left_bot := PI - arc_span * 0.5
+		var left_top := PI + arc_span * 0.5
+		var dash_ready := not _dash_cooling and not _dash_active
+		var left_alpha := (0.46 + _dash_pop * 0.50) if dash_ready else 0.90
+
+		draw_arc(c, radius, left_bot, left_top, 24, Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * left_alpha), halo_w, true)
+		draw_arc(c, radius, left_bot, left_top, 24, Color(TRACK_COL.r, TRACK_COL.g, TRACK_COL.b, TRACK_COL.a * left_alpha), track_w, true)
+		_draw_visor_tick(c, radius, left_bot, 5.5, left_alpha)
+		_draw_visor_tick(c, radius, left_top, 5.5, left_alpha)
+
+		if _dash_active:
+			var pulse := 0.72 + 0.28 * sin(_anim_clock * 24.0)
+			draw_arc(c, radius, left_bot, left_top, 24, Color(Palette.PAPER.r, Palette.PAPER.g, Palette.PAPER.b, pulse * 0.92), fill_w + 0.8, true)
+		elif _dash_cd_frac > 0.01:
+			var fill_end := left_bot + arc_span * _dash_cd_frac
+			var d_col := DASH_READY_COL if dash_ready else DASH_CHARGE_COL
+			var pts_d := maxi(4, int(ceil(24.0 * _dash_cd_frac)))
+			draw_arc(c, radius, left_bot, fill_end, pts_d, Color(d_col.r, d_col.g, d_col.b, left_alpha), fill_w, true)
+			if _dash_pop > 0.02:
+				draw_arc(c, radius, left_bot, left_top, 24, Color(Palette.PAPER.r, Palette.PAPER.g, Palette.PAPER.b, _dash_pop * 0.72), fill_w + 2.0, true)
+
+		var l_glyph_a := left_bot - 0.16
+		_draw_chevron_glyph(c + Vector2(cos(l_glyph_a), sin(l_glyph_a)) * radius, left_alpha, DASH_READY_COL if dash_ready else Palette.PAPER)
+
+		# === RIGHT VISOR ARC: SEGMENTED NITRO ===
+		var right_bot := arc_span * 0.5
+		var right_top := -arc_span * 0.5
+		var slots := maxi(1, _nitro_max_tanks)
+		var filled := clampi(_nitro_tanks, 0, slots)
+		var nitro_full_idle := filled >= slots and not _nitro_burning
+		var right_alpha := (0.50 + _nitro_pop * 0.46) if nitro_full_idle else 0.92
+
+		var gap := 0.075 if slots <= 4 else 0.055
+		var seg_span := maxf(0.06, (arc_span - gap * float(slots - 1)) / float(slots))
+		var burn_pulse := 0.78 + 0.22 * sin(_anim_clock * 22.0)
+
+		_draw_visor_tick(c, radius, right_bot, 5.5, right_alpha)
+		_draw_visor_tick(c, radius, right_top, 5.5, right_alpha)
+
+		for i in slots:
+			var seg_bot := right_bot - float(i) * (seg_span + gap)
+			var seg_top := seg_bot - seg_span
+			var seg_pts := maxi(5, int(ceil(24.0 / float(slots))))
+
+			draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * right_alpha), halo_w, true)
+			draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(TRACK_COL.r, TRACK_COL.g, TRACK_COL.b, TRACK_COL.a * right_alpha), track_w, true)
+
+			if i < filled:
+				var n_col := Palette.NITRO_CORE if _nitro_burning else Palette.NITRO_CYAN
+				var w_arc := fill_w + 0.8 if _nitro_burning else fill_w
+				if _nitro_burning:
+					draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(Palette.NITRO_CYAN.r, Palette.NITRO_CYAN.g, Palette.NITRO_CYAN.b, 0.30 * burn_pulse), fill_w + 3.8, true)
+				draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(n_col.r, n_col.g, n_col.b, right_alpha), w_arc, true)
+			elif i == filled and _nitro_burning:
+				draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(Palette.NITRO_CYAN.r, Palette.NITRO_CYAN.g, Palette.NITRO_CYAN.b, 0.30 * burn_pulse), fill_w + 3.8, true)
+				draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(Palette.NITRO_CORE.r, Palette.NITRO_CORE.g, Palette.NITRO_CORE.b, burn_pulse), fill_w + 0.8, true)
+			elif i == filled and not _nitro_burning and _nitro_fill > 0.01:
+				var fill_top := seg_bot - seg_span * _nitro_fill
+				var p_pts := maxi(3, int(ceil(float(seg_pts) * _nitro_fill)))
+				draw_arc(c, radius, fill_top, seg_bot, p_pts, Color(NITRO_CHARGE_COL.r, NITRO_CHARGE_COL.g, NITRO_CHARGE_COL.b, right_alpha), fill_w, true)
+
+			if _nitro_pop > 0.02 and i <= filled:
+				draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(Palette.NITRO_CORE.r, Palette.NITRO_CORE.g, Palette.NITRO_CORE.b, _nitro_pop * 0.65), fill_w + 2.0, true)
+
+		var r_glyph_a := right_bot + 0.16
+		var has_nitro := filled > 0 or _nitro_burning
+		_draw_bolt_glyph(c + Vector2(cos(r_glyph_a), sin(r_glyph_a)) * radius, right_alpha, Palette.NITRO_CYAN if has_nitro else Palette.PAPER)
+
+		# === TOP-RIGHT PROJECTED SPEEDOMETER: 30^KM/H (moves as one with visor arcs) ===
+		var font := ThemeDB.fallback_font
+		var spd_txt := str(_kmh)
+		var font_sz := 19
+		var unit_sz := 8
+		var spd_pos := c + Vector2(radius * 0.72, -radius * 0.64)
+		var spd_alpha := 0.88 if (_nitro_burning or _rush_tinted) else 0.76
+		var base_col := Palette.NITRO_CYAN if _nitro_burning else (RUSH_SPEED_COLOR if _rush_tinted else Palette.PAPER)
+		var spd_col := Color(base_col.r, base_col.g, base_col.b, spd_alpha)
+		var unit_col := Color(base_col.r, base_col.g, base_col.b, spd_alpha * 0.78)
+		var spd_shadow := Color(0.14, 0.09, 0.08, 0.42)
+
+		draw_string(font, spd_pos + Vector2(0.0, 1.3), spd_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz, spd_shadow)
+		draw_string(font, spd_pos, spd_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz, spd_col)
+
+		var num_w := font.get_string_size(spd_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz).x
+		var unit_pos := spd_pos + Vector2(num_w + 1.5, -float(font_sz) * 0.44)
+		draw_string(font, unit_pos + Vector2(0.0, 1.0), "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_sz, spd_shadow)
+		draw_string(font, unit_pos, "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_sz, unit_col)
+
 class ThreatMarker:
 	extends RefCounted
 	var root: Control
@@ -1171,6 +1573,7 @@ func setup() -> void:
 	_sync_drift_inverted_ui()
 	_sync_stick_scale_ui()
 	_sync_drift_scale_ui()
+	_sync_action_buttons_ui()
 
 
 func _process(delta: float) -> void:
@@ -1237,6 +1640,9 @@ func _apply_responsive_layout() -> void:
 	_layout_edit_bar.offset_top = top_safe + 10.0
 	_layout_edit_bar.offset_bottom = top_safe + 194.0
 
+	if _car_arcs != null:
+		_car_arcs.queue_redraw()
+
 	# Title screen spacing
 	_title_margin.add_theme_constant_override("margin_left", int(side_safe + 16.0))
 	_title_margin.add_theme_constant_override("margin_right", int(side_safe + 16.0))
@@ -1296,6 +1702,28 @@ func _sync_drift_inverted_ui() -> void:
 		_title_invert_btn.text = "INVERT DRIFT: ON" if inv else "INVERT DRIFT: OFF"
 	if _pause_invert_btn != null:
 		_pause_invert_btn.text = "Invert Drift: ON" if inv else "Invert Drift: OFF"
+
+
+func are_action_buttons_shown() -> bool:
+	return _touch_layer.show_action_buttons if _touch_layer != null else false
+
+
+func set_show_action_buttons(enabled: bool) -> void:
+	if _touch_layer != null:
+		_touch_layer.set_show_action_buttons(enabled, true)
+	_sync_action_buttons_ui()
+
+
+func toggle_action_buttons() -> void:
+	set_show_action_buttons(not are_action_buttons_shown())
+
+
+func _sync_action_buttons_ui() -> void:
+	var shown := are_action_buttons_shown()
+	if _pause_buttons_btn != null:
+		_pause_buttons_btn.text = "Action Buttons: ON" if shown else "Action Buttons: OFF"
+	if _edit_buttons_btn != null:
+		_edit_buttons_btn.text = "BUTTONS: ON" if shown else "BUTTONS: OFF"
 
 
 func get_stick_scale() -> float:
@@ -1425,6 +1853,8 @@ func show_phase(phase: String) -> void:
 		set_threats([])
 		clear_enemy_indicators()
 		clear_enemy_health_bars()
+		if _car_arcs != null:
+			_car_arcs.clear_anchor()
 
 
 func begin_layout_edit() -> void:
@@ -1438,6 +1868,8 @@ func begin_layout_edit() -> void:
 	_gameover_screen.visible = false
 	_hud_layer.visible = true
 	_enemy_health_bars.visible = false
+	if _car_arcs != null:
+		_car_arcs.visible = false
 	_hint_label.visible = false
 	_layout_edit_bar.visible = true
 	_touch_layer.set_edit_mode(true)
@@ -1450,8 +1882,20 @@ func end_layout_edit() -> void:
 	_touch_layer.save_layout()
 	_touch_layer.set_edit_mode(false)
 	_enemy_health_bars.visible = true
+	if _car_arcs != null:
+		_car_arcs.visible = true
 	_layout_edit_bar.visible = false
 	show_phase(_edit_return_phase)
+
+
+func reset_car_arcs(car_world: Vector3, camera: Camera3D) -> void:
+	if _car_arcs != null:
+		_car_arcs.reset_anchor(car_world, camera)
+
+
+func update_car_arcs(dt: float, car_world: Vector3, camera: Camera3D, drifting: bool = false, lateral_slip: float = 0.0, shake: float = 0.0) -> void:
+	if _car_arcs != null:
+		_car_arcs.update_follow(dt, car_world, camera, drifting, lateral_slip, shake)
 
 
 func show_game_over_stats(seconds: float, kills: int, level: int) -> void:
@@ -1484,7 +1928,8 @@ func set_frame(
 	var whole_kmh := int(round(kmh))
 	if whole_kmh != _shown_kmh:
 		_shown_kmh = whole_kmh
-		_speed_label.text = str(whole_kmh)
+		if _car_arcs != null:
+			_car_arcs.set_speed(whole_kmh)
 	var whole_hp := maxi(0, int(ceil(hp)))
 	var whole_max_hp := int(round(max_hp))
 	if whole_hp != _shown_hp or whole_max_hp != _shown_max_hp:
@@ -1497,6 +1942,8 @@ func set_frame(
 
 func set_nitro(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
 	_touch_layer.set_nitro_visual(tanks, max_tanks, fill, burning)
+	if _car_arcs != null:
+		_car_arcs.set_nitro(tanks, max_tanks, fill, burning)
 
 
 func set_reverse_dash(cooldown: float, max_cooldown: float, dashing: bool) -> void:
@@ -1506,6 +1953,8 @@ func set_reverse_dash(cooldown: float, max_cooldown: float, dashing: bool) -> vo
 		return
 	_shown_dash_state = state
 	_touch_layer.set_dash_visual(cooldown, max_cooldown, dashing)
+	if _car_arcs != null:
+		_car_arcs.set_dash(cooldown, max_cooldown, dashing)
 
 
 func set_rush(amount: float) -> void:
@@ -1515,7 +1964,8 @@ func set_rush(amount: float) -> void:
 	var tinted := clamped > 0.3
 	if tinted != _rush_tinted:
 		_rush_tinted = tinted
-		_speed_label.add_theme_color_override("font_color", RUSH_SPEED_COLOR if tinted else Palette.PAPER)
+		if _car_arcs != null:
+			_car_arcs.set_rush_tinted(tinted)
 
 
 func kick_rush() -> void:
@@ -2069,6 +2519,12 @@ func _build_playing_hud() -> void:
 	_enemy_health_bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_enemy_health_bars)
 
+	_car_arcs = CarHugArcsLayer.new()
+	_car_arcs.name = "CarHugArcs"
+	_car_arcs.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_car_arcs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_layer.add_child(_car_arcs)
+
 	_touch_layer = TwinStickTouchLayer.new()
 	_touch_layer.name = "TwinStickTouchLayer"
 	_touch_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -2168,18 +2624,6 @@ func _build_playing_hud() -> void:
 	_kills_label = _make_big_stat("0", 26)
 	_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	kills_col.add_child(_kills_label)
-
-	var speed_row := HBoxContainer.new()
-	speed_row.alignment = BoxContainer.ALIGNMENT_END
-	speed_row.add_theme_constant_override("separation", 4)
-	speed_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	kills_col.add_child(speed_row)
-
-	_speed_label = _make_big_stat("0", 19)
-	speed_row.add_child(_speed_label)
-	var kmh_lbl := _make_caption("KM/H")
-	kmh_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	speed_row.add_child(kmh_lbl)
 
 	_loadout_flow = HFlowContainer.new()
 	_loadout_flow.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -2290,8 +2734,12 @@ func _build_layout_edit_bar() -> void:
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 8)
 	col.add_child(row)
+
+	_edit_buttons_btn = _make_pill_button("BUTTONS: OFF", Color("#3c2823"), Palette.PAPER)
+	_edit_buttons_btn.pressed.connect(toggle_action_buttons)
+	row.add_child(_edit_buttons_btn)
 
 	var reset_btn := _make_pill_button("RESET DEFAULT", Color("#5a241d"), Palette.PAPER)
 	reset_btn.pressed.connect(func() -> void:
@@ -2351,7 +2799,7 @@ func _build_title_screen() -> void:
 	var card := _make_control_card("TWIN-STICK DRIFT CONTROLS", [
 		["LEFT SIDE STICK", "Up/sides = gas & steer · pull back = analog brake"],
 		["RIGHT SIDE SLIDER", "Slide left/right to whip tail (car-relative)"],
-		["NITRO · BACK DASH", "Moveable snap-to-grid buttons · rotate before play"],
+		["DOUBLE-TAP SIDES", "Left = back dash · right = nitro (buttons optional)"],
 	])
 	card.custom_minimum_size = Vector2(440.0, 0.0)
 	card_wrap.add_child(card)
@@ -2479,9 +2927,18 @@ func _build_pause_screen() -> void:
 	_pause_drift_size_btn.pressed.connect(cycle_drift_scale)
 	tune_row.add_child(_pause_drift_size_btn)
 
+	var layout_row := HBoxContainer.new()
+	layout_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	layout_row.add_theme_constant_override("separation", 8)
+	center.add_child(layout_row)
+
+	_pause_buttons_btn = _make_pill_button("Action Buttons: OFF", Color("#3c2823"), Palette.PAPER)
+	_pause_buttons_btn.pressed.connect(toggle_action_buttons)
+	layout_row.add_child(_pause_buttons_btn)
+
 	var move_btn := _make_pill_button("Layout & Controls", Color("#4e2d20"), Palette.SCRAP)
 	move_btn.pressed.connect(begin_layout_edit)
-	center.add_child(move_btn)
+	layout_row.add_child(move_btn)
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER

@@ -539,6 +539,7 @@ func _reset_run() -> void:
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, 0.0, false)
 	_hud.set_reverse_dash(0.0, REVERSE_DASH_COOLDOWN, false)
 	_hud.clear_enemy_health_bars()
+	_hud.reset_car_arcs(Vector3(_car.x, DesertTerrain.ground_height(_car.x, _car.z) + 0.85, -_car.z), _camera)
 	_hud.set_frame(_hp, _stats.max_hp, 0.0, _level, 0.0, 0, 0.0, 0.0, Engine.get_frames_per_second())
 
 
@@ -736,6 +737,15 @@ func _simulate(dt: float) -> void:
 	)
 	_hud.set_enemy_indicators(_enemies.active, _spawner.threats, _combat.get_pickups(), _car, _camera)
 	_hud.set_enemy_health_bars(_enemies.active, _camera)
+	var arcs_drifting := _last_tail_drifting or _last_handbrake or absf(_car.rear_slip_speed) > 4.5
+	_hud.update_car_arcs(
+		dt,
+		Vector3(_car.x, DesertTerrain.ground_height(_car.x, _car.z) + 0.85, -_car.z),
+		_camera,
+		arcs_drifting,
+		_car.lateral_speed,
+		_shake,
+	)
 	Perf.mark("hud.frame+indicators")
 	_hud.set_threats(_spawner.threats, _cam_foreshortening, _cam_yaw)
 	var nitro_fill := 0.0
