@@ -53,8 +53,6 @@ var _top_bar: HBoxContainer
 var _level_label: Label
 var _timer_label: Label
 var _kills_label: Label
-var _hull_fill: ColorRect
-var _hull_label: Label
 var _mute_btn: Button
 var _hint_label: Label
 var _hint_timer := 0.0
@@ -1259,6 +1257,11 @@ class CarHugArcsLayer:
 	const SHAKE_SWAY_MAX := 16.0
 	const SWAY_SPRING_K := 58.0
 	const SWAY_SPRING_D := 11.5
+	const HP_BAR_W := 44.0
+	const HP_BAR_H := 5.0
+	const HP_BAR_LIFT := 26.0
+	const HP_BG_COL := Color(0.168, 0.114, 0.102, 0.82)
+	const HP_BORDER_COL := Color(Palette.INK.r, Palette.INK.g, Palette.INK.b, 0.94)
 
 	var _car_screen := Vector2.ZERO
 	var _sway := Vector2.ZERO
@@ -1266,6 +1269,10 @@ class CarHugArcsLayer:
 	var _shake_offset := Vector2.ZERO
 	var _shake_clock := 0.0
 	var _on_screen := false
+
+	var _hp := 100.0
+	var _max_hp := 100.0
+	var _hp_flash := 0.0
 
 	var _kmh := 0
 	var _rush_tinted := false
@@ -1391,8 +1398,25 @@ class CarHugArcsLayer:
 		if changed and _on_screen:
 			queue_redraw()
 
+	func set_hp(hp: float, max_hp: float) -> void:
+		var clamped_max := maxf(1.0, max_hp)
+		var clamped_hp := clampf(hp, 0.0, clamped_max)
+		if absf(clamped_hp - _hp) > 0.05 or absf(clamped_max - _max_hp) > 0.05:
+			_hp = clamped_hp
+			_max_hp = clamped_max
+			if _on_screen:
+				queue_redraw()
+
+	func flash_damage() -> void:
+		_hp_flash = 1.0
+		if _on_screen:
+			queue_redraw()
+
 	func _process(delta: float) -> void:
 		var dirty := false
+		if _hp_flash > 0.0:
+			_hp_flash = maxf(0.0, _hp_flash - delta * 3.2)
+			dirty = true
 		if _nitro_pop > 0.0:
 			_nitro_pop = maxf(0.0, _nitro_pop - delta * 2.6)
 			dirty = true
@@ -1538,6 +1562,19 @@ class CarHugArcsLayer:
 		var unit_pos := spd_pos + Vector2(num_w + 1.5, -float(font_sz) * 0.44)
 		draw_string(font, unit_pos + Vector2(0.0, 1.0), "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_sz, spd_shadow)
 		draw_string(font, unit_pos, "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_sz, unit_col)
+
+		# === FLOATING PLAYER HEALTH BAR (shown only when damaged, matching enemy bars) ===
+		if _hp > 0.0 and _hp < _max_hp - 0.01:
+			var frac := clampf(_hp / maxf(1.0, _max_hp), 0.0, 1.0)
+			var bx := _car_screen.x - HP_BAR_W * 0.5
+			var by := _car_screen.y - HP_BAR_LIFT - HP_BAR_H
+			var rect := Rect2(bx, by, HP_BAR_W, HP_BAR_H)
+			draw_rect(rect, HP_BG_COL, true)
+			var hp_fill_w := clampf(HP_BAR_W * frac, 1.5, HP_BAR_W)
+			var hp_base := Palette.REPAIR if frac > 0.30 else Palette.CAR_STRIPE
+			var fill_col := hp_base.lerp(Palette.PAPER, _hp_flash * 0.45)
+			draw_rect(Rect2(bx, by, hp_fill_w, HP_BAR_H), fill_col, true)
+			draw_rect(rect, HP_BORDER_COL, false, 1.2)
 
 class ThreatMarker:
 	extends RefCounted
@@ -1930,13 +1967,8 @@ func set_frame(
 		_shown_kmh = whole_kmh
 		if _car_arcs != null:
 			_car_arcs.set_speed(whole_kmh)
-	var whole_hp := maxi(0, int(ceil(hp)))
-	var whole_max_hp := int(round(max_hp))
-	if whole_hp != _shown_hp or whole_max_hp != _shown_max_hp:
-		_shown_hp = whole_hp
-		_shown_max_hp = whole_max_hp
-		_hull_label.text = "HULL %d / %d" % [whole_hp, whole_max_hp]
-	_hull_fill.anchor_right = clampf(hp / maxf(1.0, max_hp), 0.0, 1.0)
+	if _car_arcs != null:
+		_car_arcs.set_hp(hp, max_hp)
 	_xp_fill.anchor_right = clampf(xp_fraction, 0.0, 1.0)
 
 
@@ -1978,6 +2010,8 @@ func flash_damage() -> void:
 	_hit_flash = 1.0
 	_hit_rect.visible = true
 	_hit_mat.set_shader_parameter("intensity", 1.0)
+	if _car_arcs != null:
+		_car_arcs.flash_damage()
 
 
 func set_muted(is_muted: bool) -> void:
@@ -2599,14 +2633,6 @@ func _build_playing_hud() -> void:
 	_timer_label = _make_big_stat("00:00", 30)
 	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center_col.add_child(_timer_label)
-
-	var hull_bar := _make_bar(15.0, Palette.CAR_STRIPE)
-	var hull_root: Control = hull_bar["root"]
-	hull_root.custom_minimum_size = Vector2(156.0, 15.0)
-	_hull_fill = hull_bar["fill"]
-	_hull_label = hull_bar["label"]
-	_hull_label.text = "HULL 100 / 100"
-	center_col.add_child(hull_root)
 
 	var right_cluster := HBoxContainer.new()
 	right_cluster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
