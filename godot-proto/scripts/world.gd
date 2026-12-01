@@ -279,6 +279,10 @@ func shove(mover: Variant, radius: float, mass: float, out: LooseSystem.ShoveRes
 							_bend(plant)
 						continue
 					torn += 1
+				elif plant.group.is_empty():
+					var prop: Props.PropDef = _props[plant.prop_name]
+					if prop.loose != null and prop.loose.points.size() > 1 and not _hits_loose_points(plant, prop.loose, mx, mz, radius):
+						continue
 				_uproot(plant)
 
 	_loose.shove(mover, radius, mass, out)
@@ -589,7 +593,7 @@ func _place_outpost(chunk: ChunkData, x: float, z: float, rng: SimMath.SeededRng
 	_place(chunk, "tower", x + sin(facing + 2.2) * 9.0, z + cos(facing + 2.2) * 9.0, rng.next() * TAU, rng)
 	_place(chunk, "wall", x + sin(facing + 0.2) * 13.0, z + cos(facing + 0.2) * 13.0, facing + 0.2 + PI * 0.5, rng)
 	_place(chunk, "wall", x + sin(facing + 3.6) * 14.0, z + cos(facing + 3.6) * 14.0, facing + 3.6 + PI * 0.5, rng)
-	_place(chunk, "wreck", x + sin(facing + 4.6) * 8.0, z + cos(facing + 4.6) * 8.0, rng.next() * TAU, rng)
+	_place(chunk, "wreck", x + sin(facing + 4.4) * 9.5, z + cos(facing + 4.4) * 9.5, rng.next() * TAU, rng)
 	_place_stack(chunk, Props.TIRE_STACK, Props.TIRE_STACK_FOOTPRINT, x + sin(facing + 1.0) * 6.5, z + cos(facing + 1.0) * 6.5, rng.next() * TAU, rng)
 	_place(chunk, "pickup_cache", x + sin(facing + 5.4) * 5.2, z + cos(facing + 5.4) * 5.2, 0.0, rng)
 	_place(chunk, "pickup_cache", x + sin(facing + 5.65) * 6.1, z + cos(facing + 5.65) * 6.1, 0.0, rng)
@@ -696,7 +700,12 @@ func _place(
 		rooted.x = x
 		rooted.y = y
 		rooted.z = z
-		rooted.r = prop.loose.radius * scale
+		var wake_r := prop.loose.radius * scale
+		if prop.roots == null:
+			for p: Vector4 in prop.loose.points:
+				if (p.y - p.w) * scale * squash <= LooseSystem.SHOVE_CLEARANCE:
+					wake_r = maxf(wake_r, (sqrt(p.x * p.x + p.z * p.z) + p.w) * scale)
+		rooted.r = wake_r
 		rooted.yaw = yaw
 		rooted.scale = scale
 		rooted.scale_y = scale * squash
@@ -718,6 +727,26 @@ func _place(
 	var xform := SimMath.sim_transform(x, y, z, yaw, 0.0, 0.0, scale, scale * squash, scale)
 	list.append(xform)
 	return true
+
+
+func _hits_loose_points(plant: Rooted, spec: Props.LooseSpec, mx: float, mz: float, radius: float) -> bool:
+	var c := cos(plant.yaw)
+	var s := sin(plant.yaw)
+	var sc := plant.scale
+	var sy := plant.scale_y
+	for p: Vector4 in spec.points:
+		if (p.y - p.w) * sy > LooseSystem.SHOVE_CLEARANCE:
+			continue
+		var lx := p.x * sc
+		var lz := p.z * sc
+		var px := plant.x + lx * c + lz * s
+		var pz := plant.z - lx * s + lz * c
+		var limit := radius + p.w * sc
+		var dx := px - mx
+		var dz := pz - mz
+		if dx * dx + dz * dz < limit * limit:
+			return true
+	return false
 
 
 func _uproot(plant: Rooted) -> void:

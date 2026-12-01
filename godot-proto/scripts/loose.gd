@@ -148,9 +148,10 @@ func spawn(kind: String, spec: Props.LooseSpec, x: float, base_y: float, z: floa
 	body.z = z
 	body.qy = sin(yaw * 0.5)
 	body.qw = cos(yaw * 0.5)
-	body.wx = SimMath.rand_signed(UPROOT_SPIN)
-	body.wy = SimMath.rand_signed(UPROOT_SPIN)
-	body.wz = SimMath.rand_signed(UPROOT_SPIN)
+	var spin_mag := spec.uproot_spin
+	body.wx = SimMath.rand_signed(spin_mag)
+	body.wy = SimMath.rand_signed(spin_mag)
+	body.wz = SimMath.rand_signed(spin_mag)
 	body.scale = scale
 	body.scale_y = scale_y
 	body.origin = orig

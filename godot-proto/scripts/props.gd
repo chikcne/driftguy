@@ -36,12 +36,14 @@ class LooseSpec:
 	var radius: float
 	var centre: float
 	var points: Array[Vector4] # (x, y, z, radius)
+	var uproot_spin: float
 
-	func _init(p_mass: float, p_radius: float, p_centre: float, p_points: Array[Vector4]) -> void:
+	func _init(p_mass: float, p_radius: float, p_centre: float, p_points: Array[Vector4], p_uproot_spin: float = LooseSystem.UPROOT_SPIN) -> void:
 		mass = p_mass
 		radius = p_radius
 		centre = p_centre
 		points = p_points
+		uproot_spin = p_uproot_spin
 
 
 class RootSpec:
@@ -122,6 +124,10 @@ static func _tuft(mass: float, height: float, radius: float) -> LooseSpec:
 	return LooseSpec.new(mass, radius, height, pts)
 
 
+static func _hull(mass: float, radius: float, centre: float, points: Array[Vector4], uproot_spin: float = 0.0) -> LooseSpec:
+	return LooseSpec.new(mass, radius, centre, points, uproot_spin)
+
+
 static func _sink_roots(kit: ModelKit, count: int, length_base: float, girth: float, splay: float, tap: float, clod: float, color: Color) -> ModelKit:
 	for i in count:
 		var yaw := ((float(i) + 0.5) / float(count)) * TAU
@@ -162,11 +168,39 @@ static func build_props() -> Dictionary:
 		.build()
 
 	var wreck := kit \
-		.box(Vector3(1.8, 0.6, 4.0), Vector3(0.0, 0.55, 0.0), Palette.RUST, Vector3(0.03, 0.0, 0.1)) \
-		.box(Vector3(1.5, 0.5, 1.7), Vector3(0.05, 1.05, -0.3), Palette.RUST_DARK, Vector3(0.03, 0.0, 0.1)) \
-		.box(Vector3(1.7, 0.12, 1.2), Vector3(0.0, 0.92, 1.3), Palette.RUST_LIGHT, Vector3(-0.25, 0.0, 0.1)) \
-		.cylinder(0.72, 0.72, 0.3, 8, Vector3(1.3, 0.16, 1.5), Palette.RUBBER, Vector3(0.1, 0.0, 0.0)) \
-		.box(Vector3(0.3, 0.3, 0.3), Vector3(-0.8, 0.2, -1.5), Palette.METAL_DARK) \
+		# Dark heavy chassis frame / undercarriage (grounds the silhouette & reads well if flipped)
+		.box(Vector3(1.95, 0.32, 4.7), Vector3(0.0, 0.34, 0.0), Palette.METAL_DARK, Vector3(0.03, 0.0, 0.08)) \
+		# Main battered rusted car hull & crumpled rear deck
+		.box(Vector3(2.2, 0.62, 4.9), Vector3(0.0, 0.72, 0.0), Palette.RUST, Vector3(0.03, 0.0, 0.08)) \
+		.box(Vector3(2.05, 0.16, 1.35), Vector3(-0.04, 1.08, -1.7), Palette.RUST_DARK, Vector3(0.14, 0.06, 0.1)) \
+		# Crushed cabin: dark broken glass interior, caved-in skewed roof, and A/C pillars
+		.box(Vector3(1.78, 0.56, 2.05), Vector3(0.04, 1.28, -0.35), Palette.GLASS, Vector3(0.04, 0.0, 0.1)) \
+		.box(Vector3(1.88, 0.16, 1.95), Vector3(0.08, 1.62, -0.38), Palette.RUST_DARK, Vector3(0.08, -0.04, 0.14)) \
+		.box(Vector3(0.16, 0.65, 0.16), Vector3(-0.82, 1.30, 0.58), Palette.RUST, Vector3(0.42, 0.0, 0.1)) \
+		.box(Vector3(0.16, 0.62, 0.16), Vector3(0.76, 1.26, 0.55), Palette.RUST, Vector3(0.45, 0.0, 0.24)) \
+		.box(Vector3(0.18, 0.62, 0.22), Vector3(-0.84, 1.28, -1.32), Palette.RUST_DARK, Vector3(-0.32, 0.0, 0.08)) \
+		.box(Vector3(0.18, 0.62, 0.22), Vector3(0.84, 1.25, -1.32), Palette.RUST_DARK, Vector3(-0.32, 0.0, 0.12)) \
+		# Twisted roof cross-bar
+		.box(Vector3(1.95, 0.12, 0.14), Vector3(0.08, 1.74, -0.95), Palette.METAL, Vector3(0.0, 0.18, 0.16)) \
+		# Charred open engine bay, exposed block, and buckled popped-open hood
+		.box(Vector3(1.5, 0.45, 1.25), Vector3(0.0, 0.95, 1.55), Palette.METAL_DARK, Vector3(0.03, 0.0, 0.08)) \
+		.box(Vector3(0.78, 0.36, 0.85), Vector3(-0.08, 1.16, 1.45), Palette.METAL, Vector3(0.05, 0.12, 0.08)) \
+		.box(Vector3(1.98, 0.14, 1.45), Vector3(-0.06, 1.36, 1.48), Palette.RUST_LIGHT, Vector3(-0.38, -0.08, 0.14)) \
+		# Sprung left front door hanging open
+		.box(Vector3(0.14, 0.62, 1.15), Vector3(-1.42, 0.80, 0.15), Palette.RUST_LIGHT, Vector3(0.06, 0.58, 0.18)) \
+		# Heavy bent bumpers, radiator grille, and jutting exhaust
+		.box(Vector3(2.35, 0.26, 0.28), Vector3(0.06, 0.52, 2.52), Palette.METAL_DARK, Vector3(0.05, 0.12, -0.06)) \
+		.box(Vector3(1.65, 0.34, 0.12), Vector3(0.0, 0.80, 2.46), Palette.METAL, Vector3(0.03, 0.0, 0.08)) \
+		.box(Vector3(2.3, 0.26, 0.28), Vector3(0.0, 0.56, -2.52), Palette.METAL_DARK, Vector3(0.02, -0.06, 0.1)) \
+		.cylinder(0.16, 0.16, 1.1, 6, Vector3(-0.78, 0.38, -2.55), Palette.METAL, Vector3(HALF_PI - 0.15, -0.22, 0.0)) \
+		# Three chunky remaining wheels (buckled front-left, rear pair) + collapsed front-right axle hub
+		.cylinder(0.96, 0.96, 0.40, 8, Vector3(-1.16, 0.48, 1.48), Palette.RUBBER, Vector3(0.0, 0.25, HALF_PI + 0.16)) \
+		.cylinder(0.46, 0.46, 0.44, 6, Vector3(-1.16, 0.48, 1.48), Palette.METAL, Vector3(0.0, 0.25, HALF_PI + 0.16)) \
+		.cylinder(0.42, 0.42, 0.35, 6, Vector3(1.02, 0.30, 1.48), Palette.METAL_DARK, Vector3(0.0, 0.0, HALF_PI)) \
+		.cylinder(0.98, 0.98, 0.42, 8, Vector3(-1.14, 0.50, -1.52), Palette.RUBBER, Vector3(0.0, 0.0, HALF_PI + 0.08)) \
+		.cylinder(0.48, 0.48, 0.46, 6, Vector3(-1.14, 0.50, -1.52), Palette.METAL, Vector3(0.0, 0.0, HALF_PI + 0.08)) \
+		.cylinder(0.98, 0.98, 0.42, 8, Vector3(1.14, 0.46, -1.52), Palette.RUBBER, Vector3(0.0, -0.1, HALF_PI - 0.14)) \
+		.cylinder(0.48, 0.48, 0.46, 6, Vector3(1.14, 0.46, -1.52), Palette.METAL, Vector3(0.0, -0.1, HALF_PI - 0.14)) \
 		.build()
 
 	var tire := kit.cylinder(TIRE_DIAMETER, TIRE_DIAMETER, TIRE_HEIGHT, 9, Vector3(0.0, TIRE_HEIGHT * 0.5, 0.0), Palette.RUBBER).build()
@@ -249,6 +283,21 @@ static func build_props() -> Dictionary:
 		.blob(0.3, Vector3(0.0, 0.12, 0.0), Palette.CACTUS_DARK, Vector3(1.3, 0.5, 1.3), 0.4, 4) \
 		.build()
 
+	var wreck_cols: Array[LocalCollider] = [
+		LocalCollider.new(0.0, -1.35, 1.3),
+		LocalCollider.new(0.0, 0.0, 1.3),
+		LocalCollider.new(0.0, 1.35, 1.3),
+	]
+	var wreck_points: Array[Vector4] = [
+		Vector4(-0.65, 0.65, 1.75, 0.65),
+		Vector4(0.65, 0.65, 1.75, 0.65),
+		Vector4(-0.65, 0.65, 0.0, 0.65),
+		Vector4(0.65, 0.65, 0.0, 0.65),
+		Vector4(-0.65, 0.65, -1.75, 0.65),
+		Vector4(0.65, 0.65, -1.75, 0.65),
+		Vector4(0.0, 1.25, 0.25, 0.55),
+		Vector4(0.0, 1.25, -0.95, 0.55),
+	]
 	var wall_cols: Array[LocalCollider] = [
 		LocalCollider.new(-3.1, 0.0, 1.5),
 		LocalCollider.new(0.0, 0.0, 1.5),
@@ -270,7 +319,7 @@ static func build_props() -> Dictionary:
 		"rockA": PropDef.new("rockA", rock_a, _solid(0.95), 1.2, 3.6, true, 0.25),
 		"rockB": PropDef.new("rockB", rock_b, _solid(1.15), 1.2, 3.2, true, 0.25),
 		"spire": PropDef.new("spire", spire, _solid(3.3), 0.8, 1.5, true, 0.6),
-		"wreck": PropDef.new("wreck", wreck, _solid(1.9), 1.0, 1.15),
+		"wreck": PropDef.new("wreck", wreck, wreck_cols, 1.08, 1.24, true, 0.06, _hull(1.0, 1.35, 0.72, wreck_points, 0.0)),
 		"tire": PropDef.new("tire", tire, _solid(TIRE_DIAMETER * 0.5), 1.0, 1.2, true, 0.02, _tread(0.07, TIRE_DIAMETER, TIRE_HEIGHT)),
 		"tireDark": PropDef.new("tireDark", tire_dark, _solid(TIRE_DIAMETER * 0.5), 1.0, 1.2, true, 0.02, _tread(0.07, TIRE_DIAMETER, TIRE_HEIGHT)),
 		"shack": PropDef.new("shack", shack, _solid(3.0), 1.0, 1.2),
