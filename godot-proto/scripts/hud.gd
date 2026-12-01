@@ -57,7 +57,7 @@ var _pause_btn: Button
 var _hint_label: Label
 var _hint_timer := 0.0
 var _loadout_flow: HFlowContainer
-var _pause_loadout_empty: Label
+var _pause_loadout_card: PanelContainer
 var _enemy_health_bars: EnemyHealthBarsLayer
 var _enemy_arrows: Control
 var _arrow_pool: Array[IndicatorArrow] = []
@@ -1669,9 +1669,10 @@ func _apply_responsive_layout() -> void:
 	_xp_bg.offset_top = top_safe if not landscape else 0.0
 	_xp_bg.offset_bottom = _xp_bg.offset_top + 7.0
 
-	# LVL (left) & WRECKED (right) sit at Dynamic Island level in portrait, or below EXP bar in landscape
-	_top_bar.offset_left = side_safe
-	_top_bar.offset_right = -side_safe
+	# LVL (left) & WRECKED (right) sit at Dynamic Island level in portrait (inset from edges), or below EXP bar in landscape
+	var top_bar_inset := side_safe if landscape else 56.0
+	_top_bar.offset_left = top_bar_inset
+	_top_bar.offset_right = -top_bar_inset
 	_top_bar.offset_top = 10.0 if landscape else 18.0
 	_top_bar.offset_bottom = 66.0 if landscape else 72.0
 
@@ -2079,8 +2080,8 @@ func set_loadout(levels: Dictionary) -> void:
 		row.add_child(pips)
 
 		_loadout_flow.add_child(panel)
-	if _pause_loadout_empty != null:
-		_pause_loadout_empty.visible = shown_count == 0
+	if _pause_loadout_card != null:
+		_pause_loadout_card.visible = shown_count > 0
 
 
 func clear_enemy_health_bars() -> void:
@@ -2967,9 +2968,10 @@ func _build_pause_screen() -> void:
 	resume_btn.pressed.connect(func() -> void: resume_pressed.emit())
 	center.add_child(resume_btn)
 
-	# Obtained Upgrades card (moved from main gameplay HUD)
-	var loadout_card := PanelContainer.new()
-	loadout_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Obtained Upgrades card (hidden when no upgrades obtained yet)
+	_pause_loadout_card = PanelContainer.new()
+	_pause_loadout_card.visible = false
+	_pause_loadout_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var lc_st := StyleBoxFlat.new()
 	lc_st.bg_color = Color(0.14, 0.095, 0.085, 0.88)
 	lc_st.border_width_top = 3
@@ -2979,24 +2981,18 @@ func _build_pause_screen() -> void:
 	lc_st.content_margin_right = 14
 	lc_st.content_margin_top = 10
 	lc_st.content_margin_bottom = 12
-	loadout_card.add_theme_stylebox_override("panel", lc_st)
-	center.add_child(loadout_card)
+	_pause_loadout_card.add_theme_stylebox_override("panel", lc_st)
+	center.add_child(_pause_loadout_card)
 
 	var lc_col := VBoxContainer.new()
 	lc_col.add_theme_constant_override("separation", 8)
-	loadout_card.add_child(lc_col)
+	_pause_loadout_card.add_child(lc_col)
 
 	var lc_head := Label.new()
 	lc_head.text = "UPGRADES"
 	lc_head.add_theme_font_size_override("font_size", 12)
 	lc_head.add_theme_color_override("font_color", Palette.SCRAP)
 	lc_col.add_child(lc_head)
-
-	_pause_loadout_empty = Label.new()
-	_pause_loadout_empty.text = "No upgrades yet"
-	_pause_loadout_empty.add_theme_font_size_override("font_size", 12)
-	_pause_loadout_empty.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.52))
-	lc_col.add_child(_pause_loadout_empty)
 
 	_loadout_flow = HFlowContainer.new()
 	_loadout_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
