@@ -283,9 +283,9 @@ class Spawner:
 	const SPAWN_RING_MAX := 140.0
 	const RECYCLE_DISTANCE := 215.0
 	const WAVE_FIRST_DELAY := 0.6
-	const WAVE_INTERVAL_START := 5.4
-	const WAVE_INTERVAL_MIN := 3.0
-	const WAVE_INTERVAL_RAMP := 300.0
+	const WAVE_INTERVAL_START := 5.8
+	const WAVE_INTERVAL_MIN := 3.2
+	const WAVE_INTERVAL_RAMP := 360.0
 	const WAVE_BURST_DURATION := 1.6
 	const WAVE_MIN_STEP := 0.06
 	const WAVE_MAX_STEP := 0.28
@@ -297,15 +297,19 @@ class Spawner:
 	const WAVE_FAR_SPEEDUP := 3.5
 	const STRAY_INTERVAL_MIN := 7.0
 	const STRAY_INTERVAL_MAX := 13.0
-	const WAR_PARTY_INTERVAL := 60.0
+	const WAR_PARTY_INTERVAL := 65.0
 	const WAR_PARTY_WARNING := 4.0
 	const WAR_PARTY_SPREAD := 0.22
-	const BOSS_INTERVAL := 150.0
+	const BOSS_FIRST_TIME := 180.0
+	const BOSS_INTERVAL := 165.0
 	const BOSS_WARNING := 6.0
 	const THREAT_ARRIVAL_DISTANCE := 42.0
 	const AHEAD_BIAS := 0.55
-	const HP_GROWTH_SECONDS := 140.0
-	const DAMAGE_GROWTH_SECONDS := 420.0
+	const HP_GROWTH_SECONDS := 190.0
+	const DAMAGE_GROWTH_SECONDS := 540.0
+	const INTRO_RAMP_SECONDS := 120.0
+	const INTRO_WEIGHT_START := 0.12
+	const INTRO_MAX_CAP_STEPS := 5.0
 
 	# Corner sectors span two adjacent sides plus the corner between them (e.g. bottom, bottom-left, left).
 	const CORNER_SECTORS := [
@@ -323,11 +327,12 @@ class Spawner:
 		[-PI * 0.5, 0.42],
 	]
 
+	# [kind, unlock_seconds, full_weight, ramp_seconds]
 	const SPAWN_TABLE := [
-		["bike", 0.0, 3.0],
-		["buggy", 25.0, 3.0],
-		["truck", 110.0, 1.1],
-		["interceptor", 230.0, 1.3],
+		["bike", 0.0, 3.0, 0.0],
+		["buggy", 35.0, 3.0, INTRO_RAMP_SECONDS],
+		["truck", 130.0, 1.1, INTRO_RAMP_SECONDS],
+		["interceptor", 260.0, 1.3, INTRO_RAMP_SECONDS],
 	]
 
 	var threats: Array[Threat] = []
@@ -342,7 +347,8 @@ class Spawner:
 	var _wave_members: Array[Enemy] = []
 	var _stray_timer := 10.0
 	var _next_war_party := WAR_PARTY_INTERVAL
-	var _next_boss := BOSS_INTERVAL
+	var _next_boss := BOSS_FIRST_TIME
+	var _debuted: Dictionary = {}
 
 	func reset() -> void:
 		threats.clear()
@@ -357,7 +363,8 @@ class Spawner:
 		_wave_members.clear()
 		_stray_timer = randf_range(STRAY_INTERVAL_MIN, STRAY_INTERVAL_MAX)
 		_next_war_party = WAR_PARTY_INTERVAL
-		_next_boss = BOSS_INTERVAL
+		_next_boss = BOSS_FIRST_TIME
+		_debuted.clear()
 
 	func damage_scale(time_s: float) -> float:
 		return 1.0 + time_s / DAMAGE_GROWTH_SECONDS
@@ -365,7 +372,7 @@ class Spawner:
 	func update(dt: float, time_s: float, car: CarBody, enemies: EnemySystem) -> void:
 		var hp_scale := 1.0 + time_s / HP_GROWTH_SECONDS
 		var minutes := time_s / 60.0
-		var desired := minf(float(MAX_ENEMIES - 20), 3.0 + time_s * 0.19 + minutes * minutes * 1.2)
+		var desired := minf(float(MAX_ENEMIES - 20), 3.0 + time_s * 0.14 + minutes * minutes * 0.85)
 
 		for enemy in enemies.active:
 			if absf(enemy.x - car.x) < RECYCLE_DISTANCE and absf(enemy.z - car.z) < RECYCLE_DISTANCE:
@@ -384,7 +391,7 @@ class Spawner:
 
 		if time_s >= _next_war_party - WAR_PARTY_WARNING:
 			_next_war_party += WAR_PARTY_INTERVAL
-			_announce("party", WAR_PARTY_WARNING, mini(26, 6 + int(floor(time_s / 25.0))), car)
+			_announce("party", WAR_PARTY_WARNING, mini(24, 4 + int(floor(time_s / 35.0))), car)
 		if time_s >= _next_boss - BOSS_WARNING:
 			_next_boss += BOSS_INTERVAL
 			_announce("boss", BOSS_WARNING, 1, car)
@@ -399,9 +406,11 @@ class Spawner:
 				var base_angle: float = _wave_angles.pop_back()
 				if enemies.active.size() >= MAX_ENEMIES - 15:
 					continue
-				var straggler := _wave_total >= 4 and randf() < WAVE_STRAGGLER_CHANCE
+				var debut_kind := _pop_debut_kind(time_s, enemies)
+				var straggler := debut_kind.is_empty() and _wave_total >= 4 and randf() < WAVE_STRAGGLER_CHANCE
 				var angle := _pick_straggler_angle() if straggler else base_angle
-				var spawned := _spawn_at(enemies, _pick_kind(time_s), car, angle, hp_scale)
+				var kind := debut_kind if not debut_kind.is_empty() else _pick_kind(time_s, enemies)
+				var spawned := _spawn_at(enemies, kind, car, angle, hp_scale)
 				if spawned != null and not straggler:
 					_wave_members.append(spawned)
 			return
@@ -484,7 +493,7 @@ class Spawner:
 		_stray_timer = randf_range(STRAY_INTERVAL_MIN, STRAY_INTERVAL_MAX)
 		if float(enemies.active.size()) >= desired:
 			return
-		_spawn_at(enemies, _pick_kind(time_s), car, _pick_straggler_angle(), hp_scale)
+		_spawn_at(enemies, _pick_kind(time_s, enemies), car, _pick_straggler_angle(), hp_scale)
 
 	func _pick_next_sector() -> Array:
 		var pool: Array = CORNER_SECTORS if randf() < WAVE_TWO_SIDE_SHARE else SIDE_SECTORS
@@ -559,18 +568,63 @@ class Spawner:
 			return atan2(car.vx, car.vz) + SimMath.rand_signed(1.0)
 		return randf() * TAU
 
-	func _pick_kind(time_s: float) -> String:
-		var total := 0.0
+	func _pop_debut_kind(time_s: float, enemies: EnemySystem) -> String:
 		for entry in SPAWN_TABLE:
-			if time_s >= entry[1]:
-				total += entry[2]
-		var roll := randf() * total
-		for entry in SPAWN_TABLE:
-			if time_s < entry[1]:
+			var kind: String = entry[0]
+			var unlock_s: float = entry[1]
+			var ramp_s: float = entry[3]
+			if ramp_s <= 0.0 or time_s < unlock_s or _debuted.has(kind):
 				continue
-			roll -= entry[2]
+			_debuted[kind] = true
+			if _count_active_kind(enemies, kind) == 0:
+				return kind
+		return ""
+
+	func _count_active_kind(enemies: EnemySystem, kind: String) -> int:
+		var count := 0
+		for enemy in enemies.active:
+			if enemy.spec.kind == kind:
+				count += 1
+		return count
+
+	func _effective_weight(entry: Array, time_s: float, enemies: EnemySystem) -> float:
+		var unlock_s: float = entry[1]
+		if time_s < unlock_s:
+			return 0.0
+		var full_weight: float = entry[2]
+		var ramp_s: float = entry[3]
+		if ramp_s <= 0.0:
+			return full_weight
+		var age := time_s - unlock_s
+		if age >= ramp_s:
+			return full_weight
+		var p := clampf(age / ramp_s, 0.0, 1.0)
+		var cap := 1 + int(floor(p * p * INTRO_MAX_CAP_STEPS))
+		if _count_active_kind(enemies, entry[0]) >= cap:
+			return 0.0
+		return full_weight * lerpf(INTRO_WEIGHT_START, 1.0, p * p)
+
+	func _pick_kind(time_s: float, enemies: EnemySystem) -> String:
+		var total := 0.0
+		var weights: Array[float] = []
+		weights.resize(SPAWN_TABLE.size())
+		for i in SPAWN_TABLE.size():
+			var w := _effective_weight(SPAWN_TABLE[i], time_s, enemies)
+			weights[i] = w
+			total += w
+		if total <= 0.0:
+			return "bike"
+		var roll := randf() * total
+		for i in SPAWN_TABLE.size():
+			var w := weights[i]
+			if w <= 0.0:
+				continue
+			roll -= w
 			if roll <= 0.0:
-				return entry[0]
+				var chosen: String = SPAWN_TABLE[i][0]
+				if SPAWN_TABLE[i][3] > 0.0:
+					_debuted[chosen] = true
+				return chosen
 		return "bike"
 
 
