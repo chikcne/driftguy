@@ -55,7 +55,7 @@ const TYRE_FULL_SLIP := 31.0 # Sliding speed (m/s) whose equilibrium temp = 1.0 
 const TYRE_FLASH_SHARE := 0.3
 const TYRE_FLASH_RATE := 18.0
 const TYRE_BULK_HEAT_RATE := 2.2 # Bulk warms toward its target with this rate (1/s)
-const TYRE_BULK_COOL_RATE := 0.9 # ...and cools more slowly (heat soaks into the carcass)
+const TYRE_BULK_COOL_RATE := 0.75 # ...and cools more slowly (heat soaks into the carcass)
 const TYRE_SMOKE_TEMP := 0.3 # Normalised surface temp where rubber starts to smoke
 const TYRE_SMOKE_SCRUB_SLIP := 1.5 # Sliding speed needed to shed vapour at full rate
 const TYRE_BURNOUT_SLIP := 28.0 # Wheelspin surface speed at full burnout
