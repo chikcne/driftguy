@@ -1082,8 +1082,8 @@ func _pick_smoke_kind() -> int:
 
 func _emit_tyre_smoke(dt: float) -> void:
 	var rear_int := _car.smoke_intensity()
-	var front_int := SimMath.saturate((_car.front_slip_speed - FRONT_SMOKE_SLIP) / 10.0) * 0.4
-	_smoke_output = SimMath.damp(_smoke_output, rear_int / 1.2, 8.0, dt)
+	var front_int := SimMath.saturate((_car.front_slip_speed - FRONT_SMOKE_SLIP) / 10.0) * 0.4 * _car.drift_smoke_scale()
+	_smoke_output = SimMath.damp(_smoke_output, minf(1.5, _car.slide_intensity() + 0.7 * _car.burnout * _car.burnout) / 1.2, 8.0, dt)
 	var fx := sin(_car.heading)
 	var fz := cos(_car.heading)
 

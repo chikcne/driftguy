@@ -34,6 +34,11 @@ const ROLLING_DRAG := 0.5
 const LINEAR_DRAG := 0.012
 const ENGINE_BRAKING := 1.2
 const DRIFT_ANGLE_LIMIT := 0.8
+# Drift smoke ramps in above the min angle and only maxes out at full drift
+# angle (~42 deg, near the drift-catch limit) and >= 80 km/h.
+const SMOKE_MIN_DRIFT_ANGLE := deg_to_rad(8.0)
+const SMOKE_FULL_DRIFT_ANGLE := deg_to_rad(42.0)
+const SMOKE_FULL_SPEED := 80.0 / 3.6
 const SLIDE_SCRUB := 0.38
 const HANDBRAKE_DRIFT_ANGLE_LIMIT := 1.25
 const DRIFT_CATCH_STIFFNESS := 16.0
@@ -407,7 +412,25 @@ func _drift_catch(v_f: float, v_r: float, w: float, in_handbrake: bool, tail_mag
 	return authority * (signf(slip_angle) * excess * stiff - w * damp * swinging_out * _saturate(excess * 4.0))
 
 
+# Raw rear-tyre slide amount (0..1) from slip speed alone; drives screech audio.
+func slide_intensity() -> float:
+	return _saturate((rear_slip_speed - 1.1) / 5.5) if arcade_drift else _saturate((rear_slip_speed - 2.0) / 7.0)
+
+
+# 0..1 multiplier for drift smoke: steep curves on drift angle and speed so
+# shallow or slow slides barely smoke and only a full-angle, >=80 km/h drift
+# reaches 1.
+func drift_smoke_scale() -> float:
+	var angle := absf(get_drift_angle())
+	var angle_t := _saturate((angle - SMOKE_MIN_DRIFT_ANGLE) / (SMOKE_FULL_DRIFT_ANGLE - SMOKE_MIN_DRIFT_ANGLE))
+	var angle_factor := angle_t * angle_t * (3.0 - 2.0 * angle_t)
+	var speed_t := _saturate(speed / SMOKE_FULL_SPEED)
+	return angle_factor * angle_factor * speed_t * speed_t
+
+
+# Visible tyre smoke. Drift smoke only maxes out at full drift angle and high
+# speed; shallow angles and slow slides produce only a faint trickle.
 func smoke_intensity() -> float:
-	var slide := _saturate((rear_slip_speed - 1.1) / 5.5) if arcade_drift else _saturate((rear_slip_speed - 2.0) / 7.0)
+	var slide := slide_intensity() * drift_smoke_scale()
 	var spin := 0.7 * burnout * burnout
 	return minf(1.5, slide + spin)
