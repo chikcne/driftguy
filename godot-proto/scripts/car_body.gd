@@ -431,7 +431,7 @@ func drift_smoke_scale() -> float:
 
 # Visible tyre smoke. Drift smoke only maxes out at full drift angle and high
 # speed; shallow angles and slow slides produce only a faint trickle.
-func smoke_intensity() -> float:
-	var slide := slide_intensity() * drift_smoke_scale()
+func smoke_intensity(smoke_scale: float = -1.0) -> float:
+	var slide := slide_intensity() * (drift_smoke_scale() if smoke_scale < 0.0 else smoke_scale)
 	var spin := 0.7 * burnout * burnout
 	return minf(1.5, slide + spin)
