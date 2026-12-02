@@ -148,23 +148,23 @@ static func build_props() -> Dictionary:
 	var kit := ModelKit.new()
 
 	var rock_a := kit \
-		.blob(1.0, Vector3(0.0, 0.35, 0.0), Palette.ROCK_MID, Vector3(1.25, 0.8, 1.0), 0.28, 3) \
+		.blob(1.1, Vector3(0.0, 0.72, 0.0), Palette.ROCK_MID, Vector3(1.3, 1.35, 1.08), 0.28, 3) \
 		.build()
 
 	var rock_b := kit \
-		.blob(1.0, Vector3(-0.3, 0.4, 0.0), Palette.ROCK_LIGHT, Vector3(1.0, 0.9, 1.1), 0.3, 7) \
-		.blob(0.7, Vector3(0.75, 0.2, 0.35), Palette.ROCK_MID, Vector3(1.0, 0.8, 1.0), 0.3, 11) \
-		.blob(0.45, Vector3(0.2, 0.1, -0.95), Palette.ROCK_DARK, Vector3.ONE, 0.3, 13) \
+		.blob(1.08, Vector3(-0.3, 0.75, 0.0), Palette.ROCK_LIGHT, Vector3(1.05, 1.45, 1.15), 0.3, 7) \
+		.blob(0.78, Vector3(0.8, 0.48, 0.38), Palette.ROCK_MID, Vector3(1.05, 1.25, 1.05), 0.3, 11) \
+		.blob(0.52, Vector3(0.22, 0.32, -1.0), Palette.ROCK_DARK, Vector3(1.05, 1.2, 1.05), 0.3, 13) \
 		.build()
 
 	var spire := kit \
-		.cylinder(5.2, 6.6, 4.6, 7, Vector3(0.0, 2.1, 0.0), Palette.ROCK_DARK) \
-		.cylinder(4.6, 5.0, 1.2, 7, Vector3(0.1, 5.0, 0.0), Palette.ROCK_PALE, Vector3(0.0, 0.4, 0.0)) \
-		.cylinder(4.0, 4.7, 3.6, 7, Vector3(0.15, 7.4, 0.1), Palette.ROCK_MID, Vector3(0.0, 0.2, 0.0)) \
-		.cylinder(3.6, 4.2, 0.9, 7, Vector3(0.2, 9.6, 0.1), Palette.ROCK_PALE, Vector3(0.0, 0.9, 0.0)) \
-		.cylinder(2.4, 3.7, 2.4, 6, Vector3(0.3, 11.2, 0.2), Palette.ROCK_LIGHT, Vector3(0.0, 0.5, 0.0)) \
-		.blob(1.6, Vector3(2.9, 0.4, 1.2), Palette.ROCK_MID, Vector3(1.2, 0.6, 1.0), 0.3, 5) \
-		.blob(1.1, Vector3(-2.6, 0.3, -1.8), Palette.ROCK_DARK, Vector3(1.0, 0.7, 1.2), 0.3, 9) \
+		.cylinder(5.5, 6.9, 5.4, 7, Vector3(0.0, 2.5, 0.0), Palette.ROCK_DARK) \
+		.cylinder(4.8, 5.3, 1.4, 7, Vector3(0.1, 5.9, 0.0), Palette.ROCK_PALE, Vector3(0.0, 0.4, 0.0)) \
+		.cylinder(4.2, 4.9, 4.3, 7, Vector3(0.15, 8.7, 0.1), Palette.ROCK_MID, Vector3(0.0, 0.2, 0.0)) \
+		.cylinder(3.8, 4.4, 1.1, 7, Vector3(0.2, 11.4, 0.1), Palette.ROCK_PALE, Vector3(0.0, 0.9, 0.0)) \
+		.cylinder(2.5, 3.9, 2.9, 6, Vector3(0.3, 13.3, 0.2), Palette.ROCK_LIGHT, Vector3(0.0, 0.5, 0.0)) \
+		.blob(1.75, Vector3(3.0, 0.65, 1.25), Palette.ROCK_MID, Vector3(1.2, 0.9, 1.0), 0.3, 5) \
+		.blob(1.25, Vector3(-2.7, 0.5, -1.85), Palette.ROCK_DARK, Vector3(1.0, 0.95, 1.2), 0.3, 9) \
 		.build()
 
 	var wreck := kit \
@@ -207,36 +207,36 @@ static func build_props() -> Dictionary:
 	var tire_dark := kit.cylinder(TIRE_DIAMETER, TIRE_DIAMETER, TIRE_HEIGHT, 9, Vector3(0.0, TIRE_HEIGHT * 0.5, 0.0), Palette.METAL_DARK).build()
 
 	var shack := kit \
-		.box(Vector3(5.0, 2.6, 4.0), Vector3(0.0, 1.3, 0.0), Palette.TEAL) \
-		.box(Vector3(5.8, 0.16, 4.9), Vector3(0.0, 2.85, 0.0), Palette.RUST, Vector3(0.0, 0.0, 0.09)) \
-		.box(Vector3(1.0, 1.9, 0.12), Vector3(-1.1, 0.95, 2.02), Palette.RUST_DARK) \
-		.box(Vector3(1.3, 0.8, 0.12), Vector3(1.2, 1.6, 2.02), Palette.GLASS) \
-		.box(Vector3(5.1, 0.5, 4.1), Vector3(0.0, 0.25, 0.0), Palette.TEAL_DARK) \
-		.cylinder(0.3, 0.3, 1.6, 6, Vector3(1.6, 3.6, -1.1), Palette.METAL_DARK) \
-		.box(Vector3(1.6, 1.0, 0.9), Vector3(3.3, 0.5, -0.8), Palette.RUST_LIGHT, Vector3(0.0, 0.3, 0.0)) \
+		.box(Vector3(5.5, 3.6, 4.4), Vector3(0.0, 1.8, 0.0), Palette.TEAL) \
+		.box(Vector3(6.4, 0.22, 5.4), Vector3(0.0, 3.9, 0.0), Palette.RUST, Vector3(0.0, 0.0, 0.09)) \
+		.box(Vector3(1.15, 2.4, 0.14), Vector3(-1.2, 1.2, 2.22), Palette.RUST_DARK) \
+		.box(Vector3(1.45, 1.0, 0.14), Vector3(1.3, 2.25, 2.22), Palette.GLASS) \
+		.box(Vector3(5.65, 0.7, 4.55), Vector3(0.0, 0.35, 0.0), Palette.TEAL_DARK) \
+		.cylinder(0.36, 0.36, 2.2, 6, Vector3(1.75, 4.9, -1.2), Palette.METAL_DARK) \
+		.box(Vector3(1.8, 1.35, 1.05), Vector3(3.6, 0.68, -0.85), Palette.RUST_LIGHT, Vector3(0.0, 0.3, 0.0)) \
 		.build()
 
 	var tower := kit \
-		.box(Vector3(0.26, 6.2, 0.26), Vector3(1.3, 3.1, 1.3), Palette.METAL_DARK, Vector3(0.06, 0.0, -0.06)) \
-		.box(Vector3(0.26, 6.2, 0.26), Vector3(-1.3, 3.1, 1.3), Palette.METAL_DARK, Vector3(0.06, 0.0, 0.06)) \
-		.box(Vector3(0.26, 6.2, 0.26), Vector3(1.3, 3.1, -1.3), Palette.METAL_DARK, Vector3(-0.06, 0.0, -0.06)) \
-		.box(Vector3(0.26, 6.2, 0.26), Vector3(-1.3, 3.1, -1.3), Palette.METAL_DARK, Vector3(-0.06, 0.0, 0.06)) \
-		.box(Vector3(3.0, 0.14, 0.14), Vector3(0.0, 2.4, 1.38), Palette.METAL, Vector3(0.0, 0.0, 0.5)) \
-		.box(Vector3(3.0, 0.14, 0.14), Vector3(0.0, 2.4, -1.38), Palette.METAL, Vector3(0.0, 0.0, -0.5)) \
-		.box(Vector3(0.14, 0.14, 3.0), Vector3(1.38, 3.8, 0.0), Palette.METAL, Vector3(0.5, 0.0, 0.0)) \
-		.box(Vector3(0.14, 0.14, 3.0), Vector3(-1.38, 3.8, 0.0), Palette.METAL, Vector3(-0.5, 0.0, 0.0)) \
-		.cylinder(3.5, 3.5, 2.6, 9, Vector3(0.0, 7.4, 0.0), Palette.RUST_LIGHT) \
-		.cylinder(3.6, 3.6, 0.3, 9, Vector3(0.0, 7.0, 0.0), Palette.RUST_DARK) \
-		.cylinder(0.2, 3.8, 1.1, 9, Vector3(0.0, 9.2, 0.0), Palette.RUST) \
+		.box(Vector3(0.36, 7.6, 0.36), Vector3(1.45, 3.8, 1.45), Palette.METAL_DARK, Vector3(0.06, 0.0, -0.06)) \
+		.box(Vector3(0.36, 7.6, 0.36), Vector3(-1.45, 3.8, 1.45), Palette.METAL_DARK, Vector3(0.06, 0.0, 0.06)) \
+		.box(Vector3(0.36, 7.6, 0.36), Vector3(1.45, 3.8, -1.45), Palette.METAL_DARK, Vector3(-0.06, 0.0, -0.06)) \
+		.box(Vector3(0.36, 7.6, 0.36), Vector3(-1.45, 3.8, -1.45), Palette.METAL_DARK, Vector3(-0.06, 0.0, 0.06)) \
+		.box(Vector3(3.4, 0.2, 0.2), Vector3(0.0, 3.0, 1.54), Palette.METAL, Vector3(0.0, 0.0, 0.5)) \
+		.box(Vector3(3.4, 0.2, 0.2), Vector3(0.0, 3.0, -1.54), Palette.METAL, Vector3(0.0, 0.0, -0.5)) \
+		.box(Vector3(0.2, 0.2, 3.4), Vector3(1.54, 4.7, 0.0), Palette.METAL, Vector3(0.5, 0.0, 0.0)) \
+		.box(Vector3(0.2, 0.2, 3.4), Vector3(-1.54, 4.7, 0.0), Palette.METAL, Vector3(-0.5, 0.0, 0.0)) \
+		.cylinder(4.1, 4.1, 3.2, 9, Vector3(0.0, 9.1, 0.0), Palette.RUST_LIGHT) \
+		.cylinder(4.25, 4.25, 0.38, 9, Vector3(0.0, 8.6, 0.0), Palette.RUST_DARK) \
+		.cylinder(0.25, 4.4, 1.4, 9, Vector3(0.0, 11.35, 0.0), Palette.RUST) \
 		.build()
 
 	var wall := kit \
-		.box(Vector3(3.0, 2.6, 0.55), Vector3(-3.1, 1.3, 0.1), Palette.CONCRETE, Vector3(0.0, 0.06, 0.02)) \
-		.box(Vector3(3.1, 2.1, 0.55), Vector3(0.0, 1.05, -0.1), Palette.CONCRETE_DARK, Vector3(0.04, -0.05, 0.0)) \
-		.box(Vector3(2.9, 1.3, 0.55), Vector3(3.1, 0.65, 0.05), Palette.CONCRETE, Vector3(0.0, 0.04, -0.05)) \
-		.box(Vector3(0.12, 1.5, 0.12), Vector3(3.6, 1.9, 0.05), Palette.RUST_DARK, Vector3(0.0, 0.0, 0.2)) \
-		.box(Vector3(0.12, 1.2, 0.12), Vector3(2.7, 1.8, 0.05), Palette.RUST_DARK, Vector3(0.0, 0.0, -0.15)) \
-		.box(Vector3(1.2, 0.5, 0.9), Vector3(1.4, 0.25, 0.9), Palette.CONCRETE_DARK, Vector3(0.0, 0.5, 0.0)) \
+		.box(Vector3(3.2, 3.9, 1.15), Vector3(-3.2, 1.95, 0.1), Palette.CONCRETE, Vector3(0.0, 0.06, 0.02)) \
+		.box(Vector3(3.3, 3.3, 1.15), Vector3(0.0, 1.65, -0.1), Palette.CONCRETE_DARK, Vector3(0.04, -0.05, 0.0)) \
+		.box(Vector3(3.1, 2.35, 1.15), Vector3(3.2, 1.175, 0.05), Palette.CONCRETE, Vector3(0.0, 0.04, -0.05)) \
+		.box(Vector3(0.16, 1.85, 0.16), Vector3(3.75, 2.95, 0.05), Palette.RUST_DARK, Vector3(0.0, 0.0, 0.2)) \
+		.box(Vector3(0.16, 1.55, 0.16), Vector3(2.8, 2.8, 0.05), Palette.RUST_DARK, Vector3(0.0, 0.0, -0.15)) \
+		.box(Vector3(1.5, 0.85, 1.15), Vector3(1.45, 0.425, 1.05), Palette.CONCRETE_DARK, Vector3(0.0, 0.5, 0.0)) \
 		.build()
 
 	var cactus := _sink_roots(kit, 5, 1.0, 0.2, 1.0, 0.7, 0.45, Palette.ROOT) \
@@ -255,11 +255,12 @@ static func build_props() -> Dictionary:
 		.build()
 
 	var pylon := kit \
-		.cylinder(0.18, 0.3, 7.5, 5, Vector3(0.0, 3.75, 0.0), Palette.DEAD_WOOD, Vector3(0.0, 0.0, 0.05)) \
-		.box(Vector3(2.6, 0.16, 0.16), Vector3(0.15, 6.6, 0.0), Palette.DEAD_WOOD) \
-		.box(Vector3(1.6, 0.14, 0.14), Vector3(0.12, 5.8, 0.0), Palette.DEAD_WOOD) \
-		.box(Vector3(0.1, 0.3, 0.1), Vector3(1.2, 6.8, 0.0), Palette.TEAL) \
-		.box(Vector3(0.1, 0.3, 0.1), Vector3(-0.9, 6.8, 0.0), Palette.TEAL) \
+		.cylinder(0.82, 1.05, 0.95, 6, Vector3(0.0, 0.475, 0.0), Palette.CONCRETE_DARK) \
+		.cylinder(0.34, 0.56, 9.4, 6, Vector3(0.0, 4.7, 0.0), Palette.DEAD_WOOD, Vector3(0.0, 0.0, 0.05)) \
+		.box(Vector3(3.2, 0.24, 0.24), Vector3(0.2, 8.3, 0.0), Palette.DEAD_WOOD) \
+		.box(Vector3(2.1, 0.2, 0.2), Vector3(0.16, 7.3, 0.0), Palette.DEAD_WOOD) \
+		.box(Vector3(0.16, 0.4, 0.16), Vector3(1.45, 8.56, 0.0), Palette.TEAL) \
+		.box(Vector3(0.16, 0.4, 0.16), Vector3(-1.05, 8.56, 0.0), Palette.TEAL) \
 		.build()
 
 	var pebble := kit.blob(0.3, Vector3(0.0, 0.05, 0.0), Palette.ROCK_LIGHT, Vector3(1.2, 0.6, 1.0), 0.3, 21).build()
@@ -288,9 +289,9 @@ static func build_props() -> Dictionary:
 		Vector4(0.0, 1.25, -0.95, 0.55),
 	]
 	var wall_cols: Array[LocalCollider] = [
-		LocalCollider.new(-3.1, 0.0, 1.5),
-		LocalCollider.new(0.0, 0.0, 1.5),
-		LocalCollider.new(3.1, 0.0, 1.5),
+		LocalCollider.new(-3.2, 0.0, 1.6),
+		LocalCollider.new(0.0, 0.0, 1.6),
+		LocalCollider.new(3.2, 0.0, 1.6),
 	]
 	var cactus_limbs: Array[Vector4] = [
 		Vector4(0.0, -0.3, 0.0, 0.4),
@@ -305,18 +306,18 @@ static func build_props() -> Dictionary:
 	]
 
 	return {
-		"rockA": PropDef.new("rockA", rock_a, _solid(0.95), 1.2, 3.6, true, 0.25),
-		"rockB": PropDef.new("rockB", rock_b, _solid(1.15), 1.2, 3.2, true, 0.25),
-		"spire": PropDef.new("spire", spire, _solid(3.3), 0.8, 1.5, true, 0.6),
+		"rockA": PropDef.new("rockA", rock_a, _solid(1.05), 1.45, 3.85, true, 0.2),
+		"rockB": PropDef.new("rockB", rock_b, _solid(1.25), 1.4, 3.4, true, 0.2),
+		"spire": PropDef.new("spire", spire, _solid(3.45), 0.92, 1.62, true, 0.6),
 		"wreck": PropDef.new("wreck", wreck, wreck_cols, 1.08, 1.24, true, 0.06, _hull(1.0, 1.35, 0.72, wreck_points, 0.0)),
 		"tire": PropDef.new("tire", tire, _solid(TIRE_DIAMETER * 0.5), 1.0, 1.2, true, 0.02, _tread(0.07, TIRE_DIAMETER, TIRE_HEIGHT)),
 		"tireDark": PropDef.new("tireDark", tire_dark, _solid(TIRE_DIAMETER * 0.5), 1.0, 1.2, true, 0.02, _tread(0.07, TIRE_DIAMETER, TIRE_HEIGHT)),
-		"shack": PropDef.new("shack", shack, _solid(3.0), 1.0, 1.2),
-		"tower": PropDef.new("tower", tower, _solid(2.0), 1.0, 1.25),
-		"wall": PropDef.new("wall", wall, wall_cols, 1.0, 1.3),
+		"shack": PropDef.new("shack", shack, _solid(3.25), 1.05, 1.25),
+		"tower": PropDef.new("tower", tower, _solid(2.2), 1.05, 1.3),
+		"wall": PropDef.new("wall", wall, wall_cols, 1.08, 1.38),
 		"cactus": PropDef.new("cactus", cactus, _solid(0.45), 0.8, 1.5, true, 0.1, _stalk(0.2, 3.2, 0.45, cactus_limbs), RootSpec.new(9.0, 4.5)),
 		"deadTree": PropDef.new("deadTree", dead_tree, _solid(0.4), 0.9, 1.6, true, 0.1, _stalk(0.15, 3.4, 0.32, tree_limbs), RootSpec.new(10.0, 5.0)),
-		"pylon": PropDef.new("pylon", pylon, _solid(0.35), 1.0, 1.2),
+		"pylon": PropDef.new("pylon", pylon, _solid(0.55), 1.05, 1.28),
 		"pebble": PropDef.new("pebble", pebble, _no_colliders(), 0.5, 1.6, false, 0.0),
 		"shrub": PropDef.new("shrub", shrub, _no_colliders(), 0.8, 1.8, false, 0.0, _tuft(0.012, 0.32, 0.36)),
 	}
