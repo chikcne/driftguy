@@ -44,11 +44,12 @@ const CAMERA_DASH_LEAD_EXTRA := -5.0
 const CAR_RADIUS := 1.45
 const PLOW_SHOVE_EXTEND := 0.95
 const WALL_BOUNCE := 0.3
-const SOLID_DAMAGE_MIN_SPEED := 40.0 / 3.6 # Forgiving no-damage threshold (40 km/h normal impact)
-const SOLID_DAMAGE_REF_SPEED := 80.0 / 3.6 # Head-on 80 km/h anchor -> 10 HP
-const SOLID_DAMAGE_AT_REF := 10.0
+const SOLID_DAMAGE_MIN_SPEED := 60.0 / 3.6 # Forgiving no-damage threshold (60 km/h normal impact)
+const SOLID_DAMAGE_REF_SPEED := 100.0 / 3.6 # Head-on 100 km/h anchor -> 6 HP
+const SOLID_DAMAGE_AT_REF := 6.0
 const SOLID_DAMAGE_PER_SPEED := SOLID_DAMAGE_AT_REF / (SOLID_DAMAGE_REF_SPEED - SOLID_DAMAGE_MIN_SPEED)
 const SOLID_DAMAGE_FLOOR := 1.0
+const SOLID_DAMAGE_MAX := 25.0
 const PLANT_TWIST := 0.35
 const PLANT_TWIST_LIMIT := 1.6
 const PLANT_THUD_IMPULSE := 1.2
@@ -992,6 +993,7 @@ func _collide_car_with_world() -> void:
 		var damage := (momentum - min_momentum) * SOLID_DAMAGE_PER_SPEED * EnemySystem.face_vuln(hit_face)
 		if dash_hit:
 			damage *= 0.5
+		damage = minf(damage, SOLID_DAMAGE_MAX)
 		if damage >= SOLID_DAMAGE_FLOOR and _invulnerable <= 0.0:
 			_invulnerable = HIT_INVULNERABILITY
 			_hp -= damage
