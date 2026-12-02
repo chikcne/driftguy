@@ -62,6 +62,7 @@ const SMOKE_FLING := 1.5
 const SMOKE_MIN_SIZE_SCALE := 0.12 # Puff radius/growth multiplier at near-zero intensity
 const SMOKE_MIN_DENSITY_SCALE := 0.35
 const SMOKE_MIN_LIFE_SCALE := 0.55
+const SMOKE_OVERHEAT_GROWTH := 0.35 # Extra puff size per unit of smoke above 1.0
 const DUST_PER_METRE := 0.3
 const HIT_INVULNERABILITY := 0.5
 const LEVEL_UP_GRACE := 0.6
@@ -110,14 +111,15 @@ const STICK_FULL_GAS_MAG := 0.98
 const STICK_MIN_GAS := 0.0
 const STICK_FULL_STEER_ERR_RAD := deg_to_rad(30.0)
 const DRIFT_STICK_DEADZONE := 0.06
-# Drift gates: EXP for sliding through a marked gap. The drift angle is held
-# briefly (decaying) so catching the slide right at the line still counts.
-const GATE_MIN_DRIFT_RAD := deg_to_rad(15.0)
-const GATE_FULL_DRIFT_RAD := deg_to_rad(55.0)
-const GATE_MIN_SPEED := 6.0
-const GATE_DRIFT_MEMORY_DECAY := deg_to_rad(120.0) # rad/s
-const GATE_XP_LEVEL_FRACTION := 0.1
-const GATE_XP_MIN_BASE := 4.0
+# Drift gates: XP = max XP x heat x gap x speed, each factor 0 at its threshold
+# and 1 at its best. Stored tyre heat acts as the drift-quality multiplier
+# (it already remembers the slide, so catching it at the line still counts).
+const GATE_HEAT_MIN := 0.35 # Just past smoking
+const GATE_GAP_ZERO := 14.0 # Gaps this wide or wider pay nothing
+const GATE_SPEED_MIN := 40.0 / 3.6
+const GATE_SPEED_FULL := 130.0 / 3.6
+const GATE_XP_MAX_LEVEL_FRACTION := 1.0 # A perfect gate pays a whole level's worth
+const GATE_XP_MAX_MIN := 30.0
 
 
 class PendingBlast:
@@ -206,7 +208,6 @@ var _pick_guard := 0.0
 var _last_handbrake := false
 var _last_tail_drifting := false
 var _last_throttle := 0.0
-var _gate_drift_memory := 0.0
 var _prewarm_frames := 0
 
 # Edge-triggered keyboard/gamepad state
@@ -544,7 +545,6 @@ func _reset_run() -> void:
 	_reverse_dash_cancel_armed = false
 	_prev_reverse_dash_input = false
 	_dust_acc = 0.0
-	_gate_drift_memory = 0.0
 	_smoke_output = 0.0
 	_smoke_acc.fill(0.0)
 
@@ -1125,8 +1125,10 @@ func _emit_tyre_smoke(dt: float) -> void:
 			# Weak smoke makes tiny, thin, short-lived wisps; only near-max
 			# intensity builds full-size clouds. Size follows intensity^1.5 for a
 			# spread of intermediate puff sizes.
+			# Above 1.0 (heat-soaked tyres) puffs keep growing a little and the
+			# emission rate keeps rising.
 			var size_t := SimMath.saturate(intensity)
-			var size_scale := lerpf(SMOKE_MIN_SIZE_SCALE, 1.0, size_t * sqrt(size_t))
+			var size_scale := lerpf(SMOKE_MIN_SIZE_SCALE, 1.0, size_t * sqrt(size_t)) + maxf(0.0, intensity - 1.0) * SMOKE_OVERHEAT_GROWTH
 			var puff_density := lerpf(SMOKE_MIN_DENSITY_SCALE, 1.0, size_t)
 			var life_scale := lerpf(SMOKE_MIN_LIFE_SCALE, 1.0, size_t)
 			for i in n:
@@ -1338,29 +1340,25 @@ func _update_crates(dt: float) -> void:
 	_combat.place_pickup("repair", spot["x"], spot["z"], Combat.REPAIR_CRATE_VALUE)
 
 
-func _check_drift_gates(dt: float, prev_x: float, prev_z: float) -> void:
-	var sliding := _car.speed > GATE_MIN_SPEED and _car.forward_speed > 0.0 and not _car.reverse_dashing and not _car.reverse_dash_momentum
-	var angle := absf(_car.get_drift_angle()) if sliding else 0.0
-	_gate_drift_memory = maxf(angle, _gate_drift_memory - GATE_DRIFT_MEMORY_DECAY * dt)
-	if _gate_drift_memory < GATE_MIN_DRIFT_RAD or not sliding:
+func _check_drift_gates(_dt: float, prev_x: float, prev_z: float) -> void:
+	if _car.forward_speed <= 0.0 or _car.reverse_dashing or _car.reverse_dash_momentum:
+		return
+	var heat_f := SimMath.saturate((_car.rear_tyre_heat - GATE_HEAT_MIN) / (CarBody.TYRE_MAX_HEAT - GATE_HEAT_MIN))
+	var speed_f := SimMath.saturate((_car.speed - GATE_SPEED_MIN) / (GATE_SPEED_FULL - GATE_SPEED_MIN))
+	if heat_f <= 0.0 or speed_f <= 0.0:
 		return
 	var gate := _world.find_gate_crossing(prev_x, prev_z, _car.x, _car.z)
 	if gate == null:
 		return
+	var gap_f := SimMath.saturate((GATE_GAP_ZERO - gate.width) / (GATE_GAP_ZERO - World.GATE_GAP_MIN))
+	var max_xp := maxf(GATE_XP_MAX_MIN, Upgrades.scrap_needed(_level) * GATE_XP_MAX_LEVEL_FRACTION)
+	var xp := roundf(max_xp * heat_f * gap_f * speed_f)
+	if xp < 1.0:
+		return # Below threshold: no reward, and the gate stays up for another go.
 	_world.clear_gate(gate)
-
-	# Deeper drift angle, a tighter gap and more speed all pay more.
-	var quality := SimMath.smoothstep_f(GATE_MIN_DRIFT_RAD, GATE_FULL_DRIFT_RAD, _gate_drift_memory)
-	var tight := 1.0 - SimMath.saturate((gate.width - World.GATE_GAP_MIN) / (World.GATE_WIDE_GAP - World.GATE_GAP_MIN))
-	var fast := SimMath.smoothstep_f(10.0, 30.0, _car.speed)
-	var base := maxf(GATE_XP_MIN_BASE, Upgrades.scrap_needed(_level) * GATE_XP_LEVEL_FRACTION)
-	# Wide gaps (10-16 m) are easy: 55% down to 35% of a normal gap's payout.
-	var wide_mult := 1.0
-	if gate.wide:
-		wide_mult = lerpf(0.55, 0.35, SimMath.saturate((gate.width - World.GATE_WIDE_GAP) / (World.GATE_GAP_MAX - World.GATE_WIDE_GAP)))
-	var xp := maxf(1.0, roundf(base * (1.0 + 0.8 * quality) * (1.0 + 0.3 * tight) * (1.0 + 0.3 * fast) * wide_mult))
 	_scrap += xp
 	_hud.show_xp_popup(int(xp))
+	var quality := heat_f * gap_f * speed_f
 	_audio.pickup(6.0 + quality * 4.0)
 	_haptic(40)
 

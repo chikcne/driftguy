@@ -53,6 +53,13 @@ const TYRE_SMOKE_TEMP := 0.3 # Normalised surface temp where rubber starts to sm
 const TYRE_SMOKE_SCRUB_SLIP := 1.5 # Sliding speed needed to shed vapour at full rate
 const TYRE_BURNOUT_SLIP := 28.0 # Wheelspin surface speed at full burnout
 const TYRE_REVERSE_DASH_SLIP := 0.32 # Reverse-dash wheelspin as a fraction of speed
+# Heat soak: sustained hard sliding (beyond what left-stick drifts reach) stores
+# extra heat on top of the surface temp, up to TYRE_MAX_HEAT. Stored heat
+# raises smoke output above the 1.0 baseline and drives drift-gate XP.
+const TYRE_MAX_HEAT := 1.8 # Max stored heat (normalised; 1.0 = old smoke cap)
+const TYRE_SOAK_START := 0.8 # Heat input (~25 m/s sliding) above which heat soaks in
+const TYRE_SOAK_RATE := 0.45 # Soak gain per second at full drift-stick input
+const TYRE_SOAK_COOL_RATE := 0.6
 const SLIDE_SCRUB := 0.38
 const HANDBRAKE_DRIFT_ANGLE_LIMIT := 1.25
 const DRIFT_CATCH_STIFFNESS := 16.0
@@ -121,7 +128,9 @@ var arcade_drift := true
 
 var rear_tyre_slip := 0.0 # Rear contact-patch sliding speed (m/s), lateral + wheelspin
 var rear_tyre_temp := 0.0 # Normalised rear surface temperature (flash + bulk)
+var rear_tyre_heat := 0.0 # Total stored rear heat (surface + soak), 0..TYRE_MAX_HEAT
 var _rear_bulk := 0.0
+var _rear_soak := 0.0
 
 var _leftover := 0.0
 var _auto_drift := 0.0
@@ -151,7 +160,9 @@ func reset() -> void:
 	front_slip_speed = 0.0
 	rear_tyre_slip = 0.0
 	rear_tyre_temp = 0.0
+	rear_tyre_heat = 0.0
 	_rear_bulk = 0.0
+	_rear_soak = 0.0
 	burnout = 0.0
 	long_accel = 0.0
 	lat_accel = 0.0
@@ -448,9 +459,18 @@ func _update_tyre_heat(dt: float, in_handbrake: bool) -> void:
 		# Arcade handbrake only partially locks the rears; classic fully locks them.
 		long_slip = maxf(long_slip, absf(forward_speed) * (ARCADE_HANDBRAKE_LONG_DRAG if arcade_drift else 1.0))
 	rear_tyre_slip = sqrt(rear_lat * rear_lat + long_slip * long_slip)
-	var rear := _heat_layers(dt, rear_tyre_slip / TYRE_FULL_SLIP, _rear_bulk, rear_tyre_temp)
+	var heat_in := rear_tyre_slip / TYRE_FULL_SLIP
+	var rear := _heat_layers(dt, heat_in, _rear_bulk, rear_tyre_temp)
 	_rear_bulk = rear.x
 	rear_tyre_temp = rear.y
+	var soak_cap := TYRE_MAX_HEAT - 1.0
+	if heat_in > TYRE_SOAK_START:
+		var drive := (heat_in - TYRE_SOAK_START) / (1.0 - TYRE_SOAK_START)
+		_rear_soak += TYRE_SOAK_RATE * drive * (1.0 - _rear_soak / soak_cap) * dt
+	else:
+		_rear_soak *= exp(-TYRE_SOAK_COOL_RATE * dt)
+	_rear_soak = clampf(_rear_soak, 0.0, soak_cap)
+	rear_tyre_heat = minf(TYRE_MAX_HEAT, rear_tyre_temp + _rear_soak)
 
 
 # Returns (bulk, surface) temps after dt given normalised heat input.
@@ -463,8 +483,9 @@ func _heat_layers(dt: float, heat: float, bulk: float, surface: float) -> Vector
 	return Vector2(bulk, bulk + maxf(0.0, flash))
 
 
-# Rear tyre smoke output (0..1): surface temp above the smoke threshold, shed
-# only while the rubber is still sliding. Fronts never smoke.
+# Rear tyre smoke output: stored heat above the smoke threshold, shed only while
+# the rubber is still sliding. 1.0 at heat 1.0, up to ~2.1 with fully soaked
+# tyres (TYRE_MAX_HEAT). Fronts never smoke.
 func smoke_intensity() -> float:
-	var hot := _saturate((rear_tyre_temp - TYRE_SMOKE_TEMP) / (1.0 - TYRE_SMOKE_TEMP))
+	var hot := maxf(0.0, (rear_tyre_heat - TYRE_SMOKE_TEMP) / (1.0 - TYRE_SMOKE_TEMP))
 	return hot * _saturate(rear_tyre_slip / TYRE_SMOKE_SCRUB_SLIP)
