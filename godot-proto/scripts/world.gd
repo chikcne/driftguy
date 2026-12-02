@@ -54,6 +54,24 @@ const SCATTER_TABLE := [
 ]
 const SCATTER_TOTAL := 19.5
 
+# Drift gates: paired obstacles with a car-sized gap that pay out EXP when the
+# player drifts through. Rolled on their own RNG stream so the rest of the
+# chunk layout is unaffected, and placed before scatter so props avoid them.
+const GATE_CHANCE := 0.34
+const GATE_ATTEMPTS := 4
+const GATE_MARGIN := 12.0
+const GATE_APPROACH_DIST := 9.0
+const GATE_APPROACH_RADIUS := 4.5
+const GATE_TABLE := [
+	["rocks", 4.0],
+	["walls", 2.5],
+	["spire", 1.5],
+	["wallRock", 1.5],
+	["pylons", 1.5],
+]
+const GATE_TOTAL := 11.0
+const GATE_ID_STRIDE := 4
+
 
 class Contact:
 	extends RefCounted
@@ -133,6 +151,8 @@ class ChunkData:
 	var colliders: Array[Collider] = []
 	var rooted: Array[Rooted] = []
 	var cache_count: int = 0
+	var gates: Array[DriftGate] = []
+	var reserved := PackedVector3Array() # (x, z, radius) kept clear of scatter
 
 
 var on_spawn_cache: Callable
@@ -161,6 +181,8 @@ var _root_r := PackedFloat64Array()
 var _root_hold := PackedFloat64Array()
 var _root_obj: Array[Rooted] = []
 var _uprooted: Dictionary = {} # int -> bool
+var _cleared_gates: Dictionary = {} # gate id -> bool
+var _fading_gates: Array[DriftGate] = []
 var _spawned_caches: Dictionary = {} # String -> bool
 var _loose := LooseSystem.new()
 var _swaying: Array[Rooted] = []
@@ -223,6 +245,8 @@ func reset_world() -> void:
 	_pending_ground.clear()
 	_loose.clear()
 	_uprooted.clear()
+	_cleared_gates.clear()
+	_fading_gates.clear()
 	_spawned_caches.clear()
 	_swaying.clear()
 	for chunk: ChunkData in _chunks.values():
@@ -240,6 +264,9 @@ func _dispose_chunk(chunk: ChunkData) -> void:
 	chunk.rooted.clear()
 	chunk.colliders.clear()
 	chunk.placements.clear()
+	for gate in chunk.gates:
+		gate.dispose()
+	chunk.gates.clear()
 	if is_instance_valid(chunk.ground):
 		chunk.ground.queue_free()
 
@@ -257,6 +284,9 @@ func _exit_tree() -> void:
 
 func step_world(dt: float, focus_x: float, focus_z: float) -> void:
 	_build_pending_ground()
+	for i in range(_fading_gates.size() - 1, -1, -1):
+		if not _fading_gates[i].animate(dt):
+			_fading_gates.remove_at(i)
 	_loose.step(dt, focus_x, focus_z, _resolve_callable)
 	for i in range(_swaying.size() - 1, -1, -1):
 		var plant := _swaying[i]
@@ -618,6 +648,8 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 		outpost_z = origin_z + lerpf(18.0, 46.0, rng.next())
 		outpost_facing = rng.next() * TAU
 		has_outpost = _place_outpost(chunk, outpost_x, outpost_z, outpost_facing, rng)
+	if not has_outpost:
+		_place_drift_gate(chunk, origin_x, origin_z)
 
 	var features: Array[Dictionary] = []
 	var scatter_count := 2 + int(floor(rng.next() * 3.0))
@@ -651,6 +683,145 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 		_place(chunk, "shrub", origin_x + rng.next() * DesertTerrain.CHUNK_SIZE, origin_z + rng.next() * DesertTerrain.CHUNK_SIZE, rng.next() * TAU, rng)
 
 	return chunk
+
+
+# Returns the first live gate the move (x0,z0)->(x1,z1) crosses, or null.
+func find_gate_crossing(x0: float, z0: float, x1: float, z1: float) -> DriftGate:
+	for chunk: ChunkData in _chunks.values():
+		for gate in chunk.gates:
+			if not gate.cleared and gate.crossed_by(x0, z0, x1, z1):
+				return gate
+	return null
+
+
+func clear_gate(gate: DriftGate) -> void:
+	if gate.cleared:
+		return
+	gate.mark_cleared()
+	_cleared_gates[gate.id] = true
+	_fading_gates.append(gate)
+
+
+func _pick_gate_kind(rng: SimMath.SeededRng) -> String:
+	var roll := rng.next() * GATE_TOTAL
+	for entry in GATE_TABLE:
+		roll -= entry[1]
+		if roll <= 0.0:
+			return entry[0]
+	return "rocks"
+
+
+# Gate pieces are laid out along the gap axis u = (sin theta, cos theta).
+# Each piece: [prop, centre distance from gate centre (signed), local angle
+# of the prop's gap-facing direction, scale, inner reach from its centre].
+func _gate_pieces(kind: String, rng: SimMath.SeededRng) -> Dictionary:
+	var gap := 7.0
+	var near: Array = [] # piece on the -u side, facing +u
+	var far: Array = [] # piece on the +u side, facing -u
+	match kind:
+		"rocks":
+			gap = lerpf(6.6, 8.4, rng.next())
+			var big := lerpf(2.6, 3.3, rng.next())
+			var small := lerpf(1.5, 1.9, rng.next())
+			near = ["rockA", rng.next() * TAU, big, 1.05 * big]
+			far = ["rockB", rng.next() * TAU, small, 1.25 * small]
+		"walls":
+			gap = lerpf(6.6, 8.0, rng.next())
+			var s := lerpf(1.08, 1.25, rng.next())
+			near = ["wall", PI * 0.5, s, 4.8 * s]
+			far = ["wall", PI * 0.5, s, 4.8 * s]
+		"spire":
+			gap = lerpf(7.2, 9.0, rng.next())
+			var s := lerpf(0.95, 1.12, rng.next())
+			var rock := lerpf(2.2, 2.8, rng.next())
+			# Spire's skirt boulders sit roughly along local (0.9, 0.45); keep
+			# its clean flank (-0.5, 0.87) facing the gap.
+			near = ["spire", atan2(-0.5, 0.87), s, 3.45 * s]
+			far = ["rockA", rng.next() * TAU, rock, 1.05 * rock]
+		"wallRock":
+			gap = lerpf(6.8, 8.2, rng.next())
+			var s := lerpf(1.08, 1.25, rng.next())
+			var rock := lerpf(2.4, 3.1, rng.next())
+			near = ["wall", PI * 0.5, s, 4.8 * s]
+			far = ["rockA", rng.next() * TAU, rock, 1.05 * rock]
+		"pylons":
+			gap = lerpf(6.2, 7.4, rng.next())
+			var s := lerpf(1.1, 1.25, rng.next())
+			near = ["pylon", 0.0, s, 0.55 * s]
+			far = ["pylon", 0.0, s, 0.55 * s]
+	if rng.next() < 0.5:
+		var swap := near
+		near = far
+		far = swap
+	return { "gap": gap, "near": near, "far": far }
+
+
+func _prop_footprint(prop_name: String, scale: float) -> float:
+	var prop: Props.PropDef = _props[prop_name]
+	var footprint := 0.0
+	for c in prop.colliders:
+		footprint = maxf(footprint, sqrt(c.x * c.x + c.z * c.z) + c.r)
+	return footprint * scale
+
+
+func _place_drift_gate(chunk: ChunkData, origin_x: float, origin_z: float) -> void:
+	var rng := SimMath.SeededRng.new(int(floor(SimMath.hash2(chunk.cx * 31 + 7, chunk.cz * 17 - 3) * 4294967296.0)))
+	if rng.next() >= GATE_CHANCE:
+		return
+	var kind := _pick_gate_kind(rng)
+	var layout := _gate_pieces(kind, rng)
+	var gap: float = layout["gap"]
+	var near: Array = layout["near"]
+	var far: Array = layout["far"]
+	var span := DesertTerrain.CHUNK_SIZE - GATE_MARGIN * 2.0
+	for _attempt in GATE_ATTEMPTS:
+		var gx := origin_x + GATE_MARGIN + rng.next() * span
+		var gz := origin_z + GATE_MARGIN + rng.next() * span
+		var theta := rng.next() * TAU
+		var ux := sin(theta)
+		var uz := cos(theta)
+		var near_d := -(gap * 0.5 + float(near[3]))
+		var far_d := gap * 0.5 + float(far[3])
+		var nx := gx + ux * near_d
+		var nz := gz + uz * near_d
+		var fx := gx + ux * far_d
+		var fz := gz + uz * far_d
+		if not _fits(chunk, nx, nz, _prop_footprint(near[0], near[2])):
+			continue
+		if not _fits(chunk, fx, fz, _prop_footprint(far[0], far[2])):
+			continue
+		# Keep the run-up and exit on both sides of the gap open.
+		var px := uz
+		var pz := -ux
+		var approach_ok := true
+		for side in [-1.0, 0.0, 1.0]:
+			if not _fits(chunk, gx + px * GATE_APPROACH_DIST * side, gz + pz * GATE_APPROACH_DIST * side, GATE_APPROACH_RADIUS):
+				approach_ok = false
+				break
+		if not approach_ok:
+			continue
+
+		# Yaw that turns the prop's gap-facing local angle onto the world axis.
+		_place(chunk, near[0], nx, nz, theta - float(near[1]), rng, false, 1.0, 0.0, [], float(near[2]))
+		_place(chunk, far[0], fx, fz, theta + PI - float(far[1]), rng, false, 1.0, 0.0, [], float(far[2]))
+		for side in [-1.0, 0.0, 1.0]:
+			chunk.reserved.append(Vector3(gx + px * GATE_APPROACH_DIST * side, gz + pz * GATE_APPROACH_DIST * side, GATE_APPROACH_RADIUS))
+
+		var chunk_key_num := (chunk.cx + 32768) * 65536 + (chunk.cz + 32768)
+		var gate := DriftGate.new(
+			chunk_key_num * GATE_ID_STRIDE + chunk.gates.size(),
+			kind,
+			gx - ux * gap * 0.5,
+			gz - uz * gap * 0.5,
+			gx + ux * gap * 0.5,
+			gz + uz * gap * 0.5,
+		)
+		if _cleared_gates.has(gate.id):
+			gate.cleared = true
+			gate.fade = 0.0
+		gate.build_mesh(self)
+		chunk.gates.append(gate)
+		return
 
 
 func _place_outpost(chunk: ChunkData, x: float, z: float, facing: float, rng: SimMath.SeededRng) -> bool:
@@ -882,6 +1053,12 @@ func _fits(chunk: ChunkData, x: float, z: float, footprint: float) -> bool:
 			var d := sqrt((other.x - x) * (other.x - x) + (other.z - z) * (other.z - z))
 			if d < other.r + footprint + STACK_SPACING:
 				return false
+	for zone in chunk.reserved:
+		var dx := zone.x - x
+		var dz := zone.y - z
+		var limit := zone.z + footprint
+		if dx * dx + dz * dz < limit * limit:
+			return false
 	return true
 
 
@@ -916,15 +1093,17 @@ func _place(
 	stack_scale: float = 1.0,
 	stack_y: float = 0.0,
 	stack_group: Array = [],
+	fixed_scale: float = 0.0,
 ) -> bool:
 	var prop: Props.PropDef = _props[prop_name]
-	var scale := stack_scale if is_stack else lerpf(prop.min_scale, prop.max_scale, rng.next())
+	var scale := stack_scale if is_stack else (fixed_scale if fixed_scale > 0.0 else lerpf(prop.min_scale, prop.max_scale, rng.next()))
 	var footprint := 0.0
 	if not is_stack and prop.colliders.size() > 0:
 		for c in prop.colliders:
 			footprint = maxf(footprint, sqrt(c.x * c.x + c.z * c.z) + c.r)
 		footprint *= scale
-		if not _fits(chunk, x, z, footprint):
+		# Fixed-scale pieces (drift gates) were already checked as a set.
+		if fixed_scale <= 0.0 and not _fits(chunk, x, z, footprint):
 			return false
 	if not is_stack:
 		_last_placed_footprint = footprint

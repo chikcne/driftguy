@@ -47,6 +47,7 @@ var _rush_kick := 0.0
 var _hud_layer: Control
 var _touch_layer: TwinStickTouchLayer
 var _car_arcs: CarHugArcsLayer
+var _xp_popups: XpPopupLayer
 var _xp_bg: ColorRect
 var _xp_fill: ColorRect
 var _top_bar: HBoxContainer
@@ -1572,6 +1573,101 @@ class CarHugArcsLayer:
 			draw_rect(Rect2(bx, by, hp_fill_w, HP_BAR_H), fill_col, true)
 			draw_rect(rect, HP_BORDER_COL, false, 1.2)
 
+class XpPopupLayer:
+	extends Control
+	# "+N XP" numbers that pop in above the player's car, hang there briefly,
+	# then rise away and fade out. They track the car while visible.
+
+	const LIFT := 58.0 # px above the car's screen position
+	const STACK_GAP := 30.0
+	const IN_SECONDS := 0.22
+	const HOLD_SECONDS := 0.75
+	const OUT_SECONDS := 0.5
+	const RISE_IN := 18.0
+	const RISE_OUT := 44.0
+	const NUM_SIZE := 30
+	const UNIT_SIZE := 15
+	const FILL_COL := Color("#e8f8ff")
+	const GLOW_COL := Color("#1f8fff")
+	const OUTLINE_COL := Color(0.03, 0.13, 0.32, 0.92)
+
+	var _anchor := Vector2.ZERO
+	var _on_screen := false
+	var _items: Array[Dictionary] = [] # { text, age, stack }
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func add(amount: int) -> void:
+		for item in _items:
+			item["stack"] = float(item["stack"]) + 1.0
+		_items.append({ "text": "+%d" % amount, "age": 0.0, "stack": 0.0, "shown_stack": 0.0 })
+		queue_redraw()
+
+	func clear() -> void:
+		_items.clear()
+		queue_redraw()
+
+	func update_follow(dt: float, car_world: Vector3, camera: Camera3D) -> void:
+		if _items.is_empty():
+			return
+		_on_screen = camera != null and not camera.is_position_behind(car_world)
+		if _on_screen:
+			_anchor = camera.unproject_position(car_world)
+		var total := IN_SECONDS + HOLD_SECONDS + OUT_SECONDS
+		for i in range(_items.size() - 1, -1, -1):
+			var item := _items[i]
+			item["age"] = float(item["age"]) + dt
+			# Ease older popups up out of the way of a fresh one.
+			var target := float(item["stack"])
+			item["shown_stack"] = lerpf(float(item["shown_stack"]), target, 1.0 - exp(-dt * 14.0))
+			if float(item["age"]) >= total:
+				_items.remove_at(i)
+		queue_redraw()
+
+	func _draw() -> void:
+		if not _on_screen or _items.is_empty():
+			return
+		var font := ThemeDB.fallback_font
+		for item in _items:
+			var age: float = item["age"]
+			var alpha := 1.0
+			var rise := 0.0
+			var pop := 1.0
+			if age < IN_SECONDS:
+				var t := age / IN_SECONDS
+				var e := 1.0 - pow(1.0 - t, 3.0)
+				alpha = t
+				rise = -RISE_IN * (1.0 - e)
+				pop = lerpf(1.3, 1.0, e)
+			elif age < IN_SECONDS + HOLD_SECONDS:
+				var t := (age - IN_SECONDS) / HOLD_SECONDS
+				rise = 5.0 * t
+			else:
+				var t := clampf((age - IN_SECONDS - HOLD_SECONDS) / OUT_SECONDS, 0.0, 1.0)
+				alpha = 1.0 - t * t
+				rise = 5.0 + RISE_OUT * t * t * 0.6 + RISE_OUT * t * 0.4
+			var num_size := int(round(float(NUM_SIZE) * pop))
+			var unit_size := int(round(float(UNIT_SIZE) * pop))
+			var text: String = item["text"]
+			var num_w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, num_size).x
+			var unit_w := font.get_string_size("XP", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_size).x
+			var total_w := num_w + 3.0 + unit_w
+			var y := _anchor.y - LIFT - rise - float(item["shown_stack"]) * STACK_GAP
+			var pos := Vector2(_anchor.x - total_w * 0.5, y)
+			var unit_pos := pos + Vector2(num_w + 3.0, 0.0)
+
+			var glow := Color(GLOW_COL.r, GLOW_COL.g, GLOW_COL.b, 0.45 * alpha)
+			var outline := Color(OUTLINE_COL.r, OUTLINE_COL.g, OUTLINE_COL.b, OUTLINE_COL.a * alpha)
+			var fill := Color(FILL_COL.r, FILL_COL.g, FILL_COL.b, alpha)
+			var unit_fill := Color(Palette.NITRO_CYAN.r, Palette.NITRO_CYAN.g, Palette.NITRO_CYAN.b, alpha)
+			draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, num_size, 10, glow)
+			draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, num_size, 5, outline)
+			draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, num_size, fill)
+			draw_string_outline(font, unit_pos, "XP", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_size, 4, outline)
+			draw_string(font, unit_pos, "XP", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_size, unit_fill)
+
+
 class ThreatMarker:
 	extends RefCounted
 	var root: Control
@@ -1959,6 +2055,21 @@ func end_layout_edit() -> void:
 		_pause_btn.visible = true
 	_layout_edit_bar.visible = false
 	show_phase(_edit_return_phase)
+
+
+func show_xp_popup(amount: int) -> void:
+	if _xp_popups != null:
+		_xp_popups.add(amount)
+
+
+func clear_xp_popups() -> void:
+	if _xp_popups != null:
+		_xp_popups.clear()
+
+
+func update_xp_popups(dt: float, car_world: Vector3, camera: Camera3D) -> void:
+	if _xp_popups != null:
+		_xp_popups.update_follow(dt, car_world, camera)
 
 
 func reset_car_arcs(car_world: Vector3, camera: Camera3D) -> void:
@@ -2607,6 +2718,12 @@ func _build_playing_hud() -> void:
 	_car_arcs.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_car_arcs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_car_arcs)
+
+	_xp_popups = XpPopupLayer.new()
+	_xp_popups.name = "XpPopups"
+	_xp_popups.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_xp_popups.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_layer.add_child(_xp_popups)
 
 	_touch_layer = TwinStickTouchLayer.new()
 	_touch_layer.name = "TwinStickTouchLayer"

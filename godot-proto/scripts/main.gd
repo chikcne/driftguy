@@ -111,6 +111,14 @@ const STICK_FULL_GAS_MAG := 0.98
 const STICK_MIN_GAS := 0.0
 const STICK_FULL_STEER_ERR_RAD := deg_to_rad(30.0)
 const DRIFT_STICK_DEADZONE := 0.06
+# Drift gates: EXP for sliding through a marked gap. The drift angle is held
+# briefly (decaying) so catching the slide right at the line still counts.
+const GATE_MIN_DRIFT_RAD := deg_to_rad(15.0)
+const GATE_FULL_DRIFT_RAD := deg_to_rad(55.0)
+const GATE_MIN_SPEED := 6.0
+const GATE_DRIFT_MEMORY_DECAY := deg_to_rad(120.0) # rad/s
+const GATE_XP_LEVEL_FRACTION := 0.1
+const GATE_XP_MIN_BASE := 4.0
 
 
 class PendingBlast:
@@ -198,6 +206,7 @@ var _pick_guard := 0.0
 var _last_handbrake := false
 var _last_tail_drifting := false
 var _last_throttle := 0.0
+var _gate_drift_memory := 0.0
 var _prewarm_frames := 0
 
 # Edge-triggered keyboard/gamepad state
@@ -529,6 +538,7 @@ func _reset_run() -> void:
 	_reverse_dash_cancel_armed = false
 	_prev_reverse_dash_input = false
 	_dust_acc = 0.0
+	_gate_drift_memory = 0.0
 	_smoke_output = 0.0
 	_smoke_acc.fill(0.0)
 
@@ -554,6 +564,7 @@ func _reset_run() -> void:
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, 0.0, false)
 	_hud.set_reverse_dash(0.0, REVERSE_DASH_COOLDOWN, false)
 	_hud.clear_enemy_health_bars()
+	_hud.clear_xp_popups()
 	_hud.reset_car_arcs(Vector3(_car.x, DesertTerrain.ground_height(_car.x, _car.z) + 0.85, -_car.z), _camera)
 	_hud.set_frame(_hp, _stats.max_hp, 0.0, _level, 0.0, 0, 0.0, 0.0, Engine.get_frames_per_second())
 
@@ -672,6 +683,7 @@ func _simulate(dt: float) -> void:
 		_reverse_dash_distance += sqrt(moved_x * moved_x + moved_z * moved_z)
 		if _reverse_dash_distance >= REVERSE_DASH_POWERED_DISTANCE:
 			_end_reverse_dash()
+	_check_drift_gates(dt, prev_x, prev_z)
 	_world.update_around(_car.x, _car.z)
 	Perf.mark("world.collide+chunks")
 
@@ -761,6 +773,7 @@ func _simulate(dt: float) -> void:
 		_car.lateral_speed,
 		_shake,
 	)
+	_hud.update_xp_popups(dt, Vector3(_car.x, DesertTerrain.ground_height(_car.x, _car.z) + 0.85, -_car.z), _camera)
 	Perf.mark("hud.frame+indicators")
 	_hud.set_threats(_spawner.threats, _cam_foreshortening, _cam_yaw)
 	var nitro_fill := 0.0
@@ -1315,6 +1328,29 @@ func _update_crates(dt: float) -> void:
 	var spot := { "x": _car.x + sin(heading) * dist, "z": _car.z + cos(heading) * dist }
 	_world.resolve(spot, CRATE_CLEARANCE, _contact)
 	_combat.place_pickup("repair", spot["x"], spot["z"], Combat.REPAIR_CRATE_VALUE)
+
+
+func _check_drift_gates(dt: float, prev_x: float, prev_z: float) -> void:
+	var sliding := _car.speed > GATE_MIN_SPEED and _car.forward_speed > 0.0 and not _car.reverse_dashing and not _car.reverse_dash_momentum
+	var angle := absf(_car.get_drift_angle()) if sliding else 0.0
+	_gate_drift_memory = maxf(angle, _gate_drift_memory - GATE_DRIFT_MEMORY_DECAY * dt)
+	if _gate_drift_memory < GATE_MIN_DRIFT_RAD or not sliding:
+		return
+	var gate := _world.find_gate_crossing(prev_x, prev_z, _car.x, _car.z)
+	if gate == null:
+		return
+	_world.clear_gate(gate)
+
+	# Deeper drift angle, a tighter gap and more speed all pay more.
+	var quality := SimMath.smoothstep_f(GATE_MIN_DRIFT_RAD, GATE_FULL_DRIFT_RAD, _gate_drift_memory)
+	var tight := 1.0 - SimMath.saturate((gate.width - 6.2) / 2.8)
+	var fast := SimMath.smoothstep_f(10.0, 30.0, _car.speed)
+	var base := maxf(GATE_XP_MIN_BASE, Upgrades.scrap_needed(_level) * GATE_XP_LEVEL_FRACTION)
+	var xp := roundf(base * (1.0 + 0.8 * quality) * (1.0 + 0.3 * tight) * (1.0 + 0.3 * fast))
+	_scrap += xp
+	_hud.show_xp_popup(int(xp))
+	_audio.pickup(6.0 + quality * 4.0)
+	_haptic(40)
 
 
 func _on_spawn_cache(positions: PackedVector2Array) -> void:
