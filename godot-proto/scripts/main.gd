@@ -1343,7 +1343,7 @@ func _check_drift_gates(dt: float, prev_x: float, prev_z: float) -> void:
 
 	# Deeper drift angle, a tighter gap and more speed all pay more.
 	var quality := SimMath.smoothstep_f(GATE_MIN_DRIFT_RAD, GATE_FULL_DRIFT_RAD, _gate_drift_memory)
-	var tight := 1.0 - SimMath.saturate((gate.width - 6.2) / 2.8)
+	var tight := 1.0 - SimMath.saturate((gate.width - World.GATE_GAP_MIN) / (World.GATE_GAP_MAX - World.GATE_GAP_MIN))
 	var fast := SimMath.smoothstep_f(10.0, 30.0, _car.speed)
 	var base := maxf(GATE_XP_MIN_BASE, Upgrades.scrap_needed(_level) * GATE_XP_LEVEL_FRACTION)
 	var xp := roundf(base * (1.0 + 0.8 * quality) * (1.0 + 0.3 * tight) * (1.0 + 0.3 * fast))

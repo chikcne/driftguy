@@ -15,8 +15,7 @@ const FLASH_SECONDS := 0.45
 
 static var _material: ShaderMaterial
 
-var id: int
-var kind: String
+var key: Vector2i # quantised gap midpoint: stable across chunk reloads
 var ax: float
 var az: float
 var bx: float
@@ -28,9 +27,8 @@ var flash := 0.0
 var mesh: MeshInstance3D
 
 
-func _init(p_id: int, p_kind: String, p_ax: float, p_az: float, p_bx: float, p_bz: float) -> void:
-	id = p_id
-	kind = p_kind
+func _init(p_key: Vector2i, p_ax: float, p_az: float, p_bx: float, p_bz: float) -> void:
+	key = p_key
 	ax = p_ax
 	az = p_az
 	bx = p_bx
@@ -137,7 +135,7 @@ func build_mesh(parent: Node) -> void:
 	arr_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 	mesh = MeshInstance3D.new()
-	mesh.name = "DriftGate_%d" % id
+	mesh.name = "DriftGate_%d_%d" % [key.x, key.y]
 	mesh.mesh = arr_mesh
 	mesh.material_override = _material
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

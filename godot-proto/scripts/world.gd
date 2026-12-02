@@ -70,7 +70,15 @@ const GATE_TABLE := [
 	["pylons", 1.5],
 ]
 const GATE_TOTAL := 11.0
-const GATE_ID_STRIDE := 4
+# Any two obstacles whose facing edges are this far apart form a drift gate,
+# whether placed as a gate layout or scattered there by chance.
+const GATE_GAP_MIN := 4.2
+const GATE_GAP_MAX := 10.0
+const GATE_BUCKET := 24.0
+const GATE_LINE_CLEARANCE := 0.9 # other obstacles must stay this far off the gap line
+const GATE_SIDE_PROBE := 5.0 # and leave room to drive in/out on both sides
+const GATE_SIDE_CLEARANCE := 1.6
+const GATE_KEY_QUANT := 4.0
 
 
 class Contact:
@@ -108,12 +116,14 @@ class Collider:
 	var z: float
 	var r: float
 	var hard: bool
+	var owner: int # placed prop instance; a prop's own colliders never gate each other
 
-	func _init(px: float, pz: float, pr: float, p_hard: bool = true) -> void:
+	func _init(px: float, pz: float, pr: float, p_hard: bool = true, p_owner: int = 0) -> void:
 		x = px
 		z = pz
 		r = pr
 		hard = p_hard
+		owner = p_owner
 
 
 class Rooted:
@@ -151,7 +161,7 @@ class ChunkData:
 	var colliders: Array[Collider] = []
 	var rooted: Array[Rooted] = []
 	var cache_count: int = 0
-	var gates: Array[DriftGate] = []
+	var prop_count: int = 0
 	var reserved := PackedVector3Array() # (x, z, radius) kept clear of scatter
 
 
@@ -181,7 +191,8 @@ var _root_r := PackedFloat64Array()
 var _root_hold := PackedFloat64Array()
 var _root_obj: Array[Rooted] = []
 var _uprooted: Dictionary = {} # int -> bool
-var _cleared_gates: Dictionary = {} # gate id -> bool
+var _gates: Dictionary = {} # Vector2i key -> DriftGate
+var _cleared_gates: Dictionary = {} # Vector2i key -> bool
 var _fading_gates: Array[DriftGate] = []
 var _spawned_caches: Dictionary = {} # String -> bool
 var _loose := LooseSystem.new()
@@ -247,6 +258,9 @@ func reset_world() -> void:
 	_uprooted.clear()
 	_cleared_gates.clear()
 	_fading_gates.clear()
+	for gate: DriftGate in _gates.values():
+		gate.dispose()
+	_gates.clear()
 	_spawned_caches.clear()
 	_swaying.clear()
 	for chunk: ChunkData in _chunks.values():
@@ -264,9 +278,6 @@ func _dispose_chunk(chunk: ChunkData) -> void:
 	chunk.rooted.clear()
 	chunk.colliders.clear()
 	chunk.placements.clear()
-	for gate in chunk.gates:
-		gate.dispose()
-	chunk.gates.clear()
 	if is_instance_valid(chunk.ground):
 		chunk.ground.queue_free()
 
@@ -405,6 +416,7 @@ func update_around(sim_x: float, sim_z: float) -> void:
 
 	_rebuild_all_instances()
 	_rebuild_collider_grid()
+	_refresh_gates()
 
 
 func resolve(body: Variant, radius: float, contact: Contact) -> Contact:
@@ -687,10 +699,9 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 
 # Returns the first live gate the move (x0,z0)->(x1,z1) crosses, or null.
 func find_gate_crossing(x0: float, z0: float, x1: float, z1: float) -> DriftGate:
-	for chunk: ChunkData in _chunks.values():
-		for gate in chunk.gates:
-			if not gate.cleared and gate.crossed_by(x0, z0, x1, z1):
-				return gate
+	for gate: DriftGate in _gates.values():
+		if not gate.cleared and gate.crossed_by(x0, z0, x1, z1):
+			return gate
 	return null
 
 
@@ -698,7 +709,7 @@ func clear_gate(gate: DriftGate) -> void:
 	if gate.cleared:
 		return
 	gate.mark_cleared()
-	_cleared_gates[gate.id] = true
+	_cleared_gates[gate.key] = true
 	_fading_gates.append(gate)
 
 
@@ -806,22 +817,140 @@ func _place_drift_gate(chunk: ChunkData, origin_x: float, origin_z: float) -> vo
 		_place(chunk, far[0], fx, fz, theta + PI - float(far[1]), rng, false, 1.0, 0.0, [], float(far[2]))
 		for side in [-1.0, 0.0, 1.0]:
 			chunk.reserved.append(Vector3(gx + px * GATE_APPROACH_DIST * side, gz + pz * GATE_APPROACH_DIST * side, GATE_APPROACH_RADIUS))
+		return
 
+
+# Finds every car-sized gap between two obstacles in the loaded world and keeps
+# one DriftGate per gap. Gates already built are kept as-is; gates whose
+# obstacles unloaded are dropped.
+func _refresh_gates() -> void:
+	var xs := PackedFloat64Array()
+	var zs := PackedFloat64Array()
+	var rs := PackedFloat64Array()
+	var owners := PackedInt64Array()
+	var buckets: Dictionary = {} # Vector2i -> PackedInt32Array
+	for chunk: ChunkData in _chunks.values():
 		var chunk_key_num := (chunk.cx + 32768) * 65536 + (chunk.cz + 32768)
-		var gate := DriftGate.new(
-			chunk_key_num * GATE_ID_STRIDE + chunk.gates.size(),
-			kind,
-			gx - ux * gap * 0.5,
-			gz - uz * gap * 0.5,
-			gx + ux * gap * 0.5,
-			gz + uz * gap * 0.5,
-		)
-		if _cleared_gates.has(gate.id):
+		for col in chunk.colliders:
+			var i := xs.size()
+			xs.append(col.x)
+			zs.append(col.z)
+			rs.append(col.r)
+			owners.append(chunk_key_num * 4096 + col.owner)
+			var b := Vector2i(int(floor(col.x / GATE_BUCKET)), int(floor(col.z / GATE_BUCKET)))
+			if not buckets.has(b):
+				buckets[b] = PackedInt32Array()
+			var arr: PackedInt32Array = buckets[b]
+			arr.append(i)
+			buckets[b] = arr
+
+	# Closest collider pair for each pair of nearby props; range-checked after,
+	# so a prop's nearer collider can't be skipped in favour of one behind it.
+	var best: Dictionary = {} # "ownerA:ownerB" -> Vector3(gap, i, j)
+	for b: Vector2i in buckets.keys():
+		var mine: PackedInt32Array = buckets[b]
+		for oz in range(-1, 2):
+			for ox in range(-1, 2):
+				var nb := Vector2i(b.x + ox, b.y + oz)
+				if not buckets.has(nb):
+					continue
+				var theirs: PackedInt32Array = buckets[nb]
+				for i in mine:
+					for j in theirs:
+						if j <= i or owners[i] == owners[j]:
+							continue
+						var dx := xs[j] - xs[i]
+						var dz := zs[j] - zs[i]
+						var reach := rs[i] + rs[j] + GATE_GAP_MAX
+						if dx * dx + dz * dz > reach * reach:
+							continue
+						var gap := sqrt(dx * dx + dz * dz) - rs[i] - rs[j]
+						var pair_key := "%d:%d" % [mini(owners[i], owners[j]), maxi(owners[i], owners[j])]
+						var prev: Variant = best.get(pair_key)
+						if prev == null or gap < (prev as Vector3).x:
+							best[pair_key] = Vector3(gap, i, j)
+
+	var wanted: Dictionary = {}
+	for cand: Vector3 in best.values():
+		if cand.x < GATE_GAP_MIN or cand.x > GATE_GAP_MAX:
+			continue
+		var i := int(cand.y)
+		var j := int(cand.z)
+		var d := sqrt((xs[j] - xs[i]) ** 2 + (zs[j] - zs[i]) ** 2)
+		var ux := (xs[j] - xs[i]) / d
+		var uz := (zs[j] - zs[i]) / d
+		var ax := xs[i] + ux * rs[i]
+		var az := zs[i] + uz * rs[i]
+		var bx := xs[j] - ux * rs[j]
+		var bz := zs[j] - uz * rs[j]
+		var mx := (ax + bx) * 0.5
+		var mz := (az + bz) * 0.5
+		if not _gate_is_open(xs, zs, rs, buckets, i, j, ax, az, bx, bz, uz, -ux):
+			continue
+		var key := Vector2i(int(round(mx * GATE_KEY_QUANT)), int(round(mz * GATE_KEY_QUANT)))
+		if wanted.has(key):
+			continue
+		wanted[key] = true
+		if _gates.has(key):
+			continue
+		var gate := DriftGate.new(key, ax, az, bx, bz)
+		if _cleared_gates.has(key):
 			gate.cleared = true
 			gate.fade = 0.0
 		gate.build_mesh(self)
-		chunk.gates.append(gate)
-		return
+		_gates[key] = gate
+
+	for key: Vector2i in _gates.keys():
+		if not wanted.has(key):
+			var gate: DriftGate = _gates[key]
+			_fading_gates.erase(gate)
+			gate.dispose()
+			_gates.erase(key)
+
+
+# The gap line must not pass through a third obstacle, and both sides of the
+# gap need room to drive through (otherwise it's a dead-end pocket).
+func _gate_is_open(
+	xs: PackedFloat64Array,
+	zs: PackedFloat64Array,
+	rs: PackedFloat64Array,
+	buckets: Dictionary,
+	edge_a: int,
+	edge_b: int,
+	ax: float,
+	az: float,
+	bx: float,
+	bz: float,
+	px: float,
+	pz: float,
+) -> bool:
+	var mx := (ax + bx) * 0.5
+	var mz := (az + bz) * 0.5
+	var b := Vector2i(int(floor(mx / GATE_BUCKET)), int(floor(mz / GATE_BUCKET)))
+	var sx := bx - ax
+	var sz := bz - az
+	var len_sq := sx * sx + sz * sz
+	for oz in range(-1, 2):
+		for ox in range(-1, 2):
+			var nb := Vector2i(b.x + ox, b.y + oz)
+			if not buckets.has(nb):
+				continue
+			for k: int in buckets[nb]:
+				if k != edge_a and k != edge_b:
+					var t := clampf(((xs[k] - ax) * sx + (zs[k] - az) * sz) / len_sq, 0.0, 1.0)
+					var qx := ax + sx * t - xs[k]
+					var qz := az + sz * t - zs[k]
+					var lim := rs[k] + GATE_LINE_CLEARANCE
+					if qx * qx + qz * qz < lim * lim:
+						return false
+				# Drive-through probes either side of the gap centre.
+				for side: float in [-1.0, 1.0]:
+					var qx := mx + px * GATE_SIDE_PROBE * side - xs[k]
+					var qz := mz + pz * GATE_SIDE_PROBE * side - zs[k]
+					var lim := rs[k] + GATE_SIDE_CLEARANCE
+					if qx * qx + qz * qz < lim * lim:
+						return false
+	return true
 
 
 func _place_outpost(chunk: ChunkData, x: float, z: float, facing: float, rng: SimMath.SeededRng) -> bool:
@@ -1116,6 +1245,8 @@ func _place(
 		chunk.placements[prop_name] = list
 
 	var slot_index := list.size()
+	var owner := chunk.prop_count
+	chunk.prop_count += 1
 
 	var s := sin(yaw)
 	var c := cos(yaw)
@@ -1126,6 +1257,7 @@ func _place(
 				z + (-local.x * s + local.z * c) * scale,
 				local.r * scale,
 				prop.hard,
+				owner,
 			))
 
 	var squash := 1.0 if is_stack else lerpf(0.85, 1.15, rng.next())
