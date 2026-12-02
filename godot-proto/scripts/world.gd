@@ -877,12 +877,18 @@ func _refresh_gates() -> void:
 	var cands: Array = best.values()
 	cands.sort_custom(func(p: Vector3, q: Vector3) -> bool: return p.x < q.x)
 	var accepted := PackedFloat64Array() # ax, az, bx, bz per accepted gate
+	# Props that already have a narrow gap; they get no extra wide-gap lines, so
+	# clusters show their best gaps instead of a web. Narrow gaps sort first.
+	var narrow_owners: Dictionary = {}
 	var wanted: Dictionary = {}
 	for cand: Vector3 in cands:
 		if cand.x < GATE_GAP_MIN or cand.x > GATE_GAP_MAX:
 			continue
 		var i := int(cand.y)
 		var j := int(cand.z)
+		var is_wide := cand.x > GATE_WIDE_GAP
+		if is_wide and (narrow_owners.has(owners[i]) or narrow_owners.has(owners[j])):
+			continue
 		var d := sqrt((xs[j] - xs[i]) ** 2 + (zs[j] - zs[i]) ** 2)
 		var ux := (xs[j] - xs[i]) / d
 		var uz := (zs[j] - zs[i]) / d
@@ -906,9 +912,12 @@ func _refresh_gates() -> void:
 			continue
 		wanted[key] = true
 		accepted.append_array([ax, az, bx, bz])
+		if not is_wide:
+			narrow_owners[owners[i]] = true
+			narrow_owners[owners[j]] = true
 		if _gates.has(key):
 			continue
-		var gate := DriftGate.new(key, ax, az, bx, bz, cand.x > GATE_WIDE_GAP)
+		var gate := DriftGate.new(key, ax, az, bx, bz, is_wide)
 		if _cleared_gates.has(key):
 			gate.cleared = true
 			gate.fade = 0.0
