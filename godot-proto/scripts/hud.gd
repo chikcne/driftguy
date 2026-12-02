@@ -931,11 +931,7 @@ class TwinStickTouchLayer:
 
 	func _follow_right(pos: Vector2) -> void:
 		if drift_style == "thumb_1d":
-			var dx := pos.x - _right_origin.x
-			if absf(dx) > _right_radius:
-				var sgn := signf(dx)
-				_right_origin.x = pos.x - sgn * _right_radius
-				dx = sgn * _right_radius
+			var dx := clampf(pos.x - _right_origin.x, -_right_radius, _right_radius)
 			_right_knob = Vector2(dx, 0.0)
 			var adx := absf(dx)
 			if adx <= _right_deadzone:
@@ -953,9 +949,7 @@ class TwinStickTouchLayer:
 		var delta := pos - _right_origin
 		var dist := delta.length()
 		if dist > _right_radius:
-			var dir := delta / dist
-			_right_origin = pos - dir * _right_radius
-			delta = dir * _right_radius
+			delta = (delta / dist) * _right_radius
 			dist = _right_radius
 		_right_knob = delta
 		right_magnitude = clampf((dist - _right_deadzone) / maxf(1.0, _right_radius - _right_deadzone), 0.0, 1.0)
