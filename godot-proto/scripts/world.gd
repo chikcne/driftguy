@@ -34,12 +34,13 @@ const PLAINFIELD_EDGE_MARGIN := 8.0
 const PLAINFIELD_OBSTACLE_CLEARANCE := 11.5
 const PLAINFIELD_CLUSTER_RADIUS := 2.4
 const PLAINFIELD_ATTEMPTS := 24
-const FEATURE_SCRAP_CLEARANCE := 1.35
-const FEATURE_SCRAP_NEAR_DIST := 4.5
-const OUTPOST_SCRAP_MIN_DIST := 4.4
-const OUTPOST_SCRAP_MAX_DIST := 13.5
-const OUTPOST_SCRAP_SPACING := 3.0
-const FEATURE_SCRAP_SPACING := 2.2
+const FEATURE_SCRAP_CLEARANCE := 3.0
+const FEATURE_SCRAP_NEAR_DIST := 7.0
+const OUTPOST_SCRAP_MIN_DIST := 7.2
+const OUTPOST_SCRAP_MAX_DIST := 11.6
+const OUTPOST_SCRAP_SPACING := 3.8
+const FEATURE_SCRAP_SPACING := 3.0
+const OUTPOST_CLEAR_RADIUS := 18.5
 
 const SCATTER_TABLE := [
 	["rockA", 5.0],
@@ -990,13 +991,19 @@ func _gate_is_open(
 
 
 func _place_outpost(chunk: ChunkData, x: float, z: float, facing: float, rng: SimMath.SeededRng) -> bool:
+	# Space outer structures into a perimeter ring around the central shack with
+	# ~7-9.5m edge-to-edge drift lanes both around the shack and between perimeter
+	# props. Walls use yaw = angle so their length runs tangentially around the
+	# yard instead of poking radially inward toward the shack.
 	var placed_any := _place(chunk, "shack", x, z, facing, rng)
-	placed_any = _place(chunk, "tower", x + sin(facing + 2.2) * 9.0, z + cos(facing + 2.2) * 9.0, rng.next() * TAU, rng) or placed_any
-	placed_any = _place(chunk, "wall", x + sin(facing + 0.2) * 13.0, z + cos(facing + 0.2) * 13.0, facing + 0.2 + PI * 0.5, rng) or placed_any
-	placed_any = _place(chunk, "wall", x + sin(facing + 3.6) * 14.0, z + cos(facing + 3.6) * 14.0, facing + 3.6 + PI * 0.5, rng) or placed_any
-	placed_any = _place(chunk, "wreck", x + sin(facing + 4.4) * 9.5, z + cos(facing + 4.4) * 9.5, rng.next() * TAU, rng) or placed_any
-	placed_any = _place_stack(chunk, Props.TIRE_STACK, Props.TIRE_STACK_FOOTPRINT, x + sin(facing + 1.0) * 6.5, z + cos(facing + 1.0) * 6.5, rng.next() * TAU, rng) or placed_any
-	placed_any = _place(chunk, "pylon", x + sin(facing + 5.0) * 11.5, z + cos(facing + 5.0) * 11.5, facing, rng) or placed_any
+	placed_any = _place(chunk, "tower", x + sin(facing + 2.25) * 15.0, z + cos(facing + 2.25) * 15.0, rng.next() * TAU, rng) or placed_any
+	placed_any = _place(chunk, "wall", x + sin(facing + 0.2) * 14.5, z + cos(facing + 0.2) * 14.5, facing + 0.2, rng) or placed_any
+	placed_any = _place(chunk, "wall", x + sin(facing + 3.45) * 15.5, z + cos(facing + 3.45) * 15.5, facing + 3.45, rng) or placed_any
+	placed_any = _place(chunk, "wreck", x + sin(facing + 4.55) * 14.5, z + cos(facing + 4.55) * 14.5, rng.next() * TAU, rng) or placed_any
+	placed_any = _place_stack(chunk, Props.TIRE_STACK, Props.TIRE_STACK_FOOTPRINT, x + sin(facing + 1.25) * 13.0, z + cos(facing + 1.25) * 13.0, rng.next() * TAU, rng) or placed_any
+	placed_any = _place(chunk, "pylon", x + sin(facing + 5.45) * 13.5, z + cos(facing + 5.45) * 13.5, facing, rng) or placed_any
+	if placed_any:
+		chunk.reserved.append(Vector3(x, z, OUTPOST_CLEAR_RADIUS))
 	return placed_any
 
 
@@ -1101,7 +1108,7 @@ func _place_outpost_scraps(
 		if not placed:
 			for _attempt in 12:
 				var angle := rng.next() * TAU
-				var dist := lerpf(OUTPOST_SCRAP_MIN_DIST, OUTPOST_SCRAP_MAX_DIST + 0.5, rng.next())
+				var dist := lerpf(OUTPOST_SCRAP_MIN_DIST, OUTPOST_SCRAP_MAX_DIST + 1.0, rng.next())
 				var sx := outpost_x + sin(angle) * dist
 				var sz := outpost_z + cos(angle) * dist
 				if not _valid_feature_scrap_spot(chunk, sx, sz, positions, FEATURE_SCRAP_SPACING, true):
@@ -1135,7 +1142,7 @@ func _place_feature_scraps(chunk: ChunkData, features: Array[Dictionary], rng: S
 		var sector_angle := base_angle + (float(i) / float(count)) * TAU
 		for _attempt in 14:
 			var angle := sector_angle + lerpf(-0.35, 0.35, rng.next())
-			var dist := (fp + lerpf(1.4, 4.2, rng.next())) if fp > 0.0 else lerpf(0.6, 5.0, rng.next())
+			var dist := (fp + lerpf(3.2, 5.8, rng.next())) if fp > 0.0 else lerpf(3.2, 6.0, rng.next())
 			var sx := fx + sin(angle) * dist
 			var sz := fz + cos(angle) * dist
 			if not _valid_feature_scrap_spot(chunk, sx, sz, positions, FEATURE_SCRAP_SPACING, false):
