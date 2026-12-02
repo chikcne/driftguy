@@ -34,10 +34,12 @@ const ROLLING_DRAG := 0.5
 const LINEAR_DRAG := 0.012
 const ENGINE_BRAKING := 1.2
 const DRIFT_ANGLE_LIMIT := 0.8
-# Drift smoke ramps in above the min angle and only maxes out at full drift
-# angle (~42 deg, near the drift-catch limit) and >= 80 km/h.
+# Drift smoke ramps in above the min angle and only maxes out at very high
+# drift angles (60 deg) and >= 80 km/h. Left-stick-only drifts are held near
+# ARCADE_DRIFT_ANGLE_LIMIT (~45 deg) and land mid-range; full smoke needs the
+# drift stick (up to TAIL_1D_MAX_SLIP_RAD / ARCADE_HANDBRAKE_ANGLE_LIMIT).
 const SMOKE_MIN_DRIFT_ANGLE := deg_to_rad(8.0)
-const SMOKE_FULL_DRIFT_ANGLE := deg_to_rad(42.0)
+const SMOKE_FULL_DRIFT_ANGLE := deg_to_rad(60.0)
 const SMOKE_FULL_SPEED := 80.0 / 3.6
 const SLIDE_SCRUB := 0.38
 const HANDBRAKE_DRIFT_ANGLE_LIMIT := 1.25
@@ -423,9 +425,8 @@ func slide_intensity() -> float:
 func drift_smoke_scale() -> float:
 	var angle := absf(get_drift_angle())
 	var angle_t := _saturate((angle - SMOKE_MIN_DRIFT_ANGLE) / (SMOKE_FULL_DRIFT_ANGLE - SMOKE_MIN_DRIFT_ANGLE))
-	var angle_factor := angle_t * angle_t * (3.0 - 2.0 * angle_t)
 	var speed_t := _saturate(speed / SMOKE_FULL_SPEED)
-	return angle_factor * angle_factor * speed_t * speed_t
+	return angle_t * angle_t * speed_t * speed_t
 
 
 # Visible tyre smoke. Drift smoke only maxes out at full drift angle and high

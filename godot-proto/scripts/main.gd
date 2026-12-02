@@ -1105,9 +1105,10 @@ func _emit_tyre_smoke(dt: float) -> void:
 			var n := int(floor(_smoke_acc[w]))
 			_smoke_acc[w] -= float(n)
 			# Weak smoke makes tiny, thin, short-lived wisps; only near-max
-			# intensity builds full-size clouds. Size falls off quadratically.
+			# intensity builds full-size clouds. Size follows intensity^1.5 for a
+			# spread of intermediate puff sizes.
 			var size_t := SimMath.saturate(intensity)
-			var size_scale := lerpf(SMOKE_MIN_SIZE_SCALE, 1.0, size_t * size_t)
+			var size_scale := lerpf(SMOKE_MIN_SIZE_SCALE, 1.0, size_t * sqrt(size_t))
 			var puff_density := lerpf(SMOKE_MIN_DENSITY_SCALE, 1.0, size_t)
 			var life_scale := lerpf(SMOKE_MIN_LIFE_SCALE, 1.0, size_t)
 			for i in n:
