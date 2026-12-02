@@ -1692,6 +1692,8 @@ func _apply_responsive_layout() -> void:
 	_levelup_margin.add_theme_constant_override("margin_bottom", 20 if landscape else 44)
 	_levelup_heading.add_theme_font_size_override("font_size", 36 if landscape else 30)
 
+	if changed and _touch_layer != null:
+		_touch_layer.release_all()
 	if changed and _levelup_screen.visible and not _choices.is_empty():
 		open_level_up(_choices, _levels_snapshot)
 	_touch_layer.queue_redraw()

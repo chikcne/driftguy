@@ -28,7 +28,7 @@ window/size/window_width_override=460
 window/size/window_height_override=996
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation="sensor"
+window/handheld/orientation=6
 
 [input_devices]
 

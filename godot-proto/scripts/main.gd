@@ -164,7 +164,6 @@ var _cam_yaw := 0.0
 var _cam_yaw_vel := 0.0
 var _cam_foreshortening := 0.8
 var _is_landscape := false
-var _orientation_locked := false
 var _dust_acc := 0.0
 var _death_timer := 0.0
 var _smoke_output := 0.0
@@ -289,7 +288,6 @@ func _ready() -> void:
 	_hud.upgrade_picked.connect(_apply_upgrade)
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_sync_orientation_camera()
-	_unlock_orientation()
 
 	_cb_player_hit = Callable(self, "_hurt_player")
 	_cb_wreck = Callable(self, "_on_enemy_wrecked")
@@ -398,30 +396,6 @@ func _sync_orientation_camera() -> void:
 		_sun.directional_shadow_max_distance = 190.0 if _is_landscape else 220.0
 
 
-func _lock_round_orientation() -> void:
-	_orientation_locked = true
-	if not OS.has_feature("mobile"):
-		return
-	var cur := DisplayServer.screen_get_orientation()
-	if (
-		cur == DisplayServer.SCREEN_PORTRAIT
-		or cur == DisplayServer.SCREEN_LANDSCAPE
-		or cur == DisplayServer.SCREEN_REVERSE_LANDSCAPE
-	):
-		DisplayServer.screen_set_orientation(cur)
-	else:
-		var vp := get_viewport().get_visible_rect().size
-		DisplayServer.screen_set_orientation(
-			DisplayServer.SCREEN_LANDSCAPE if vp.x > vp.y else DisplayServer.SCREEN_PORTRAIT
-		)
-
-
-func _unlock_orientation() -> void:
-	_orientation_locked = false
-	if OS.has_feature("mobile"):
-		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR)
-
-
 func _poll_gamepad_menus() -> void:
 	if not _controller_connected():
 		return
@@ -474,15 +448,12 @@ func _set_phase(new_phase: String) -> void:
 	_phase = new_phase
 	if new_phase != "playing" and _reverse_dash_active:
 		_end_reverse_dash()
-	if new_phase == "title" or new_phase == "gameover":
-		_unlock_orientation()
 	_hud.show_phase(new_phase)
 	if new_phase == "gameover":
 		_hud.show_game_over_stats(_time, _kills, _level)
 
 
 func _start_run() -> void:
-	_lock_round_orientation()
 	_sync_orientation_camera()
 	_reset_run()
 	_snap_camera()
