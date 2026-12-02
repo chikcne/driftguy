@@ -189,6 +189,7 @@ var _pick_guard := 0.0
 var _last_handbrake := false
 var _last_tail_drifting := false
 var _last_throttle := 0.0
+var _prewarm_frames := 0
 
 # Edge-triggered keyboard/gamepad state
 var _prev_nitro_key := false
@@ -313,6 +314,27 @@ func _ready() -> void:
 	_reset_run()
 	_snap_camera()
 	_set_phase("title")
+	_begin_prewarm()
+
+
+func _begin_prewarm() -> void:
+	# Render hidden nitro/blast/smoke/vignette shaders for a couple of startup frames
+	# so Metal/Vulkan compiles their pipelines on the title screen instead of stalling on first nitro.
+	var y := DesertTerrain.ground_height(_car.x, _car.z) + 0.5
+	_hud.set_prewarm_shaders(true)
+	_effects.prewarm(_car.x, y, _car.z)
+	_gibs.prewarm(_car.x, y, _car.z)
+	_car_model.set_prewarm_flames(true)
+	_smoke.set_prewarm(true, _car.x, y, _car.z)
+	_prewarm_frames = 3
+
+
+func _end_prewarm() -> void:
+	_hud.set_prewarm_shaders(false)
+	_effects.end_prewarm()
+	_gibs.end_prewarm()
+	_car_model.set_prewarm_flames(false)
+	_smoke.set_prewarm(false)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -380,6 +402,10 @@ func _process(delta: float) -> void:
 		driving,
 	)
 	_hud.set_rush(_nitro_view if driving else 0.0)
+	if _prewarm_frames > 0:
+		_prewarm_frames -= 1
+		if _prewarm_frames == 0:
+			_end_prewarm()
 
 
 func _controller_connected() -> bool:

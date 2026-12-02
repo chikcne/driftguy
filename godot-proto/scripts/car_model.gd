@@ -20,6 +20,7 @@ var grenade_rack: MeshInstance3D
 var steer_pivots: Array[Node3D] = []
 var wheels: Array[MeshInstance3D] = []
 var _flames: Array[Node3D] = []
+var _prewarm_flames := false
 var _material: StandardMaterial3D
 
 
@@ -167,6 +168,10 @@ func update_visuals(
 	var lit := nitro_level > 0.02
 	for i in _flames.size():
 		var flame := _flames[i]
+		if not lit and _prewarm_flames and i == 0:
+			flame.visible = true
+			flame.scale = Vector3(0.001, 0.001, 0.001)
+			continue
 		flame.visible = lit
 		if lit:
 			var phase := -1.7 if i == 0 else 1.7
@@ -174,6 +179,15 @@ func update_visuals(
 			var length := 3.6 * nitro_level * flicker
 			var width := 0.62 * (0.6 + 0.4 * nitro_level)
 			flame.scale = Vector3(width, width, length)
+
+
+func set_prewarm_flames(active: bool) -> void:
+	_prewarm_flames = active
+	if active and not _flames.is_empty():
+		_flames[0].visible = true
+		_flames[0].scale = Vector3(0.001, 0.001, 0.001)
+	elif not active and not _flames.is_empty():
+		_flames[0].visible = false
 
 
 func _build_body_mesh() -> ArrayMesh:
@@ -303,6 +317,7 @@ func _build_exhaust_flames() -> void:
 		var glow := MeshInstance3D.new()
 		glow.mesh = cone
 		glow.material_override = glow_mat
+		glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		glow.rotation.x = HALF_PI
 		glow.position.z = 0.5
 		holder.add_child(glow)
@@ -310,6 +325,7 @@ func _build_exhaust_flames() -> void:
 		var core := MeshInstance3D.new()
 		core.mesh = cone
 		core.material_override = core_mat
+		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		core.rotation.x = HALF_PI
 		core.position.z = 0.275
 		core.scale = Vector3(0.55, 0.55, 0.55)

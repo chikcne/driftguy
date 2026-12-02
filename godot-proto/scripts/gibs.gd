@@ -257,6 +257,20 @@ func clear() -> void:
 	_render()
 
 
+func prewarm(sim_x: float, y: float, sim_z: float) -> void:
+	var spark_batch := _batches["spark"] as SimMath.InstanceBatch
+	spark_batch.begin()
+	spark_batch.push(sim_x, y, sim_z, 0.0, 0.0, 0.0, 0.001, 0.001, 0.001)
+	spark_batch.commit()
+
+
+func end_prewarm() -> void:
+	if _live == 0:
+		var spark_batch := _batches["spark"] as SimMath.InstanceBatch
+		spark_batch.begin()
+		spark_batch.commit()
+
+
 func burst(
 	kind: String,
 	x: float,

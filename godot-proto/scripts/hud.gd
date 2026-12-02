@@ -97,6 +97,7 @@ var _shown_max_hp := -1
 var _shown_nitro_state := -1
 var _shown_dash_state := -999
 var _rush_tinted := false
+var _prewarm_shaders := false
 var _threats_layer: Control
 var _threat_markers: Array[ThreatMarker] = []
 
@@ -2030,10 +2031,18 @@ func set_reverse_dash(cooldown: float, max_cooldown: float, dashing: bool) -> vo
 		_car_arcs.set_dash(cooldown, max_cooldown, dashing)
 
 
+func set_prewarm_shaders(active: bool) -> void:
+	_prewarm_shaders = active
+	if active:
+		_rush_rect.visible = true
+	else:
+		_rush_rect.visible = _rush_kick > 0.005
+
+
 func set_rush(amount: float) -> void:
 	var clamped := clampf(amount, 0.0, 1.0)
 	_rush_mat.set_shader_parameter("intensity", clamped)
-	_rush_rect.visible = clamped > 0.005 or _rush_kick > 0.005
+	_rush_rect.visible = _prewarm_shaders or clamped > 0.005 or _rush_kick > 0.005
 	var tinted := clamped > 0.3
 	if tinted != _rush_tinted:
 		_rush_tinted = tinted

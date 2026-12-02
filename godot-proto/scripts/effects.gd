@@ -97,6 +97,30 @@ func clear() -> void:
 		r.mesh.visible = false
 
 
+func prewarm(sim_x: float, y: float, sim_z: float) -> void:
+	var b := _blasts[0]
+	if not b.active:
+		b.mesh.position = Vector3(sim_x, y, -sim_z)
+		b.mesh.scale = Vector3(0.01, 0.01, 0.01)
+		b.mat.albedo_color.a = 0.0
+		b.mesh.visible = true
+	var r := _rings[0]
+	if not r.active:
+		r.mesh.position = Vector3(sim_x, y, -sim_z)
+		r.mesh.scale = Vector3(0.01, 0.01, 0.01)
+		r.mat.albedo_color.a = 0.0
+		r.mesh.visible = true
+
+
+func end_prewarm() -> void:
+	var b := _blasts[0]
+	if not b.active:
+		b.mesh.visible = false
+	var r := _rings[0]
+	if not r.active:
+		r.mesh.visible = false
+
+
 func spawn_blast(sim_x: float, y: float, sim_z: float, radius: float) -> void:
 	var b := _blasts[_blast_cursor]
 	_blast_cursor = (_blast_cursor + 1) % BLAST_POOL

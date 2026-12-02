@@ -114,6 +114,13 @@ var _dense_mmi: MultiMeshInstance3D
 var _dense_mat: ShaderMaterial
 var _dust_mm: MultiMesh
 var _dust_mmi: MultiMeshInstance3D
+var _prewarm_active := false
+var _prewarm_pos := Vector3.ZERO
+
+
+func set_prewarm(active: bool, sim_x: float = 0.0, y: float = 0.0, sim_z: float = 0.0) -> void:
+	_prewarm_active = active
+	_prewarm_pos = Vector3(sim_x, y, -sim_z)
 
 
 func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Vector3) -> void:
@@ -463,6 +470,18 @@ func update_smoke(
 	if (_frame & REACH_REFRESH_MASK) == 0:
 		_refresh_grid_reach()
 	_rebuild_grid(car_x, car_z)
+
+	if _prewarm_active:
+		var tiny := Transform3D(Basis.from_scale(Vector3(0.001, 0.001, 0.001)), _prewarm_pos)
+		if dense_count == 0:
+			_dense_mm.set_instance_transform(0, tiny)
+			_dense_mm.set_instance_color(0, LOOK_COLORS[PUFF_FIRE])
+			_dense_mm.set_instance_custom_data(0, Color(0.0, 1.0, 0.0, 1.0))
+			dense_count = 1
+		if dust_count == 0:
+			_dust_mm.set_instance_transform(0, tiny)
+			_dust_mm.set_instance_color(0, Color(1.0, 1.0, 1.0, 0.0))
+			dust_count = 1
 
 	_dense_mat.set_shader_parameter("drift", _drift)
 	_dense_mm.visible_instance_count = dense_count
