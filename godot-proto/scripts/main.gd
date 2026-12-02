@@ -80,11 +80,13 @@ const NITROUS_SECONDS := 1.2
 const NITROUS_ATTACK := 0.1
 const NITROUS_FADE := 0.25
 const NITROUS_PULLBACK := 24.0
-const NITROUS_PULLBACK_EASE_IN := 6.5
-const NITROUS_PULLBACK_EASE_OUT := 1.8
+const NITROUS_PULLBACK_SMOOTH_IN := 0.22
+const NITROUS_PULLBACK_SMOOTH_OUT := 0.40
+const NITROUS_VIEW_SMOOTH_IN := 0.18
+const NITROUS_VIEW_SMOOTH_OUT := 0.36
 const NITROUS_FOV_DEG := 6.0
-const NITROUS_FOV_KICK_DEG := 5.0
-const NITROUS_SHAKE := 0.32
+const NITROUS_FOV_KICK_DEG := 0.0
+const NITROUS_SHAKE := 0.18
 const NITROUS_LOOK_AHEAD := 0.12
 const NITROUS_FLAME_PUFFS_PER_SECOND := 36.0
 const REVERSE_DASH_COOLDOWN := 2.0
@@ -173,7 +175,9 @@ var _nitro_harm := 0.0
 var _nitro_burn := 0.0
 var _nitro_level := 0.0
 var _nitro_view := 0.0
+var _nitro_view_vel := 0.0
 var _nitro_pull := 0.0
+var _nitro_pull_vel := 0.0
 var _nitro_kick := 0.0
 var _flame_acc := 0.0
 var _reverse_dash_active := false
@@ -478,7 +482,9 @@ func _reset_run() -> void:
 	_nitro_burn = 0.0
 	_nitro_level = 0.0
 	_nitro_view = 0.0
+	_nitro_view_vel = 0.0
 	_nitro_pull = 0.0
+	_nitro_pull_vel = 0.0
 	_nitro_kick = 0.0
 	_flame_acc = 0.0
 	_reverse_dash_active = false
@@ -876,7 +882,7 @@ func _ignite_nitrous() -> void:
 	_nitro_tanks -= 1
 	_nitro_burn = NITROUS_SECONDS
 	_nitro_kick = 1.0
-	_shake = maxf(_shake, 0.6)
+	_shake = maxf(_shake, 0.35)
 	_effects.spawn_ring(ex, ez, 8.0)
 	_gibs.sparks(ex, DesertTerrain.ground_height(ex, ez) + CarModel.EXHAUST_HEIGHT, ez, 14, 13.0, _car.vx - fx * 14.0, _car.vz - fz * 14.0)
 	_smoke.shockwave(ex, ez, 9.0, 7.0)
@@ -1345,7 +1351,9 @@ func _snap_camera() -> void:
 	_cam_yaw = SimMath.wrap_angle(_car.heading)
 	_cam_yaw_vel = 0.0
 	_nitro_view = 0.0
+	_nitro_view_vel = 0.0
 	_nitro_pull = 0.0
+	_nitro_pull_vel = 0.0
 	_nitro_kick = 0.0
 	_update_camera(0.0)
 
@@ -1365,8 +1373,24 @@ func _world_target_yaw() -> float:
 func _update_camera(dt: float) -> void:
 	var speed_fraction := SimMath.saturate(_car.speed / _stats.top_speed)
 	var forward_fraction := SimMath.saturate(maxf(0.0, _car.forward_speed) / _stats.top_speed)
-	_nitro_view = SimMath.damp(_nitro_view, _nitro_level, 9.0 if _nitro_level > _nitro_view else 2.6, dt)
-	_nitro_pull = SimMath.damp(_nitro_pull, _nitro_level, NITROUS_PULLBACK_EASE_IN if _nitro_level > _nitro_pull else NITROUS_PULLBACK_EASE_OUT, dt)
+	var nitro_view_step := SimMath.smooth_damp(
+		_nitro_view,
+		_nitro_level,
+		_nitro_view_vel,
+		NITROUS_VIEW_SMOOTH_IN if _nitro_level > _nitro_view else NITROUS_VIEW_SMOOTH_OUT,
+		dt,
+	)
+	_nitro_view = nitro_view_step.x
+	_nitro_view_vel = nitro_view_step.y
+	var nitro_pull_step := SimMath.smooth_damp(
+		_nitro_pull,
+		_nitro_level,
+		_nitro_pull_vel,
+		NITROUS_PULLBACK_SMOOTH_IN if _nitro_level > _nitro_pull else NITROUS_PULLBACK_SMOOTH_OUT,
+		dt,
+	)
+	_nitro_pull = nitro_pull_step.x
+	_nitro_pull_vel = nitro_pull_step.y
 	_nitro_kick = maxf(0.0, _nitro_kick - dt * 3.2)
 
 	var dist_slow := CAMERA_DISTANCE_LANDSCAPE_SLOW if _is_landscape else CAMERA_DISTANCE_PORTRAIT_SLOW

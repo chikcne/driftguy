@@ -20,6 +20,26 @@ static func damp_angle(from_angle: float, to_angle: float, rate: float, dt: floa
 	return wrap_angle(from_angle + diff * (1.0 - exp(-rate * dt)))
 
 
+static func smooth_damp(
+	current: float,
+	target: float,
+	velocity: float,
+	smooth_time: float,
+	dt: float,
+) -> Vector2:
+	# Critically damped spring (Game Programming Gems 4, Ch. 1.10).
+	# Returns Vector2(next_value, next_velocity) with C1-continuous rate and zero overshoot.
+	var st := maxf(0.0001, smooth_time)
+	var omega := 2.0 / st
+	var x := omega * dt
+	var exp_f := 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
+	var change := current - target
+	var temp := (velocity + omega * change) * dt
+	var next_vel := (velocity - omega * temp) * exp_f
+	var next_val := target + (change + temp) * exp_f
+	return Vector2(next_val, next_vel)
+
+
 static func smooth_damp_angle(
 	current: float,
 	target: float,
