@@ -58,6 +58,9 @@ const SMOKE_LIFE_SECONDS := 5.5
 const SMOKE_GROWTH := 1.25
 const SMOKE_CARRY := 0.45
 const SMOKE_FLING := 1.5
+const SMOKE_MIN_SIZE_SCALE := 0.12 # Puff radius/growth multiplier at near-zero intensity
+const SMOKE_MIN_DENSITY_SCALE := 0.35
+const SMOKE_MIN_LIFE_SCALE := 0.55
 const FRONT_SMOKE_SLIP := 6.0
 const DUST_PER_METRE := 0.3
 const HIT_INVULNERABILITY := 0.5
@@ -1099,6 +1102,12 @@ func _emit_tyre_smoke(dt: float) -> void:
 			_smoke_acc[w] += SMOKE_PUFFS_PER_SECOND * intensity * _stats.smoke_rate * dt
 			var n := int(floor(_smoke_acc[w]))
 			_smoke_acc[w] -= float(n)
+			# Weak smoke makes tiny, thin, short-lived wisps; only near-max
+			# intensity builds full-size clouds. Size falls off quadratically.
+			var size_t := SimMath.saturate(intensity)
+			var size_scale := lerpf(SMOKE_MIN_SIZE_SCALE, 1.0, size_t * size_t)
+			var puff_density := lerpf(SMOKE_MIN_DENSITY_SCALE, 1.0, size_t)
+			var life_scale := lerpf(SMOKE_MIN_LIFE_SCALE, 1.0, size_t)
 			for i in n:
 				var t := (float(i) + randf()) / float(n)
 				var sx := lerpf(from_x, spot.x, t)
@@ -1111,10 +1120,10 @@ func _emit_tyre_smoke(dt: float) -> void:
 					_car.vx * SMOKE_CARRY - fx * fling + fz * spill + SimMath.rand_signed(0.6),
 					randf_range(1.0, 2.6),
 					_car.vz * SMOKE_CARRY - fz * fling - fx * spill + SimMath.rand_signed(0.6),
-					randf_range(0.7, 1.0),
-					SMOKE_GROWTH * _stats.smoke_spread * randf_range(0.85, 1.15),
-					SMOKE_LIFE_SECONDS * _stats.smoke_life * randf_range(0.8, 1.2),
-					0.9, 1.0,
+					randf_range(0.7, 1.0) * size_scale,
+					SMOKE_GROWTH * _stats.smoke_spread * size_scale * randf_range(0.85, 1.15),
+					SMOKE_LIFE_SECONDS * _stats.smoke_life * life_scale * randf_range(0.8, 1.2),
+					0.9 * puff_density, 1.0,
 				)
 		_prev_wheel[w * 2] = spot.x
 		_prev_wheel[w * 2 + 1] = spot.y
