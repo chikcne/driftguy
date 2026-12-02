@@ -127,6 +127,10 @@ var _gameover_survived: Label
 var _gameover_kills: Label
 var _gameover_level: Label
 var _retry_btn: Button
+var _gameover_drift_grid: GridContainer
+var _stats_screen: Control
+var _stats_body: VBoxContainer
+var _player_stats: PlayerStats
 
 var _choices: Array[Upgrades.UpgradeDef] = []
 var _levels_snapshot: Dictionary = {}
@@ -1695,6 +1699,7 @@ func setup() -> void:
 	_build_levelup_screen()
 	_build_pause_screen()
 	_build_gameover_screen()
+	_build_stats_screen()
 	_root.add_child(_pause_btn)
 
 	get_viewport().size_changed.connect(_apply_responsive_layout)
@@ -1967,6 +1972,8 @@ func show_phase(phase: String) -> void:
 	_levelup_screen.visible = phase == "levelup"
 	_pause_screen.visible = phase == "paused"
 	_gameover_screen.visible = phase == "gameover"
+	if _stats_screen != null:
+		_stats_screen.visible = false
 	if _pause_btn != null:
 		_pause_btn.visible = phase == "playing" or phase == "paused" or phase == "dying"
 		_set_pause_btn_resume(phase == "paused")
@@ -2086,6 +2093,21 @@ func show_game_over_stats(seconds: float, kills: int, level: int) -> void:
 	_gameover_survived.text = _format_time(seconds)
 	_gameover_kills.text = str(kills)
 	_gameover_level.text = str(level)
+	if _player_stats == null or _gameover_drift_grid == null:
+		return
+	var news := _player_stats.new_records
+	if news.has("best_time_s"):
+		_gameover_survived.text += " ★"
+	if news.has("best_kills"):
+		_gameover_kills.text += " ★"
+	if news.has("best_level"):
+		_gameover_level.text += " ★"
+	for child in _gameover_drift_grid.get_children():
+		child.queue_free()
+	var rows: Array = PlayerStats.DRIFT_RECORDS + [PlayerStats.DRIFT_TOTALS[0], PlayerStats.DRIFT_TOTALS[2]]
+	for def in rows:
+		var key: String = def[0]
+		_add_stats_row(_gameover_drift_grid, def[1], _stat_text(_player_stats.run[key], def[3]), news.has(key))
 
 
 func set_frame(
@@ -3023,6 +3045,10 @@ func _build_title_screen() -> void:
 	move_btn.pressed.connect(begin_layout_edit)
 	move_row.add_child(move_btn)
 
+	var stats_btn := _make_pill_button("STATS", Color("#4e2d20"), Palette.SCRAP)
+	stats_btn.pressed.connect(open_stats_screen)
+	move_row.add_child(stats_btn)
+
 
 func _build_levelup_screen() -> void:
 	_levelup_screen = _make_screen_backdrop()
@@ -3233,13 +3259,133 @@ func _build_gameover_screen() -> void:
 	_gameover_level = c3["val"]
 	stats_row.add_child(c3["root"])
 
+	var drift_card := _make_stats_card("THIS RUN · DRIFTS")
+	_gameover_drift_grid = drift_card.get_node("VBox/Grid") as GridContainer
+	var card_wrap := HBoxContainer.new()
+	card_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	card_wrap.add_child(drift_card)
+	center.add_child(card_wrap)
+
 	var btn_wrap := HBoxContainer.new()
 	btn_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_wrap.add_theme_constant_override("separation", 12)
 	center.add_child(btn_wrap)
 
 	_retry_btn = _make_cta_button("ROLL OUT AGAIN")
 	_retry_btn.pressed.connect(func() -> void: retry_pressed.emit())
 	btn_wrap.add_child(_retry_btn)
+
+	var all_time_btn := _make_pill_button("ALL-TIME STATS", Color("#4e2d20"), Palette.SCRAP)
+	all_time_btn.pressed.connect(open_stats_screen)
+	btn_wrap.add_child(all_time_btn)
+
+
+func _build_stats_screen() -> void:
+	_stats_screen = _make_screen_backdrop()
+	_stats_screen.color = Color(0.168, 0.114, 0.102, 0.94)
+	_stats_screen.visible = false
+	_root.add_child(_stats_screen)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for side in ["margin_left", "margin_right"]:
+		margin.add_theme_constant_override(side, 16)
+	for side in ["margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 28)
+	_stats_screen.add_child(margin)
+
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 12)
+	margin.add_child(outer)
+
+	var h := Label.new()
+	h.text = "ALL-TIME STATS"
+	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h.add_theme_font_size_override("font_size", 30)
+	h.add_theme_color_override("font_color", Palette.PAPER)
+	h.add_theme_color_override("font_shadow_color", Palette.CAR_STRIPE)
+	h.add_theme_constant_override("shadow_offset_x", 3)
+	h.add_theme_constant_override("shadow_offset_y", 3)
+	outer.add_child(h)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(scroll)
+
+	var scroll_center := HBoxContainer.new()
+	scroll_center.alignment = BoxContainer.ALIGNMENT_CENTER
+	scroll_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(scroll_center)
+
+	_stats_body = VBoxContainer.new()
+	_stats_body.add_theme_constant_override("separation", 12)
+	scroll_center.add_child(_stats_body)
+
+	var btn_wrap := HBoxContainer.new()
+	btn_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	outer.add_child(btn_wrap)
+	var back := _make_cta_button("BACK")
+	back.pressed.connect(func() -> void: _stats_screen.visible = false)
+	btn_wrap.add_child(back)
+
+
+func set_player_stats(stats: PlayerStats) -> void:
+	_player_stats = stats
+
+
+func open_stats_screen() -> void:
+	if _player_stats == null or _stats_screen == null:
+		return
+	for child in _stats_body.get_children():
+		child.queue_free()
+	var sections := [
+		["CAREER", PlayerStats.CAREER],
+		["DRIFT RECORDS", PlayerStats.DRIFT_RECORDS],
+		["DRIFT TOTALS", PlayerStats.DRIFT_TOTALS],
+	]
+	for section in sections:
+		var card := _make_stats_card(section[0])
+		var grid := card.get_node("VBox/Grid") as GridContainer
+		for def in section[1]:
+			_add_stats_row(grid, def[1], _stat_text(_player_stats.all_time[def[0]], def[3]), false)
+		_stats_body.add_child(card)
+	_stats_screen.visible = true
+
+
+func _stat_text(v: float, fmt: String) -> String:
+	return "—" if v <= 0.0 else PlayerStats.format_value(v, fmt)
+
+
+static func _make_stats_card(heading: String) -> PanelContainer:
+	var card := _make_control_card(heading, [])
+	card.custom_minimum_size = Vector2(320.0, 0.0)
+	var grid := card.get_node("VBox/Grid") as GridContainer
+	grid.columns = 3
+	return card
+
+
+static func _add_stats_row(grid: GridContainer, label: String, value: String, is_new: bool) -> void:
+	var k := Label.new()
+	k.text = label
+	k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	k.add_theme_font_size_override("font_size", 12)
+	k.add_theme_color_override("font_color", Palette.PAPER)
+	grid.add_child(k)
+
+	var v := Label.new()
+	v.text = value
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.add_theme_font_size_override("font_size", 12)
+	v.add_theme_color_override("font_color", Palette.SCRAP if is_new else Color(0.98, 0.94, 0.87, 0.86))
+	grid.add_child(v)
+
+	var tag := Label.new()
+	tag.text = "NEW BEST" if is_new else ""
+	tag.custom_minimum_size = Vector2(58.0, 0.0)
+	tag.add_theme_font_size_override("font_size", 9)
+	tag.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
+	grid.add_child(tag)
 
 
 func _add_threat_marker() -> ThreatMarker:

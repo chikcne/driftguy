@@ -152,6 +152,7 @@ var _camera: Camera3D
 var _sun: DirectionalLight3D
 var _env: Environment
 var _hud: GameHud
+var _player_stats := PlayerStats.new()
 
 var _contact := World.Contact.new()
 var _shove := LooseSystem.ShoveResult.new()
@@ -302,6 +303,7 @@ func _ready() -> void:
 	_hud.name = "GameHud"
 	add_child(_hud)
 	_hud.setup()
+	_hud.set_player_stats(_player_stats)
 	_hud.start_pressed.connect(_start_run)
 	_hud.retry_pressed.connect(_start_run)
 	_hud.pause_pressed.connect(_toggle_pause)
@@ -495,14 +497,19 @@ func _set_phase(new_phase: String) -> void:
 	_phase = new_phase
 	if new_phase != "playing" and _reverse_dash_active:
 		_end_reverse_dash()
+	if new_phase == "dying":
+		_player_stats.end_run(_time, _kills, _level)
 	_hud.show_phase(new_phase)
 	if new_phase == "gameover":
 		_hud.show_game_over_stats(_time, _kills, _level)
 
 
 func _start_run() -> void:
+	# Restarting mid-run still banks that run's stats.
+	_player_stats.end_run(_time, _kills, _level)
 	_sync_orientation_camera()
 	_reset_run()
+	_player_stats.begin_run()
 	_snap_camera()
 	_set_phase("playing")
 
@@ -683,6 +690,7 @@ func _simulate(dt: float) -> void:
 		if _reverse_dash_distance >= REVERSE_DASH_POWERED_DISTANCE:
 			_end_reverse_dash()
 	_check_drift_gates(dt, prev_x, prev_z)
+	_player_stats.tick(dt, _car, Vector2(_car.x - prev_x, _car.z - prev_z).length(), _last_tail_drifting, boost > 0.01)
 	_world.update_around(_car.x, _car.z)
 	Perf.mark("world.collide+chunks")
 
