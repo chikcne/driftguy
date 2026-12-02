@@ -41,6 +41,27 @@ const DRIFT_ANGLE_LIMIT := 0.8
 const SMOKE_MIN_DRIFT_ANGLE := deg_to_rad(8.0)
 const SMOKE_FULL_DRIFT_ANGLE := deg_to_rad(60.0)
 const SMOKE_FULL_SPEED := 80.0 / 3.6
+# Thermal tyre-smoke model: rubber smokes when the contact patch gets hot.
+# Heat input is kinetic friction power (constant mu*N) x contact-patch sliding
+# speed, so it follows how fast rubber actually scrubs over the ground -- not
+# the body's drift angle -- and naturally carries through manji crossovers
+# where the tail is still sweeping sideways under yaw. Temperatures are
+# normalised: 1.0 = equilibrium surface temp at TYRE_FULL_SLIP sliding speed.
+#  - Flash layer: thin surface skin, heats/cools almost instantly.
+#  - Bulk layer: tread carcass, slow to heat and slow to cool (thermal inertia).
+# Calibrated from sim: left-stick-only drifts sustain ~18-22 m/s rear sliding,
+# full drift-stick drifts ~30-33 m/s, manji crossovers dip to ~6-12 m/s briefly.
+const TYRE_FULL_SLIP := 31.0 # Sliding speed (m/s) whose equilibrium temp = 1.0 (max smoke)
+const TYRE_FLASH_SHARE := 0.3
+const TYRE_FLASH_RATE := 18.0
+const TYRE_BULK_HEAT_RATE := 2.2 # Bulk warms toward its target with this rate (1/s)
+const TYRE_BULK_COOL_RATE := 0.9 # ...and cools more slowly (heat soaks into the carcass)
+const TYRE_SMOKE_TEMP := 0.3 # Normalised surface temp where rubber starts to smoke
+const TYRE_SMOKE_SCRUB_SLIP := 1.5 # Sliding speed needed to shed vapour at full rate
+const TYRE_BURNOUT_SLIP := 28.0 # Wheelspin surface speed at full burnout
+const TYRE_REVERSE_DASH_SLIP := 0.32 # Reverse-dash wheelspin as a fraction of speed
+const TYRE_FRONT_HEAT := 0.65 # Fronts carry less load/slip heat than the driven rears
+const TYRE_FRONT_SMOKE_MAX := 0.4
 const SLIDE_SCRUB := 0.38
 const HANDBRAKE_DRIFT_ANGLE_LIMIT := 1.25
 const DRIFT_CATCH_STIFFNESS := 16.0
@@ -107,6 +128,12 @@ var reverse_dashing := false
 var reverse_dash_momentum := false
 var arcade_drift := true
 
+var rear_tyre_slip := 0.0 # Rear contact-patch sliding speed (m/s), lateral + wheelspin
+var rear_tyre_temp := 0.0 # Normalised rear surface temperature (flash + bulk)
+var front_tyre_temp := 0.0
+var _rear_bulk := 0.0
+var _front_bulk := 0.0
+
 var _leftover := 0.0
 var _auto_drift := 0.0
 var _reverse_dash_arresting := false
@@ -133,6 +160,11 @@ func reset() -> void:
 	lateral_speed = 0.0
 	rear_slip_speed = 0.0
 	front_slip_speed = 0.0
+	rear_tyre_slip = 0.0
+	rear_tyre_temp = 0.0
+	front_tyre_temp = 0.0
+	_rear_bulk = 0.0
+	_front_bulk = 0.0
 	burnout = 0.0
 	long_accel = 0.0
 	lat_accel = 0.0
@@ -166,6 +198,7 @@ func step(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_ha
 	while _leftover >= SUBSTEP:
 		_substep(SUBSTEP, in_throttle, in_brake, in_steer, in_handbrake, in_boost, in_reverse_dash, in_tail_drift, in_tail_drift_1d)
 		_leftover -= SUBSTEP
+	_update_tyre_heat(dt, in_handbrake)
 
 
 func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_reverse_dash: bool, in_tail_drift: Vector2, in_tail_drift_1d: float) -> void:
@@ -427,6 +460,47 @@ func drift_smoke_scale() -> float:
 	var angle_t := _saturate((angle - SMOKE_MIN_DRIFT_ANGLE) / (SMOKE_FULL_DRIFT_ANGLE - SMOKE_MIN_DRIFT_ANGLE))
 	var speed_t := _saturate(speed / SMOKE_FULL_SPEED)
 	return angle_t * angle_t * speed_t * speed_t
+
+
+func _update_tyre_heat(dt: float, in_handbrake: bool) -> void:
+	var rear_lat := absf(lateral_speed - AXLE_REAR * yaw_rate)
+	var long_slip := burnout * TYRE_BURNOUT_SLIP
+	if reverse_dashing or reverse_dash_momentum:
+		long_slip = maxf(long_slip, absf(forward_speed) * TYRE_REVERSE_DASH_SLIP)
+	elif in_handbrake:
+		# Arcade handbrake only partially locks the rears; classic fully locks them.
+		long_slip = maxf(long_slip, absf(forward_speed) * (ARCADE_HANDBRAKE_LONG_DRAG if arcade_drift else 1.0))
+	rear_tyre_slip = sqrt(rear_lat * rear_lat + long_slip * long_slip)
+	var rear := _heat_layers(dt, rear_tyre_slip / TYRE_FULL_SLIP, _rear_bulk, rear_tyre_temp)
+	_rear_bulk = rear.x
+	rear_tyre_temp = rear.y
+	var front := _heat_layers(dt, front_slip_speed * TYRE_FRONT_HEAT / TYRE_FULL_SLIP, _front_bulk, front_tyre_temp)
+	_front_bulk = front.x
+	front_tyre_temp = front.y
+
+
+# Returns (bulk, surface) temps after dt given normalised heat input.
+func _heat_layers(dt: float, heat: float, bulk: float, surface: float) -> Vector2:
+	var bulk_target := (1.0 - TYRE_FLASH_SHARE) * heat
+	var bulk_rate := TYRE_BULK_HEAT_RATE if bulk_target > bulk else TYRE_BULK_COOL_RATE
+	bulk = lerpf(bulk, bulk_target, 1.0 - exp(-bulk_rate * dt))
+	var flash := surface - bulk
+	flash = lerpf(flash, TYRE_FLASH_SHARE * heat, 1.0 - exp(-TYRE_FLASH_RATE * dt))
+	return Vector2(bulk, bulk + maxf(0.0, flash))
+
+
+static func _thermal_smoke(temp: float, slip: float) -> float:
+	var hot := _saturate((temp - TYRE_SMOKE_TEMP) / (1.0 - TYRE_SMOKE_TEMP))
+	return hot * _saturate(slip / TYRE_SMOKE_SCRUB_SLIP)
+
+
+# Thermal-model smoke output (0..1) for the rear and front tyres.
+func thermal_rear_smoke() -> float:
+	return _thermal_smoke(rear_tyre_temp, rear_tyre_slip)
+
+
+func thermal_front_smoke() -> float:
+	return minf(TYRE_FRONT_SMOKE_MAX, _thermal_smoke(front_tyre_temp, front_slip_speed))
 
 
 # Visible tyre smoke. Drift smoke only maxes out at full drift angle and high
