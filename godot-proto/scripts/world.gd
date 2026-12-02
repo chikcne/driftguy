@@ -49,11 +49,10 @@ const SCATTER_TABLE := [
 	["tireStack", 1.0],
 	["cactus", 3.0],
 	["deadTree", 2.0],
-	["ribs", 0.5],
 	["pylon", 0.8],
 	["wall", 0.7],
 ]
-const SCATTER_TOTAL := 20.0
+const SCATTER_TOTAL := 19.5
 
 
 class Contact:
@@ -658,7 +657,7 @@ func _place_outpost(chunk: ChunkData, x: float, z: float, facing: float, rng: Si
 
 
 static func _feature_priority(prop_name: String) -> int:
-	if prop_name == "wreck" or prop_name == "wall" or prop_name == "spire" or prop_name == "ribs" or prop_name == "tireStack":
+	if prop_name == "wreck" or prop_name == "wall" or prop_name == "spire" or prop_name == "tireStack":
 		return 2
 	return 1
 
@@ -705,7 +704,7 @@ func _place_plainfield_scraps(
 		for f in features:
 			var fx: float = f["x"]
 			var fz: float = f["z"]
-			var fp: float = maxf(f["footprint"], 4.5 if f["name"] == "ribs" else 0.0)
+			var fp: float = f["footprint"]
 			var dx := fx - px
 			var dz := fz - pz
 			var limit := fp + PLAINFIELD_OBSTACLE_CLEARANCE

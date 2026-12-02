@@ -254,17 +254,6 @@ static func build_props() -> Dictionary:
 		.cylinder(0.06, 0.14, 1.3, 5, Vector3(0.0, 3.8, -0.4), Palette.DEAD_WOOD, Vector3(-0.7, 0.0, 0.0)) \
 		.build()
 
-	var rib_spacing := 1.7
-	for i in 5:
-		var z := float(i - 2) * rib_spacing
-		var sz := 1.0 - absf(float(i - 2)) * 0.12
-		kit \
-			.box(Vector3(0.28, 3.2 * sz, 0.28), Vector3(-1.5 * sz, 1.5 * sz, z), Palette.BONE, Vector3(0.0, 0.0, -0.32)) \
-			.box(Vector3(0.24, 1.7 * sz, 0.24), Vector3(-0.62 * sz, 3.25 * sz, z), Palette.BONE, Vector3(0.0, 0.0, -1.05)) \
-			.box(Vector3(0.28, 3.2 * sz, 0.28), Vector3(1.5 * sz, 1.5 * sz, z), Palette.BONE, Vector3(0.0, 0.0, 0.32)) \
-			.box(Vector3(0.24, 1.7 * sz, 0.24), Vector3(0.62 * sz, 3.25 * sz, z), Palette.BONE, Vector3(0.0, 0.0, 1.05))
-	var ribs := kit.box(Vector3(0.4, 0.4, 9.4), Vector3(0.0, 3.55, 0.0), Palette.BONE).build()
-
 	var pylon := kit \
 		.cylinder(0.18, 0.3, 7.5, 5, Vector3(0.0, 3.75, 0.0), Palette.DEAD_WOOD, Vector3(0.0, 0.0, 0.05)) \
 		.box(Vector3(2.6, 0.16, 0.16), Vector3(0.15, 6.6, 0.0), Palette.DEAD_WOOD) \
@@ -327,7 +316,6 @@ static func build_props() -> Dictionary:
 		"wall": PropDef.new("wall", wall, wall_cols, 1.0, 1.3),
 		"cactus": PropDef.new("cactus", cactus, _solid(0.45), 0.8, 1.5, true, 0.1, _stalk(0.2, 3.2, 0.45, cactus_limbs), RootSpec.new(9.0, 4.5)),
 		"deadTree": PropDef.new("deadTree", dead_tree, _solid(0.4), 0.9, 1.6, true, 0.1, _stalk(0.15, 3.4, 0.32, tree_limbs), RootSpec.new(10.0, 5.0)),
-		"ribs": PropDef.new("ribs", ribs, _no_colliders(), 0.9, 1.6, true, 0.3),
 		"pylon": PropDef.new("pylon", pylon, _solid(0.35), 1.0, 1.2),
 		"pebble": PropDef.new("pebble", pebble, _no_colliders(), 0.5, 1.6, false, 0.0),
 		"shrub": PropDef.new("shrub", shrub, _no_colliders(), 0.8, 1.8, false, 0.0, _tuft(0.012, 0.32, 0.36)),
