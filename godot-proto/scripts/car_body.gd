@@ -34,13 +34,6 @@ const ROLLING_DRAG := 0.5
 const LINEAR_DRAG := 0.012
 const ENGINE_BRAKING := 1.2
 const DRIFT_ANGLE_LIMIT := 0.8
-# Drift smoke ramps in above the min angle and only maxes out at very high
-# drift angles (60 deg) and >= 80 km/h. Left-stick-only drifts are held near
-# ARCADE_DRIFT_ANGLE_LIMIT (~45 deg) and land mid-range; full smoke needs the
-# drift stick (up to TAIL_1D_MAX_SLIP_RAD / ARCADE_HANDBRAKE_ANGLE_LIMIT).
-const SMOKE_MIN_DRIFT_ANGLE := deg_to_rad(8.0)
-const SMOKE_FULL_DRIFT_ANGLE := deg_to_rad(60.0)
-const SMOKE_FULL_SPEED := 80.0 / 3.6
 # Thermal tyre-smoke model: rubber smokes when the contact patch gets hot.
 # Heat input is kinetic friction power (constant mu*N) x contact-patch sliding
 # speed, so it follows how fast rubber actually scrubs over the ground -- not
@@ -446,16 +439,6 @@ func slide_intensity() -> float:
 	return _saturate((rear_slip_speed - 1.1) / 5.5) if arcade_drift else _saturate((rear_slip_speed - 2.0) / 7.0)
 
 
-# 0..1 multiplier for drift smoke: steep curves on drift angle and speed so
-# shallow or slow slides barely smoke and only a full-angle, >=80 km/h drift
-# reaches 1.
-func drift_smoke_scale() -> float:
-	var angle := absf(get_drift_angle())
-	var angle_t := _saturate((angle - SMOKE_MIN_DRIFT_ANGLE) / (SMOKE_FULL_DRIFT_ANGLE - SMOKE_MIN_DRIFT_ANGLE))
-	var speed_t := _saturate(speed / SMOKE_FULL_SPEED)
-	return angle_t * angle_t * speed_t * speed_t
-
-
 func _update_tyre_heat(dt: float, in_handbrake: bool) -> void:
 	var rear_lat := absf(lateral_speed - AXLE_REAR * yaw_rate)
 	var long_slip := burnout * TYRE_BURNOUT_SLIP
@@ -480,19 +463,8 @@ func _heat_layers(dt: float, heat: float, bulk: float, surface: float) -> Vector
 	return Vector2(bulk, bulk + maxf(0.0, flash))
 
 
-static func _thermal_smoke(temp: float, slip: float) -> float:
-	var hot := _saturate((temp - TYRE_SMOKE_TEMP) / (1.0 - TYRE_SMOKE_TEMP))
-	return hot * _saturate(slip / TYRE_SMOKE_SCRUB_SLIP)
-
-
-# Thermal-model smoke output (0..1) for the rear tyres. Fronts never smoke.
-func thermal_rear_smoke() -> float:
-	return _thermal_smoke(rear_tyre_temp, rear_tyre_slip)
-
-
-# Visible tyre smoke. Drift smoke only maxes out at full drift angle and high
-# speed; shallow angles and slow slides produce only a faint trickle.
-func smoke_intensity(smoke_scale: float = -1.0) -> float:
-	var slide := slide_intensity() * (drift_smoke_scale() if smoke_scale < 0.0 else smoke_scale)
-	var spin := 0.7 * burnout * burnout
-	return minf(1.5, slide + spin)
+# Rear tyre smoke output (0..1): surface temp above the smoke threshold, shed
+# only while the rubber is still sliding. Fronts never smoke.
+func smoke_intensity() -> float:
+	var hot := _saturate((rear_tyre_temp - TYRE_SMOKE_TEMP) / (1.0 - TYRE_SMOKE_TEMP))
+	return hot * _saturate(rear_tyre_slip / TYRE_SMOKE_SCRUB_SLIP)

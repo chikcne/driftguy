@@ -62,12 +62,6 @@ const SMOKE_FLING := 1.5
 const SMOKE_MIN_SIZE_SCALE := 0.12 # Puff radius/growth multiplier at near-zero intensity
 const SMOKE_MIN_DENSITY_SCALE := 0.35
 const SMOKE_MIN_LIFE_SCALE := 0.55
-# Manji/flick transitions sweep the body through 0 deg drift angle while the
-# rear is still sliding; hold the drift smoke level through the crossover.
-const SMOKE_HOLD_SECONDS := 0.35
-const SMOKE_HOLD_DECAY := 1.6 # Slow decay while the rear keeps sliding
-const SMOKE_RELEASE_DECAY := 9.0 # Fast decay once grip returns
-const SMOKE_HOLD_MIN_SLIDE := 0.3
 const DUST_PER_METRE := 0.3
 const HIT_INVULNERABILITY := 0.5
 const LEVEL_UP_GRACE := 0.6
@@ -191,8 +185,6 @@ var _is_landscape := false
 var _dust_acc := 0.0
 var _death_timer := 0.0
 var _smoke_output := 0.0
-var _drift_smoke_hold := 0.0
-var _drift_smoke_hold_timer := 0.0
 var _next_crate := 65.0
 var _nitro_tanks := NITROUS_STARTING_TANKS
 var _nitro_harm := 0.0
@@ -547,8 +539,6 @@ func _reset_run() -> void:
 	_dust_acc = 0.0
 	_gate_drift_memory = 0.0
 	_smoke_output = 0.0
-	_drift_smoke_hold = 0.0
-	_drift_smoke_hold_timer = 0.0
 	_smoke_acc.fill(0.0)
 
 	_car.reset()
@@ -1105,21 +1095,8 @@ func _pick_smoke_kind() -> int:
 
 
 func _emit_tyre_smoke(dt: float) -> void:
-	var raw_scale := _car.drift_smoke_scale()
-	if raw_scale >= _drift_smoke_hold:
-		_drift_smoke_hold = raw_scale
-		_drift_smoke_hold_timer = SMOKE_HOLD_SECONDS
-	else:
-		var still_sliding := _car.slide_intensity() > SMOKE_HOLD_MIN_SLIDE
-		_drift_smoke_hold_timer = _drift_smoke_hold_timer - dt if still_sliding else 0.0
-		if _drift_smoke_hold_timer <= 0.0:
-			var decay := SMOKE_HOLD_DECAY if still_sliding else SMOKE_RELEASE_DECAY
-			_drift_smoke_hold = SimMath.damp(_drift_smoke_hold, raw_scale, decay, dt)
-	var rear_int := _car.smoke_intensity(_drift_smoke_hold)
-	if _hud.is_smoke_thermal():
-		# Tyre heat model (CarBody._update_tyre_heat); the classic hold above
-		# keeps running so switching models mid-drift doesn't pop.
-		rear_int = _car.thermal_rear_smoke()
+	# Tyre heat model (CarBody._update_tyre_heat).
+	var rear_int := _car.smoke_intensity()
 	_smoke_output = SimMath.damp(_smoke_output, minf(1.5, _car.slide_intensity() + 0.7 * _car.burnout * _car.burnout) / 1.2, 8.0, dt)
 	var fx := sin(_car.heading)
 	var fz := cos(_car.heading)

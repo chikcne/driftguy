@@ -118,8 +118,6 @@ var _cards_container: BoxContainer
 var _pause_screen: Control
 var _pause_drift_btn: Button
 var _pause_invert_btn: Button
-var _pause_smoke_btn: Button
-var _smoke_thermal := true
 var _pause_stick_btn: Button
 var _pause_drift_size_btn: Button
 var _pause_buttons_btn: Button
@@ -1838,20 +1836,6 @@ func _sync_drift_inverted_ui() -> void:
 		_pause_invert_btn.text = "Invert Drift: ON" if inv else "Invert Drift: OFF"
 
 
-func is_smoke_thermal() -> bool:
-	return _smoke_thermal
-
-
-func toggle_smoke_model() -> void:
-	_smoke_thermal = not _smoke_thermal
-	_sync_smoke_model_ui()
-
-
-func _sync_smoke_model_ui() -> void:
-	if _pause_smoke_btn != null:
-		_pause_smoke_btn.text = "Smoke: Tyre Heat" if _smoke_thermal else "Smoke: Classic"
-
-
 func are_action_buttons_shown() -> bool:
 	return _touch_layer.show_action_buttons if _touch_layer != null else false
 
@@ -3184,15 +3168,6 @@ func _build_pause_screen() -> void:
 	var move_btn := _make_pause_button("Layout & Controls", Color("#4e2d20"), Palette.SCRAP)
 	move_btn.pressed.connect(begin_layout_edit)
 	layout_row.add_child(move_btn)
-
-	var smoke_row := HBoxContainer.new()
-	smoke_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	smoke_row.add_theme_constant_override("separation", 10)
-	center.add_child(smoke_row)
-
-	_pause_smoke_btn = _make_pause_button("Smoke: Tyre Heat", Color("#3c2823"), Palette.PAPER)
-	_pause_smoke_btn.pressed.connect(toggle_smoke_model)
-	smoke_row.add_child(_pause_smoke_btn)
 
 	var row := HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
