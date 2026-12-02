@@ -632,6 +632,7 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 					"z": pz,
 					"footprint": _last_placed_footprint,
 					"priority": _feature_priority(scatter_name),
+					"solid": _is_solid_obstacle_prop(scatter_name),
 				})
 				break
 
@@ -656,8 +657,15 @@ func _place_outpost(chunk: ChunkData, x: float, z: float, facing: float, rng: Si
 	return placed_any
 
 
+func _is_solid_obstacle_prop(prop_name: String) -> bool:
+	if not _props.has(prop_name):
+		return false
+	var prop: Props.PropDef = _props[prop_name]
+	return prop.loose == null and not prop.colliders.is_empty()
+
+
 static func _feature_priority(prop_name: String) -> int:
-	if prop_name == "wreck" or prop_name == "wall" or prop_name == "spire" or prop_name == "tireStack":
+	if prop_name == "wall" or prop_name == "spire":
 		return 2
 	return 1
 
@@ -753,7 +761,7 @@ func _place_outpost_scraps(
 				var dist := lerpf(OUTPOST_SCRAP_MIN_DIST, OUTPOST_SCRAP_MAX_DIST + 0.5, rng.next())
 				var sx := outpost_x + sin(angle) * dist
 				var sz := outpost_z + cos(angle) * dist
-				if not _valid_feature_scrap_spot(chunk, sx, sz, positions, FEATURE_SCRAP_SPACING, false):
+				if not _valid_feature_scrap_spot(chunk, sx, sz, positions, FEATURE_SCRAP_SPACING, true):
 					continue
 				positions.append(Vector2(sx, sz))
 				break
@@ -761,14 +769,16 @@ func _place_outpost_scraps(
 
 
 func _place_feature_scraps(chunk: ChunkData, features: Array[Dictionary], rng: SimMath.SeededRng) -> void:
-	if features.is_empty():
-		return
 	var best_prio := 0
 	for f in features:
+		if not bool(f["solid"]):
+			continue
 		best_prio = maxi(best_prio, int(f["priority"]))
+	if best_prio == 0:
+		return
 	var candidates: Array[Dictionary] = []
 	for f in features:
-		if int(f["priority"]) == best_prio:
+		if bool(f["solid"]) and int(f["priority"]) == best_prio:
 			candidates.append(f)
 	var chosen: Dictionary = candidates[int(floor(rng.next() * float(candidates.size()))) % candidates.size()]
 	var fx: float = chosen["x"]
@@ -804,7 +814,7 @@ func _valid_feature_scrap_spot(
 		return false
 	if not _is_clear_of_obstacles(chunk, sx, sz, FEATURE_SCRAP_CLEARANCE):
 		return false
-	if require_near_obstacle and not _is_near_obstacle(chunk, sx, sz, FEATURE_SCRAP_NEAR_DIST):
+	if require_near_obstacle and not _is_near_solid_obstacle(chunk, sx, sz, FEATURE_SCRAP_NEAR_DIST):
 		return false
 	var min_sq := min_spacing * min_spacing
 	for p in existing:
@@ -832,20 +842,13 @@ func _is_clear_of_obstacles(chunk: ChunkData, x: float, z: float, clearance: flo
 	return true
 
 
-func _is_near_obstacle(chunk: ChunkData, x: float, z: float, max_dist: float) -> bool:
+func _is_near_solid_obstacle(chunk: ChunkData, x: float, z: float, max_dist: float) -> bool:
 	for other in chunk.colliders:
 		var dx := other.x - x
 		var dz := other.z - z
 		var limit := other.r + max_dist
 		if dx * dx + dz * dz <= limit * limit:
 			return true
-	for other in chunk.rooted:
-		if other.solid:
-			var dx := other.x - x
-			var dz := other.z - z
-			var limit := other.r + max_dist
-			if dx * dx + dz * dz <= limit * limit:
-				return true
 	return false
 
 
