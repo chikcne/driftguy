@@ -53,11 +53,15 @@ const SCATTER_TABLE := [
 	["wall", 0.7],
 ]
 const SCATTER_TOTAL := 19.5
+# Wasteland props per chunk; kept sparse so obstacles (and the drift gaps
+# between them) stand out instead of cluttering the desert.
+const SCATTER_MIN := 0
+const SCATTER_MAX := 2
 
 # Drift gates: paired obstacles with a car-sized gap that pay out EXP when the
 # player drifts through. Rolled on their own RNG stream so the rest of the
 # chunk layout is unaffected, and placed before scatter so props avoid them.
-const GATE_CHANCE := 0.34
+const GATE_CHANCE := 0.15
 const GATE_ATTEMPTS := 4
 const GATE_MARGIN := 12.0
 const GATE_APPROACH_DIST := 9.0
@@ -666,7 +670,7 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 		_place_drift_gate(chunk, origin_x, origin_z)
 
 	var features: Array[Dictionary] = []
-	var scatter_count := 2 + int(floor(rng.next() * 3.0))
+	var scatter_count := SCATTER_MIN + int(floor(rng.next() * float(SCATTER_MAX - SCATTER_MIN + 1)))
 	for _i in scatter_count:
 		var scatter_name := _pick_scatter(rng)
 		for _attempt in PLACEMENT_ATTEMPTS:
