@@ -46,6 +46,11 @@ const FACE_VULN_FRONT := 1.0
 const FACE_VULN_SIDE := 1.5
 const FACE_VULN_REAR := 1.15
 const BIKE_LETHAL_CRASH_SPEED := 9.0
+const ENEMY_SOLID_MIN_SPEED := 30.0 / 3.6 # 30 km/h -> 0%
+const ENEMY_SOLID_MID_SPEED := 80.0 / 3.6 # 80 km/h -> 50% (40 -> 10%, 60 -> 30%)
+const ENEMY_SOLID_KILL_SPEED := 120.0 / 3.6 # 120 km/h -> 100% (instant kill)
+const ENEMY_SOLID_MID_FRAC := 0.50
+const ENEMY_WALL_HIT_COOLDOWN := 0.35
 
 # Biker swoop & smoke-obscured pipe throw tuning
 const PIPE_WINDUP_SECONDS := 0.36
@@ -239,6 +244,7 @@ class Enemy:
 	var sway_phase: float = 0.0
 	var sway_rate: float = 6.0
 	var bump_cooldown: float = 0.0
+	var wall_hit_cooldown: float = 0.0
 	var wreck: float = 0.0
 	var wreck_age: float = 0.0
 	var wreck_side: float = 1.0
@@ -899,6 +905,7 @@ func update_enemies(
 		enemy.toxic_timer -= dt
 		enemy.flinch = maxf(0.0, enemy.flinch - dt * 4.0)
 		enemy.bump_cooldown -= dt
+		enemy.wall_hit_cooldown -= dt
 		enemy.reel = maxf(0.0, enemy.reel - REEL_FADE * dt)
 		enemy.spin *= spin_fade
 		enemy.heading += enemy.spin * dt
@@ -930,15 +937,29 @@ func update_enemies(
 		enemy.z += enemy.vz * dt
 
 		if world.resolve(enemy, spec.radius, _contact).hit:
+			var fx := sin(enemy.heading)
+			var fz := cos(enemy.heading)
 			var into := enemy.vx * _contact.nx + enemy.vz * _contact.nz
 			if into < 0.0:
+				var impact := -into
 				enemy.vx -= into * _contact.nx * 1.2
 				enemy.vz -= into * _contact.nz * 1.2
 				if enemy.akira_timer > 0.0:
 					enemy.akira_timer = 0.0
+				if _contact.hard and enemy.wall_hit_cooldown <= 0.0 and impact > ENEMY_SOLID_MIN_SPEED:
+					var hit_face := classify_face(-_contact.nx, -_contact.nz, fx, fz, fz, -fx)
+					var frac := enemy_solid_damage_fraction(impact) * face_vuln(hit_face)
+					if frac > 0.0:
+						enemy.wall_hit_cooldown = ENEMY_WALL_HIT_COOLDOWN
+						var dmg := enemy.max_hp * frac
+						if frac >= 1.0:
+							dmg = maxf(dmg, enemy.hp)
+						hurt(enemy, dmg)
+						enemy.flinch = 1.0
+						enemy.reel = maxf(enemy.reel, clampf(frac, 0.2, 0.9))
+						if on_bump.is_valid():
+							on_bump.call(enemy, clampf(frac, 0.25, 1.0))
 			# Commit to sliding around the obstacle tangent so enemies never stall nose-first on walls
-			var fx := sin(enemy.heading)
-			var fz := cos(enemy.heading)
 			var cross := _contact.nx * fz - _contact.nz * fx
 			var slide_side := -1.0 if cross >= 0.0 else 1.0
 			if enemy.avoid_timer <= 0.0:
@@ -1936,6 +1957,14 @@ static func classify_face(nx: float, nz: float, fx: float, fz: float, rx: float,
 	if absf(fwd) >= side:
 		return FACE_FRONT if fwd > 0.0 else FACE_REAR
 	return FACE_SIDE
+
+
+static func enemy_solid_damage_fraction(impact_speed: float) -> float:
+	if impact_speed <= ENEMY_SOLID_MIN_SPEED:
+		return 0.0
+	if impact_speed <= ENEMY_SOLID_MID_SPEED:
+		return ENEMY_SOLID_MID_FRAC * (impact_speed - ENEMY_SOLID_MIN_SPEED) / (ENEMY_SOLID_MID_SPEED - ENEMY_SOLID_MIN_SPEED)
+	return ENEMY_SOLID_MID_FRAC + (1.0 - ENEMY_SOLID_MID_FRAC) * (impact_speed - ENEMY_SOLID_MID_SPEED) / (ENEMY_SOLID_KILL_SPEED - ENEMY_SOLID_MID_SPEED)
 
 
 func _collide_with_car(
