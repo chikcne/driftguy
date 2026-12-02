@@ -2607,15 +2607,15 @@ func _build_playing_hud() -> void:
 	lv_row.add_theme_constant_override("separation", 3)
 	lv_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left_cluster.add_child(lv_row)
+	var lv_cap_pad := MarginContainer.new()
+	lv_cap_pad.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	lv_cap_pad.add_theme_constant_override("margin_top", 6)
+	lv_cap_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lv_row.add_child(lv_cap_pad)
 	var lv_cap := _make_caption("LVL")
-	lv_cap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	lv_row.add_child(lv_cap)
-	var lv_num_pad := MarginContainer.new()
-	lv_num_pad.add_theme_constant_override("margin_top", 3)
-	lv_num_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lv_row.add_child(lv_num_pad)
+	lv_cap_pad.add_child(lv_cap)
 	_level_label = _make_big_stat("1", 28)
-	lv_num_pad.add_child(_level_label)
+	lv_row.add_child(_level_label)
 
 	var right_cluster := HBoxContainer.new()
 	right_cluster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2628,16 +2628,16 @@ func _build_playing_hud() -> void:
 	kills_row.add_theme_constant_override("separation", 3)
 	kills_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	right_cluster.add_child(kills_row)
-	var kills_num_pad := MarginContainer.new()
-	kills_num_pad.add_theme_constant_override("margin_top", 3)
-	kills_num_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	kills_row.add_child(kills_num_pad)
 	_kills_label = _make_big_stat("0", 28)
 	_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	kills_num_pad.add_child(_kills_label)
+	kills_row.add_child(_kills_label)
+	var k_cap_pad := MarginContainer.new()
+	k_cap_pad.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	k_cap_pad.add_theme_constant_override("margin_top", 6)
+	k_cap_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kills_row.add_child(k_cap_pad)
 	var k_cap := _make_caption("WRECKED")
-	k_cap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	kills_row.add_child(k_cap)
+	k_cap_pad.add_child(k_cap)
 
 	_timer_label = _make_big_stat("00:00", 30)
 	_timer_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
