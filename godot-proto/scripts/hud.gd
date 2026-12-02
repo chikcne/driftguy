@@ -54,6 +54,8 @@ var _level_label: Label
 var _timer_label: Label
 var _kills_label: Label
 var _pause_btn: Button
+var _pause_icon: Control
+var _pause_btn_resume := false
 var _loadout_flow: HFlowContainer
 var _pause_loadout_card: PanelContainer
 var _enemy_health_bars: EnemyHealthBarsLayer
@@ -1602,6 +1604,7 @@ func setup() -> void:
 	_build_levelup_screen()
 	_build_pause_screen()
 	_build_gameover_screen()
+	_root.add_child(_pause_btn)
 
 	get_viewport().size_changed.connect(_apply_responsive_layout)
 	_apply_responsive_layout()
@@ -1873,6 +1876,9 @@ func show_phase(phase: String) -> void:
 	_levelup_screen.visible = phase == "levelup"
 	_pause_screen.visible = phase == "paused"
 	_gameover_screen.visible = phase == "gameover"
+	if _pause_btn != null:
+		_pause_btn.visible = phase == "playing" or phase == "paused" or phase == "dying"
+		_set_pause_btn_resume(phase == "paused")
 	if phase != "playing":
 		touch_nitro_queued = false
 		touch_reverse_dash_queued = false
@@ -1883,6 +1889,47 @@ func show_phase(phase: String) -> void:
 		clear_enemy_health_bars()
 		if _car_arcs != null:
 			_car_arcs.clear_anchor()
+
+
+func _set_pause_btn_resume(resume: bool) -> void:
+	_pause_btn_resume = resume
+	# Dark outline over the bright arena; paper outline over the dark pause backdrop.
+	var base := Palette.PAPER if resume else Color(0.168, 0.114, 0.102, 1.0)
+	var col := Color(base, 0.80 if resume else 0.55)
+	var col_pressed := Color(base, 1.0 if resume else 0.80)
+	_pause_btn.text = "" if resume else "II"
+	_pause_btn.add_theme_color_override("font_color", col)
+	_pause_btn.add_theme_color_override("font_hover_color", col_pressed)
+	_pause_btn.add_theme_color_override("font_pressed_color", col_pressed)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	style.border_color = col
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(10)
+	_pause_btn.add_theme_stylebox_override("normal", style)
+	var pressed_style: StyleBoxFlat = style.duplicate()
+	pressed_style.bg_color = Color(base, 0.14)
+	pressed_style.border_color = col_pressed
+	_pause_btn.add_theme_stylebox_override("hover", pressed_style)
+	_pause_btn.add_theme_stylebox_override("pressed", pressed_style)
+	_pause_icon.queue_redraw()
+
+
+func _draw_pause_icon() -> void:
+	if not _pause_btn_resume:
+		return
+	var sz := _pause_icon.size
+	var c := sz * 0.5
+	var h := 16.0
+	var w := h * 0.87
+	var col := _pause_btn.get_theme_color("font_pressed_color" if _pause_btn.is_pressed() else "font_color")
+	# Nudge right so the triangle looks optically centred.
+	var x0 := c.x - w * 0.5 + 1.5
+	_pause_icon.draw_colored_polygon(PackedVector2Array([
+		Vector2(x0, c.y - h * 0.5),
+		Vector2(x0 + w, c.y),
+		Vector2(x0, c.y + h * 0.5),
+	]), col)
 
 
 func begin_layout_edit() -> void:
@@ -2653,24 +2700,17 @@ func _build_playing_hud() -> void:
 	_pause_btn.anchor_top = 1.0
 	_pause_btn.anchor_bottom = 1.0
 	_pause_btn.add_theme_font_size_override("font_size", 18)
-	var pause_col := Color(0.168, 0.114, 0.102, 0.55)
-	var pause_col_pressed := Color(0.168, 0.114, 0.102, 0.80)
-	_pause_btn.add_theme_color_override("font_color", pause_col)
-	_pause_btn.add_theme_color_override("font_hover_color", pause_col_pressed)
-	_pause_btn.add_theme_color_override("font_pressed_color", pause_col_pressed)
-	var pause_style := StyleBoxFlat.new()
-	pause_style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-	pause_style.border_color = pause_col
-	pause_style.set_border_width_all(2)
-	pause_style.set_corner_radius_all(10)
-	_pause_btn.add_theme_stylebox_override("normal", pause_style)
-	var pause_pressed_style: StyleBoxFlat = pause_style.duplicate()
-	pause_pressed_style.bg_color = Color(0.168, 0.114, 0.102, 0.14)
-	pause_pressed_style.border_color = pause_col_pressed
-	_pause_btn.add_theme_stylebox_override("hover", pause_pressed_style)
-	_pause_btn.add_theme_stylebox_override("pressed", pause_pressed_style)
 	_pause_btn.pressed.connect(func() -> void: pause_pressed.emit())
-	_hud_layer.add_child(_pause_btn)
+	# Draws the play triangle while paused (the default font has no reliable ▶ glyph).
+	_pause_icon = Control.new()
+	_pause_icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause_icon.draw.connect(_draw_pause_icon)
+	_pause_btn.add_child(_pause_icon)
+	_pause_btn.button_down.connect(_pause_icon.queue_redraw)
+	_pause_btn.button_up.connect(_pause_icon.queue_redraw)
+	# Added to _root after the menu screens (see setup) so it stays tappable above the pause overlay.
+	_set_pause_btn_resume(false)
 
 
 func _build_layout_edit_bar() -> void:
@@ -2937,12 +2977,6 @@ func _build_pause_screen() -> void:
 	h2.add_theme_color_override("font_color", Palette.PAPER)
 	center.add_child(h2)
 
-	var resume_btn := _make_cta_button("RESUME")
-	resume_btn.custom_minimum_size = Vector2(0.0, 58.0)
-	resume_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	resume_btn.add_theme_font_size_override("font_size", 19)
-	resume_btn.pressed.connect(func() -> void: resume_pressed.emit())
-	center.add_child(resume_btn)
 
 	# Obtained Upgrades card (hidden when no upgrades obtained yet)
 	_pause_loadout_card = PanelContainer.new()
