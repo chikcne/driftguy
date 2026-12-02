@@ -20,6 +20,7 @@ const SLEEP_SPIN_SQ := 0.6
 const SLEEP_SECONDS := 0.5
 const SHOVE_BOUNCE := 0.1
 const SHOVE_LIFT := 0.28
+const SHOVE_PLOW_MAX_LIFT := 14.0
 const SHOVE_CLEARANCE := 1.1
 const OBSTACLE_BOUNCE := 0.3
 const GYRATION := 0.6
@@ -38,9 +39,11 @@ class ShoveResult:
 	extends RefCounted
 	var hit: bool = false
 	var impulse: float = 0.0
+	var recoil: float = 0.0
 	var x: float = 0.0
 	var z: float = 0.0
 	var torn: int = 0
+	var metal_impulse: float = 0.0
 
 
 class Obstruction:
@@ -196,17 +199,29 @@ func _punch(body: LooseBody, rx: float, ry: float, rz: float, jx: float, jy: flo
 	body.wz += (rx * jy - ry * jx) / body.inertia
 
 
-func shove(mover: Variant, radius: float, mass: float, out: ShoveResult) -> ShoveResult:
+func shove(
+	mover: Variant,
+	radius: float,
+	mass: float,
+	out: ShoveResult,
+	plow_mass: float = 0.0,
+	plow_wedge: float = 0.0,
+	plow_lift: float = 0.0,
+	plow_extend: float = 0.0,
+	heading: float = 0.0,
+) -> ShoveResult:
 	out.hit = false
 	out.impulse = 0.0
+	out.recoil = 0.0
 	out.x = 0.0
 	out.z = 0.0
 	out.torn = 0
+	out.metal_impulse = 0.0
 	if bodies.is_empty():
 		return out
 	var mx: float = mover.x
 	var mz: float = mover.z
-	var pad := radius + _max_reach + GRID_SLACK
+	var pad := radius + plow_extend + _max_reach + GRID_SLACK
 	var min_x := clampi(int(floor((mx - pad) / GRID_CELL)) - _grid_ox, 0, GRID_SPAN - 1)
 	var max_x := clampi(int(floor((mx + pad) / GRID_CELL)) - _grid_ox, 0, GRID_SPAN - 1)
 	var min_z := clampi(int(floor((mz - pad) / GRID_CELL)) - _grid_oz, 0, GRID_SPAN - 1)
@@ -218,7 +233,7 @@ func shove(mover: Variant, radius: float, mass: float, out: ShoveResult) -> Shov
 			var index := _grid_head[row + gx]
 			while index >= 0:
 				var body := bodies[index]
-				var span := radius + body.reach
+				var span := radius + plow_extend + body.reach
 				var off_x := body.x - mx
 				var off_z := body.z - mz
 				if off_x * off_x + off_z * off_z < span * span:
@@ -231,15 +246,52 @@ func shove(mover: Variant, radius: float, mass: float, out: ShoveResult) -> Shov
 		_near.sort()
 	var ceiling := DesertTerrain.ground_height(mx, mz) + SHOVE_CLEARANCE
 	for index in _near:
-		_shove_body(bodies[index], mover, mx, mz, radius, mass, ceiling, out)
+		_shove_body(bodies[index], mover, mx, mz, radius, mass, ceiling, out, plow_mass, plow_wedge, plow_lift, plow_extend, heading)
 	if out.impulse > 0.0:
 		out.x /= out.impulse
 		out.z /= out.impulse
 	return out
 
 
-func _shove_body(body: LooseBody, mover: Variant, mx: float, mz: float, radius: float, mass: float, ceiling: float, out: ShoveResult) -> void:
+func _shove_body(
+	body: LooseBody,
+	mover: Variant,
+	mx: float,
+	mz: float,
+	radius: float,
+	mass: float,
+	ceiling: float,
+	out: ShoveResult,
+	plow_mass: float = 0.0,
+	plow_wedge: float = 0.0,
+	plow_lift: float = 0.0,
+	plow_extend: float = 0.0,
+	heading: float = 0.0,
+) -> void:
 	_orient(body)
+	var has_plow := plow_mass > mass or plow_wedge > 0.0 or plow_lift > 0.0 or plow_extend > 0.0
+	var fx := 0.0
+	var fz := 0.0
+	var perp_x := 0.0
+	var perp_z := 0.0
+	var side_sign := 1.0
+	if has_plow:
+		fx = sin(heading)
+		fz = cos(heading)
+		var m_spd := sqrt(mover.vx * mover.vx + mover.vz * mover.vz)
+		var dir_x: float = mover.vx / m_spd if m_spd > 1.0 else fx
+		var dir_z: float = mover.vz / m_spd if m_spd > 1.0 else fz
+		perp_x = dir_z
+		perp_z = -dir_x
+		var path_side := (body.x - mx) * perp_x + (body.z - mz) * perp_z
+		if absf(path_side) > 0.05:
+			side_sign = 1.0 if path_side > 0.0 else -1.0
+		else:
+			var nose_side := fx * perp_x + fz * perp_z
+			if absf(nose_side) > 0.05:
+				side_sign = 1.0 if nose_side > 0.0 else -1.0
+			else:
+				side_sign = 1.0 if path_side >= 0.0 else -1.0
 	var pts := body.points
 	var i := 0
 	var plen := pts.size()
@@ -254,8 +306,14 @@ func _shove_body(body: LooseBody, mover: Variant, mx: float, mz: float, radius: 
 		var cz := _b[6] * lx + _b[7] * ly + _b[8] * lz
 		if body.y + cy - sz > ceiling:
 			continue
-		var dx: float = body.x + cx - mx
-		var dz: float = body.z + cz - mz
+		var car_x := mx
+		var car_z := mz
+		if plow_extend > 0.0:
+			var t := clampf((body.x + cx - mx) * fx + (body.z + cz - mz) * fz, 0.0, plow_extend)
+			car_x = mx + fx * t
+			car_z = mz + fz * t
+		var dx: float = body.x + cx - car_x
+		var dz: float = body.z + cz - car_z
 		var limit := radius + sz
 		var dist_sq := dx * dx + dz * dz
 		if dist_sq >= limit * limit:
@@ -283,18 +341,39 @@ func _shove_body(body: LooseBody, mover: Variant, mx: float, mz: float, radius: 
 		dirty = true
 		if closing >= 0.0:
 			continue
+		var eff_mass := mass
+		var plow_blend := 0.0
+		if has_plow:
+			var front_align := nx * fx + nz * fz
+			plow_blend = SimMath.smoothstep_f(-0.25, 0.25, front_align)
+			if plow_mass > mass:
+				eff_mass = lerpf(mass, plow_mass, plow_blend)
 		var tx := ry * nz
 		var ty := rz * nx - rx * nz
 		var tz := -ry * nx
-		var resistance := 1.0 / body.mass + (tx * tx + ty * ty + tz * tz) / body.inertia + 1.0 / mass
+		var resistance := 1.0 / body.mass + (tx * tx + ty * ty + tz * tz) / body.inertia + 1.0 / eff_mass
 		var imp := (-(1.0 + SHOVE_BOUNCE) * closing) / resistance
-		_punch(body, rx, ry, rz, imp * nx, 0.0, imp * nz)
-		body.vy += (imp * SHOVE_LIFT) / body.mass
-		mover.vx -= (imp * nx) / mass
-		mover.vz -= (imp * nz) / mass
+		var jx := imp * nx
+		var jz := imp * nz
+		if plow_blend > 0.001 and plow_wedge > 0.0:
+			var wedge_imp := imp * plow_wedge * plow_blend
+			jx += side_sign * perp_x * wedge_imp
+			jz += side_sign * perp_z * wedge_imp
+		_punch(body, rx, ry, rz, jx, 0.0, jz)
+		var lift_factor := SHOVE_LIFT + plow_lift * plow_blend
+		var lift_dv := (imp * lift_factor) / body.mass
+		if has_plow:
+			lift_dv = minf(lift_dv, SHOVE_PLOW_MAX_LIFT)
+		body.vy += lift_dv
+		var dv := imp / eff_mass
+		mover.vx -= nx * dv
+		mover.vz -= nz * dv
 		out.impulse += imp
-		out.x += (mx + nx * radius) * imp
-		out.z += (mz + nz * radius) * imp
+		out.recoil += dv
+		if body.kind == "wreck":
+			out.metal_impulse += imp
+		out.x += (car_x + nx * radius) * imp
+		out.z += (car_z + nz * radius) * imp
 
 
 func step(dt: float, focus_x: float, focus_z: float, resolve_fn: Callable = Callable()) -> void:

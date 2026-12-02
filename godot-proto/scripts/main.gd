@@ -42,6 +42,7 @@ const CAMERA_DRIFT_ZOOM_EXTRA := 7.0
 const CAMERA_NITRO_LEAD_EXTRA := 2.0
 const CAMERA_DASH_LEAD_EXTRA := -5.0
 const CAR_RADIUS := 1.45
+const PLOW_SHOVE_EXTEND := 0.95
 const WALL_BOUNCE := 0.3
 const PLANT_TWIST := 0.35
 const PLANT_TWIST_LIMIT := 1.6
@@ -974,18 +975,36 @@ func _plough_through_plants() -> void:
 	var spd := sqrt(_car.vx * _car.vx + _car.vz * _car.vz)
 	var dir_x := _car.vx / spd if spd > 0.01 else 0.0
 	var dir_z := _car.vz / spd if spd > 0.01 else 0.0
-	var imp := _world.shove(_car, CAR_RADIUS, 1.0, _shove).impulse
+	var has_plow := _stats.ram_plow_mass > 1.0
+	var plow_extend := PLOW_SHOVE_EXTEND if has_plow else 0.0
+	var imp := _world.shove(
+		_car,
+		CAR_RADIUS,
+		1.0,
+		_shove,
+		_stats.ram_plow_mass if has_plow else 0.0,
+		_stats.ram_plow_wedge,
+		_stats.ram_plow_lift,
+		plow_extend,
+		_car.heading,
+	).impulse
 	if imp <= 0.0:
 		return
+	var recoil := _shove.recoil
 	if _shove.torn > 0:
 		_burst_soil(_shove.x, _shove.z, dir_x * spd, dir_z * spd)
+	if has_plow and _shove.metal_impulse > 4.0:
+		var strength := SimMath.saturate(_shove.metal_impulse / 22.0)
+		var gnd := DesertTerrain.ground_height(_shove.x, _shove.z)
+		_gibs.sparks(_shove.x, gnd + 0.65, _shove.z, 4 + int(round(strength * 6.0)), 14.0, _car.vx * 0.45, _car.vz * 0.45)
+		_audio.crunch(0.3 + strength * 0.5, 0.9)
 	var off_x := _shove.x - _car.x
 	var off_z := _shove.z - _car.z
-	var twist := (off_x * dir_z - off_z * dir_x) * imp * PLANT_TWIST
+	var twist := (off_x * dir_z - off_z * dir_x) * recoil * PLANT_TWIST
 	_car.yaw_rate += clampf(twist, -PLANT_TWIST_LIMIT, PLANT_TWIST_LIMIT)
-	if imp > PLANT_THUD_IMPULSE:
-		_shake = maxf(_shake, SimMath.saturate(imp / 14.0))
-		_audio.thud(imp / 10.0)
+	if recoil > PLANT_THUD_IMPULSE:
+		_shake = maxf(_shake, SimMath.saturate(recoil / 14.0))
+		_audio.thud(recoil / 10.0)
 		_haptic(80)
 
 

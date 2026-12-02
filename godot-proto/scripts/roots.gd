@@ -21,14 +21,37 @@ const REST_SWAY_SQ := 0.001
 class StrainResult:
 	extends RefCounted
 	var impulse: float = 0.0
+	var recoil: float = 0.0
 	var x: float = 0.0
 	var z: float = 0.0
 
 
-static func strain(anchor: Variant, mover: Variant, radius: float, mass: float, out: StrainResult) -> int:
+static func strain(
+	anchor: Variant,
+	mover: Variant,
+	radius: float,
+	mass: float,
+	out: StrainResult,
+	plow_mass: float = 0.0,
+	plow_extend: float = 0.0,
+	heading: float = 0.0,
+) -> int:
 	out.impulse = 0.0
-	var dx: float = anchor.x - mover.x
-	var dz: float = anchor.z - mover.z
+	out.recoil = 0.0
+	var fx := 0.0
+	var fz := 0.0
+	var cx: float = mover.x
+	var cz: float = mover.z
+	var t := 0.0
+	if plow_extend > 0.0 or plow_mass > mass:
+		fx = sin(heading)
+		fz = cos(heading)
+		if plow_extend > 0.0:
+			t = clampf((anchor.x - cx) * fx + (anchor.z - cz) * fz, 0.0, plow_extend)
+			cx += fx * t
+			cz += fz * t
+	var dx: float = anchor.x - cx
+	var dz: float = anchor.z - cz
 	var reach: float = radius + anchor.r
 	var dist_sq := dx * dx + dz * dz
 	if dist_sq >= reach * reach:
@@ -41,25 +64,33 @@ static func strain(anchor: Variant, mover: Variant, radius: float, mass: float, 
 		dist = 1.0
 	var nx := dx / dist
 	var nz := dz / dist
+	var eff_mass := mass
+	if plow_mass > mass:
+		var front_align := nx * fx + nz * fz
+		var plow_blend := SimMath.smoothstep_f(-0.25, 0.25, front_align)
+		eff_mass = lerpf(mass, plow_mass, plow_blend)
 	var closing: float = mover.vx * nx + mover.vz * nz
-	var momentum := mass * closing
-	out.x = mover.x + nx * radius
-	out.z = mover.z + nz * radius
+	var momentum := eff_mass * closing
+	out.x = cx + nx * radius
+	out.z = cz + nz * radius
 	if momentum > anchor.hold:
 		out.impulse = anchor.tear
-		mover.vx -= (nx * anchor.tear) / mass
-		mover.vz -= (nz * anchor.tear) / mass
+		out.recoil = anchor.tear / eff_mass
+		mover.vx -= nx * out.recoil
+		mover.vz -= nz * out.recoil
 		return OUTCOME_TORN
-	mover.x = anchor.x - nx * reach
-	mover.z = anchor.z - nz * reach
+	mover.x = anchor.x - nx * reach - fx * t
+	mover.z = anchor.z - nz * reach - fz * t
 	if closing <= 0.0:
 		return OUTCOME_HELD
-	mover.vx -= (1.0 + ROOT_BOUNCE) * closing * nx
-	mover.vz -= (1.0 + ROOT_BOUNCE) * closing * nz
+	var bounce_dv := (1.0 + ROOT_BOUNCE) * closing
+	mover.vx -= bounce_dv * nx
+	mover.vz -= bounce_dv * nz
 	var kick: float = (momentum / anchor.hold) * SWAY_KICK
 	anchor.sway_x += nx * kick
 	anchor.sway_z += nz * kick
-	out.impulse = (1.0 + ROOT_BOUNCE) * momentum
+	out.impulse = bounce_dv * eff_mass
+	out.recoil = bounce_dv
 	return OUTCOME_HELD
 
 

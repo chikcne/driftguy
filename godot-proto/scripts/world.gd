@@ -262,15 +262,29 @@ func step_world(dt: float, focus_x: float, focus_z: float) -> void:
 	_render_loose()
 
 
-func shove(mover: Variant, radius: float, mass: float, out: LooseSystem.ShoveResult) -> LooseSystem.ShoveResult:
+func shove(
+	mover: Variant,
+	radius: float,
+	mass: float,
+	out: LooseSystem.ShoveResult,
+	plow_mass: float = 0.0,
+	plow_wedge: float = 0.0,
+	plow_lift: float = 0.0,
+	plow_extend: float = 0.0,
+	heading: float = 0.0,
+) -> LooseSystem.ShoveResult:
 	var mx: float = mover.x
 	var mz: float = mover.z
-	var min_x := maxi(int(floor((mx - radius) / COLLIDER_CELL)) - _grid_ox, 0)
-	var max_x := mini(int(floor((mx + radius) / COLLIDER_CELL)) - _grid_ox, GRID_SPAN - 1)
-	var min_z := maxi(int(floor((mz - radius) / COLLIDER_CELL)) - _grid_oz, 0)
-	var max_z := mini(int(floor((mz + radius) / COLLIDER_CELL)) - _grid_oz, GRID_SPAN - 1)
+	var fx := sin(heading) if plow_extend > 0.0 else 0.0
+	var fz := cos(heading) if plow_extend > 0.0 else 0.0
+	var query_r := radius + plow_extend
+	var min_x := maxi(int(floor((mx - query_r) / COLLIDER_CELL)) - _grid_ox, 0)
+	var max_x := mini(int(floor((mx + query_r) / COLLIDER_CELL)) - _grid_ox, GRID_SPAN - 1)
+	var min_z := maxi(int(floor((mz - query_r) / COLLIDER_CELL)) - _grid_oz, 0)
+	var max_z := mini(int(floor((mz + query_r) / COLLIDER_CELL)) - _grid_oz, GRID_SPAN - 1)
 	var torn := 0
 	var grip := 0.0
+	var grip_recoil := 0.0
 	var grip_x := 0.0
 	var grip_z := 0.0
 
@@ -279,19 +293,26 @@ func shove(mover: Variant, radius: float, mass: float, out: LooseSystem.ShoveRes
 		for gx in range(min_x, max_x + 1):
 			for k in range(_root_start[row + gx], _root_start[row + gx + 1]):
 				var reach := radius + _root_r[k]
-				var dx := _root_x[k] - mx
-				var dz := _root_z[k] - mz
+				var cx := mx
+				var cz := mz
+				if plow_extend > 0.0:
+					var t := clampf((_root_x[k] - mx) * fx + (_root_z[k] - mz) * fz, 0.0, plow_extend)
+					cx = mx + fx * t
+					cz = mz + fz * t
+				var dx := _root_x[k] - cx
+				var dz := _root_z[k] - cz
 				if dx * dx + dz * dz >= reach * reach:
 					continue
 				var plant := _root_obj[k]
 				if not plant.alive:
 					continue
 				if plant.hold > 0.0:
-					var outcome := Roots.strain(plant, mover, radius, mass, _strain)
+					var outcome := Roots.strain(plant, mover, radius, mass, _strain, plow_mass, plow_extend, heading)
 					# A plant that holds pushes the mover back out of itself.
 					mx = mover.x
 					mz = mover.z
 					grip += _strain.impulse
+					grip_recoil += _strain.recoil
 					grip_x += _strain.x * _strain.impulse
 					grip_z += _strain.z * _strain.impulse
 					if outcome != Roots.OUTCOME_TORN:
@@ -301,17 +322,18 @@ func shove(mover: Variant, radius: float, mass: float, out: LooseSystem.ShoveRes
 					torn += 1
 				elif plant.group.is_empty():
 					var prop: Props.PropDef = _props[plant.prop_name]
-					if prop.loose != null and prop.loose.points.size() > 1 and not _hits_loose_points(plant, prop.loose, mx, mz, radius):
+					if prop.loose != null and prop.loose.points.size() > 1 and not _hits_loose_points(plant, prop.loose, mx, mz, radius, plow_extend, fx, fz):
 						continue
 				_uproot(plant)
 
-	_loose.shove(mover, radius, mass, out)
+	_loose.shove(mover, radius, mass, out, plow_mass, plow_wedge, plow_lift, plow_extend, heading)
 	out.torn = torn
 	if grip > 0.0:
 		var total := out.impulse + grip
 		out.x = (out.x * out.impulse + grip_x) / total
 		out.z = (out.z * out.impulse + grip_z) / total
 		out.impulse = total
+		out.recoil += grip_recoil
 		out.hit = true
 	return out
 
@@ -959,7 +981,16 @@ func _place(
 	return true
 
 
-func _hits_loose_points(plant: Rooted, spec: Props.LooseSpec, mx: float, mz: float, radius: float) -> bool:
+func _hits_loose_points(
+	plant: Rooted,
+	spec: Props.LooseSpec,
+	mx: float,
+	mz: float,
+	radius: float,
+	plow_extend: float = 0.0,
+	fx: float = 0.0,
+	fz: float = 0.0,
+) -> bool:
 	var c := cos(plant.yaw)
 	var s := sin(plant.yaw)
 	var sc := plant.scale
@@ -971,9 +1002,15 @@ func _hits_loose_points(plant: Rooted, spec: Props.LooseSpec, mx: float, mz: flo
 		var lz := p.z * sc
 		var px := plant.x + lx * c + lz * s
 		var pz := plant.z - lx * s + lz * c
+		var cx := mx
+		var cz := mz
+		if plow_extend > 0.0:
+			var t := clampf((px - mx) * fx + (pz - mz) * fz, 0.0, plow_extend)
+			cx = mx + fx * t
+			cz = mz + fz * t
 		var limit := radius + p.w * sc
-		var dx := px - mx
-		var dz := pz - mz
+		var dx := px - cx
+		var dz := pz - cz
 		if dx * dx + dz * dz < limit * limit:
 			return true
 	return false

@@ -29,6 +29,9 @@ const GUN_FIRE_RATE := [0.0, 6.0, 6.0, 8.0, 8.0, 10.0]
 const GUN_DAMAGE := [0.0, 7.0, 7.0, 10.0, 10.0, 13.0]
 const RAM_FRONT_ARMOR := [0.0, 16.0, 22.0, 28.0, 34.0]
 const RAM_FRONT_BONUS := [0.0, 12.0, 20.0, 28.0, 38.0]
+const RAM_PLOW_MASS := [1.0, 2.8, 4.0, 5.4, 7.0]
+const RAM_PLOW_WEDGE := [0.0, 0.30, 0.40, 0.50, 0.60]
+const RAM_PLOW_LIFT := [0.0, 0.08, 0.12, 0.16, 0.20]
 
 # Explosives weapon tables (alternating cadence & blast radius/damage per tier)
 const MINE_INTERVAL := [0.0, 3.0, 2.3, 2.3, 1.7, 1.7]
@@ -161,8 +164,8 @@ class UpgradeDef:
 				return "%d barrels, %d sweeps per second, %d damage" % [GUN_BARRELS[next_level], int(GUN_FIRE_RATE[next_level]), int(GUN_DAMAGE[next_level])]
 			"ram":
 				if next_level == 1:
-					return "Armored front plow: %d front armor, +%d ram damage" % [int(RAM_FRONT_ARMOR[next_level]), int(RAM_FRONT_BONUS[next_level])]
-				return "Heavier plow: %d front armor, +%d ram damage" % [int(RAM_FRONT_ARMOR[next_level]), int(RAM_FRONT_BONUS[next_level])]
+					return "Armored plow: %d front armor, +%d ram dmg; plows wreckage & plants" % [int(RAM_FRONT_ARMOR[next_level]), int(RAM_FRONT_BONUS[next_level])]
+				return "Heavier plow: %d front armor, +%d ram dmg; stronger debris plowing" % [int(RAM_FRONT_ARMOR[next_level]), int(RAM_FRONT_BONUS[next_level])]
 			"mines":
 				if next_level == 1:
 					return "Lays a proximity mine every %.1fs — explodes on raiders or after %ds" % [MINE_INTERVAL[1], int(MINE_FUSE)]
@@ -213,6 +216,9 @@ class Stats:
 	var gun_damage: float = 0.0
 	var ram_front_armor: float = 0.0
 	var ram_front_bonus: float = 0.0
+	var ram_plow_mass: float = 1.0
+	var ram_plow_wedge: float = 0.0
+	var ram_plow_lift: float = 0.0
 	var mine_interval: float = 0.0
 	var mine_radius: float = 0.0
 	var mine_damage: float = 0.0
@@ -334,6 +340,9 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	s.gun_damage = GUN_DAMAGE[gun]
 	s.ram_front_armor = RAM_FRONT_ARMOR[ram]
 	s.ram_front_bonus = RAM_FRONT_BONUS[ram]
+	s.ram_plow_mass = RAM_PLOW_MASS[ram]
+	s.ram_plow_wedge = RAM_PLOW_WEDGE[ram]
+	s.ram_plow_lift = RAM_PLOW_LIFT[ram]
 
 	s.mine_interval = MINE_INTERVAL[mines]
 	s.mine_radius = MINE_RADIUS[mines]

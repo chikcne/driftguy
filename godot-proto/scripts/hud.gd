@@ -54,8 +54,6 @@ var _level_label: Label
 var _timer_label: Label
 var _kills_label: Label
 var _pause_btn: Button
-var _hint_label: Label
-var _hint_timer := 0.0
 var _loadout_flow: HFlowContainer
 var _pause_loadout_card: PanelContainer
 var _enemy_health_bars: EnemyHealthBarsLayer
@@ -1632,16 +1630,6 @@ func _process(delta: float) -> void:
 		_retry_btn.pivot_offset = _retry_btn.size * 0.5
 		_retry_btn.scale = Vector2(pulse, pulse)
 
-	if _hint_label != null and _hint_label.visible and not _editing_layout:
-		var interacting := _touch_layer.left_active or _touch_layer.right_active
-		if interacting and _hint_timer > 0.0:
-			_hint_timer = maxf(0.0, _hint_timer - delta * 2.2)
-		elif _hint_timer > 0.0:
-			_hint_timer = maxf(0.0, _hint_timer - delta * 0.45)
-		_hint_label.modulate.a = clampf(_hint_timer * 1.4, 0.0, 0.88)
-		if _hint_timer <= 0.0:
-			_hint_label.visible = false
-
 
 func _apply_responsive_layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
@@ -1681,11 +1669,6 @@ func _apply_responsive_layout() -> void:
 	_timer_label.offset_right = -side_safe
 	_timer_label.offset_top = 12.0 if landscape else (top_safe + 10.0)
 	_timer_label.offset_bottom = 54.0 if landscape else (top_safe + 50.0)
-
-	_hint_label.offset_left = side_safe
-	_hint_label.offset_right = -side_safe
-	_hint_label.offset_top = 68.0 if landscape else (top_safe + 52.0)
-	_hint_label.offset_bottom = 90.0 if landscape else (top_safe + 74.0)
 
 	_layout_edit_bar.offset_left = side_safe
 	_layout_edit_bar.offset_right = -side_safe
@@ -1849,12 +1832,6 @@ func _sync_drift_style_ui() -> void:
 		_title_drift_key_lbl.text = "RIGHT SIDE SLIDER" if is_1d else "RIGHT SIDE STICK"
 	if _title_drift_desc_lbl != null:
 		_title_drift_desc_lbl.text = "Slide left/right to whip tail (car-relative)" if is_1d else "Whip rear wheels in screen direction"
-	if _hint_label != null:
-		_hint_label.text = (
-			"LEFT STICK: UP = GAS, BACK = BRAKE  |  RIGHT SLIDER: SLIDE LEFT/RIGHT TO DRIFT"
-			if is_1d
-			else "LEFT STICK: UP = GAS, BACK = BRAKE  |  RIGHT STICK: SLIDE REAR TAIL TO DRIFT"
-		)
 
 
 func touch_reverse_dash() -> bool:
@@ -1897,10 +1874,6 @@ func show_phase(phase: String) -> void:
 		touch_nitro_queued = false
 		touch_reverse_dash_queued = false
 		_touch_layer.release_all()
-	else:
-		_hint_timer = 4.6
-		_hint_label.visible = true
-		_hint_label.modulate.a = 0.88
 	if phase == "dying" or phase == "gameover" or phase == "title":
 		set_threats([])
 		clear_enemy_indicators()
@@ -1924,7 +1897,6 @@ func begin_layout_edit() -> void:
 		_car_arcs.visible = false
 	if _pause_btn != null:
 		_pause_btn.visible = false
-	_hint_label.visible = false
 	_layout_edit_bar.visible = true
 	_touch_layer.set_edit_mode(true)
 
@@ -2657,17 +2629,6 @@ func _build_playing_hud() -> void:
 	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_timer_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_timer_label)
-
-	_hint_label = Label.new()
-	_hint_label.text = "LEFT STICK: UP = GAS, BACK = BRAKE  |  RIGHT SLIDER: SLIDE LEFT/RIGHT TO DRIFT"
-	_hint_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_label.add_theme_font_size_override("font_size", 11)
-	_hint_label.add_theme_color_override("font_color", Palette.PAPER)
-	_hint_label.add_theme_color_override("font_shadow_color", Color(0.12, 0.08, 0.07, 0.78))
-	_hint_label.add_theme_constant_override("shadow_offset_y", 1)
-	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_layer.add_child(_hint_label)
 
 	_pause_btn = Button.new()
 	_pause_btn.text = "II"

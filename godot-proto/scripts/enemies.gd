@@ -1977,10 +1977,27 @@ func _collide_with_car(
 		car.vz -= nz * shove
 		car.yaw_rate += (nx * pfz - nz * pfx) * shove * 0.03
 	else:
-		var enemy_push := (2.5 + closing * 0.65) * (PLAYER_MASS / mass_total) * 1.4
-		enemy.vx += nx * enemy_push
-		enemy.vz += nz * enemy_push
-		var shove := minf(closing * 0.3, 6.5) * (spec.mass / mass_total) * 1.4
+		var plow_blend := 0.0
+		if wrecked and stats.ram_plow_mass > 1.0:
+			plow_blend = SimMath.smoothstep_f(-0.25, 0.25, nx * pfx + nz * pfz)
+		var eff_player_mass := PLAYER_MASS * lerpf(1.0, stats.ram_plow_mass, plow_blend)
+		var eff_mass_total := eff_player_mass + spec.mass
+		var enemy_push := (2.5 + closing * 0.65) * (eff_player_mass / eff_mass_total) * 1.4
+		if plow_blend > 0.001:
+			var spd := sqrt(car.vx * car.vx + car.vz * car.vz)
+			var dir_x := car.vx / spd if spd > 1.0 else pfx
+			var dir_z := car.vz / spd if spd > 1.0 else pfz
+			var perp_x := dir_z
+			var perp_z := -dir_x
+			var side_sign := 1.0 if (dx * perp_x + dz * perp_z) >= 0.0 else -1.0
+			var wedge := enemy_push * stats.ram_plow_wedge * plow_blend
+			enemy.vx += nx * enemy_push + side_sign * perp_x * wedge
+			enemy.vz += nz * enemy_push + side_sign * perp_z * wedge
+			enemy.spin = clampf(enemy.spin + side_sign * BUMP_SPIN * 0.45 * plow_blend, -BUMP_SPIN * 1.4, BUMP_SPIN * 1.4)
+		else:
+			enemy.vx += nx * enemy_push
+			enemy.vz += nz * enemy_push
+		var shove := minf(closing * 0.3, 6.5) * (spec.mass / eff_mass_total) * 1.4
 		car.vx -= nx * shove
 		car.vz -= nz * shove
 		car.yaw_rate += (nx * pfz - nz * pfx) * shove * 0.09
