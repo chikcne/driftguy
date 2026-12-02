@@ -16,6 +16,7 @@ const FLASH_SECONDS := 0.45
 static var _material: ShaderMaterial
 
 var key: Vector2i # quantised gap midpoint: stable across chunk reloads
+var wide := false # an easy, wide gap: dimmer marker and a smaller reward
 var ax: float
 var az: float
 var bx: float
@@ -27,8 +28,9 @@ var flash := 0.0
 var mesh: MeshInstance3D
 
 
-func _init(p_key: Vector2i, p_ax: float, p_az: float, p_bx: float, p_bz: float) -> void:
+func _init(p_key: Vector2i, p_ax: float, p_az: float, p_bx: float, p_bz: float, p_wide: bool = false) -> void:
 	key = p_key
+	wide = p_wide
 	ax = p_ax
 	az = p_az
 	bx = p_bx
@@ -85,7 +87,8 @@ func build_mesh(parent: Node) -> void:
 	var x0 := ax - ux * EDGE_OVERLAP
 	var z0 := az - uz * EDGE_OVERLAP
 	var span := width + EDGE_OVERLAP * 2.0
-	var half_w := RIBBON_WIDTH * 0.5
+	var half_w := RIBBON_WIDTH * (0.36 if wide else 0.5)
+	var glow_scale := 0.55 if wide else 1.0
 
 	var verts := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -103,7 +106,7 @@ func build_mesh(parent: Node) -> void:
 			var vz := cz + pz * half_w * s
 			verts.append(Vector3(vx, DesertTerrain.ground_height(vx, vz) + RIBBON_LIFT, -vz))
 			uvs.append(Vector2(f, float(side)))
-			cols.append(Color(0.0, 0.0, 0.0, 1.0))
+			cols.append(Color(0.0, glow_scale, 0.0, 1.0))
 	for i in SEGMENTS:
 		var a := i * 2
 		idx.append_array([a, a + 2, a + 1, a + 1, a + 2, a + 3])
@@ -117,10 +120,10 @@ func build_mesh(parent: Node) -> void:
 		var gy := DesertTerrain.ground_height(cx, cz) + RIBBON_LIFT
 		verts.append(Vector3(cx, gy, -cz))
 		uvs.append(Vector2(f, 0.0))
-		cols.append(Color(1.0, 0.0, 0.0, 1.0))
+		cols.append(Color(1.0, glow_scale, 0.0, 1.0))
 		verts.append(Vector3(cx, gy + CURTAIN_HEIGHT, -cz))
 		uvs.append(Vector2(f, 1.0))
-		cols.append(Color(1.0, 0.0, 0.0, 1.0))
+		cols.append(Color(1.0, glow_scale, 0.0, 1.0))
 	for i in SEGMENTS:
 		var a := base + i * 2
 		idx.append_array([a, a + 2, a + 1, a + 1, a + 2, a + 3])

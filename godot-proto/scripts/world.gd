@@ -73,8 +73,10 @@ const GATE_TOTAL := 11.0
 # Any two obstacles whose facing edges are this far apart form a drift gate,
 # whether placed as a gate layout or scattered there by chance.
 const GATE_GAP_MIN := 4.2
-const GATE_GAP_MAX := 10.0
-const GATE_BUCKET := 24.0
+const GATE_GAP_MAX := 16.0
+# Gaps wider than this still count but are "wide": dimmer line, smaller payout.
+const GATE_WIDE_GAP := 10.0
+const GATE_BUCKET := 28.0
 const GATE_LINE_CLEARANCE := 0.9 # other obstacles must stay this far off the gap line
 const GATE_SIDE_PROBE := 5.0 # and leave room to drive in/out on both sides
 const GATE_SIDE_CLEARANCE := 1.6
@@ -870,8 +872,13 @@ func _refresh_gates() -> void:
 						if prev == null or gap < (prev as Vector3).x:
 							best[pair_key] = Vector3(gap, i, j)
 
+	# Narrowest first; a wider gap whose line would cross an accepted one is
+	# dropped so clusters don't turn into a tangle of overlapping lines.
+	var cands: Array = best.values()
+	cands.sort_custom(func(p: Vector3, q: Vector3) -> bool: return p.x < q.x)
+	var accepted := PackedFloat64Array() # ax, az, bx, bz per accepted gate
 	var wanted: Dictionary = {}
-	for cand: Vector3 in best.values():
+	for cand: Vector3 in cands:
 		if cand.x < GATE_GAP_MIN or cand.x > GATE_GAP_MAX:
 			continue
 		var i := int(cand.y)
@@ -887,13 +894,21 @@ func _refresh_gates() -> void:
 		var mz := (az + bz) * 0.5
 		if not _gate_is_open(xs, zs, rs, buckets, i, j, ax, az, bx, bz, uz, -ux):
 			continue
+		var crosses := false
+		for n in range(0, accepted.size(), 4):
+			if _segments_cross(ax, az, bx, bz, accepted[n], accepted[n + 1], accepted[n + 2], accepted[n + 3]):
+				crosses = true
+				break
+		if crosses:
+			continue
 		var key := Vector2i(int(round(mx * GATE_KEY_QUANT)), int(round(mz * GATE_KEY_QUANT)))
 		if wanted.has(key):
 			continue
 		wanted[key] = true
+		accepted.append_array([ax, az, bx, bz])
 		if _gates.has(key):
 			continue
-		var gate := DriftGate.new(key, ax, az, bx, bz)
+		var gate := DriftGate.new(key, ax, az, bx, bz, cand.x > GATE_WIDE_GAP)
 		if _cleared_gates.has(key):
 			gate.cleared = true
 			gate.fade = 0.0
@@ -906,6 +921,14 @@ func _refresh_gates() -> void:
 			_fading_gates.erase(gate)
 			gate.dispose()
 			_gates.erase(key)
+
+
+static func _segments_cross(ax: float, az: float, bx: float, bz: float, cx: float, cz: float, dx: float, dz: float) -> bool:
+	var d1 := (bx - ax) * (cz - az) - (bz - az) * (cx - ax)
+	var d2 := (bx - ax) * (dz - az) - (bz - az) * (dx - ax)
+	var d3 := (dx - cx) * (az - cz) - (dz - cz) * (ax - cx)
+	var d4 := (dx - cx) * (bz - cz) - (dz - cz) * (bx - cx)
+	return d1 * d2 < 0.0 and d3 * d4 < 0.0
 
 
 # The gap line must not pass through a third obstacle, and both sides of the

@@ -4,6 +4,7 @@ render_mode unshaded, depth_draw_never, cull_disabled, blend_mix, shadows_disabl
 // Glowing blue line laid across a drift gate's gap, plus a faint light curtain
 // rising off it so it still reads from the steep gameplay camera.
 // Vertex COLOR.r: 0 = ground ribbon, 1 = vertical curtain.
+// Vertex COLOR.g: glow scale (dimmer for wide, low-reward gaps).
 // UV.x runs along the gap (0..1); UV.y runs across the ribbon / up the curtain.
 
 uniform vec3 glow_color : source_color = vec3(0.05, 0.45, 1.0);
@@ -15,9 +16,11 @@ instance uniform float live = 1.0;
 instance uniform float flash = 0.0;
 
 varying float v_kind;
+varying float v_glow;
 
 void vertex() {
 	v_kind = COLOR.r;
+	v_glow = COLOR.g;
 }
 
 void fragment() {
@@ -43,7 +46,7 @@ void fragment() {
 		alpha = rise * streak * 0.6 * ends;
 	}
 
-	float strength = live * pulse + flash * 1.4;
+	float strength = live * pulse * v_glow + flash * 1.4;
 	col = mix(col, core_color, clamp(flash, 0.0, 1.0) * 0.7);
 	ALPHA = clamp(alpha * strength, 0.0, 1.0);
 	if (ALPHA < 0.004) {
