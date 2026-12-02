@@ -44,6 +44,11 @@ const CAMERA_DASH_LEAD_EXTRA := -5.0
 const CAR_RADIUS := 1.45
 const PLOW_SHOVE_EXTEND := 0.95
 const WALL_BOUNCE := 0.3
+const SOLID_DAMAGE_MIN_SPEED := 40.0 / 3.6 # Forgiving no-damage threshold (40 km/h normal impact)
+const SOLID_DAMAGE_REF_SPEED := 80.0 / 3.6 # Head-on 80 km/h anchor -> 10 HP
+const SOLID_DAMAGE_AT_REF := 10.0
+const SOLID_DAMAGE_PER_SPEED := SOLID_DAMAGE_AT_REF / (SOLID_DAMAGE_REF_SPEED - SOLID_DAMAGE_MIN_SPEED)
+const SOLID_DAMAGE_FLOOR := 1.0
 const PLANT_TWIST := 0.35
 const PLANT_TWIST_LIMIT := 1.6
 const PLANT_THUD_IMPULSE := 1.2
@@ -960,10 +965,11 @@ func _collide_car_with_world() -> void:
 	var into := _car.vx * _contact.nx + _car.vz * _contact.nz
 	if into >= 0.0:
 		return
+	var impact := -into
+	var dash_hit := _car.reverse_dash_momentum
 	_car.vx -= (1.0 + WALL_BOUNCE) * into * _contact.nx
 	_car.vz -= (1.0 + WALL_BOUNCE) * into * _contact.nz
 	_car.yaw_rate *= 0.6
-	var impact := -into
 	if _reverse_dash_active and impact > 8.0:
 		var back_into := (-sin(_car.heading)) * _contact.nx + (-cos(_car.heading)) * _contact.nz
 		if back_into < -0.5:
@@ -972,6 +978,29 @@ func _collide_car_with_world() -> void:
 		_shake = maxf(_shake, SimMath.saturate(impact / 25.0))
 		_audio.thud(impact / 25.0)
 		_haptic(100)
+	if _contact.hard and impact > SOLID_DAMAGE_MIN_SPEED:
+		var pfx := sin(_car.heading)
+		var pfz := cos(_car.heading)
+		var prx := pfz
+		var prz := -pfx
+		var hit_face := EnemySystem.classify_face(-_contact.nx, -_contact.nz, pfx, pfz, prx, prz)
+		var momentum := impact * EnemySystem.PLAYER_MASS
+		var min_momentum := SOLID_DAMAGE_MIN_SPEED * EnemySystem.PLAYER_MASS
+		var damage := (momentum - min_momentum) * SOLID_DAMAGE_PER_SPEED * EnemySystem.face_vuln(hit_face)
+		if dash_hit:
+			damage *= 0.5
+		if damage >= SOLID_DAMAGE_FLOOR and _invulnerable <= 0.0:
+			_invulnerable = HIT_INVULNERABILITY
+			_hp -= damage
+			_hud.flash_damage()
+			_shake = maxf(_shake, 0.25 + SimMath.saturate(impact / 35.0) * 0.45)
+			var hx := _car.x - _contact.nx * CAR_RADIUS
+			var hz := _car.z - _contact.nz * CAR_RADIUS
+			var hy := DesertTerrain.ground_height(hx, hz) + 0.75
+			var strength := SimMath.saturate(damage / 20.0)
+			_gibs.sparks(hx, hy, hz, 4 + int(round(strength * 8.0)), 14.0, _car.vx * 0.35, _car.vz * 0.35)
+			_audio.crunch(0.35 + strength * 0.5, 0.95)
+			_haptic(180)
 
 
 func _plough_through_plants() -> void:

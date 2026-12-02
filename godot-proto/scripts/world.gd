@@ -60,6 +60,7 @@ class Contact:
 	var hit: bool = false
 	var nx: float = 0.0
 	var nz: float = 0.0
+	var hard: bool = false
 
 
 class AvoidanceResult:
@@ -88,11 +89,13 @@ class Collider:
 	var x: float
 	var z: float
 	var r: float
+	var hard: bool
 
-	func _init(px: float, pz: float, pr: float) -> void:
+	func _init(px: float, pz: float, pr: float, p_hard: bool = true) -> void:
 		x = px
 		z = pz
 		r = pr
+		hard = p_hard
 
 
 class Rooted:
@@ -150,6 +153,7 @@ var _col_start := PackedInt32Array()
 var _col_x := PackedFloat64Array()
 var _col_z := PackedFloat64Array()
 var _col_r := PackedFloat64Array()
+var _col_hard := PackedByteArray()
 var _root_start := PackedInt32Array()
 var _root_x := PackedFloat64Array()
 var _root_z := PackedFloat64Array()
@@ -375,6 +379,7 @@ func update_around(sim_x: float, sim_z: float) -> void:
 
 func resolve(body: Variant, radius: float, contact: Contact) -> Contact:
 	contact.hit = false
+	contact.hard = false
 	var bx: float = body.x
 	var bz: float = body.z
 	var min_x := maxi(int(floor((bx - radius) / COLLIDER_CELL)) - _grid_ox, 0)
@@ -402,6 +407,8 @@ func resolve(body: Variant, radius: float, contact: Contact) -> Contact:
 				hit = true
 				contact.nx = nx
 				contact.nz = nz
+				if _col_hard[k] != 0:
+					contact.hard = true
 	if hit:
 		body.x = bx
 		body.z = bz
@@ -939,6 +946,7 @@ func _place(
 				x + (local.x * c + local.z * s) * scale,
 				z + (-local.x * s + local.z * c) * scale,
 				local.r * scale,
+				prop.hard,
 			))
 
 	var squash := 1.0 if is_stack else lerpf(0.85, 1.15, rng.next())
@@ -1126,6 +1134,7 @@ func _clear_collider_grid() -> void:
 	_col_x.clear()
 	_col_z.clear()
 	_col_r.clear()
+	_col_hard.clear()
 	_root_x.clear()
 	_root_z.clear()
 	_root_r.clear()
@@ -1155,6 +1164,7 @@ func _rebuild_collider_grid() -> void:
 	_col_x.resize(col_total)
 	_col_z.resize(col_total)
 	_col_r.resize(col_total)
+	_col_hard.resize(col_total)
 	_root_x.resize(root_total)
 	_root_z.resize(root_total)
 	_root_r.resize(root_total)
@@ -1192,6 +1202,7 @@ func _rebuild_collider_grid() -> void:
 					_col_x[k] = col.x
 					_col_z[k] = col.z
 					_col_r[k] = col.r
+					_col_hard[k] = 1 if col.hard else 0
 
 
 func _tally_cells(tally: PackedInt32Array, x: float, z: float, r: float) -> void:

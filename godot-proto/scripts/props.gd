@@ -67,6 +67,7 @@ class PropDef:
 	var sink: float
 	var loose: LooseSpec # nullable
 	var roots: RootSpec # nullable
+	var hard: bool
 
 	func _init(
 		p_name: String,
@@ -78,6 +79,7 @@ class PropDef:
 		p_sink: float = 0.1,
 		p_loose: LooseSpec = null,
 		p_roots: RootSpec = null,
+		p_hard: bool = true,
 	) -> void:
 		name = p_name
 		mesh = p_mesh
@@ -88,6 +90,7 @@ class PropDef:
 		sink = p_sink
 		loose = p_loose
 		roots = p_roots
+		hard = p_hard
 
 
 static func _solid(r: float) -> Array[LocalCollider]:
@@ -317,7 +320,7 @@ static func build_props() -> Dictionary:
 		"wall": PropDef.new("wall", wall, wall_cols, 1.08, 1.38),
 		"cactus": PropDef.new("cactus", cactus, _solid(0.45), 0.8, 1.5, true, 0.1, _stalk(0.2, 3.2, 0.45, cactus_limbs), RootSpec.new(9.0, 4.5)),
 		"deadTree": PropDef.new("deadTree", dead_tree, _solid(0.4), 0.9, 1.6, true, 0.1, _stalk(0.15, 3.4, 0.32, tree_limbs), RootSpec.new(10.0, 5.0)),
-		"pylon": PropDef.new("pylon", pylon, _solid(0.55), 1.05, 1.28),
+		"pylon": PropDef.new("pylon", pylon, _solid(0.55), 1.05, 1.28, true, 0.1, null, null, false),
 		"pebble": PropDef.new("pebble", pebble, _no_colliders(), 0.5, 1.6, false, 0.0),
 		"shrub": PropDef.new("shrub", shrub, _no_colliders(), 0.8, 1.8, false, 0.0, _tuft(0.012, 0.32, 0.36)),
 	}

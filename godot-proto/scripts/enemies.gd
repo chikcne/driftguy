@@ -1923,14 +1923,14 @@ func _release_biker_pipe(
 	on_throw_pipe.call(hx, hy, hz, pvx, pvy, pvz, throw_yaw, enemy.spec.damage * damage_scale, enemy)
 
 
-static func _face_vuln(face: int) -> float:
+static func face_vuln(face: int) -> float:
 	match face:
 		FACE_SIDE: return FACE_VULN_SIDE
 		FACE_REAR: return FACE_VULN_REAR
 		_: return FACE_VULN_FRONT
 
 
-static func _classify_face(nx: float, nz: float, fx: float, fz: float, rx: float, rz: float) -> int:
+static func classify_face(nx: float, nz: float, fx: float, fz: float, rx: float, rz: float) -> int:
 	var fwd := nx * fx + nz * fz
 	var side := absf(nx * rx + nz * rz)
 	if absf(fwd) >= side:
@@ -2066,8 +2066,8 @@ func _collide_with_car(
 		return
 	enemy.hit_cooldown = HIT_COOLDOWN
 
-	var player_face := _classify_face(nx, nz, pfx, pfz, prx, prz)
-	var enemy_face := _classify_face(-nx, -nz, efx, efz, erx, erz)
+	var player_face := classify_face(nx, nz, pfx, pfz, prx, prz)
+	var enemy_face := classify_face(-nx, -nz, efx, efz, erx, erz)
 
 	var is_bike := spec.kind == "bike"
 	var enemy_mass_mult := 0.45 if is_bike else clampf(sqrt(spec.mass / PLAYER_MASS), 0.75, 2.2)
@@ -2081,12 +2081,12 @@ func _collide_with_car(
 	var e_armor := spec.armor_for_face(enemy_face)
 	var e_bonus := spec.bonus_for_face(enemy_face)
 
-	var raw_to_player := (base_impact * enemy_mass_mult + e_bonus) * _face_vuln(player_face) * damage_scale
+	var raw_to_player := (base_impact * enemy_mass_mult + e_bonus) * face_vuln(player_face) * damage_scale
 	var dmg_to_player := maxf(0.0, raw_to_player - p_armor)
 	if dash_hit:
 		dmg_to_player *= 0.5
 
-	var raw_to_enemy := (base_impact * player_mass_mult + p_bonus) * _face_vuln(enemy_face)
+	var raw_to_enemy := (base_impact * player_mass_mult + p_bonus) * face_vuln(enemy_face)
 	var dmg_to_enemy := maxf(0.0, raw_to_enemy - e_armor)
 
 	# Bikes are fragile: any real collision with the player car wrecks them in one hit
