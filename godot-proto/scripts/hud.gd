@@ -1659,11 +1659,11 @@ func _apply_responsive_layout() -> void:
 
 	# LVL (left) & WRECKED (right) sit closer to center in both orientations;
 	# in landscape, shifted moderately below the top edge
-	var top_bar_inset := maxf(side_safe + 40.0, vp.x * 0.28) if landscape else 92.0
+	var top_bar_inset := maxf(side_safe + 40.0, vp.x * 0.18) if landscape else 92.0
 	_top_bar.offset_left = top_bar_inset
 	_top_bar.offset_right = -top_bar_inset
 	_top_bar.offset_top = 26.0 if landscape else 18.0
-	_top_bar.offset_bottom = 82.0 if landscape else 72.0
+	_top_bar.offset_bottom = 74.0 if landscape else 72.0
 
 	# Timer sits cleanly below the EXP bar in portrait (clearing Dynamic Island), or inline with counters in landscape
 	_timer_label.offset_left = side_safe
@@ -2602,13 +2602,20 @@ func _build_playing_hud() -> void:
 	left_cluster.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_bar.add_child(left_cluster)
 
-	var lv_col := VBoxContainer.new()
-	lv_col.add_theme_constant_override("separation", -2)
-	lv_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	left_cluster.add_child(lv_col)
-	lv_col.add_child(_make_caption("LVL"))
+	var lv_row := HBoxContainer.new()
+	lv_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lv_row.add_theme_constant_override("separation", 3)
+	lv_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_cluster.add_child(lv_row)
+	var lv_cap := _make_caption("LVL")
+	lv_cap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	lv_row.add_child(lv_cap)
+	var lv_num_pad := MarginContainer.new()
+	lv_num_pad.add_theme_constant_override("margin_top", 3)
+	lv_num_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lv_row.add_child(lv_num_pad)
 	_level_label = _make_big_stat("1", 28)
-	lv_col.add_child(_level_label)
+	lv_num_pad.add_child(_level_label)
 
 	var right_cluster := HBoxContainer.new()
 	right_cluster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2616,16 +2623,21 @@ func _build_playing_hud() -> void:
 	right_cluster.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_bar.add_child(right_cluster)
 
-	var kills_col := VBoxContainer.new()
-	kills_col.add_theme_constant_override("separation", -2)
-	kills_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	right_cluster.add_child(kills_col)
-	var k_cap := _make_caption("WRECKED")
-	k_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	kills_col.add_child(k_cap)
-	_kills_label = _make_big_stat("0", 26)
+	var kills_row := HBoxContainer.new()
+	kills_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	kills_row.add_theme_constant_override("separation", 3)
+	kills_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	right_cluster.add_child(kills_row)
+	var kills_num_pad := MarginContainer.new()
+	kills_num_pad.add_theme_constant_override("margin_top", 3)
+	kills_num_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kills_row.add_child(kills_num_pad)
+	_kills_label = _make_big_stat("0", 28)
 	_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	kills_col.add_child(_kills_label)
+	kills_num_pad.add_child(_kills_label)
+	var k_cap := _make_caption("WRECKED")
+	k_cap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	kills_row.add_child(k_cap)
 
 	_timer_label = _make_big_stat("00:00", 30)
 	_timer_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
