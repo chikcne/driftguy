@@ -1657,18 +1657,19 @@ func _apply_responsive_layout() -> void:
 	_xp_bg.offset_top = top_safe if not landscape else 0.0
 	_xp_bg.offset_bottom = _xp_bg.offset_top + 7.0
 
-	# LVL (left) & WRECKED (right) sit at Dynamic Island level in portrait (inset from edges), or below EXP bar in landscape
-	var top_bar_inset := side_safe if landscape else 56.0
+	# LVL (left) & WRECKED (right) sit closer to center in both orientations;
+	# in landscape, shifted down below the top-edge enemy indicator arrows (min_y=24)
+	var top_bar_inset := maxf(side_safe + 40.0, vp.x * 0.28) if landscape else 92.0
 	_top_bar.offset_left = top_bar_inset
 	_top_bar.offset_right = -top_bar_inset
-	_top_bar.offset_top = 10.0 if landscape else 18.0
-	_top_bar.offset_bottom = 66.0 if landscape else 72.0
+	_top_bar.offset_top = 42.0 if landscape else 18.0
+	_top_bar.offset_bottom = 98.0 if landscape else 72.0
 
-	# Timer sits cleanly below the EXP bar in portrait (clearing Dynamic Island), or inline in landscape
+	# Timer sits cleanly below the EXP bar in portrait (clearing Dynamic Island), or inline with counters in landscape
 	_timer_label.offset_left = side_safe
 	_timer_label.offset_right = -side_safe
-	_timer_label.offset_top = 12.0 if landscape else (top_safe + 10.0)
-	_timer_label.offset_bottom = 54.0 if landscape else (top_safe + 50.0)
+	_timer_label.offset_top = 44.0 if landscape else (top_safe + 10.0)
+	_timer_label.offset_bottom = 86.0 if landscape else (top_safe + 50.0)
 
 	_layout_edit_bar.offset_left = side_safe
 	_layout_edit_bar.offset_right = -side_safe
