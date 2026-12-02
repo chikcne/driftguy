@@ -970,7 +970,7 @@ func _collide_car_with_world() -> void:
 	if into >= 0.0:
 		return
 	var impact := -into
-	var dash_hit := _car.reverse_dash_momentum
+	var dash_hit := _car.reverse_dashing or _car.reverse_dash_momentum
 	_car.vx -= (1.0 + WALL_BOUNCE) * into * _contact.nx
 	_car.vz -= (1.0 + WALL_BOUNCE) * into * _contact.nz
 	_car.yaw_rate *= 0.6
@@ -982,7 +982,7 @@ func _collide_car_with_world() -> void:
 		_shake = maxf(_shake, SimMath.saturate(impact / 25.0))
 		_audio.thud(impact / 25.0)
 		_haptic(100)
-	if _contact.hard and impact > SOLID_DAMAGE_MIN_SPEED:
+	if _contact.hard and not dash_hit and impact > SOLID_DAMAGE_MIN_SPEED:
 		var pfx := sin(_car.heading)
 		var pfz := cos(_car.heading)
 		var prx := pfz
@@ -990,10 +990,7 @@ func _collide_car_with_world() -> void:
 		var hit_face := EnemySystem.classify_face(-_contact.nx, -_contact.nz, pfx, pfz, prx, prz)
 		var momentum := impact * EnemySystem.PLAYER_MASS
 		var min_momentum := SOLID_DAMAGE_MIN_SPEED * EnemySystem.PLAYER_MASS
-		var damage := (momentum - min_momentum) * SOLID_DAMAGE_PER_SPEED * EnemySystem.face_vuln(hit_face)
-		if dash_hit:
-			damage *= 0.5
-		damage = minf(damage, SOLID_DAMAGE_MAX)
+		var damage := minf((momentum - min_momentum) * SOLID_DAMAGE_PER_SPEED * EnemySystem.face_vuln(hit_face), SOLID_DAMAGE_MAX)
 		if damage >= SOLID_DAMAGE_FLOOR and _invulnerable <= 0.0:
 			_invulnerable = HIT_INVULNERABILITY
 			_hp -= damage
