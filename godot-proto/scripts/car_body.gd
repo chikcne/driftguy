@@ -60,8 +60,6 @@ const TYRE_SMOKE_TEMP := 0.3 # Normalised surface temp where rubber starts to sm
 const TYRE_SMOKE_SCRUB_SLIP := 1.5 # Sliding speed needed to shed vapour at full rate
 const TYRE_BURNOUT_SLIP := 28.0 # Wheelspin surface speed at full burnout
 const TYRE_REVERSE_DASH_SLIP := 0.32 # Reverse-dash wheelspin as a fraction of speed
-const TYRE_FRONT_HEAT := 0.65 # Fronts carry less load/slip heat than the driven rears
-const TYRE_FRONT_SMOKE_MAX := 0.4
 const SLIDE_SCRUB := 0.38
 const HANDBRAKE_DRIFT_ANGLE_LIMIT := 1.25
 const DRIFT_CATCH_STIFFNESS := 16.0
@@ -130,9 +128,7 @@ var arcade_drift := true
 
 var rear_tyre_slip := 0.0 # Rear contact-patch sliding speed (m/s), lateral + wheelspin
 var rear_tyre_temp := 0.0 # Normalised rear surface temperature (flash + bulk)
-var front_tyre_temp := 0.0
 var _rear_bulk := 0.0
-var _front_bulk := 0.0
 
 var _leftover := 0.0
 var _auto_drift := 0.0
@@ -162,9 +158,7 @@ func reset() -> void:
 	front_slip_speed = 0.0
 	rear_tyre_slip = 0.0
 	rear_tyre_temp = 0.0
-	front_tyre_temp = 0.0
 	_rear_bulk = 0.0
-	_front_bulk = 0.0
 	burnout = 0.0
 	long_accel = 0.0
 	lat_accel = 0.0
@@ -474,9 +468,6 @@ func _update_tyre_heat(dt: float, in_handbrake: bool) -> void:
 	var rear := _heat_layers(dt, rear_tyre_slip / TYRE_FULL_SLIP, _rear_bulk, rear_tyre_temp)
 	_rear_bulk = rear.x
 	rear_tyre_temp = rear.y
-	var front := _heat_layers(dt, front_slip_speed * TYRE_FRONT_HEAT / TYRE_FULL_SLIP, _front_bulk, front_tyre_temp)
-	_front_bulk = front.x
-	front_tyre_temp = front.y
 
 
 # Returns (bulk, surface) temps after dt given normalised heat input.
@@ -494,13 +485,9 @@ static func _thermal_smoke(temp: float, slip: float) -> float:
 	return hot * _saturate(slip / TYRE_SMOKE_SCRUB_SLIP)
 
 
-# Thermal-model smoke output (0..1) for the rear and front tyres.
+# Thermal-model smoke output (0..1) for the rear tyres. Fronts never smoke.
 func thermal_rear_smoke() -> float:
 	return _thermal_smoke(rear_tyre_temp, rear_tyre_slip)
-
-
-func thermal_front_smoke() -> float:
-	return minf(TYRE_FRONT_SMOKE_MAX, _thermal_smoke(front_tyre_temp, front_slip_speed))
 
 
 # Visible tyre smoke. Drift smoke only maxes out at full drift angle and high
