@@ -58,7 +58,7 @@ const TYRE_REVERSE_DASH_SLIP := 0.32 # Reverse-dash wheelspin as a fraction of s
 # raises smoke output above the 1.0 baseline and drives drift-gate XP.
 const TYRE_MAX_HEAT := 1.8 # Max stored heat (normalised; 1.0 = old smoke cap)
 const TYRE_SOAK_START := 0.8 # Heat input (~25 m/s sliding) above which heat soaks in
-const TYRE_SOAK_RATE := 0.45 # Soak gain per second at full drift-stick input
+const TYRE_SOAK_RATE := 0.28 # Soak gain per second at full drift-stick input
 const TYRE_SOAK_COOL_RATE := 0.6
 const SLIDE_SCRUB := 0.38
 const HANDBRAKE_DRIFT_ANGLE_LIMIT := 1.25
