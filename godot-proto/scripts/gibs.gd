@@ -10,6 +10,9 @@ const BAKED_SHAPES := ["wheel", "spark", "rider"]
 const RIDER_HEIGHT := 1.1
 const RIDER_THICKNESS := 0.34
 const MAX_GIBS := 640
+# Off-screen gibs are not drawn. Pieces are at most a couple of metres across,
+# but they fly up to ~10 m high and their shadows fall ~0.93 m per metre.
+const GIB_VIEW_PAD := 14.0
 const GRAVITY := 30.0
 const AIR_DRAG := 0.25
 const BOUNCE := 0.36
@@ -631,9 +634,21 @@ func _settle(g: Gib, dt: float) -> void:
 func _render() -> void:
 	for shape: String in SHAPES:
 		(_batches[shape] as SimMath.InstanceBatch).begin()
+	var cull := SimMath.view_active
+	var view_cx := SimMath.view_cx
+	var view_cz := SimMath.view_cz
+	var view_ux := SimMath.view_ux
+	var view_uz := SimMath.view_uz
+	var reach_u := SimMath.view_half_u + GIB_VIEW_PAD
+	var reach_v := SimMath.view_half_v + GIB_VIEW_PAD
 	for g in _pool:
 		if not g.live:
 			continue
+		if cull:
+			var dx := g.x - view_cx
+			var dz := g.z - view_cz
+			if absf(dx * view_ux + dz * view_uz) > reach_u or absf(dx * view_uz - dz * view_ux) > reach_v:
+				continue
 		var batch := g.batch
 		var fade := minf(1.0, (g.life - g.age) / FADE_SECONDS)
 		var sink := 0.0 if g.mode == MODE_AIR else g.clearance * (1.0 - fade)

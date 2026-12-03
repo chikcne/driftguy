@@ -1591,6 +1591,7 @@ func _update_camera(dt: float) -> void:
 	_camera.fov = _cam_fov + NITROUS_FOV_DEG * _nitro_view + NITROUS_FOV_KICK_DEG * _nitro_kick * _nitro_kick
 	_camera.position = _cam_target + cam_dir * dist + shake_vec
 	_camera.look_at(_cam_target + shake_vec, Vector3.UP)
+	SimMath.update_view(_camera)
 
 
 func _haptic(ms: int) -> void:

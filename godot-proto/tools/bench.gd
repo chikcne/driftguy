@@ -45,6 +45,7 @@ var _blast_count := 0
 var _blast_frames := PackedFloat64Array() # frame ms in the BLAST_WINDOW after each burst
 var _blast_peak := 0.0
 var _blasts_fired := 0
+var _carry_usec := 0 # game work done inside this script, owed to the next frame
 var _frame := 0
 var _prev_tick := 0
 var _frame_ms := PackedFloat64Array()
@@ -55,6 +56,7 @@ var _prims := 0.0
 var _peak_enemies := 0
 var _sum_enemies := 0
 var _sum_puffs := 0
+var _peak_puffs := 0
 
 
 func _initialize() -> void:
@@ -119,21 +121,28 @@ func _top_up_enemies() -> void:
 
 
 func _blow_up_nearest(count: int) -> void:
-	# Same as sweep_dead() reporting `count` kills in one frame.
+	# Same as sweep_dead() reporting `count` kills in one frame. Picking the
+	# victims is harness work and stays out of the timings; the kills are
+	# charged to the next frame, whose clock started before this ran.
 	var enemies: EnemySystem = _main._enemies
 	var car: CarBody = _main._car
-	var picked: Array = enemies.active.duplicate()
-	picked.sort_custom(func(a: EnemySystem.Enemy, b: EnemySystem.Enemy) -> bool:
-		return (a.x - car.x) ** 2 + (a.z - car.z) ** 2 < (b.x - car.x) ** 2 + (b.z - car.z) ** 2
-	)
-	picked.resize(mini(count, picked.size()))
+	var by_distance: Array[Vector2] = []
+	for i in enemies.active.size():
+		var enemy := enemies.active[i]
+		by_distance.append(Vector2((enemy.x - car.x) ** 2 + (enemy.z - car.z) ** 2, i))
+	by_distance.sort()
+	var picked: Array[EnemySystem.Enemy] = []
+	for entry in by_distance.slice(0, count):
+		picked.append(enemies.active[int(entry.y)])
+	var start := Time.get_ticks_usec()
 	Perf.begin()
-	for enemy: EnemySystem.Enemy in picked:
+	for enemy in picked:
 		enemies.active.erase(enemy)
 		enemy.hp = 0.0
 		_main._on_enemy_killed(enemy)
 	enemies._grid_valid = false
 	Perf.mark("bench.blasts")
+	_carry_usec += Time.get_ticks_usec() - start
 	_blasts_fired += picked.size()
 
 
@@ -179,7 +188,8 @@ func _process(_delta: float) -> bool:
 		Perf.enabled = true
 	elif measured > 0:
 		Perf.end_frame()
-		var frame_ms := float(Time.get_ticks_usec() - _prev_tick) / 1000.0
+		var frame_ms := float(Time.get_ticks_usec() - _prev_tick + _carry_usec) / 1000.0
+		_carry_usec = 0
 		_frame_ms.append(frame_ms)
 		if _blast_count > 0 and measured > BLAST_OFFSET and (measured - BLAST_OFFSET - 1) % BLAST_INTERVAL < BLAST_WINDOW:
 			_blast_frames.append(frame_ms)
@@ -192,6 +202,7 @@ func _process(_delta: float) -> bool:
 		_sum_enemies += enemy_count
 		_peak_enemies = maxi(_peak_enemies, enemy_count)
 		_sum_puffs += int(_main._smoke.count)
+		_peak_puffs = maxi(_peak_puffs, int(_main._smoke.count))
 		if _shot_dir != "" and measured % SHOT_INTERVAL == 0:
 			root.get_texture().get_image().save_png("%s/frame_%04d.png" % [_shot_dir, measured])
 
@@ -221,8 +232,8 @@ func _report() -> void:
 	print("render          cpu %.3f ms  gpu %.3f ms  draw calls %.0f  primitives %.0f  (zero when headless)" % [
 		_render_cpu / n, _render_gpu / n, _draw_calls / n, _prims / n,
 	])
-	print("load            enemies avg %.1f peak %d  puffs avg %.0f  kills %d" % [
-		float(_sum_enemies) / n, _peak_enemies, float(_sum_puffs) / n, int(_main._kills),
+	print("load            enemies avg %.1f peak %d  puffs avg %.0f peak %d  kills %d" % [
+		float(_sum_enemies) / n, _peak_enemies, float(_sum_puffs) / n, _peak_puffs, int(_main._kills),
 	])
 
 	if _blast_count > 0:

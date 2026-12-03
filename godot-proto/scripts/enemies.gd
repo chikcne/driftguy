@@ -6,6 +6,10 @@ extends Node3D
 # ramming, and progressive Spawner with War Parties & War Rig bosses.
 
 const MAX_ENEMIES := 200
+# Off-screen enemies and wrecks are not drawn. The War Rig reaches 5.4 m from
+# its centre and vehicles stand up to ~4 m tall, throwing ~0.93 m of shadow
+# per metre of height.
+const ENEMY_VIEW_PAD := 10.0
 const SMOKE_THRESHOLD := 0.2
 const SMOKE_FULL_DENSITY := 3.0
 const SMOKE_DENSITY_CAP := 2.5
@@ -1155,15 +1159,31 @@ func render_all(time_s: float) -> void:
 	_legs.begin()
 	_arms.begin()
 	_pipes.begin()
+	var cull := SimMath.view_active
+	var view_cx := SimMath.view_cx
+	var view_cz := SimMath.view_cz
+	var view_ux := SimMath.view_ux
+	var view_uz := SimMath.view_uz
+	var reach_u := SimMath.view_half_u + ENEMY_VIEW_PAD
+	var reach_v := SimMath.view_half_v + ENEMY_VIEW_PAD
 	for enemy in active:
+		if cull:
+			var dx := enemy.x - view_cx
+			var dz := enemy.z - view_cz
+			if absf(dx * view_ux + dz * view_uz) > reach_u or absf(dx * view_uz - dz * view_ux) > reach_v:
+				continue
 		_draw_enemy(enemy, time_s)
 	# Push actively flashing wrecks ahead of post-flash wrecks so a freshly
 	# neutralised enemy's triple flash wins stencil over overlapping older wrecks.
-	for enemy in wrecks:
-		if enemy.wreck_age < WRECK_FLASH_TOTAL:
-			_draw_wreck(enemy, time_s)
-	for enemy in wrecks:
-		if enemy.wreck_age >= WRECK_FLASH_TOTAL:
+	for pass_flashing: bool in [true, false]:
+		for enemy in wrecks:
+			if (enemy.wreck_age < WRECK_FLASH_TOTAL) != pass_flashing:
+				continue
+			if cull:
+				var dx := enemy.x - view_cx
+				var dz := enemy.z - view_cz
+				if absf(dx * view_ux + dz * view_uz) > reach_u or absf(dx * view_uz - dz * view_ux) > reach_v:
+					continue
 			_draw_wreck(enemy, time_s)
 	for batch: SimMath.InstanceBatch in _batches.values():
 		batch.commit()

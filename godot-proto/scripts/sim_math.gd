@@ -5,6 +5,85 @@ extends RefCounted
 # coordinate conversion helpers, and a fast MultiMesh InstanceBatch wrapper.
 
 const HUGE_AABB := AABB(Vector3(-100000.0, -2000.0, -100000.0), Vector3(200000.0, 4000.0, 200000.0))
+# Bounds of DesertTerrain.vertex_height(): the sum of its wave amplitudes.
+const TERRAIN_MAX_ABS_HEIGHT := 4.6
+
+# The patch of ground the camera can see, as a rectangle in sim coordinates
+# aligned with the camera's ground heading. Render code skips instances that
+# fall outside it; simulation never reads it. Callers pad the test by the
+# instance's reach: its radius, plus the shadow it throws (about 0.93 m of
+# ground per metre of height for this sun), plus a little slack for the frame
+# or so of camera movement the rectangle can lag by.
+static var view_active := false
+static var view_cx := 0.0
+static var view_cz := 0.0
+static var view_ux := 0.0
+static var view_uz := 1.0
+static var view_half_u := 0.0
+static var view_half_v := 0.0
+
+
+static func clear_view() -> void:
+	view_active = false
+
+
+static func update_view(camera: Camera3D) -> void:
+	# Sim coordinates are Godot (x, -z). Each screen corner's ray is cut by the
+	# lowest and highest ground the terrain can have; the rectangle bounds all
+	# eight points, so every visible patch of ground lies inside it.
+	var size := camera.get_viewport().get_visible_rect().size
+	if size.x <= 0.0 or size.y <= 0.0:
+		view_active = false
+		return
+	var fwd := -camera.global_transform.basis.z
+	var flat := Vector2(fwd.x, -fwd.z)
+	if flat.length_squared() < 0.0001:
+		flat = Vector2(0.0, 1.0)
+	flat = flat.normalized()
+	var ux := flat.x
+	var uz := flat.y
+	var min_u := INF
+	var max_u := -INF
+	var min_v := INF
+	var max_v := -INF
+	for corner: Vector2 in [Vector2.ZERO, Vector2(size.x, 0.0), Vector2(0.0, size.y), size]:
+		var origin := camera.project_ray_origin(corner)
+		var normal := camera.project_ray_normal(corner)
+		if normal.y > -0.02:
+			view_active = false
+			return
+		for plane_y: float in [-TERRAIN_MAX_ABS_HEIGHT, TERRAIN_MAX_ABS_HEIGHT]:
+			var t := (plane_y - origin.y) / normal.y
+			if t < 0.0:
+				continue
+			var x := origin.x + normal.x * t
+			var z := -(origin.z + normal.z * t)
+			var u := x * ux + z * uz
+			var v := x * uz - z * ux
+			min_u = minf(min_u, u)
+			max_u = maxf(max_u, u)
+			min_v = minf(min_v, v)
+			max_v = maxf(max_v, v)
+	if min_u > max_u:
+		view_active = false
+		return
+	var mid_u := (min_u + max_u) * 0.5
+	var mid_v := (min_v + max_v) * 0.5
+	view_cx = mid_u * ux + mid_v * uz
+	view_cz = mid_u * uz - mid_v * ux
+	view_ux = ux
+	view_uz = uz
+	view_half_u = (max_u - min_u) * 0.5
+	view_half_v = (max_v - min_v) * 0.5
+	view_active = true
+
+
+static func in_view(x: float, z: float, pad: float) -> bool:
+	if not view_active:
+		return true
+	var dx := x - view_cx
+	var dz := z - view_cz
+	return absf(dx * view_ux + dz * view_uz) <= view_half_u + pad and absf(dx * view_uz - dz * view_ux) <= view_half_v + pad
 
 
 static func saturate(v: float) -> float:

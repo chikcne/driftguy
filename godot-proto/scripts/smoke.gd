@@ -69,6 +69,9 @@ const DILUTION_EXPONENT := 0.8
 const FLOOR_REFRESH_MASK := 3
 const REACH_REFRESH_MASK := 31
 const NOISE_RISE := 0.35
+# Added to a puff's radius and height when deciding whether it (or the shadow
+# it throws) can reach the screen.
+const VIEW_SLACK := 3.0
 
 
 class SmokeSample:
@@ -320,6 +323,13 @@ func update_smoke(
 
 	var dense_count := 0
 	var dust_count := 0
+	var cull := SimMath.view_active
+	var view_cx := SimMath.view_cx
+	var view_cz := SimMath.view_cz
+	var view_ux := SimMath.view_ux
+	var view_uz := SimMath.view_uz
+	var view_half_u := SimMath.view_half_u
+	var view_half_v := SimMath.view_half_v
 
 	var i := count - 1
 	while i >= 0:
@@ -441,7 +451,15 @@ func update_smoke(
 		vz[i] = pvz
 		vigor[i] = vig
 
-		# Push visual instance to dense cel-shaded clouds or translucent dust
+		# Push visual instance to dense cel-shaded clouds or translucent dust,
+		# unless neither the puff nor its shadow can reach the screen.
+		if cull:
+			var reach := rad + (y - fl) + VIEW_SLACK
+			var vdx := x - view_cx
+			var vdz := z - view_cz
+			if absf(vdx * view_ux + vdz * view_uz) > view_half_u + reach or absf(vdx * view_uz - vdz * view_ux) > view_half_v + reach:
+				i -= 1
+				continue
 		var k := kind[i]
 		if k == PUFF_DUST:
 			if dust_count < MAX_DUST and str_val > 0.02:

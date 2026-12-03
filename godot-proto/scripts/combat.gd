@@ -41,6 +41,9 @@ const MODE_GROUND := 1
 const REPAIR_DROP_VALUE := 20.0
 const REPAIR_CRATE_VALUE := 35.0
 const MAX_PICKUPS := 500
+# Off-screen pickups are not drawn. Halo and beacon reach about 2.5 m out, and
+# the beacons cast no shadow, so this is generous.
+const PICKUP_VIEW_PAD := 6.0
 const COLLECT_RADIUS := 2.2
 const MAGNET_ACCEL := 90.0
 const MAGNET_TOP_SPEED := 55.0
@@ -736,7 +739,19 @@ func render_all(time_s: float) -> void:
 	_repair_batch.begin()
 	_repair_halo_batch.begin()
 	_repair_beacon_batch.begin()
+	var cull := SimMath.view_active
+	var view_cx := SimMath.view_cx
+	var view_cz := SimMath.view_cz
+	var view_ux := SimMath.view_ux
+	var view_uz := SimMath.view_uz
+	var reach_u := SimMath.view_half_u + PICKUP_VIEW_PAD
+	var reach_v := SimMath.view_half_v + PICKUP_VIEW_PAD
 	for item in _pickups:
+		if cull:
+			var dx := item.x - view_cx
+			var dz := item.z - view_cz
+			if absf(dx * view_ux + dz * view_uz) > reach_u or absf(dx * view_uz - dz * view_ux) > reach_v:
+				continue
 		var ground_h := DesertTerrain.ground_height(item.x, item.z)
 		var phase_01 := fposmod(item.phase / TAU, 1.0)
 		if item.kind == "scrap":
