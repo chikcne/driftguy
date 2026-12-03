@@ -354,8 +354,6 @@ class TwinStickTouchLayer:
 	const DRIFT_SCALE_MAX := 1.65
 	const DRIFT_SCALE_DEFAULT := 1.0
 	const STICK_DEADZONE_MM := 1.7
-	const TAP_MAX_HOLD_MS := 240
-	const DOUBLE_TAP_GAP_MS := 280
 	const TAP_MAX_DRAG_MM := 5.0
 	const DOUBLE_TAP_MAX_DIST_MM := 22.0
 
@@ -404,8 +402,74 @@ class TwinStickTouchLayer:
 	var _layout_portrait: Dictionary = {}
 	var _layout_landscape: Dictionary = {}
 
-	# Per-finger ownership: finger_idx -> "left_stick" | "right_stick" | "nitro" | "dash"
+	# What each finger on the glass is doing (_finger_owner: finger index -> OWNER_*).
+	#
+	#   NONE --pressed on a button--> NITRO / DASH --lifted--> NONE
+	#   NONE --pressed, or dragged, onto a free half of the screen--> LEFT_STICK / RIGHT_STICK --lifted--> NONE
+	#
+	# A finger keeps its job until it lifts. One that lands on the top HUD strip,
+	# or on a half whose stick is already taken, stays NONE (it has no entry) and
+	# can still pick up a free stick by dragging onto it.
+	const OWNER_NONE := 0
+	const OWNER_LEFT_STICK := 1
+	const OWNER_RIGHT_STICK := 2
+	const OWNER_NITRO := 3
+	const OWNER_DASH := 4
 	var _finger_owner: Dictionary = {}
+
+	# Double-tap recogniser, one per half of the screen (left fires the reverse
+	# dash, right fires nitro). The taps are the same presses that grab the stick.
+	#
+	#   IDLE --press--> DOWN --lifted within MAX_HOLD_MS--> ARMED --press in time and nearby--> IDLE (fires)
+	#   DOWN --dragged too far, or held too long--> IDLE
+	#   ARMED --press too late or too far away--> DOWN (it counts as a new first tap)
+	#   ARMED --a button pressed on this half--> IDLE
+	#
+	# ARMED does not time out on its own; the gap is measured at the next press.
+	class DoubleTap:
+		extends RefCounted
+		const MAX_HOLD_MS := 240
+		const GAP_MS := 280
+		const IDLE := 0
+		const DOWN := 1
+		const ARMED := 2
+		var state := IDLE
+		var at := Vector2.ZERO # Where the tap went down
+		var since_ms := 0 # DOWN: when it was pressed. ARMED: when it was lifted
+
+		# A finger took this half's stick. Returns true when that completes a double tap.
+		func press(pos: Vector2, max_dist: float) -> bool:
+			var now_ms := Time.get_ticks_msec()
+			if state == ARMED and (now_ms - since_ms) <= GAP_MS and pos.distance_to(at) <= max_dist:
+				state = IDLE
+				return true
+			state = DOWN
+			since_ms = now_ms
+			at = pos
+			return false
+
+		# The pressed finger moved or was replaced: this press is a stick grab, not a tap.
+		func drop_press() -> void:
+			if state == DOWN:
+				state = IDLE
+
+		func lift() -> void:
+			if state != DOWN:
+				return
+			var now_ms := Time.get_ticks_msec()
+			if (now_ms - since_ms) <= MAX_HOLD_MS:
+				state = ARMED
+				since_ms = now_ms
+			else:
+				state = IDLE
+
+		# Forget a first tap that is waiting for its second.
+		func disarm() -> void:
+			if state == ARMED:
+				state = IDLE
+
+		func reset() -> void:
+			state = IDLE
 
 	# Left drive joystick state
 	var _left_finger := NO_FINGER
@@ -421,18 +485,8 @@ class TwinStickTouchLayer:
 	var _right_radius := 88.0
 	var _right_deadzone := 10.0
 
-	# Double-tap gesture state (left side -> reverse dash, right side -> nitro)
-	var _left_press_ms := 0
-	var _left_press_pos := Vector2.ZERO
-	var _left_tap_candidate := false
-	var _left_last_tap_ms := -1
-	var _left_last_tap_pos := Vector2.ZERO
-
-	var _right_press_ms := 0
-	var _right_press_pos := Vector2.ZERO
-	var _right_tap_candidate := false
-	var _right_last_tap_ms := -1
-	var _right_last_tap_pos := Vector2.ZERO
+	var _left_tap := DoubleTap.new() # -> reverse dash
+	var _right_tap := DoubleTap.new() # -> nitro
 
 	# Layout editor drag state
 	var _edit_finger := NO_FINGER
@@ -580,8 +634,7 @@ class TwinStickTouchLayer:
 		right_magnitude = 0.0
 		right_axis_x = 0.0
 		_right_knob = Vector2.ZERO
-		_right_tap_candidate = false
-		_right_last_tap_ms = -1
+		_right_tap.reset()
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -677,10 +730,8 @@ class TwinStickTouchLayer:
 		_edit_key = ""
 		dash_held = false
 		nitro_held = false
-		_left_tap_candidate = false
-		_left_last_tap_ms = -1
-		_right_tap_candidate = false
-		_right_last_tap_ms = -1
+		_left_tap.reset()
+		_right_tap.reset()
 		queue_redraw()
 
 	func _notification(what: int) -> void:
@@ -738,16 +789,16 @@ class TwinStickTouchLayer:
 		# 1. Check the moveable action buttons first
 		var hit := _hit_button(pos)
 		if hit != "":
-			_finger_owner[idx] = hit
+			_finger_owner[idx] = OWNER_NITRO if hit == "nitro" else OWNER_DASH
 			if pos.x < size.x * 0.5:
-				_left_last_tap_ms = -1
+				_left_tap.disarm()
 			else:
-				_right_last_tap_ms = -1
+				_right_tap.disarm()
 			if hit == "nitro":
-				_right_last_tap_ms = -1
+				_right_tap.disarm()
 				nitro_triggered.emit()
 			elif hit == "dash":
-				_left_last_tap_ms = -1
+				_left_tap.disarm()
 				dash_triggered.emit()
 			_recompute_buttons()
 			return
@@ -758,71 +809,51 @@ class TwinStickTouchLayer:
 
 		# 3. Left half -> Floating Drive Joystick (double-tap -> reverse dash);
 		#    Right half -> Floating Rear-Drift Joystick (double-tap -> nitro)
-		var now_ms := Time.get_ticks_msec()
 		var max_double_dist := _double_tap_max_dist()
 		if pos.x < size.x * 0.5:
 			if _left_finger == NO_FINGER:
-				_finger_owner[idx] = "left_stick"
+				_finger_owner[idx] = OWNER_LEFT_STICK
 				_grab_left(idx, pos)
-				if _left_last_tap_ms >= 0 and (now_ms - _left_last_tap_ms) <= DOUBLE_TAP_GAP_MS and pos.distance_to(_left_last_tap_pos) <= max_double_dist:
-					_left_last_tap_ms = -1
-					_left_tap_candidate = false
+				if _left_tap.press(pos, max_double_dist):
 					dash_triggered.emit()
-				else:
-					_left_last_tap_ms = -1
-					_left_press_ms = now_ms
-					_left_press_pos = pos
-					_left_tap_candidate = true
 		else:
 			if _right_finger == NO_FINGER:
-				_finger_owner[idx] = "right_stick"
+				_finger_owner[idx] = OWNER_RIGHT_STICK
 				_grab_right(idx, pos)
-				if _right_last_tap_ms >= 0 and (now_ms - _right_last_tap_ms) <= DOUBLE_TAP_GAP_MS and pos.distance_to(_right_last_tap_pos) <= max_double_dist:
-					_right_last_tap_ms = -1
-					_right_tap_candidate = false
+				if _right_tap.press(pos, max_double_dist):
 					nitro_triggered.emit()
-				else:
-					_right_last_tap_ms = -1
-					_right_press_ms = now_ms
-					_right_press_pos = pos
-					_right_tap_candidate = true
 
 	func _handle_play_drag(idx: int, pos: Vector2) -> void:
-		var owner: String = str(_finger_owner.get(idx, ""))
+		var owner: int = _finger_owner.get(idx, OWNER_NONE)
 		match owner:
-			"left_stick":
-				if _left_tap_candidate and pos.distance_to(_left_press_pos) > _tap_max_drag():
-					_left_tap_candidate = false
+			OWNER_LEFT_STICK:
+				if _left_tap.state == DoubleTap.DOWN and pos.distance_to(_left_tap.at) > _tap_max_drag():
+					_left_tap.drop_press()
 				_follow_left(pos)
-			"right_stick":
-				if _right_tap_candidate and pos.distance_to(_right_press_pos) > _tap_max_drag():
-					_right_tap_candidate = false
+			OWNER_RIGHT_STICK:
+				if _right_tap.state == DoubleTap.DOWN and pos.distance_to(_right_tap.at) > _tap_max_drag():
+					_right_tap.drop_press()
 				_follow_right(pos)
-			"":
+			OWNER_NONE:
 				if pos.y >= _top_ignore_y() and _hit_button(pos) == "":
 					if pos.x < size.x * 0.5 and _left_finger == NO_FINGER:
-						_finger_owner[idx] = "left_stick"
-						_left_tap_candidate = false
+						_finger_owner[idx] = OWNER_LEFT_STICK
+						_left_tap.drop_press()
 						_grab_left(idx, pos)
 					elif pos.x >= size.x * 0.5 and _right_finger == NO_FINGER:
-						_finger_owner[idx] = "right_stick"
-						_right_tap_candidate = false
+						_finger_owner[idx] = OWNER_RIGHT_STICK
+						_right_tap.drop_press()
 						_grab_right(idx, pos)
 
 	func _handle_play_release(idx: int) -> void:
-		var owner: String = str(_finger_owner.get(idx, ""))
+		var owner: int = _finger_owner.get(idx, OWNER_NONE)
 		_finger_owner.erase(idx)
 		match owner:
-			"nitro", "dash":
+			OWNER_NITRO, OWNER_DASH:
 				_recompute_buttons()
-			"left_stick":
+			OWNER_LEFT_STICK:
 				if idx == _left_finger:
-					if _left_tap_candidate:
-						var now_ms := Time.get_ticks_msec()
-						if (now_ms - _left_press_ms) <= TAP_MAX_HOLD_MS:
-							_left_last_tap_ms = now_ms
-							_left_last_tap_pos = _left_press_pos
-						_left_tap_candidate = false
+					_left_tap.lift()
 					_left_finger = NO_FINGER
 					left_active = false
 					left_dir = Vector2.ZERO
@@ -830,14 +861,9 @@ class TwinStickTouchLayer:
 					left_axis = Vector2.ZERO
 					_left_knob = Vector2.ZERO
 					queue_redraw()
-			"right_stick":
+			OWNER_RIGHT_STICK:
 				if idx == _right_finger:
-					if _right_tap_candidate:
-						var now_ms := Time.get_ticks_msec()
-						if (now_ms - _right_press_ms) <= TAP_MAX_HOLD_MS:
-							_right_last_tap_ms = now_ms
-							_right_last_tap_pos = _right_press_pos
-						_right_tap_candidate = false
+					_right_tap.lift()
 					_right_finger = NO_FINGER
 					right_active = false
 					right_dir = Vector2.ZERO
@@ -849,12 +875,11 @@ class TwinStickTouchLayer:
 	func _recompute_buttons() -> void:
 		var dsh := false
 		var ni := false
-		for owner in _finger_owner.values():
-			match str(owner):
-				"dash":
-					dsh = true
-				"nitro":
-					ni = true
+		for owner: int in _finger_owner.values():
+			if owner == OWNER_DASH:
+				dsh = true
+			elif owner == OWNER_NITRO:
+				ni = true
 		dash_held = dsh
 		nitro_held = ni
 		queue_redraw()
