@@ -35,8 +35,22 @@ const GRENADE_KICK_COOLDOWN := 0.12
 const GRENADE_PLAYER_GRACE := 0.28
 const GRENADE_TRAIL_INTERVAL := 0.11
 
+# Thrown ordnance (Mine.mode and Grenade.mode).
+#
+#   AIR --touches the ground--> GROUND
+#
+# A mine in the air falls; on the ground it slides to rest while its fuse runs.
+# A grenade in the air arcs and on the ground bounces and rolls.
 const MODE_AIR := 0
 const MODE_GROUND := 1
+
+# Scrap and repair pickups (Pickup.state).
+#
+#   LOOSE --the car comes within magnet range--> HOMING --reaches the car--> collected
+#
+# HOMING is one-way: a pickup keeps chasing even if the car outruns the magnet.
+const PICKUP_LOOSE := 0
+const PICKUP_HOMING := 1
 
 const REPAIR_DROP_VALUE := 20.0
 const REPAIR_CRATE_VALUE := 35.0
@@ -79,7 +93,7 @@ class Mine:
 	var max_fuse: float
 	var radius: float
 	var damage: float
-	var settled: bool
+	var mode: int = MODE_AIR
 
 
 class Grenade:
@@ -115,8 +129,8 @@ class Pickup:
 	var vz: float
 	var value: float
 	var phase: float
-	var attracted: bool
-	var spawned: bool = false
+	var state: int = PICKUP_LOOSE
+	var spawned: bool = false # Placed in the world rather than dropped; the HUD points at these
 
 
 var turret_angle := 0.0
@@ -353,7 +367,7 @@ func _update_mines(
 		var m := _mines[i]
 		m.fuse -= dt
 
-		if not m.settled:
+		if m.mode == MODE_AIR:
 			m.vy -= MINE_GRAVITY * dt
 			m.x += m.vx * dt
 			m.y += m.vy * dt
@@ -362,7 +376,7 @@ func _update_mines(
 			if m.y <= fl:
 				m.y = fl
 				m.vy = 0.0
-				m.settled = true
+				m.mode = MODE_GROUND
 		else:
 			m.vx *= drag
 			m.vz *= drag
@@ -409,7 +423,7 @@ func _spawn_mines(car: CarBody, stats: Upgrades.Stats) -> void:
 		m.max_fuse = Upgrades.MINE_FUSE
 		m.radius = stats.mine_radius
 		m.damage = stats.mine_damage
-		m.settled = false
+		m.mode = MODE_AIR
 		_mines.append(m)
 
 
@@ -632,7 +646,7 @@ func drop_pickup(kind: String, x: float, z: float, pieces: int, value_each: floa
 		p.vz = cos(angle) * spd
 		p.value = value_each
 		p.phase = randf() * TAU
-		p.attracted = false
+		p.state = PICKUP_LOOSE
 		p.spawned = false
 		_pickups.append(p)
 
@@ -648,7 +662,7 @@ func place_pickup(kind: String, x: float, z: float, value: float, spawned: bool 
 	p.vz = 0.0
 	p.value = value
 	p.phase = randf() * TAU
-	p.attracted = false
+	p.state = PICKUP_LOOSE
 	p.spawned = spawned
 	_pickups.append(p)
 
@@ -680,8 +694,8 @@ func update_pickups(dt: float, car: CarBody, magnet_radius: float, on_collect: C
 			_pickups.pop_back()
 			continue
 		if dist < magnet_radius:
-			item.attracted = true
-		if item.attracted:
+			item.state = PICKUP_HOMING
+		if item.state == PICKUP_HOMING:
 			item.vx += (dx / dist) * MAGNET_ACCEL * dt
 			item.vz += (dz / dist) * MAGNET_ACCEL * dt
 			var spd := sqrt(item.vx * item.vx + item.vz * item.vz)
@@ -752,48 +766,49 @@ func render_all(time_s: float) -> void:
 			var dz := item.z - view_cz
 			if absf(dx * view_ux + dz * view_uz) > reach_u or absf(dx * view_uz - dz * view_ux) > reach_v:
 				continue
+		var homing := item.state == PICKUP_HOMING
 		var ground_h := DesertTerrain.ground_height(item.x, item.z)
 		var phase_01 := fposmod(item.phase / TAU, 1.0)
 		if item.kind == "scrap":
 			var tier_sz := 1.55 if item.value >= 5.0 else (1.25 if item.value >= 2.0 else 1.0)
 			var base_sz := tier_sz * SCRAP_RENDER_SCALE
 			var pulse := 1.0 + 0.08 * sin(time_s * 5.2 + item.phase)
-			var sz := base_sz * pulse * (1.12 if item.attracted else 1.0)
-			var spin_rate := 7.2 if item.attracted else 2.6
+			var sz := base_sz * pulse * (1.12 if homing else 1.0)
+			var spin_rate := 7.2 if homing else 2.6
 			var spin := time_s * spin_rate + item.phase
 			var tilt := 0.44 + 0.16 * sin(time_s * 2.8 + item.phase)
 			var y := ground_h + SCRAP_HOVER_HEIGHT + sin(time_s * 3.6 + item.phase) * 0.24
 			_scrap_batch.push(item.x, y, item.z, spin, tilt, 0.0, sz, sz, sz)
 
 			var halo_diam := base_sz * 2.45
-			var halo_intensity := 0.45 if item.attracted else 1.0
+			var halo_intensity := 0.45 if homing else 1.0
 			_scrap_halo_batch.push(item.x, ground_h + 0.36, item.z, 0.0, 0.0, 0.0, halo_diam, 1.0, halo_diam)
 			_scrap_halo_batch.tint(Color(phase_01, halo_intensity, 0.0, 1.0))
 
-			var beam_h := (9.2 if item.value >= 5.0 else (7.0 if item.value >= 2.0 else 5.4)) * (0.45 if item.attracted else 1.0)
+			var beam_h := (9.2 if item.value >= 5.0 else (7.0 if item.value >= 2.0 else 5.4)) * (0.45 if homing else 1.0)
 			var beam_w := base_sz * 0.72
-			var beam_intensity := 0.22 if item.attracted else (1.0 if item.value >= 5.0 else (0.9 if item.value >= 2.0 else 0.82))
+			var beam_intensity := 0.22 if homing else (1.0 if item.value >= 5.0 else (0.9 if item.value >= 2.0 else 0.82))
 			_scrap_beacon_batch.push(item.x, ground_h + 0.35, item.z, 0.0, 0.0, 0.0, beam_w, beam_h, beam_w)
 			_scrap_beacon_batch.tint(Color(phase_01, beam_intensity, 0.0, 1.0))
 		else:
 			var is_crate := item.value > REPAIR_DROP_VALUE
 			var base_sz := 2.0 if is_crate else 1.35
 			var pulse := 1.0 + 0.07 * sin(time_s * 4.6 + item.phase)
-			var sz := base_sz * pulse * (1.10 if item.attracted else 1.0)
-			var spin_rate := 6.5 if item.attracted else 2.4
+			var sz := base_sz * pulse * (1.10 if homing else 1.0)
+			var spin_rate := 6.5 if homing else 2.4
 			var spin := time_s * spin_rate + item.phase
 			var tilt := 0.40 + 0.14 * sin(time_s * 2.4 + item.phase)
 			var y := ground_h + HOVER_HEIGHT + 0.55 * base_sz + sin(time_s * 3.2 + item.phase) * 0.20
 			_repair_batch.push(item.x, y, item.z, spin, tilt, 0.0, sz, sz, sz)
 
 			var halo_diam := base_sz * 2.85
-			var halo_intensity := 0.45 if item.attracted else 1.0
+			var halo_intensity := 0.45 if homing else 1.0
 			_repair_halo_batch.push(item.x, ground_h + 0.36, item.z, 0.0, 0.0, 0.0, halo_diam, 1.0, halo_diam)
 			_repair_halo_batch.tint(Color(phase_01, halo_intensity, 0.0, 1.0))
 
-			var beam_h := (8.8 if is_crate else 6.2) * (0.45 if item.attracted else 1.0)
+			var beam_h := (8.8 if is_crate else 6.2) * (0.45 if homing else 1.0)
 			var beam_w := base_sz * 0.82
-			var beam_intensity := 0.22 if item.attracted else (0.96 if is_crate else 0.84)
+			var beam_intensity := 0.22 if homing else (0.96 if is_crate else 0.84)
 			_repair_beacon_batch.push(item.x, ground_h + 0.35, item.z, 0.0, 0.0, 0.0, beam_w, beam_h, beam_w)
 			_repair_beacon_batch.tint(Color(phase_01, beam_intensity, 0.0, 1.0))
 	_scrap_batch.commit()

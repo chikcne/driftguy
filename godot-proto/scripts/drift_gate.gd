@@ -22,7 +22,18 @@ var az: float
 var bx: float
 var bz: float
 var width: float
-var cleared := false
+
+# Gate life (state).
+#
+#   LIVE --the player drifts through it--> FADING --flash and glow run out--> SPENT
+#
+# Only a LIVE gate can be crossed. A gate rebuilt when its chunk streams back
+# in after being cleared starts out SPENT. FADING gates are the ones the world
+# keeps animating.
+const LIVE := 0
+const FADING := 1
+const SPENT := 2
+var state := LIVE
 var fade := 1.0 # 1 live -> 0 spent
 var flash := 0.0
 var mesh: MeshInstance3D
@@ -55,22 +66,32 @@ func crossed_by(x0: float, z0: float, x1: float, z1: float) -> bool:
 
 
 func mark_cleared() -> void:
-	cleared = true
+	state = FADING
 	flash = 1.0
+
+
+# For a gate cleared earlier in the run whose chunk has streamed back in.
+# Call before build_mesh().
+func mark_spent() -> void:
+	state = SPENT
+	fade = 0.0
 
 
 # Returns false once the gate has fully faded and no longer needs updates.
 func animate(dt: float) -> bool:
-	if not cleared:
+	if state != FADING:
 		return false
 	flash = maxf(0.0, flash - dt / FLASH_SECONDS)
 	fade = maxf(0.0, fade - dt / FADE_SECONDS)
+	var spent := fade <= 0.0 and flash <= 0.0
 	if is_instance_valid(mesh):
 		mesh.set_instance_shader_parameter("live", fade)
 		mesh.set_instance_shader_parameter("flash", flash)
-		if fade <= 0.0 and flash <= 0.0:
+		if spent:
 			mesh.visible = false
-	return fade > 0.0 or flash > 0.0
+	if spent:
+		state = SPENT
+	return not spent
 
 
 func build_mesh(parent: Node) -> void:
@@ -144,7 +165,7 @@ func build_mesh(parent: Node) -> void:
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mesh.set_instance_shader_parameter("live", fade)
 	mesh.set_instance_shader_parameter("flash", flash)
-	mesh.visible = not cleared
+	mesh.visible = state == LIVE
 	parent.add_child(mesh)
 
 

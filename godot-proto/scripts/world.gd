@@ -133,6 +133,24 @@ class Collider:
 		owner = p_owner
 
 
+# A cactus or dead tree standing in the ground (Rooted.state).
+#
+#   ROOTED --struck, but its roots hold--> SWAYING --comes to rest, or pushed out by a newer sway--> ROOTED
+#   ROOTED / SWAYING --struck harder than its roots hold, or shoved with no roots--> UPROOTED
+#
+# _bend(), _settle() and _uproot() are the only transitions. A SWAYING plant is
+# in _swaying and drawn with the loose bodies; its place in the instance batch
+# is parked in saved_xform. An UPROOTED plant has become a loose body, has no
+# collider, and stays uprooted for the rest of the run (_uprooted remembers it
+# across chunk reloads).
+const PLANT_ROOTED := 0
+const PLANT_SWAYING := 1
+const PLANT_UPROOTED := 2
+
+# _center_cx / _center_cz before the first update_around() of a world.
+const NO_CENTER := 999999
+
+
 class Rooted:
 	extends RefCounted
 	var id: int
@@ -145,12 +163,12 @@ class Rooted:
 	var scale: float
 	var scale_y: float
 	var solid: bool
-	var alive: bool
+	var state: int = PLANT_ROOTED
 	var list: Array # Array[Transform3D]
 	var index: int
 	var group: Array # Array[Rooted] or empty
 	var chunk_key: Vector2i = Vector2i.ZERO
-	var saved_xform: Variant = null # Transform3D when swaying
+	var saved_xform: Variant = null # Transform3D while PLANT_SWAYING
 	var hold: float = 0.0
 	var tear: float = 0.0
 	var lean_x: float = 0.0
@@ -217,8 +235,8 @@ var _ground_heights := PackedFloat64Array() # scratch for _create_ground
 # at once. They sit two chunks out, beyond the camera's normal view.
 var _pending_ground: Array[ChunkData] = []
 var _material: StandardMaterial3D
-var _center_cx := 999999
-var _center_cz := 999999
+var _center_cx := NO_CENTER
+var _center_cz := NO_CENTER
 var _last_placed_footprint := 0.0
 var _resolve_callable: Callable
 var _avoid_obs_x := PackedFloat32Array()
@@ -279,8 +297,8 @@ func reset_world() -> void:
 	_chunks.clear()
 	_clear_collider_grid()
 	_gates_stale = false
-	_center_cx = 999999
-	_center_cz = 999999
+	_center_cx = NO_CENTER
+	_center_cz = NO_CENTER
 	_render_loose()
 
 
@@ -364,7 +382,7 @@ func shove(
 				if dx * dx + dz * dz >= reach * reach:
 					continue
 				var plant := _root_obj[k]
-				if not plant.alive:
+				if plant.state == PLANT_UPROOTED:
 					continue
 				if plant.hold > 0.0:
 					var outcome := Roots.strain(plant, mover, radius, mass, _strain, plow_mass, plow_extend, heading)
@@ -404,7 +422,7 @@ func update_around(sim_x: float, sim_z: float) -> void:
 	if cx == _center_cx and cz == _center_cz:
 		return
 	# A fresh world has to be fully drawn on its first frame.
-	var defer_ground := _center_cx != 999999
+	var defer_ground := _center_cx != NO_CENTER
 	_center_cx = cx
 	_center_cz = cz
 
@@ -549,7 +567,7 @@ func steer_around_obstacles(
 				var rz := _root_z[k] - z
 				if rx * rx + rz * rz > max_range_sq:
 					continue
-				if not _root_obj[k].alive:
+				if _root_obj[k].state == PLANT_UPROOTED:
 					continue
 				if obs_count < AVOID_MAX_OBS:
 					_avoid_obs_x[obs_count] = rx
@@ -719,13 +737,13 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 # Returns the first live gate the move (x0,z0)->(x1,z1) crosses, or null.
 func find_gate_crossing(x0: float, z0: float, x1: float, z1: float) -> DriftGate:
 	for gate: DriftGate in _gates.values():
-		if not gate.cleared and gate.crossed_by(x0, z0, x1, z1):
+		if gate.state == DriftGate.LIVE and gate.crossed_by(x0, z0, x1, z1):
 			return gate
 	return null
 
 
 func clear_gate(gate: DriftGate) -> void:
-	if gate.cleared:
+	if gate.state != DriftGate.LIVE:
 		return
 	gate.mark_cleared()
 	_cleared_gates[gate.key] = true
@@ -944,8 +962,7 @@ func _refresh_gates() -> void:
 			continue
 		var gate := DriftGate.new(key, ax, az, bx, bz, is_wide)
 		if _cleared_gates.has(key):
-			gate.cleared = true
-			gate.fade = 0.0
+			gate.mark_spent()
 		gate.build_mesh(self)
 		_gates[key] = gate
 
@@ -1346,7 +1363,7 @@ func _place(
 		rooted.scale = scale
 		rooted.scale_y = scale * squash
 		rooted.solid = prop.colliders.size() > 0
-		rooted.alive = alive
+		rooted.state = PLANT_ROOTED if alive else PLANT_UPROOTED
 		rooted.list = list
 		rooted.index = slot_index
 		rooted.group = stack_group
@@ -1405,13 +1422,13 @@ func _uproot(plant: Rooted) -> void:
 	var touched: Dictionary = {}
 	for member: Rooted in members:
 		var prop: Props.PropDef = _props[member.prop_name]
-		if prop.loose == null or not member.alive:
+		if prop.loose == null or member.state == PLANT_UPROOTED:
 			continue
-		member.alive = false
-		_uprooted[member.id] = true
-		if member.saved_xform != null:
+		if member.state == PLANT_SWAYING:
 			member.saved_xform = null
 			_swaying.erase(member)
+		member.state = PLANT_UPROOTED
+		_uprooted[member.id] = true
 		member.list[member.index] = Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0.0, -9999.0, 0.0))
 		touched[member.prop_name] = true
 		_loose.spawn(member.prop_name, prop.loose, member.x, member.y, member.z, member.yaw, member.scale, member.scale_y)
@@ -1420,10 +1437,11 @@ func _uproot(plant: Rooted) -> void:
 
 
 func _bend(plant: Rooted) -> void:
-	if plant.saved_xform != null:
+	if plant.state != PLANT_ROOTED:
 		return
 	if _swaying.size() >= SWAY_CAPACITY:
 		_settle(_swaying[0])
+	plant.state = PLANT_SWAYING
 	plant.saved_xform = plant.list[plant.index]
 	plant.list[plant.index] = Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0.0, -9999.0, 0.0))
 	_swaying.append(plant)
@@ -1436,8 +1454,9 @@ func _settle(plant: Rooted) -> void:
 	plant.lean_z = 0.0
 	plant.sway_x = 0.0
 	plant.sway_z = 0.0
-	if plant.saved_xform == null:
+	if plant.state != PLANT_SWAYING:
 		return
+	plant.state = PLANT_ROOTED
 	plant.list[plant.index] = plant.saved_xform
 	plant.saved_xform = null
 	_rebuild_instances_of(plant.prop_name)
@@ -1528,7 +1547,7 @@ func _rebuild_collider_grid() -> void:
 	root_fill.resize(GRID_SPAN * GRID_SPAN + 1)
 	for chunk: ChunkData in _chunks.values():
 		for plant in chunk.rooted:
-			if plant.alive:
+			if plant.state != PLANT_UPROOTED:
 				_tally_cells(root_fill, plant.x, plant.z, plant.r)
 		for col in chunk.colliders:
 			_tally_cells(col_fill, col.x, col.z, col.r)
@@ -1547,7 +1566,7 @@ func _rebuild_collider_grid() -> void:
 
 	for chunk: ChunkData in _chunks.values():
 		for plant in chunk.rooted:
-			if not plant.alive:
+			if plant.state == PLANT_UPROOTED:
 				continue
 			var min_x := maxi(int(floor((plant.x - plant.r) / COLLIDER_CELL)) - _grid_ox, 0)
 			var max_x := mini(int(floor((plant.x + plant.r) / COLLIDER_CELL)) - _grid_ox, GRID_SPAN - 1)
