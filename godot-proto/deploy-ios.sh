@@ -25,7 +25,16 @@ TEAM_ID=3W86J823GB  # free Personal Team; passed explicitly so a Godot re-export
 DERIVED=build/ios-derived
 APP="$DERIVED/Build/Products/Debug-iphoneos/DriftguyProto.app"
 
-DEVICE=$(xcrun devicectl list devices 2>/dev/null | awk '/physical/ && /connected|available/ {for (i=1;i<=NF;i++) if ($i ~ /^[0-9A-F]{8}-[0-9A-F]{16}$/) {print $i; exit}}')
+# A usable phone is a physical device whose state column reads exactly
+# "connected" or "available" (not "unavailable").
+DEVICE=$(xcrun devicectl list devices 2>/dev/null | awk '/physical/ {
+  ok = 0; id = ""
+  for (i = 1; i <= NF; i++) {
+    if ($i == "connected" || $i == "available") ok = 1
+    if ($i ~ /^[0-9A-F]{8}-[0-9A-F]{16}$/) id = $i
+  }
+  if (ok && id != "") { print id; exit }
+}')
 if [ -z "$DEVICE" ]; then
   echo "No iPhone found. Plug it in and unlock it." >&2
   exit 1
@@ -47,6 +56,7 @@ echo "==> Packing game"
 godot --headless --path . --export-pack "iOS" DriftguyProto.pck 2>&1 | grep -E "ERROR|error" || true
 
 echo "==> Building"
+rm -rf "$APP"  # so a failed build cannot fall back to installing an old app
 xcodebuild -project DriftguyProto.xcodeproj -scheme DriftguyProto -configuration Debug \
   -destination "id=$DEVICE" -derivedDataPath "$DERIVED" -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM_ID" build \
   2>&1 | grep -E "error:|BUILD" || true
