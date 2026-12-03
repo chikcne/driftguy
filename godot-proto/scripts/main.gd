@@ -115,6 +115,28 @@ const STICK_FULL_GAS_MAG := 0.98
 const STICK_MIN_GAS := 0.0
 const STICK_FULL_STEER_ERR_RAD := deg_to_rad(30.0)
 const DRIFT_STICK_DEADZONE := 0.06
+
+# "Drifting" has no single owner. Each system below asks its own question about
+# the slide, tuned for its own feel, and they are deliberately not unified:
+#
+#   Drift input held   _last_tail_drifting: the drift stick is past DRIFT_STICK_DEADZONE.
+#                      Feeds the stick-drift stat, the HUD arcs and the car model.
+#   HUD car arcs       drift input, handbrake, or the rear sliding faster than ARCS_REAR_SLIP_SPEED.
+#   Camera             drift angle between CAMERA_DRIFT_ANGLE_MIN and _FULL while moving
+#                      faster than CAMERA_DRIFT_MIN_SPEED; a 0..1 blend, not a switch.
+#   Stats              PlayerStats.DRIFT_MIN_ANGLE / DRIFT_MIN_SPEED while moving forward,
+#                      with DRIFT_HOLD_SECONDS of grace (PlayerStats._drift_state).
+#   Skid marks         per wheel: slip faster than TRACK_SLIP_SPEED, or a rear burnout
+#                      past TRACK_BURNOUT_MIN. Tyre smoke follows tyre heat (CarBody).
+#   Drift gates        rear tyre heat above GATE_HEAT_MIN at more than GATE_SPEED_MIN;
+#                      heat remembers the slide, so no angle is checked at the line.
+#   Handling           CarBody decides grip from the inputs and slip every substep and
+#                      keeps no drifting flag of its own.
+const ARCS_REAR_SLIP_SPEED := 4.5
+const CAMERA_DRIFT_MIN_SPEED := 3.5
+const CAMERA_DRIFT_ANGLE_MIN := deg_to_rad(12.0)
+const CAMERA_DRIFT_ANGLE_FULL := deg_to_rad(46.0)
+const TRACK_BURNOUT_MIN := 0.3
 # Drift gates: XP = max XP x heat x gap x speed, each factor 0 at its threshold
 # and 1 at its best. Stored tyre heat acts as the drift-quality multiplier
 # (it already remembers the slide, so catching it at the line still counts).
@@ -805,7 +827,7 @@ func _simulate(dt: float) -> void:
 	)
 	_hud.set_enemy_indicators(_enemies.active, _spawner.threats, _combat.get_pickups(), _car, _camera)
 	_hud.set_enemy_health_bars(_enemies.active, _camera)
-	var arcs_drifting := _last_tail_drifting or _last_handbrake or absf(_car.rear_slip_speed) > 4.5
+	var arcs_drifting := _last_tail_drifting or _last_handbrake or absf(_car.rear_slip_speed) > ARCS_REAR_SLIP_SPEED
 	_hud.update_car_arcs(
 		dt,
 		Vector3(_car.x, DesertTerrain.ground_height(_car.x, _car.z) + 0.85, -_car.z),
@@ -1169,7 +1191,7 @@ func _emit_tyre_smoke(dt: float) -> void:
 		# Only the driven rear tyres smoke; fronts just leave tracks.
 		var intensity := 0.0 if w < 2 else rear_int
 		var slip_spd := _car.front_slip_speed if w < 2 else _car.rear_slip_speed
-		_tracks.mark(w, spot.x, spot.y, slip_spd > TRACK_SLIP_SPEED or (w >= 2 and _car.burnout > 0.3))
+		_tracks.mark(w, spot.x, spot.y, slip_spd > TRACK_SLIP_SPEED or (w >= 2 and _car.burnout > TRACK_BURNOUT_MIN))
 
 		if intensity > 0.04:
 			_smoke_acc[w] += SMOKE_PUFFS_PER_SECOND * intensity * _stats.smoke_rate * dt
@@ -1572,8 +1594,8 @@ func _update_camera(dt: float) -> void:
 
 	var aim_y := DesertTerrain.ground_height(_car.x, _car.z)
 	var raw_target_yaw := _world_target_yaw()
-	var abs_slip := absf(_car.get_drift_angle()) if _car.speed > 3.5 else 0.0
-	var drift_factor := SimMath.smoothstep_f(deg_to_rad(12.0), deg_to_rad(46.0), abs_slip)
+	var abs_slip := absf(_car.get_drift_angle()) if _car.speed > CAMERA_DRIFT_MIN_SPEED else 0.0
+	var drift_factor := SimMath.smoothstep_f(CAMERA_DRIFT_ANGLE_MIN, CAMERA_DRIFT_ANGLE_FULL, abs_slip)
 	# Dash framing holds from launch until the arrest skid has shed its speed.
 	var dash_cam := _car.has_dash_momentum()
 	var target_fwd_lead := (
