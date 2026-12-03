@@ -190,8 +190,8 @@ func _process(_delta: float) -> bool:
 	# Keep the run alive and out of menus so every frame is a gameplay frame.
 	_main._hp = _main._stats.max_hp
 	_main._scrap = 0.0
-	if _main._phase != "playing":
-		_main._set_phase("playing")
+	if _main._phase != GamePhase.PLAYING:
+		_main._set_phase(GamePhase.PLAYING)
 	if _hold_enemies > 0:
 		_top_up_enemies()
 

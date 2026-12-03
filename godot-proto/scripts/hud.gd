@@ -17,6 +17,11 @@ signal upgrade_picked(upgrade: Upgrades.UpgradeDef)
 const LAYOUT_SAVE_PATH := "user://button_layout_v2.cfg"
 const DRIFT_STYLE_THUMB_1D := "thumb_1d"
 const DRIFT_STYLE_STICK_2D := "stick_2d"
+
+# What the reverse-dash widgets show, worked out once in set_reverse_dash().
+const DASH_SHOW_READY := 0
+const DASH_SHOW_ACTIVE := 1
+const DASH_SHOW_COOLING := 2
 const INDICATOR_MAX_RANGE := 185.0
 const INDICATOR_CLOSE_RANGE := 30.0
 const INDICATOR_CLUSTER_ANGLE := 0.22
@@ -30,10 +35,11 @@ var touch_nitro_queued := false
 var touch_reverse_dash_queued := false
 
 var _root: Control
-var _current_phase := "title"
+var _current_phase := GamePhase.TITLE # Mirror of main.gd's phase; picks the screen
 var _is_landscape := false
+# Modal layout editor over the phase's screen. While it is up show_phase() only
+# records the phase; closing it shows whichever phase is current by then.
 var _editing_layout := false
-var _edit_return_phase := "paused"
 
 # Overlays
 var _hit_rect: ColorRect
@@ -599,8 +605,9 @@ class TwinStickTouchLayer:
 			_nitro_burning = burning
 			queue_redraw()
 
-	func set_dash_visual(cooldown: float, max_cooldown: float, dashing: bool) -> void:
-		var cooling := not dashing and cooldown > 0.0
+	func set_dash_visual(dash_show: int, cooldown: float, max_cooldown: float) -> void:
+		var cooling := dash_show == DASH_SHOW_COOLING
+		var dashing := dash_show == DASH_SHOW_ACTIVE
 		var frac := 1.0 - clampf(cooldown / maxf(0.01, max_cooldown), 0.0, 1.0) if cooling else 0.0
 		if cooling != _dash_cooling or dashing != _dash_active or absf(frac - _dash_cd_frac) > 0.005:
 			_dash_cooling = cooling
@@ -1383,8 +1390,9 @@ class CarHugArcsLayer:
 		if changed and _on_screen:
 			queue_redraw()
 
-	func set_dash(cooldown: float, max_cooldown: float, dashing: bool) -> void:
-		var cooling := not dashing and cooldown > 0.0
+	func set_dash(dash_show: int, cooldown: float, max_cooldown: float) -> void:
+		var cooling := dash_show == DASH_SHOW_COOLING
+		var dashing := dash_show == DASH_SHOW_ACTIVE
 		var frac := 1.0 - clampf(cooldown / maxf(0.01, max_cooldown), 0.0, 1.0) if cooling else 1.0
 		var changed := (
 			cooling != _dash_cooling
@@ -1963,25 +1971,25 @@ func consume_touch_reverse_dash() -> bool:
 	return false
 
 
-func show_phase(phase: String) -> void:
+func show_phase(phase: int) -> void:
 	_current_phase = phase
 	if _editing_layout:
 		return
-	_title_screen.visible = phase == "title"
-	_hud_layer.visible = phase != "title"
-	_levelup_screen.visible = phase == "levelup"
-	_pause_screen.visible = phase == "paused"
-	_gameover_screen.visible = phase == "gameover"
+	_title_screen.visible = phase == GamePhase.TITLE
+	_hud_layer.visible = phase != GamePhase.TITLE
+	_levelup_screen.visible = phase == GamePhase.LEVELUP
+	_pause_screen.visible = phase == GamePhase.PAUSED
+	_gameover_screen.visible = phase == GamePhase.GAMEOVER
 	if _stats_screen != null:
 		_stats_screen.visible = false
 	if _pause_btn != null:
-		_pause_btn.visible = phase == "playing" or phase == "paused" or phase == "dying"
-		_set_pause_btn_resume(phase == "paused")
-	if phase != "playing":
+		_pause_btn.visible = phase == GamePhase.PLAYING or phase == GamePhase.PAUSED or phase == GamePhase.DYING
+		_set_pause_btn_resume(phase == GamePhase.PAUSED)
+	if phase != GamePhase.PLAYING:
 		touch_nitro_queued = false
 		touch_reverse_dash_queued = false
 		_touch_layer.release_all()
-	if phase == "dying" or phase == "gameover" or phase == "title":
+	if phase == GamePhase.DYING or phase == GamePhase.GAMEOVER or phase == GamePhase.TITLE:
 		set_threats([])
 		clear_enemy_indicators()
 		clear_enemy_health_bars()
@@ -2034,7 +2042,6 @@ func begin_layout_edit() -> void:
 	if _editing_layout:
 		return
 	_editing_layout = true
-	_edit_return_phase = _current_phase
 	_title_screen.visible = false
 	_pause_screen.visible = false
 	_levelup_screen.visible = false
@@ -2061,7 +2068,7 @@ func end_layout_edit() -> void:
 	if _pause_btn != null:
 		_pause_btn.visible = true
 	_layout_edit_bar.visible = false
-	show_phase(_edit_return_phase)
+	show_phase(_current_phase)
 
 
 func show_xp_popup(amount: int) -> void:
@@ -2148,14 +2155,17 @@ func set_nitro(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
 
 
 func set_reverse_dash(cooldown: float, max_cooldown: float, dashing: bool) -> void:
-	var cooling := not dashing and cooldown > 0.0
+	# The one place the dash widgets' state is worked out; both widgets take it from here.
+	var dash_show := DASH_SHOW_ACTIVE if dashing else (DASH_SHOW_COOLING if cooldown > 0.0 else DASH_SHOW_READY)
+	var cooling := dash_show == DASH_SHOW_COOLING
+	# Redraw key: the state, refined to the cooldown's frame count while cooling.
 	var state := -2 if dashing else (-1 if not cooling else int(ceil(cooldown * 60.0)))
 	if state == _shown_dash_state and not cooling:
 		return
 	_shown_dash_state = state
-	_touch_layer.set_dash_visual(cooldown, max_cooldown, dashing)
+	_touch_layer.set_dash_visual(dash_show, cooldown, max_cooldown)
 	if _car_arcs != null:
-		_car_arcs.set_dash(cooldown, max_cooldown, dashing)
+		_car_arcs.set_dash(dash_show, cooldown, max_cooldown)
 
 
 func set_prewarm_shaders(active: bool) -> void:

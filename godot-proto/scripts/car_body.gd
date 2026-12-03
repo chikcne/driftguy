@@ -122,9 +122,24 @@ var front_slip_speed := 0.0
 var burnout := 0.0
 var long_accel := 0.0
 var lat_accel := 0.0
-var reverse_dashing := false
-var reverse_dash_momentum := false
 var arcade_drift := true
+
+# Reverse-dash drive state: what the wheels are doing. main.gd owns the dash
+# ability (when it may start, what ends it, the cooldown) and moves the car
+# between these states with start_reverse_dash(), end_reverse_dash() and
+# stop_reverse_dash(); the arrest skid then plays out here on its own.
+#
+#   OFF --start--> POWERED --end--> ARREST_FAST <--> ARREST_SLOW --halted--> OFF
+#
+# POWERED: driven backwards at REVERSE_DASH_SPEED, steering and tyres ignored.
+# ARREST_FAST / ARREST_SLOW: braking the leftover reverse speed to a stop, above
+# or below REVERSE_DASH_MOMENTUM_MIN_SPEED (a knock can speed the car back up).
+# POWERED and ARREST_FAST still carry the dash's momentum: has_dash_momentum().
+const DASH_OFF := 0
+const DASH_ARREST_SLOW := 1
+const DASH_ARREST_FAST := 2
+const DASH_POWERED := 3
+var dash_state := DASH_OFF
 
 var rear_tyre_slip := 0.0 # Rear contact-patch sliding speed (m/s), lateral + wheelspin
 var rear_tyre_temp := 0.0 # Normalised rear surface temperature (flash + bulk)
@@ -134,7 +149,6 @@ var _rear_soak := 0.0
 
 var _leftover := 0.0
 var _auto_drift := 0.0
-var _reverse_dash_arresting := false
 
 
 static func _saturate(v: float) -> float:
@@ -166,11 +180,9 @@ func reset() -> void:
 	burnout = 0.0
 	long_accel = 0.0
 	lat_accel = 0.0
-	reverse_dashing = false
-	reverse_dash_momentum = false
+	dash_state = DASH_OFF
 	_leftover = 0.0
 	_auto_drift = 0.0
-	_reverse_dash_arresting = false
 
 
 func start_reverse_dash() -> void:
@@ -182,24 +194,39 @@ func start_reverse_dash() -> void:
 	forward_speed = 0.0
 	lateral_speed = 0.0
 	burnout = 0.0
-	reverse_dashing = true
-	reverse_dash_momentum = true
-	_reverse_dash_arresting = true
+	dash_state = DASH_POWERED
+
+
+# Cut the dash's power; the car brakes itself to a halt from here.
+func end_reverse_dash() -> void:
+	if dash_state == DASH_POWERED:
+		dash_state = DASH_ARREST_FAST
+
+
+# Drop out of the dash on the spot, with no arrest skid (the car is wrecked).
+func stop_reverse_dash() -> void:
+	dash_state = DASH_OFF
+
+
+# True while the car still carries a reverse dash's momentum: it knocks enemies
+# aside, takes no wall damage, cannot score drift gates and holds the camera.
+func has_dash_momentum() -> bool:
+	return dash_state == DASH_POWERED or dash_state == DASH_ARREST_FAST
 
 
 func get_drift_angle() -> float:
 	return atan2(lateral_speed, absf(forward_speed) + 0.5)
 
 
-func step(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_reverse_dash: bool = false, in_tail_drift: Vector2 = Vector2.ZERO, in_tail_drift_1d: float = 0.0) -> void:
+func step(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_tail_drift: Vector2 = Vector2.ZERO, in_tail_drift_1d: float = 0.0) -> void:
 	_leftover += minf(dt, 0.05)
 	while _leftover >= SUBSTEP:
-		_substep(SUBSTEP, in_throttle, in_brake, in_steer, in_handbrake, in_boost, in_reverse_dash, in_tail_drift, in_tail_drift_1d)
+		_substep(SUBSTEP, in_throttle, in_brake, in_steer, in_handbrake, in_boost, in_tail_drift, in_tail_drift_1d)
 		_leftover -= SUBSTEP
 	_update_tyre_heat(dt, in_handbrake)
 
 
-func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_reverse_dash: bool, in_tail_drift: Vector2, in_tail_drift_1d: float) -> void:
+func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_tail_drift: Vector2, in_tail_drift_1d: float) -> void:
 	var fx := sin(heading)
 	var fz := cos(heading)
 	var rx := fz
@@ -209,10 +236,7 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	var w := yaw_rate
 	var abs_f := absf(v_f)
 
-	if in_reverse_dash:
-		reverse_dashing = true
-		reverse_dash_momentum = true
-		_reverse_dash_arresting = true
+	if dash_state == DASH_POWERED:
 		steer_angle = move_toward(steer_angle, 0.0, steer_speed * dt)
 		var next_vf := move_toward(v_f, -REVERSE_DASH_SPEED, REVERSE_DASH_ACCEL * dt)
 		var next_vr := v_r * exp(-REVERSE_DASH_LAT_DAMP * dt)
@@ -233,8 +257,6 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		long_accel = lerpf(long_accel, -14.0 * dash_ratio, 0.12)
 		lat_accel = lerpf(lat_accel, 0.0, 0.06)
 		return
-
-	reverse_dashing = false
 
 	var front_lat := v_r + AXLE_FRONT * w
 	var rear_lat := v_r - AXLE_REAR * w
@@ -372,7 +394,7 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	var scrub := 0.0 if (in_handbrake or tail_any_active) else (scrub_coeff * maxf(0.0, absf(rear_lat) - 2.0)) / (spd_total + 0.5)
 	if spd_total > speed_limit:
 		scrub += OVERSPEED_DRAG * (spd_total - speed_limit) / spd_total
-	if _reverse_dash_arresting:
+	if dash_state != DASH_OFF:
 		# Rapidly arrest any residual reverse-dash speed without ever reversing under normal controls.
 		# Accelerating forward halts the reverse dash significantly faster than normal acceleration.
 		var arrest_rate := REVERSE_DASH_STOP_DECEL + throttle * REVERSE_DASH_THROTTLE_ARREST_DECEL + brake * BRAKE_DECEL
@@ -390,7 +412,7 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 			vx -= fx * v_f
 			vz -= fz * v_f
 			v_f = 0.0
-			_reverse_dash_arresting = false
+			dash_state = DASH_OFF
 	else:
 		var prev_vf := v_f
 		vx += (fx * force_long + rx * force_lat - vx * scrub) * dt
@@ -410,8 +432,9 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	speed = sqrt(vx * vx + vz * vz)
 	forward_speed = v_f
 	lateral_speed = v_r
-	reverse_dash_momentum = _reverse_dash_arresting and v_f < -REVERSE_DASH_MOMENTUM_MIN_SPEED
-	var arrest_slip := absf(v_f) * 0.25 if reverse_dash_momentum else 0.0
+	if dash_state != DASH_OFF:
+		dash_state = DASH_ARREST_FAST if v_f < -REVERSE_DASH_MOMENTUM_MIN_SPEED else DASH_ARREST_SLOW
+	var arrest_slip := absf(v_f) * 0.25 if dash_state == DASH_ARREST_FAST else 0.0
 	var tail_slip := (absf(rear_lat) + tail_any_mag * tail_speed_gate * 3.2) if tail_any_active else absf(rear_lat)
 	rear_slip_speed = maxf(arrest_slip, sqrt(v_f * v_f + rear_lat * rear_lat) if in_handbrake else tail_slip)
 	front_slip_speed = maxf(arrest_slip * 0.6, absf(wheel_lat))
@@ -453,7 +476,7 @@ func slide_intensity() -> float:
 func _update_tyre_heat(dt: float, in_handbrake: bool) -> void:
 	var rear_lat := absf(lateral_speed - AXLE_REAR * yaw_rate)
 	var long_slip := burnout * TYRE_BURNOUT_SLIP
-	if reverse_dashing or reverse_dash_momentum:
+	if dash_state == DASH_POWERED or dash_state == DASH_ARREST_FAST:
 		long_slip = maxf(long_slip, absf(forward_speed) * TYRE_REVERSE_DASH_SLIP)
 	elif in_handbrake:
 		# Arcade handbrake only partially locks the rears; classic fully locks them.

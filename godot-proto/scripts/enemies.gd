@@ -2070,7 +2070,7 @@ func _collide_with_car(
 
 	var closing := maxf(0.0, (car.vx - enemy.vx) * nx + (car.vz - enemy.vz) * nz)
 	var mass_total := PLAYER_MASS + spec.mass
-	var dash_hit := car.reverse_dashing or car.reverse_dash_momentum
+	var dash_hit := car.has_dash_momentum()
 	if dash_hit:
 		# Reverse dash knocks enemy vehicles out of the way while keeping the player car on line
 		var dash_mass_scale := clampf(1.55 / (0.55 + spec.mass), 0.38, 1.2)

@@ -125,6 +125,34 @@ const GATE_SPEED_FULL := 130.0 / 3.6
 const GATE_XP_MAX_LEVEL_FRACTION := 1.0 # A perfect gate pays a whole level's worth
 const GATE_XP_MAX_MIN := 30.0
 
+# Reverse dash ability. This is when a dash may start and what ends it;
+# CarBody.dash_state is what the wheels do with it, including the arrest skid
+# that runs on into the cooldown.
+#
+#   READY --trigger--> LOCKED or ARMED --exit--> COOLDOWN --REVERSE_DASH_COOLDOWN--> READY
+#
+# LOCKED: launched with the throttle down, so the throttle cannot cancel yet.
+# ARMED: the throttle has been lifted since launch; pressing it again cancels.
+# Exits: throttle cancel (ARMED only), REVERSE_DASH_POWERED_DISTANCE covered,
+# REVERSE_DASH_MAX_SECONDS elapsed, backing hard into a wall, or leaving
+# GamePhase.PLAYING. Dying drops straight to READY with no cooldown.
+const DASH_READY := 0
+const DASH_LOCKED := 1
+const DASH_ARMED := 2
+const DASH_COOLDOWN := 3
+
+# Nitrous burn. Tanks are banked separately (_gather_nitrous); this is only
+# whether one is alight.
+#
+#   IDLE --trigger with a tank banked--> BURNING --NITROUS_SECONDS--> IDLE
+#
+# Starting a reverse dash or dying cuts a burn short (_cancel_nitrous) and the
+# tank is lost. The machine is not ticked while dashing, so a trigger pressed
+# mid-dash is dropped rather than queued. A burn freezes with the simulation
+# and resumes when play does.
+const NITRO_IDLE := 0
+const NITRO_BURNING := 1
+
 
 class PendingBlast:
 	extends RefCounted
@@ -166,7 +194,7 @@ var _pending_blasts: Array[PendingBlast] = []
 var _smoke_acc := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _prev_wheel := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 
-var _phase := "title"
+var _phase := GamePhase.TITLE
 var _levels: Dictionary = {}
 var _stats: Upgrades.Stats
 var _hp := 100.0
@@ -193,9 +221,10 @@ var _dust_acc := 0.0
 var _death_timer := 0.0
 var _smoke_output := 0.0
 var _next_crate := 65.0
+var _nitro_state := NITRO_IDLE
 var _nitro_tanks := NITROUS_STARTING_TANKS
 var _nitro_harm := 0.0
-var _nitro_burn := 0.0
+var _nitro_burn := 0.0 # Seconds of burn left; only meaningful while NITRO_BURNING
 var _nitro_level := 0.0
 var _nitro_view := 0.0
 var _nitro_view_vel := 0.0
@@ -203,11 +232,10 @@ var _nitro_pull := 0.0
 var _nitro_pull_vel := 0.0
 var _nitro_kick := 0.0
 var _flame_acc := 0.0
-var _reverse_dash_active := false
-var _reverse_dash_cooldown := 0.0
-var _reverse_dash_distance := 0.0
-var _reverse_dash_time := 0.0
-var _reverse_dash_cancel_armed := false
+var _dash_state := DASH_READY
+var _reverse_dash_cooldown := 0.0 # Counts down through DASH_COOLDOWN
+var _reverse_dash_distance := 0.0 # Powered distance covered by the current dash
+var _reverse_dash_time := 0.0 # Seconds the current dash has been powered
 var _pick_guard := 0.0
 var _last_handbrake := false
 var _last_tail_drifting := false
@@ -312,7 +340,7 @@ func _ready() -> void:
 	_hud.start_pressed.connect(_start_run)
 	_hud.retry_pressed.connect(_start_run)
 	_hud.pause_pressed.connect(_toggle_pause)
-	_hud.resume_pressed.connect(func() -> void: _set_phase("playing"))
+	_hud.resume_pressed.connect(func() -> void: _set_phase(GamePhase.PLAYING))
 	_hud.mute_pressed.connect(_toggle_mute)
 	_hud.upgrade_picked.connect(_apply_upgrade)
 	get_viewport().size_changed.connect(_on_viewport_resized)
@@ -337,7 +365,7 @@ func _ready() -> void:
 
 	_reset_run()
 	_snap_camera()
-	_set_phase("title")
+	_set_phase(GamePhase.TITLE)
 	_begin_prewarm()
 
 
@@ -373,23 +401,23 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_toggle_mute()
 		return
 	match _phase:
-		"title":
+		GamePhase.TITLE:
 			if code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_SPACE:
 				_start_run()
-		"playing":
+		GamePhase.PLAYING:
 			if code == KEY_ESCAPE or code == KEY_P:
-				_set_phase("paused")
-		"paused":
+				_set_phase(GamePhase.PAUSED)
+		GamePhase.PAUSED:
 			if code == KEY_ESCAPE or code == KEY_P or code == KEY_ENTER or code == KEY_KP_ENTER:
-				_set_phase("playing")
-		"levelup":
+				_set_phase(GamePhase.PLAYING)
+		GamePhase.LEVELUP:
 			if code == KEY_A or code == KEY_LEFT or code == KEY_W or code == KEY_UP:
 				_hud.move_selection(-1)
 			elif code == KEY_D or code == KEY_RIGHT or code == KEY_S or code == KEY_DOWN:
 				_hud.move_selection(1)
 			elif code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_SPACE:
 				_hud.confirm_selection()
-		"gameover":
+		GamePhase.GAMEOVER:
 			if code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_SPACE:
 				_start_run()
 
@@ -400,23 +428,23 @@ func _process(delta: float) -> void:
 	_poll_gamepad_menus()
 
 	match _phase:
-		"title":
+		GamePhase.TITLE:
 			_idle(dt)
-		"playing":
+		GamePhase.PLAYING:
 			_simulate(dt)
-		"levelup":
+		GamePhase.LEVELUP:
 			_pick_guard = maxf(0.0, _pick_guard - dt)
-		"paused":
+		GamePhase.PAUSED:
 			pass
-		"dying":
+		GamePhase.DYING:
 			_death_timer -= dt
 			_idle(dt)
 			if _death_timer <= 0.0:
-				_set_phase("gameover")
-		"gameover":
+				_set_phase(GamePhase.GAMEOVER)
+		GamePhase.GAMEOVER:
 			_idle(dt)
 
-	var driving := _phase == "playing"
+	var driving := _phase == GamePhase.PLAYING
 	_audio.drive(
 		dt,
 		SimMath.saturate(_car.speed / _stats.top_speed),
@@ -470,16 +498,16 @@ func _poll_gamepad_menus() -> void:
 	_prev_menu_dir = dir
 
 	match _phase:
-		"title", "gameover":
+		GamePhase.TITLE, GamePhase.GAMEOVER:
 			if confirm_edge:
 				_start_run()
-		"playing":
+		GamePhase.PLAYING:
 			if pause_edge:
-				_set_phase("paused")
-		"paused":
+				_set_phase(GamePhase.PAUSED)
+		GamePhase.PAUSED:
 			if pause_edge or confirm_edge:
-				_set_phase("playing")
-		"levelup":
+				_set_phase(GamePhase.PLAYING)
+		GamePhase.LEVELUP:
 			if dir_edge != 0:
 				_hud.move_selection(dir_edge)
 			if confirm_edge and _pick_guard <= 0.0:
@@ -487,10 +515,10 @@ func _poll_gamepad_menus() -> void:
 
 
 func _toggle_pause() -> void:
-	if _phase == "playing":
-		_set_phase("paused")
-	elif _phase == "paused":
-		_set_phase("playing")
+	if _phase == GamePhase.PLAYING:
+		_set_phase(GamePhase.PAUSED)
+	elif _phase == GamePhase.PAUSED:
+		_set_phase(GamePhase.PLAYING)
 
 
 func _toggle_mute() -> void:
@@ -498,14 +526,15 @@ func _toggle_mute() -> void:
 	_hud.set_muted(_audio.muted)
 
 
-func _set_phase(new_phase: String) -> void:
+# The only writer of _phase. See GamePhase for the transitions.
+func _set_phase(new_phase: int) -> void:
 	_phase = new_phase
-	if new_phase != "playing" and _reverse_dash_active:
+	if new_phase != GamePhase.PLAYING and _dashing():
 		_end_reverse_dash()
-	if new_phase == "dying":
+	if new_phase == GamePhase.DYING:
 		_player_stats.end_run(_time, _kills, _level)
 	_hud.show_phase(new_phase)
-	if new_phase == "gameover":
+	if new_phase == GamePhase.GAMEOVER:
 		_hud.show_game_over_stats(_time, _kills, _level)
 
 
@@ -516,7 +545,7 @@ func _start_run() -> void:
 	_reset_run()
 	_player_stats.begin_run()
 	_snap_camera()
-	_set_phase("playing")
+	_set_phase(GamePhase.PLAYING)
 
 
 func _reset_run() -> void:
@@ -532,6 +561,7 @@ func _reset_run() -> void:
 	_shake = 0.0
 	_pending_blasts.clear()
 	_next_crate = randf_range(CRATE_INTERVAL_MIN, CRATE_INTERVAL_MAX)
+	_nitro_state = NITRO_IDLE
 	_nitro_tanks = NITROUS_STARTING_TANKS
 	_nitro_harm = 0.0
 	_nitro_burn = 0.0
@@ -542,11 +572,10 @@ func _reset_run() -> void:
 	_nitro_pull_vel = 0.0
 	_nitro_kick = 0.0
 	_flame_acc = 0.0
-	_reverse_dash_active = false
+	_dash_state = DASH_READY
 	_reverse_dash_cooldown = 0.0
 	_reverse_dash_distance = 0.0
 	_reverse_dash_time = 0.0
-	_reverse_dash_cancel_armed = false
 	_prev_reverse_dash_input = false
 	_dust_acc = 0.0
 	_smoke_output = 0.0
@@ -684,10 +713,10 @@ func _simulate(dt: float) -> void:
 
 	var prev_x := _car.x
 	var prev_z := _car.z
-	_car.step(dt, throttle, brake, steer, handbrake, boost, reverse_dashing, tail_drift, tail_drift_1d)
+	_car.step(dt, throttle, brake, steer, handbrake, boost, tail_drift, tail_drift_1d)
 	Perf.mark("input+car")
 	_collide_car_with_world()
-	if _reverse_dash_active:
+	if _dashing():
 		var moved_x := _car.x - prev_x
 		var moved_z := _car.z - prev_z
 		_reverse_dash_distance += sqrt(moved_x * moved_x + moved_z * moved_z)
@@ -788,15 +817,17 @@ func _simulate(dt: float) -> void:
 	_hud.update_xp_popups(dt, Vector3(_car.x, DesertTerrain.ground_height(_car.x, _car.z) + 0.85, -_car.z), _camera)
 	Perf.mark("hud.frame+indicators")
 	_hud.set_threats(_spawner.threats, _cam_foreshortening, _cam_yaw)
+	# The gauge shows the burn draining, else a full bank, else the next tank charging.
+	var nitro_burning := _nitro_state == NITRO_BURNING
 	var nitro_fill := 0.0
-	if _nitro_burn > 0.0:
+	if nitro_burning:
 		nitro_fill = _nitro_burn / NITROUS_SECONDS
 	elif _nitro_tanks >= _stats.nitro_max_tanks:
 		nitro_fill = 1.0
 	else:
 		nitro_fill = _nitro_harm / NITROUS_HARM_PER_TANK
-	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, nitro_fill, _nitro_burn > 0.0)
-	_hud.set_reverse_dash(_reverse_dash_cooldown, REVERSE_DASH_COOLDOWN, _reverse_dash_active)
+	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, nitro_fill, nitro_burning)
+	_hud.set_reverse_dash(_reverse_dash_cooldown, REVERSE_DASH_COOLDOWN, _dashing())
 	Perf.mark("hud.threats+nitro")
 
 	if _hp <= 0.0:
@@ -807,7 +838,7 @@ func _simulate(dt: float) -> void:
 		_audio.level_up()
 		_hud.open_level_up(Upgrades.roll_choices(_levels, 3, _level), _levels)
 		_pick_guard = LEVEL_UP_PICK_GUARD
-		_set_phase("levelup")
+		_set_phase(GamePhase.LEVELUP)
 
 
 func _sample_left_stick() -> Vector3:
@@ -867,31 +898,40 @@ func _sample_right_drift_1d() -> float:
 	return signf(pad.right_axis_x) * mag
 
 
+func _dashing() -> bool:
+	return _dash_state == DASH_LOCKED or _dash_state == DASH_ARMED
+
+
+# Ticks the dash ability once per simulated frame, before the car steps.
+# Returns whether the car is dashing this frame. The distance and wall exits
+# are taken after the car has moved (_simulate, _collide_car_with_world).
 func _update_reverse_dash(dt: float, trigger: bool, throttle: float) -> bool:
-	if _reverse_dash_active:
-		if not _reverse_dash_cancel_armed and throttle < REVERSE_DASH_CANCEL_REARM_THROTTLE:
-			_reverse_dash_cancel_armed = true
-		var throttle_cancel := _reverse_dash_cancel_armed and throttle >= REVERSE_DASH_CANCEL_THROTTLE
-		if throttle_cancel or _reverse_dash_distance >= REVERSE_DASH_POWERED_DISTANCE or _reverse_dash_time >= REVERSE_DASH_MAX_SECONDS:
+	if _dash_state == DASH_LOCKED or _dash_state == DASH_ARMED:
+		if _dash_state == DASH_LOCKED and throttle < REVERSE_DASH_CANCEL_REARM_THROTTLE:
+			_dash_state = DASH_ARMED
+		var throttle_cancel := _dash_state == DASH_ARMED and throttle >= REVERSE_DASH_CANCEL_THROTTLE
+		if throttle_cancel or _reverse_dash_time >= REVERSE_DASH_MAX_SECONDS:
 			_end_reverse_dash()
 			return false
 		_reverse_dash_time += dt
 		return true
 
-	_reverse_dash_cooldown = maxf(0.0, _reverse_dash_cooldown - dt)
-	if trigger and _reverse_dash_cooldown <= 0.0:
+	if _dash_state == DASH_COOLDOWN:
+		_reverse_dash_cooldown = maxf(0.0, _reverse_dash_cooldown - dt)
+		if _reverse_dash_cooldown > 0.0:
+			return false
+		_dash_state = DASH_READY
+	if trigger:
 		_begin_reverse_dash(throttle)
 		return true
 	return false
 
 
 func _begin_reverse_dash(throttle: float) -> void:
-	_reverse_dash_active = true
+	_dash_state = DASH_ARMED if throttle < REVERSE_DASH_CANCEL_REARM_THROTTLE else DASH_LOCKED
 	_reverse_dash_distance = 0.0
 	_reverse_dash_time = 0.0
-	_reverse_dash_cancel_armed = throttle < REVERSE_DASH_CANCEL_REARM_THROTTLE
-	_nitro_burn = 0.0
-	_nitro_level = 0.0
+	_cancel_nitrous()
 	_car.start_reverse_dash()
 	var fx := sin(_car.heading)
 	var fz := cos(_car.heading)
@@ -913,25 +953,35 @@ func _begin_reverse_dash(throttle: float) -> void:
 
 
 func _end_reverse_dash() -> void:
-	_reverse_dash_active = false
-	_reverse_dash_cancel_armed = false
+	_dash_state = DASH_COOLDOWN
 	_reverse_dash_cooldown = REVERSE_DASH_COOLDOWN
-	_car.reverse_dashing = false
+	_car.end_reverse_dash()
 
 
+# Ticks the nitrous burn once per simulated frame and returns the boost level
+# (0..1): a quick attack, full thrust, then a fade over the last NITROUS_FADE.
 func _update_nitrous(dt: float, trigger: bool) -> float:
-	if trigger and _nitro_burn <= 0.0:
-		if _nitro_tanks > 0:
-			_ignite_nitrous()
-		else:
-			_audio.nitro_empty()
-	if _nitro_burn <= 0.0:
-		_nitro_level = 0.0
-		return 0.0
+	if _nitro_state == NITRO_IDLE:
+		if trigger:
+			if _nitro_tanks > 0:
+				_ignite_nitrous()
+			else:
+				_audio.nitro_empty()
+		if _nitro_state == NITRO_IDLE:
+			_nitro_level = 0.0
+			return 0.0
 	_nitro_burn = maxf(0.0, _nitro_burn - dt)
 	var burned := NITROUS_SECONDS - _nitro_burn
 	_nitro_level = minf(SimMath.saturate(burned / NITROUS_ATTACK), SimMath.saturate(_nitro_burn / NITROUS_FADE))
+	if _nitro_burn <= 0.0:
+		_nitro_state = NITRO_IDLE
 	return _nitro_level
+
+
+func _cancel_nitrous() -> void:
+	_nitro_state = NITRO_IDLE
+	_nitro_burn = 0.0
+	_nitro_level = 0.0
 
 
 func _ignite_nitrous() -> void:
@@ -940,6 +990,7 @@ func _ignite_nitrous() -> void:
 	var ex := _car.x - fx * CarModel.EXHAUST_REAR
 	var ez := _car.z - fz * CarModel.EXHAUST_REAR
 	_nitro_tanks -= 1
+	_nitro_state = NITRO_BURNING
 	_nitro_burn = NITROUS_SECONDS
 	_nitro_kick = 1.0
 	_shake = maxf(_shake, 0.35)
@@ -995,11 +1046,11 @@ func _collide_car_with_world() -> void:
 	if into >= 0.0:
 		return
 	var impact := -into
-	var dash_hit := _car.reverse_dashing or _car.reverse_dash_momentum
+	var dash_hit := _car.has_dash_momentum()
 	_car.vx -= (1.0 + WALL_BOUNCE) * into * _contact.nx
 	_car.vz -= (1.0 + WALL_BOUNCE) * into * _contact.nz
 	_car.yaw_rate *= 0.6
-	if _reverse_dash_active and impact > 8.0:
+	if _dashing() and impact > 8.0:
 		var back_into := (-sin(_car.heading)) * _contact.nx + (-cos(_car.heading)) * _contact.nz
 		if back_into < -0.5:
 			_end_reverse_dash()
@@ -1016,10 +1067,7 @@ func _collide_car_with_world() -> void:
 		var momentum := impact * EnemySystem.PLAYER_MASS
 		var min_momentum := SOLID_DAMAGE_MIN_SPEED * EnemySystem.PLAYER_MASS
 		var damage := minf((momentum - min_momentum) * SOLID_DAMAGE_PER_SPEED * EnemySystem.face_vuln(hit_face), SOLID_DAMAGE_MAX)
-		if damage >= SOLID_DAMAGE_FLOOR and _invulnerable <= 0.0:
-			_invulnerable = HIT_INVULNERABILITY
-			_hp -= damage
-			_hud.flash_damage()
+		if damage >= SOLID_DAMAGE_FLOOR and _damage_player(damage):
 			_shake = maxf(_shake, 0.25 + SimMath.saturate(impact / 35.0) * 0.45)
 			var hx := _car.x - _contact.nx * CAR_RADIUS
 			var hz := _car.z - _contact.nz * CAR_RADIUS
@@ -1174,26 +1222,30 @@ func _on_threat(threat: EnemySystem.Threat) -> void:
 	_audio.warning(threat.kind == "boss")
 
 
-func _hurt_player(enemy: EnemySystem.Enemy, damage: float, closing_speed: float) -> void:
-	_shake = maxf(_shake, 0.22 + SimMath.saturate(closing_speed / 30.0) * 0.45)
-	_audio.thud(0.35 + SimMath.saturate(closing_speed / 30.0) * 0.35 + enemy.spec.mass * 0.15)
+# The one place the player loses health. A hit that lands opens a short
+# window (_invulnerable, also set on picking an upgrade) in which further hits
+# are ignored. Returns whether the hit landed.
+func _damage_player(damage: float) -> bool:
 	if damage <= 0.0 or _invulnerable > 0.0:
-		return
+		return false
 	_invulnerable = HIT_INVULNERABILITY
 	_hp -= damage
 	_hud.flash_damage()
-	_haptic(180)
+	return true
+
+
+func _hurt_player(enemy: EnemySystem.Enemy, damage: float, closing_speed: float) -> void:
+	_shake = maxf(_shake, 0.22 + SimMath.saturate(closing_speed / 30.0) * 0.45)
+	_audio.thud(0.35 + SimMath.saturate(closing_speed / 30.0) * 0.35 + enemy.spec.mass * 0.15)
+	if _damage_player(damage):
+		_haptic(180)
 
 
 func _on_pipe_hit(_enemy: Variant, damage: float, impact_speed: float, hx: float, _hy: float, hz: float) -> void:
 	_shake = maxf(_shake, 0.18 + SimMath.saturate(impact_speed / 35.0) * 0.22)
 	_audio.crunch(0.45, _loudness_at(hx, hz))
-	if damage <= 0.0 or _invulnerable > 0.0:
-		return
-	_invulnerable = HIT_INVULNERABILITY
-	_hp -= damage
-	_hud.flash_damage()
-	_haptic(120)
+	if _damage_player(damage):
+		_haptic(120)
 
 
 func _on_enemy_wrecked(enemy: EnemySystem.Enemy) -> void:
@@ -1350,7 +1402,7 @@ func _update_crates(dt: float) -> void:
 
 
 func _check_drift_gates(_dt: float, prev_x: float, prev_z: float) -> void:
-	if _car.forward_speed <= 0.0 or _car.reverse_dashing or _car.reverse_dash_momentum:
+	if _car.forward_speed <= 0.0 or _car.has_dash_momentum():
 		return
 	var heat_f := SimMath.saturate((_car.rear_tyre_heat - GATE_HEAT_MIN) / (CarBody.TYRE_MAX_HEAT - GATE_HEAT_MIN))
 	var speed_f := SimMath.saturate((_car.speed - GATE_SPEED_MIN) / (GATE_SPEED_FULL - GATE_SPEED_MIN))
@@ -1387,7 +1439,7 @@ func _collect(kind: String, value: float) -> void:
 
 
 func _apply_upgrade(upgrade: Upgrades.UpgradeDef) -> void:
-	if _phase != "levelup":
+	if _phase != GamePhase.LEVELUP:
 		return
 	_levels[upgrade.id] = int(_levels[upgrade.id]) + 1
 	_stats = Upgrades.derive_stats(_levels)
@@ -1403,7 +1455,7 @@ func _apply_upgrade(upgrade: Upgrades.UpgradeDef) -> void:
 		int(_levels.get("grenades", 0)) > 0,
 	)
 	_hud.set_loadout(_levels)
-	_set_phase("playing")
+	_set_phase(GamePhase.PLAYING)
 
 
 func _die() -> void:
@@ -1414,17 +1466,14 @@ func _die() -> void:
 	_car.vz = 0.0
 	_car.yaw_rate = 0.0
 	_shake = 1.0
-	_nitro_burn = 0.0
-	_nitro_level = 0.0
-	_reverse_dash_active = false
-	_reverse_dash_cancel_armed = false
+	_cancel_nitrous()
+	_dash_state = DASH_READY
 	_reverse_dash_cooldown = 0.0
-	_car.reverse_dashing = false
-	_car.reverse_dash_momentum = false
+	_car.stop_reverse_dash()
 	_smoke_output = 0.0
 	_audio.defeat()
 	_haptic(350)
-	_set_phase("dying")
+	_set_phase(GamePhase.DYING)
 
 
 func _update_smoke(dt: float) -> void:
@@ -1478,7 +1527,7 @@ func _snap_camera() -> void:
 
 
 func _world_target_yaw() -> float:
-	if _car.reverse_dashing or _car.reverse_dash_momentum:
+	if _car.has_dash_momentum():
 		return _cam_yaw
 	var speed_gate := SimMath.smoothstep_f(2.5, 10.0, _car.speed)
 	var fwd_gate := SimMath.smoothstep_f(-0.5, 3.0, _car.forward_speed)
@@ -1525,9 +1574,11 @@ func _update_camera(dt: float) -> void:
 	var raw_target_yaw := _world_target_yaw()
 	var abs_slip := absf(_car.get_drift_angle()) if _car.speed > 3.5 else 0.0
 	var drift_factor := SimMath.smoothstep_f(deg_to_rad(12.0), deg_to_rad(46.0), abs_slip)
+	# Dash framing holds from launch until the arrest skid has shed its speed.
+	var dash_cam := _car.has_dash_momentum()
 	var target_fwd_lead := (
 		lead_slow + CAMERA_DASH_LEAD_EXTRA
-		if (_reverse_dash_active or _car.reverse_dash_momentum)
+		if dash_cam
 		else lerpf(lead_slow, lead_fast, forward_fraction) + CAMERA_NITRO_LEAD_EXTRA * _nitro_view
 	)
 
@@ -1539,7 +1590,7 @@ func _update_camera(dt: float) -> void:
 
 		var low_speed_factor := 1.0 - SimMath.smoothstep_f(2.0, 9.0, _car.speed)
 		var yaw_smooth := CAMERA_YAW_SMOOTH_GRIP
-		if _reverse_dash_active or _car.reverse_dash_momentum:
+		if dash_cam:
 			yaw_smooth = CAMERA_YAW_SMOOTH_DASH
 		else:
 			yaw_smooth = lerpf(CAMERA_YAW_SMOOTH_GRIP, CAMERA_YAW_SMOOTH_DRIFT, drift_factor)
@@ -1577,7 +1628,7 @@ func _update_camera(dt: float) -> void:
 
 	var sustain_shake := maxf(
 		NITROUS_SHAKE * _nitro_level,
-		REVERSE_DASH_SHAKE if _reverse_dash_active else 0.0,
+		REVERSE_DASH_SHAKE if _dashing() else 0.0,
 	)
 	_shake = maxf(sustain_shake, _shake - dt * 2.2)
 	var jolt := _shake * _shake * 1.4
