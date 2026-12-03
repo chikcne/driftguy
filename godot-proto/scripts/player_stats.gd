@@ -52,8 +52,55 @@ var run := {}
 var all_time := {}
 var new_records: Array[String] = [] # Keys where the last finished run beat the all-time best
 
+# The drift being measured (_drift_state).
+#
+#   NONE --angle and speed reach the drift minimums--> SLIDING --drops below them--> GRACE
+#   GRACE --slides again (the dip is bridged into the drift)--> SLIDING
+#   GRACE --DRIFT_HOLD_SECONDS without sliding--> NONE (the drift is recorded)
+#
+# A run ending records whatever drift is in progress and returns to NONE.
+const DRIFT_NONE := 0
+const DRIFT_SLIDING := 1
+const DRIFT_GRACE := 2
+
+
+# A stretch of drifting spent holding one input (the drift stick, or nitro).
+#
+#   IDLE --held while sliding--> HELD --let go, or the slide dips--> GRACE
+#   GRACE --held again (the lapse is bridged)--> HELD
+#   GRACE --INPUT_GRACE_SECONDS--> IDLE (the streak is over)
+class Streak:
+	extends RefCounted
+	const IDLE := 0
+	const HELD := 1
+	const GRACE := 2
+	var state := IDLE
+	var time := 0.0
+	var gap := 0.0
+
+	# Returns the streak's length on the frame it ends, otherwise 0.
+	func tick(dt: float, held: bool) -> float:
+		if held:
+			state = HELD
+			time += gap + dt
+			gap = 0.0
+		elif state != IDLE:
+			state = GRACE
+			gap += dt
+			if gap > INPUT_GRACE_SECONDS:
+				var ended := time
+				reset()
+				return ended
+		return 0.0
+
+	func reset() -> void:
+		state = IDLE
+		time = 0.0
+		gap = 0.0
+
+
 var _active := false
-var _drifting := false
+var _drift_state := DRIFT_NONE
 var _drift_time := 0.0
 var _drift_dist := 0.0
 var _gap := 0.0
@@ -62,10 +109,8 @@ var _side := 0
 var _swings := 0
 var _swing_start := 0.0
 var _manji_start := -1.0
-var _stick_time := 0.0
-var _stick_gap := 0.0
-var _nitro_time := 0.0
-var _nitro_gap := 0.0
+var _stick := Streak.new()
+var _nitro := Streak.new()
 var _smooth_angle := 0.0
 
 
@@ -123,15 +168,14 @@ func tick(dt: float, car: CarBody, moved: float, tail_drifting: bool, nitro: boo
 
 	if sliding:
 		var side := 1 if angle > 0.0 else -1
-		if not _drifting:
-			_drifting = true
+		if _drift_state == DRIFT_NONE:
 			_drift_time = 0.0
 			_drift_dist = 0.0
 			_swings = 1
 			_side = side
 			_swing_start = 0.0
 			_manji_start = -1.0
-		elif _gap > 0.0:
+		elif _drift_state == DRIFT_GRACE:
 			# Bridged a dip: the hold time and distance count toward this drift.
 			_drift_time += _gap
 			_drift_dist += _gap_dist
@@ -141,56 +185,41 @@ func tick(dt: float, car: CarBody, moved: float, tail_drifting: bool, nitro: boo
 				_manji_start = _swing_start
 			_swing_start = _drift_time
 			_side = side
+		_drift_state = DRIFT_SLIDING
 		_gap = 0.0
 		_gap_dist = 0.0
 		_drift_time += dt
 		_drift_dist += moved
-		_tick_sub(dt, tail_drifting, true)
-		_tick_sub_nitro(dt, nitro, true)
+		_tick_streaks(dt, tail_drifting, nitro)
 
 		_smooth_angle = SimMath.damp(_smooth_angle, abs_angle, ANGLE_SMOOTH_RATE, dt)
 		if car.speed >= ANGLE_RECORD_MIN_SPEED:
 			_max("widest_angle_deg", minf(MAX_RECORD_ANGLE_DEG, rad_to_deg(_smooth_angle)))
 		if abs_angle >= FAST_DRIFT_MIN_ANGLE:
 			_max("fastest_drift_kmh", car.speed * 3.6)
-	elif _drifting:
+	elif _drift_state != DRIFT_NONE:
+		_drift_state = DRIFT_GRACE
 		_gap += dt
 		_gap_dist += moved
 		_smooth_angle = SimMath.damp(_smooth_angle, 0.0, ANGLE_SMOOTH_RATE, dt)
-		_tick_sub(dt, false, false)
-		_tick_sub_nitro(dt, false, false)
+		_tick_streaks(dt, false, false)
 		if _gap > DRIFT_HOLD_SECONDS:
 			_finish_drift()
 	else:
 		_smooth_angle = 0.0
 
 
-func _tick_sub(dt: float, held: bool, drifting: bool) -> void:
-	if drifting and held:
-		_stick_time += _stick_gap + dt
-		_stick_gap = 0.0
-	elif _stick_time > 0.0:
-		_stick_gap += dt
-		if _stick_gap > INPUT_GRACE_SECONDS:
-			_max("longest_stick_drift_s", _stick_time)
-			_stick_time = 0.0
-			_stick_gap = 0.0
-
-
-func _tick_sub_nitro(dt: float, held: bool, drifting: bool) -> void:
-	if drifting and held:
-		_nitro_time += _nitro_gap + dt
-		_nitro_gap = 0.0
-	elif _nitro_time > 0.0:
-		_nitro_gap += dt
-		if _nitro_gap > INPUT_GRACE_SECONDS:
-			_max("longest_nitro_drift_s", _nitro_time)
-			_nitro_time = 0.0
-			_nitro_gap = 0.0
+func _tick_streaks(dt: float, stick_held: bool, nitro_held: bool) -> void:
+	var ended := _stick.tick(dt, stick_held)
+	if ended > 0.0:
+		_max("longest_stick_drift_s", ended)
+	ended = _nitro.tick(dt, nitro_held)
+	if ended > 0.0:
+		_max("longest_nitro_drift_s", ended)
 
 
 func _finish_drift() -> void:
-	if _drifting and _drift_time > 0.0:
+	if _drift_state != DRIFT_NONE and _drift_time > 0.0:
 		run["drift_count"] += 1.0
 		run["total_drift_s"] += _drift_time
 		run["total_drift_m"] += _drift_dist
@@ -200,15 +229,15 @@ func _finish_drift() -> void:
 			run["manji_count"] += 1.0
 			_max("longest_manji_s", _drift_time - maxf(0.0, _manji_start))
 			_max("most_manji_swings", float(_swings))
-	if _stick_time > 0.0:
-		_max("longest_stick_drift_s", _stick_time)
-	if _nitro_time > 0.0:
-		_max("longest_nitro_drift_s", _nitro_time)
+	if _stick.state != Streak.IDLE:
+		_max("longest_stick_drift_s", _stick.time)
+	if _nitro.state != Streak.IDLE:
+		_max("longest_nitro_drift_s", _nitro.time)
 	_reset_drift()
 
 
 func _reset_drift() -> void:
-	_drifting = false
+	_drift_state = DRIFT_NONE
 	_drift_time = 0.0
 	_drift_dist = 0.0
 	_gap = 0.0
@@ -217,10 +246,8 @@ func _reset_drift() -> void:
 	_swings = 0
 	_swing_start = 0.0
 	_manji_start = -1.0
-	_stick_time = 0.0
-	_stick_gap = 0.0
-	_nitro_time = 0.0
-	_nitro_gap = 0.0
+	_stick.reset()
+	_nitro.reset()
 
 
 func _max(key: String, v: float) -> void:
