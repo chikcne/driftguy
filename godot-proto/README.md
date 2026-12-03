@@ -42,6 +42,12 @@ Full Godot 4.7 (Metal / `Mobile` renderer) port of **Driftguy**, complete with g
 godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds]
 ```
 
+Two stress options can be added in any position: `enemies=N` keeps at least N enemies alive, spawning the shortfall 18-45 m from the car so the crowd is on screen, and `blasts=N` blows up the N enemies nearest the car in a single frame every 10 s and reports the worst frames in the second after each burst. The iPhone 11 target is `enemies=100 blasts=50` at 60 fps:
+
+```
+godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- 3000 1234 420 enemies=100 blasts=50
+```
+
 It also prints a digest of the final game state. With the same arguments that digest only changes when gameplay does, so a change meant purely as an optimisation should leave it untouched. The header of `tools/bench.gd` covers windowed runs and screenshot capture.
 
 ## Running & Exporting to iOS

@@ -218,6 +218,9 @@ func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Ve
 func clear() -> void:
 	count = 0
 	_grid_reach = 0.0
+	# A stale grid would chain through recycled puff slots, and sample() can
+	# run before the next update() rebuilds it.
+	_grid_head.fill(-1)
 	if _dense_mmi != null:
 		_dense_mm.visible_instance_count = 0
 		_dense_mmi.visible = false
