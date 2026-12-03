@@ -201,6 +201,10 @@ var _uprooted: Dictionary = {} # int -> bool
 var _gates: Dictionary = {} # Vector2i key -> DriftGate
 var _cleared_gates: Dictionary = {} # Vector2i key -> bool
 var _fading_gates: Array[DriftGate] = []
+# Set when streaming changed the chunks. The gates are refreshed by a later
+# step_world() that has no ground mesh to build, so a chunk crossing spreads
+# its work over several frames instead of landing it all on one.
+var _gates_stale := false
 var _spawned_caches: Dictionary = {} # String -> bool
 var _loose := LooseSystem.new()
 var _swaying: Array[Rooted] = []
@@ -274,6 +278,7 @@ func reset_world() -> void:
 		_dispose_chunk(chunk)
 	_chunks.clear()
 	_clear_collider_grid()
+	_gates_stale = false
 	_center_cx = 999999
 	_center_cz = 999999
 	_render_loose()
@@ -301,7 +306,11 @@ func _exit_tree() -> void:
 
 
 func step_world(dt: float, focus_x: float, focus_z: float) -> void:
-	_build_pending_ground()
+	if not _pending_ground.is_empty():
+		_build_pending_ground()
+	elif _gates_stale:
+		_gates_stale = false
+		_refresh_gates()
 	for i in range(_fading_gates.size() - 1, -1, -1):
 		if not _fading_gates[i].animate(dt):
 			_fading_gates.remove_at(i)
@@ -423,7 +432,10 @@ func update_around(sim_x: float, sim_z: float) -> void:
 
 	_rebuild_all_instances()
 	_rebuild_collider_grid()
-	_refresh_gates()
+	if defer_ground:
+		_gates_stale = true
+	else:
+		_refresh_gates()
 
 
 func resolve(body: Variant, radius: float, contact: Contact) -> Contact:
@@ -836,6 +848,10 @@ func _refresh_gates() -> void:
 	var rs := PackedFloat64Array()
 	var owners := PackedInt64Array()
 	var buckets: Dictionary = {} # Vector2i -> PackedInt32Array
+	# Each owner also gets a small serial number, so a pair of owners makes a
+	# plain integer key below.
+	var serials := PackedInt32Array()
+	var serial_of: Dictionary = {} # owner -> serial
 	for chunk: ChunkData in _chunks.values():
 		var chunk_key_num := (chunk.cx + 32768) * 65536 + (chunk.cz + 32768)
 		for col in chunk.colliders:
@@ -843,7 +859,11 @@ func _refresh_gates() -> void:
 			xs.append(col.x)
 			zs.append(col.z)
 			rs.append(col.r)
-			owners.append(chunk_key_num * 4096 + col.owner)
+			var owner := chunk_key_num * 4096 + col.owner
+			owners.append(owner)
+			if not serial_of.has(owner):
+				serial_of[owner] = serial_of.size()
+			serials.append(serial_of[owner])
 			var b := Vector2i(int(floor(col.x / GATE_BUCKET)), int(floor(col.z / GATE_BUCKET)))
 			if not buckets.has(b):
 				buckets[b] = PackedInt32Array()
@@ -853,7 +873,7 @@ func _refresh_gates() -> void:
 
 	# Closest collider pair for each pair of nearby props; range-checked after,
 	# so a prop's nearer collider can't be skipped in favour of one behind it.
-	var best: Dictionary = {} # "ownerA:ownerB" -> Vector3(gap, i, j)
+	var best: Dictionary = {} # owner serial pair -> Vector3(gap, i, j)
 	for b: Vector2i in buckets.keys():
 		var mine: PackedInt32Array = buckets[b]
 		for oz in range(-1, 2):
@@ -872,7 +892,7 @@ func _refresh_gates() -> void:
 						if dx * dx + dz * dz > reach * reach:
 							continue
 						var gap := sqrt(dx * dx + dz * dz) - rs[i] - rs[j]
-						var pair_key := "%d:%d" % [mini(owners[i], owners[j]), maxi(owners[i], owners[j])]
+						var pair_key := mini(serials[i], serials[j]) * 1048576 + maxi(serials[i], serials[j])
 						var prev: Variant = best.get(pair_key)
 						if prev == null or gap < (prev as Vector3).x:
 							best[pair_key] = Vector3(gap, i, j)

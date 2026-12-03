@@ -275,6 +275,14 @@ class Enemy:
 	var track_intensities: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 	var track_active: PackedByteArray = PackedByteArray([0, 0, 0, 0])
 	var track_any: bool = false # some slot in track_active may be set
+	# Obstacle avoidance is re-run on alternate frames (avoid_phase picks
+	# which) and its answer reused in between, as an offset from the goal.
+	var avoid_phase: int = 0
+	var avoid_cached: bool = false
+	var avoid_hit: bool = false
+	var avoid_delta: float = 0.0
+	var avoid_speed: float = 1.0
+	var avoid_bias: float = 0.0
 
 
 class Threat:
@@ -652,6 +660,8 @@ var _contact := World.Contact.new()
 var _avoid := World.AvoidanceResult.new()
 var _shove := LooseSystem.ShoveResult.new()
 var _harm_dealt := 0.0
+var _frame := 0
+var _spawn_serial := 0
 var _grid_head := PackedInt32Array()
 var _grid_next := PackedInt32Array()
 var _grid_ox := -GRID_HALF
@@ -764,6 +774,8 @@ func spawn(kind: String, x: float, z: float, hp_scale: float, facing: float) -> 
 	e.pipe_side = -e.ai_side
 	e.sway_phase = randf() * TAU
 	e.sway_rate = randf_range(SWAY_RATE_MIN, SWAY_RATE_MAX)
+	e.avoid_phase = _spawn_serial & 1
+	_spawn_serial += 1
 	active.append(e)
 	_grid_valid = false
 	return e
@@ -894,6 +906,7 @@ func update_enemies(
 	track_time: float = 0.0,
 	on_akira: Callable = Callable(),
 ) -> void:
+	_frame += 1
 	var stir := minf(1.0, STIR_RATE * dt)
 	var knock_fade := exp(-KNOCK_FADE * dt)
 	var spin_fade := exp(-SPIN_FADE * dt)
@@ -1783,26 +1796,31 @@ func _drive_toward(
 	if sight > 0.05:
 		var cur_spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
 		var look_cap := target_dist + 1.0 if charging_target else 999.0
-		var prev_side := enemy.avoid_side if enemy.avoid_timer > 0.0 else 0.0
-		world.steer_around_obstacles(
-			enemy.x,
-			enemy.z,
-			enemy.heading,
-			base_desired,
-			spec.radius,
-			maxf(cur_spd, spec.speed * 0.6),
-			spec.mass,
-			spec.turn,
-			look_cap,
-			prev_side,
-			_avoid,
-		)
-		if _avoid.avoiding:
+		if not enemy.avoid_cached or ((enemy.avoid_phase + _frame) & 1) == 0:
+			var prev_side := enemy.avoid_side if enemy.avoid_timer > 0.0 else 0.0
+			world.steer_around_obstacles(
+				enemy.x,
+				enemy.z,
+				enemy.heading,
+				base_desired,
+				spec.radius,
+				maxf(cur_spd, spec.speed * 0.6),
+				spec.mass,
+				spec.turn,
+				look_cap,
+				prev_side,
+				_avoid,
+			)
+			enemy.avoid_cached = true
+			enemy.avoid_hit = _avoid.avoiding
+			enemy.avoid_delta = SimMath.wrap_angle(_avoid.heading - base_desired)
+			enemy.avoid_speed = _avoid.speed_factor
+			enemy.avoid_bias = _avoid.side_bias
+		if enemy.avoid_hit:
 			is_avoiding = true
-			var steer_delta := SimMath.wrap_angle(_avoid.heading - base_desired)
-			base_desired = SimMath.wrap_angle(base_desired + steer_delta * sight)
-			avoid_speed = lerpf(1.0, _avoid.speed_factor, sight)
-			enemy.avoid_side = _avoid.side_bias
+			base_desired = SimMath.wrap_angle(base_desired + enemy.avoid_delta * sight)
+			avoid_speed = lerpf(1.0, enemy.avoid_speed, sight)
+			enemy.avoid_side = enemy.avoid_bias
 			enemy.avoid_timer = 0.65
 		else:
 			enemy.avoid_timer = maxf(0.0, enemy.avoid_timer - dt)
@@ -1810,6 +1828,7 @@ func _drive_toward(
 				enemy.avoid_side = 0.0
 	else:
 		enemy.avoid_timer = maxf(0.0, enemy.avoid_timer - dt)
+		enemy.avoid_cached = false
 
 	var desired := base_desired + sin(enemy.sway_phase) * SWAY_ANGLE * loose
 	var err := SimMath.wrap_angle(desired - enemy.heading)
