@@ -48,12 +48,17 @@ Two stress options can be added in any position: `enemies=N` keeps at least N en
 godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- 3000 1234 420 enemies=100 blasts=50
 ```
 
-It also prints a digest of the final game state. With the same arguments that digest only changes when gameplay does, so a change meant purely as an optimisation should leave it untouched. The header of `tools/bench.gd` covers windowed runs and screenshot capture.
+It also prints two digests of the final game state. With the same arguments they only change when the simulation does, so a change meant purely as an optimisation should leave them untouched. The gameplay digest leaves out the purely visual smoke (dust, fire and soot), so a change that only alters how those look moves the state digest but not the gameplay one.
+
+`--headless` measures script cost only. A windowed run adds `gpuprobe=WxH` to time the GPU: after the measured frames it freezes the game and redraws the final scene repeatedly, giving the GPU's cost per frame at that resolution (`gpuprobe=828x1792` for an iPhone 11). The header of `tools/bench.gd` covers windowed runs and screenshot capture.
+
+The editor binary runs GDScript on Godot's debug engine library. The release library, which `deploy-ios.sh` links by default, runs the same scripts about 25% faster, so the editor's numbers overstate the phone's script cost by that much.
 
 ## Running & Exporting to iOS
 
 1. **Preview on macOS:** Open `godot-proto/project.godot` in Godot 4.7+ and press **Play** (`Cmd+B`).
-2. **Deploy to iPhone:**
+2. **Deploy to iPhone:** with the Xcode project exported once (below), `./deploy-ios.sh` repacks the game, builds, and installs and launches it on the connected iPhone. It links Godot's release engine library; pass `--debug` for the debug library, whose script errors carry backtraces.
+3. **First export:**
    - Open `godot-proto/project.godot` in Godot 4.7+ with iOS Export Templates installed.
    - Go to **Project → Export → iOS**, set **Application → App Store Team ID**, and export `build/ios/DriftguyProto.xcodeproj`.
    - Open the generated `.xcodeproj` in Xcode, enable automatic signing, connect your iPhone, and hit **Run** (`Cmd+R`).

@@ -2,7 +2,7 @@ extends SceneTree
 
 # Deterministic stress benchmark for the game loop.
 #
-#   godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds] [shot_dir] [enemies=N]
+#   godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds] [shot_dir] [enemies=N] [blasts=N] [gpuprobe=WxH]
 #
 # enemies=N (any position) tops the field up to N live enemies every frame,
 # spawning the shortfall 18-45 m from the car so the whole crowd is on screen.
