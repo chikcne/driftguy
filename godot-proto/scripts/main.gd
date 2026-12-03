@@ -74,6 +74,10 @@ const CRATE_DISTANCE_MIN := 45.0
 const CRATE_DISTANCE_MAX := 80.0
 const CRATE_HEADING_SPREAD := 1.2
 const CRATE_CLEARANCE := 2.5
+# A crate whose spot would be on screen is pushed further out along its
+# heading, in steps of this many metres, so it never appears in plain view.
+const CRATE_OFFSCREEN_STEP := 5.0
+const CRATE_DISTANCE_LIMIT := 260.0
 const BLAST_CHAIN_DELAY := 0.09
 const BOSS_BLAST_RADIUS := 11.0
 const EMBER_GIB_POWER := 1.9
@@ -1336,6 +1340,10 @@ func _update_crates(dt: float) -> void:
 	var moving := sqrt(_car.vx * _car.vx + _car.vz * _car.vz) > 1.0
 	var heading := atan2(_car.vx, _car.vz) + SimMath.rand_signed(CRATE_HEADING_SPREAD) if moving else randf() * TAU
 	var dist := randf_range(CRATE_DISTANCE_MIN, CRATE_DISTANCE_MAX)
+	while dist < CRATE_DISTANCE_LIMIT and SimMath.in_view(
+		_car.x + sin(heading) * dist, _car.z + cos(heading) * dist, Combat.PICKUP_VIEW_PAD + CRATE_CLEARANCE
+	):
+		dist += CRATE_OFFSCREEN_STEP
 	var spot := { "x": _car.x + sin(heading) * dist, "z": _car.z + cos(heading) * dist }
 	_world.resolve(spot, CRATE_CLEARANCE, _contact)
 	_combat.place_pickup("repair", spot["x"], spot["z"], Combat.REPAIR_CRATE_VALUE)
