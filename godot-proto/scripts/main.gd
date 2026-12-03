@@ -1272,7 +1272,7 @@ func _on_enemy_bumped(enemy: EnemySystem.Enemy, strength: float) -> void:
 func _on_enemy_scrape(enemy: EnemySystem.Enemy) -> void:
 	var sx := enemy.x
 	var sz := enemy.z
-	if enemy.akira_timer > 0.0:
+	if enemy.akira_state == EnemySystem.AKIRA_SLIDING:
 		var fx := sin(enemy.heading)
 		var fz := cos(enemy.heading)
 		var side := enemy.akira_dir * 0.55

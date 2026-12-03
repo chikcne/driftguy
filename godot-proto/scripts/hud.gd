@@ -2472,7 +2472,7 @@ func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING, 
 		while _threat_markers.size() <= i:
 			_threat_markers.append(_add_threat_marker())
 		var m := _threat_markers[i]
-		var incoming := threat.countdown > 0.0
+		var incoming := threat.stage == EnemySystem.THREAT_WARNING
 		var rel_bearing := threat.bearing - cam_yaw
 		var raw_x := sin(rel_bearing)
 		var raw_y := -cos(rel_bearing) * foreshortening

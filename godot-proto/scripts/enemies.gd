@@ -29,15 +29,82 @@ const FACE_FRONT := 0
 const FACE_SIDE := 1
 const FACE_REAR := 2
 
-# 3-state maneuver AI
+# Enemy lifecycle (Enemy.life): which list an enemy is in, and why.
+#
+#   ACTIVE --hp gone while clear-sighted--> GONE (blows up on the spot)
+#   ACTIVE --hp gone while smoke-blinded--> WRECK --fuse spent, or a hard crash--> GONE
+#
+# ACTIVE enemies are in `active` and WRECK ones in `wrecks`; sweep_dead() and
+# _update_wrecks() are the only places that move them. A GONE enemy is in
+# neither list, but the spawner's waves and threats still hold it and check `life`.
+const LIFE_ACTIVE := 0
+const LIFE_WRECK := 1
+const LIFE_GONE := 2
+
+# Maneuver AI (Enemy.ai_state, with ai_timer counting seconds in the state).
+#
+#   SETUP --lined up, or waited long enough--> CHARGE --passed the player, or timed out--> RECOVER --clear, or timed out--> SETUP
+#
+# Every transition goes through _enter_ai(), which restarts the timer. Two come
+# from outside the steering code and both lead to RECOVER: a damaging collision
+# with the player, and a biker letting go of a pipe.
 const AI_SETUP := 0
 const AI_CHARGE := 1
 const AI_RECOVER := 2
 
-# Biker pipe-throwing states
+# Biker pipe throw (Enemy.pipe_state, with pipe_timer counting the state down).
+#
+#   IDLE --in range while charging, reloaded--> WINDUP --PIPE_WINDUP_SECONDS--> FOLLOW --PIPE_FOLLOW_SECONDS--> IDLE
+#
+# IDLE includes the reload: pipe_cooldown runs from the throw, no windup starts
+# until it is spent, and the rider draws the next pipe PIPE_REDRAW_SECONDS
+# before that. Heavy smoke (BLIND_NO_THROW) or an Akira slide drops the arm
+# back to IDLE at once.
 const PIPE_IDLE := 0
 const PIPE_WINDUP := 1
 const PIPE_FOLLOW := 2
+const PIPE_REDRAW_SECONDS := 0.45
+
+# Biker Akira slide (Enemy.akira_state, with akira_timer counting it down).
+#
+#   OFF --sharp turn at speed, cooldown spent, path clear--> SLIDING --timer spent--> OFF
+#
+# Every early exit goes through end_akira_slide(): an obstacle ahead or struck,
+# too much smoke or reel, too little speed, a collision with the player, being
+# recycled, or being wrecked. While SLIDING the slide steers the bike in place
+# of the maneuver AI (ai_timer keeps running, so a maneuver can time out the
+# moment the slide ends) and both hands are on the bars, which holds the pipe
+# throw in PIPE_IDLE. The bike whips broadside until AKIRA_EXIT_AT of the way
+# through, then straightens and throttles out; the lean, dust and sparks start
+# to fade at AKIRA_FX_FADE_AT. akira_cooldown runs from the start of a slide.
+const AKIRA_OFF := 0
+const AKIRA_SLIDING := 1
+const AKIRA_EXIT_AT := 0.78
+const AKIRA_EXIT_SPAN := 0.22
+const AKIRA_FX_FADE_AT := 0.80
+const AKIRA_FX_FADE_SPAN := 0.20
+
+# Smoke blindness. Enemy.blind (0..1) rises in smoke and fades outside it;
+# these are the levels at which a raider's behaviour changes, mildest first.
+const BLIND_WILD_THROW := 0.25 # A thrown pipe goes wide instead of leading the player
+const BLIND_NO_AKIRA := 0.35 # Will not start an Akira slide; skid marks turn heavy
+const BLIND_SLIDE_UNSIGHTED := 0.45 # Stops watching for obstacles during a slide
+const BLIND_SLIDE_ABORT := 0.6 # Abandons a slide in progress
+const BLIND_NO_THROW := 0.65 # Covers its face: cannot wind up or throw
+const BLIND_SIGHT_LOSS := 1.6 # sight = 1 - blind * this; below SIGHT_MIN obstacles go unseen
+const SIGHT_MIN := 0.05
+const SIGHT_SHARP := 0.5 # Sees well enough to swerve hard around an obstacle
+# Reel (0..1) is the stagger from a knock; the same idea, for the Akira slide.
+const REEL_NO_AKIRA := 0.25 # Also turns skid marks heavy
+const REEL_SLIDE_ABORT := 0.4
+
+# War party / War Rig warning (Threat.stage).
+#
+#   WARNING --countdown spent, pack released--> INBOUND --pack dead, or within THREAT_ARRIVAL_DISTANCE--> dropped
+#
+# The HUD blinks a countdown for WARNING and tracks the pack's distance for INBOUND.
+const THREAT_WARNING := 0
+const THREAT_INBOUND := 1
 
 # Player OBB & momentum collision tuning
 const PLAYER_HALF_LENGTH := 2.15
@@ -232,6 +299,7 @@ class Enemy:
 	var vz: float = 0.0
 	var hp: float = 10.0
 	var max_hp: float = 10.0
+	var life: int = LIFE_ACTIVE
 	var hit_cooldown: float = 0.0
 	var blind_timer: float = 0.0
 	var slow_timer: float = 0.0
@@ -263,6 +331,7 @@ class Enemy:
 	var pipe_timer: float = 0.0
 	var pipe_cooldown: float = 0.0
 	var pipe_side: float = 1.0
+	var akira_state: int = AKIRA_OFF
 	var akira_timer: float = 0.0
 	var akira_duration: float = 0.85
 	var akira_dir: float = 1.0
@@ -288,6 +357,7 @@ class Enemy:
 class Threat:
 	extends RefCounted
 	var kind: String # "party" or "boss"
+	var stage: int = THREAT_WARNING
 	var bearing: float
 	var countdown: float
 	var distance: float
@@ -353,8 +423,29 @@ class Spawner:
 		["interceptor", 260.0, 1.3, INTRO_RAMP_SECONDS],
 	]
 
+	# Wave machine (_wave_state).
+	#
+	#   WAITING --_wave_timer spent and the field is short--> BURSTING --every angle spawned--> WAITING
+	#
+	# WAITING runs faster the further the player has outrun the last wave, and a
+	# wave that would be too small is put off for half a second and asked again.
+	# BURSTING spawns one raider per _wave_step from the angles left in _wave_angles.
+	const WAVE_WAITING := 0
+	const WAVE_BURSTING := 1
+
+	# How far a raider kind is into its introduction (_kind_stage), by the run clock.
+	#
+	#   LOCKED --unlock time--> RAMPING (capped head-count, rising weight) --ramp over--> FULL
+	#
+	# A kind with no ramp (bikes) is FULL from the start. A ramped kind is also
+	# owed one guaranteed debut spawn in the first wave after it unlocks (_debuted).
+	const KIND_LOCKED := 0
+	const KIND_RAMPING := 1
+	const KIND_FULL := 2
+
 	var threats: Array[Threat] = []
 	var on_threat: Callable = Callable()
+	var _wave_state := WAVE_WAITING
 	var _wave_bearing := PI * 0.25
 	var _wave_spread := PI * 0.25
 	var _wave_timer := WAVE_FIRST_DELAY
@@ -371,6 +462,7 @@ class Spawner:
 	func reset() -> void:
 		threats.clear()
 		var initial: Array = CORNER_SECTORS[randi() % CORNER_SECTORS.size()]
+		_wave_state = WAVE_WAITING
 		_wave_bearing = initial[0]
 		_wave_spread = initial[1]
 		_wave_timer = WAVE_FIRST_DELAY
@@ -400,7 +492,7 @@ class Spawner:
 			enemy.x = car.x + sin(angle) * distance
 			enemy.z = car.z + cos(angle) * distance
 			enemy.heading = angle + PI
-			enemy.akira_timer = 0.0
+			EnemySystem.end_akira_slide(enemy)
 			enemy.akira_blend = 0.0
 			enemy.track_active.fill(0)
 
@@ -417,7 +509,7 @@ class Spawner:
 		_update_threats(dt, car, enemies, hp_scale)
 
 	func _update_waves(dt: float, time_s: float, desired: float, car: CarBody, enemies: EnemySystem, hp_scale: float) -> void:
-		if not _wave_angles.is_empty():
+		if _wave_state == WAVE_BURSTING:
 			_wave_spawn_timer -= dt
 			while _wave_spawn_timer <= 0.0 and not _wave_angles.is_empty():
 				_wave_spawn_timer += _wave_step
@@ -431,6 +523,8 @@ class Spawner:
 				var spawned := _spawn_at(enemies, kind, car, angle, hp_scale)
 				if spawned != null and not straggler:
 					_wave_members.append(spawned)
+			if _wave_angles.is_empty():
+				_wave_state = WAVE_WAITING
 			return
 
 		var wave_dist := _nearest_wave_distance(car)
@@ -479,11 +573,12 @@ class Spawner:
 
 		var ramp := clampf(time_s / WAVE_INTERVAL_RAMP, 0.0, 1.0)
 		_wave_timer = lerpf(WAVE_INTERVAL_START, WAVE_INTERVAL_MIN, ramp)
+		_wave_state = WAVE_BURSTING
 
 	func _nearest_wave_distance(car: CarBody) -> float:
 		var best_sq := INF
 		for enemy in _wave_members:
-			if enemy.hp <= 0.0:
+			if enemy.life != LIFE_ACTIVE:
 				continue
 			var dx := enemy.x - car.x
 			var dz := enemy.z - car.z
@@ -541,10 +636,11 @@ class Spawner:
 	func _update_threats(dt: float, car: CarBody, enemies: EnemySystem, hp_scale: float) -> void:
 		for i in range(threats.size() - 1, -1, -1):
 			var threat := threats[i]
-			if threat.countdown > 0.0:
+			if threat.stage == THREAT_WARNING:
 				threat.countdown -= dt
 				if threat.countdown > 0.0:
 					continue
+				threat.stage = THREAT_INBOUND
 				_release(threat, car, enemies, hp_scale)
 			if not _track(threat, car):
 				threats.remove_at(i)
@@ -562,7 +658,7 @@ class Spawner:
 		var tz := 0.0
 		var alive := 0
 		for enemy in threat.members:
-			if enemy.hp <= 0.0:
+			if enemy.life != LIFE_ACTIVE:
 				continue
 			tx += enemy.x - car.x
 			tz += enemy.z - car.z
@@ -605,17 +701,25 @@ class Spawner:
 				count += 1
 		return count
 
-	func _effective_weight(entry: Array, time_s: float, enemies: EnemySystem) -> float:
+	static func _kind_stage(entry: Array, time_s: float) -> int:
 		var unlock_s: float = entry[1]
 		if time_s < unlock_s:
+			return KIND_LOCKED
+		var ramp_s: float = entry[3]
+		if ramp_s <= 0.0 or time_s - unlock_s >= ramp_s:
+			return KIND_FULL
+		return KIND_RAMPING
+
+	func _effective_weight(entry: Array, time_s: float, enemies: EnemySystem) -> float:
+		var stage := _kind_stage(entry, time_s)
+		if stage == KIND_LOCKED:
 			return 0.0
 		var full_weight: float = entry[2]
+		if stage == KIND_FULL:
+			return full_weight
+		var unlock_s: float = entry[1]
 		var ramp_s: float = entry[3]
-		if ramp_s <= 0.0:
-			return full_weight
 		var age := time_s - unlock_s
-		if age >= ramp_s:
-			return full_weight
 		var p := clampf(age / ramp_s, 0.0, 1.0)
 		var cap := 1 + int(floor(p * p * INTRO_MAX_CAP_STEPS))
 		if _count_active_kind(enemies, entry[0]) >= cap:
@@ -866,9 +970,13 @@ func sweep_dead(on_wreck: Callable, on_kill: Callable) -> void:
 		active[i] = active[active.size() - 1]
 		active.pop_back()
 		_grid_valid = false
+		# Only a raider that dies blinded by smoke loses control and skids out
+		# as a wreck; a clear-sighted one blows up where it stands.
 		if enemy.blind_timer <= 0.0:
+			enemy.life = LIFE_GONE
 			on_kill.call(enemy)
 			continue
+		enemy.life = LIFE_WRECK
 		_begin_wreck(enemy)
 		wrecks.append(enemy)
 		on_wreck.call(enemy)
@@ -885,7 +993,7 @@ func _begin_wreck(enemy: Enemy) -> void:
 	enemy.wreck_age = 0.0
 	enemy.fx_timer = 0.0
 	enemy.flinch = 1.0
-	enemy.akira_timer = 0.0
+	end_akira_slide(enemy)
 	enemy.akira_blend = 0.0
 
 
@@ -961,8 +1069,8 @@ func update_enemies(
 				var impact := -into
 				enemy.vx -= into * _contact.nx * 1.2
 				enemy.vz -= into * _contact.nz * 1.2
-				if enemy.akira_timer > 0.0:
-					enemy.akira_timer = 0.0
+				if enemy.akira_state == AKIRA_SLIDING:
+					end_akira_slide(enemy)
 				if _contact.hard and enemy.wall_hit_cooldown <= 0.0 and impact > ENEMY_SOLID_MIN_SPEED:
 					var hit_face := classify_face(-_contact.nx, -_contact.nz, fx, fz, fz, -fx)
 					var frac := enemy_solid_damage_fraction(impact) * face_vuln(hit_face)
@@ -1117,6 +1225,7 @@ func _update_wrecks(
 			continue
 		wrecks[i] = wrecks[wrecks.size() - 1]
 		wrecks.pop_back()
+		enemy.life = LIFE_GONE
 		on_kill.call(enemy)
 
 
@@ -1242,7 +1351,7 @@ func _draw_enemy(enemy: Enemy, time_s: float) -> void:
 		seat_roll += enemy.akira_dir * 0.28 * akira
 
 	var weapon_side := enemy.pipe_side
-	var choking := enemy.blind >= 0.65
+	var choking := enemy.blind >= BLIND_NO_THROW
 	if not choking and akira < 0.35:
 		match enemy.pipe_state:
 			PIPE_WINDUP:
@@ -1283,7 +1392,7 @@ func _draw_enemy(enemy: Enemy, time_s: float) -> void:
 			1.0, 1.0, leg_sz,
 		)
 
-	var has_pipe_in_hand := (not choking) and (akira < 0.35) and (enemy.pipe_state == PIPE_WINDUP or (enemy.pipe_state == PIPE_IDLE and enemy.pipe_cooldown <= 0.45))
+	var has_pipe_in_hand := (not choking) and (akira < 0.35) and (enemy.pipe_state == PIPE_WINDUP or (enemy.pipe_state == PIPE_IDLE and enemy.pipe_cooldown <= PIPE_REDRAW_SECONDS))
 	for side: float in [-1.0, 1.0]:
 		var arm_yaw := side * lerpf(ARM_GRIP_YAW, ARM_COVER_YAW, blind)
 		var arm_pitch := lerpf(ARM_GRIP_PITCH, ARM_COVER_PITCH, blind) + (sin(wiggle * 1.7 + side) * ARM_RUB - side * 0.07) * blind
@@ -1362,6 +1471,12 @@ func _draw_wreck(enemy: Enemy, time_s: float) -> void:
 	batch.set_custom(custom)
 
 
+# Every maneuver transition restarts the state's clock.
+static func _enter_ai(enemy: Enemy, state: int) -> void:
+	enemy.ai_state = state
+	enemy.ai_timer = 0.0
+
+
 func _steer(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, world: World, on_akira: Callable = Callable()) -> void:
 	if enemy.spec.kind == "bike":
 		_steer_bike(enemy, dt, car, stats, world, on_akira)
@@ -1411,8 +1526,7 @@ func _steer_car(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, wo
 			var fz := cos(enemy.heading)
 			var facing_player := fx * to_player_x + fz * to_player_z
 			if (in_flank_band and facing_player > 0.25) or (distance < arc * 1.1 and enemy.ai_timer > 1.2) or enemy.ai_timer > 4.5:
-				enemy.ai_state = AI_CHARGE
-				enemy.ai_timer = 0.0
+				_enter_ai(enemy, AI_CHARGE)
 
 		AI_CHARGE:
 			# Full-speed frontal ram aimed at the player's center/flank
@@ -1425,8 +1539,7 @@ func _steer_car(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, wo
 			var fz := cos(enemy.heading)
 			var passed := ((-rel_x) * fx + (-rel_z) * fz) < -2.5 and distance < arc
 			if passed or enemy.ai_timer > 3.2:
-				enemy.ai_state = AI_RECOVER
-				enemy.ai_timer = 0.0
+				_enter_ai(enemy, AI_RECOVER)
 
 		AI_RECOVER:
 			# Swing wide away from the player to build speed and line up a fresh flank run
@@ -1438,8 +1551,7 @@ func _steer_car(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, wo
 			target_x = enemy.x + (out_x * 0.75 + fx * 0.65) * arc
 			target_z = enemy.z + (out_z * 0.75 + fz * 0.65) * arc
 			if enemy.ai_timer >= recover_time or distance > arc * 1.45:
-				enemy.ai_state = AI_SETUP
-				enemy.ai_timer = 0.0
+				_enter_ai(enemy, AI_SETUP)
 				if absf(across) > 2.5:
 					enemy.ai_side = signf(across)
 				else:
@@ -1452,9 +1564,9 @@ func _steer_bike(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, w
 	var spec := enemy.spec
 	enemy.ai_timer += dt
 
-	if enemy.akira_timer > 0.0:
+	if enemy.akira_state == AKIRA_SLIDING:
 		var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
-		if spd > 4.0 and enemy.blind < 0.45:
+		if spd > 4.0 and enemy.blind < BLIND_SLIDE_UNSIGHTED:
 			var vel_angle := atan2(enemy.vx, enemy.vz)
 			world.steer_around_obstacles(
 				enemy.x, enemy.z, vel_angle, vel_angle, spec.radius,
@@ -1462,8 +1574,8 @@ func _steer_bike(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, w
 			)
 			if _avoid.avoiding:
 				# Abort the slide early if sliding toward an obstacle so the bike can swerve clear
-				enemy.akira_timer = 0.0
-		if enemy.akira_timer > 0.0:
+				end_akira_slide(enemy)
+		if enemy.akira_state == AKIRA_SLIDING:
 			_step_akira_slide(enemy, dt, stats)
 			return
 
@@ -1495,8 +1607,7 @@ func _steer_bike(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, w
 			target_x = pred_x + prx * (enemy.ai_side * 7.5) - pfx * 5.5
 			target_z = pred_z + prz * (enemy.ai_side * 7.5) - pfz * 5.5
 			if distance < 16.5 or enemy.ai_timer > 3.5:
-				enemy.ai_state = AI_CHARGE
-				enemy.ai_timer = 0.0
+				_enter_ai(enemy, AI_CHARGE)
 
 		AI_CHARGE:
 			# Swoop close alongside the player's flank (close-quarters melee-like skirmish feel)
@@ -1505,8 +1616,7 @@ func _steer_bike(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, w
 			var desired_spd := maxf(spec.speed * 0.9, car.speed + 6.0)
 			speed_mult = clampf(desired_spd / spec.speed, 0.8, 1.12)
 			if along > 6.5 or enemy.ai_timer > 2.8:
-				enemy.ai_state = AI_RECOVER
-				enemy.ai_timer = 0.0
+				_enter_ai(enemy, AI_RECOVER)
 				just_peeled = true
 
 		AI_RECOVER:
@@ -1516,8 +1626,7 @@ func _steer_bike(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, w
 			if enemy.ai_timer <= dt * 1.6:
 				just_peeled = true
 			if enemy.ai_timer >= 1.45 or distance > 16.5:
-				enemy.ai_state = AI_SETUP
-				enemy.ai_timer = 0.0
+				_enter_ai(enemy, AI_SETUP)
 				if randf() < 0.35:
 					enemy.ai_side = -enemy.ai_side
 
@@ -1529,7 +1638,7 @@ func _steer_bike(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, w
 
 	# Stylish Akira slide trigger: whip broadside on sharp reversals, dodges, or post-pass peel-outs
 	# Only trigger when not actively weaving around an obstacle
-	if enemy.akira_cooldown <= 0.0 and enemy.avoid_timer <= 0.0 and enemy.blind < 0.35 and enemy.reel < 0.25 and enemy.pipe_state != PIPE_WINDUP and distance < AKIRA_VISIBLE_RANGE:
+	if enemy.akira_cooldown <= 0.0 and enemy.avoid_timer <= 0.0 and enemy.blind < BLIND_NO_AKIRA and enemy.reel < REEL_NO_AKIRA and enemy.pipe_state != PIPE_WINDUP and distance < AKIRA_VISIBLE_RANGE:
 		var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
 		if spd >= AKIRA_MIN_SPEED:
 			var vel_angle := atan2(enemy.vx, enemy.vz)
@@ -1557,6 +1666,7 @@ func _steer_bike(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, w
 func _begin_akira_slide(enemy: Enemy, dir: float, on_akira: Callable) -> void:
 	enemy.akira_dir = 1.0 if dir >= 0.0 else -1.0
 	enemy.akira_duration = randf_range(AKIRA_DURATION_MIN, AKIRA_DURATION_MAX)
+	enemy.akira_state = AKIRA_SLIDING
 	enemy.akira_timer = enemy.akira_duration
 	enemy.akira_cooldown = randf_range(AKIRA_COOLDOWN_MIN, AKIRA_COOLDOWN_MAX)
 	enemy.akira_dust_timer = 0.0
@@ -1565,13 +1675,22 @@ func _begin_akira_slide(enemy: Enemy, dir: float, on_akira: Callable) -> void:
 		on_akira.call(enemy)
 
 
+# The single way out of a slide before its timer runs down.
+static func end_akira_slide(enemy: Enemy) -> void:
+	enemy.akira_state = AKIRA_OFF
+	enemy.akira_timer = 0.0
+
+
 func _step_akira_slide(enemy: Enemy, dt: float, stats: Upgrades.Stats) -> void:
 	var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
-	if enemy.blind >= 0.6 or enemy.reel >= 0.4 or spd < AKIRA_ABORT_SPEED:
-		enemy.akira_timer = 0.0
+	if enemy.blind >= BLIND_SLIDE_ABORT or enemy.reel >= REEL_SLIDE_ABORT or spd < AKIRA_ABORT_SPEED:
+		end_akira_slide(enemy)
 		return
 
 	enemy.akira_timer = maxf(0.0, enemy.akira_timer - dt)
+	if enemy.akira_timer <= 0.0:
+		# Ran its course. This last step still plays out, at full progress.
+		enemy.akira_state = AKIRA_OFF
 	var prog := 1.0 - enemy.akira_timer / maxf(0.01, enemy.akira_duration)
 
 	# Curve velocity smoothly along the turn arc while scrubbing speed broadside
@@ -1585,14 +1704,14 @@ func _step_akira_slide(enemy: Enemy, dt: float, stats: Upgrades.Stats) -> void:
 	enemy.vz = cos(vel_angle) * new_spd
 
 	# Whip bike broadside (~81 deg) to the velocity vector, then straighten on exit
-	var target_slip := AKIRA_SLIP_ANGLE * (1.0 if prog < 0.78 else lerpf(1.0, 0.25, (prog - 0.78) / 0.22))
+	var target_slip := AKIRA_SLIP_ANGLE * (1.0 if prog < AKIRA_EXIT_AT else lerpf(1.0, 0.25, (prog - AKIRA_EXIT_AT) / AKIRA_EXIT_SPAN))
 	var target_heading := vel_angle + enemy.akira_dir * target_slip
 	var h_err := SimMath.wrap_angle(target_heading - enemy.heading)
 	enemy.heading += clampf(h_err, -AKIRA_WHIP_RATE * dt, AKIRA_WHIP_RATE * dt)
 
 	# Kick throttle on the tail end of the slide so the bike snaps out cleanly
-	if prog > 0.78:
-		var exit_push := ((prog - 0.78) / 0.22) * enemy.spec.accel * 1.15 * dt
+	if prog > AKIRA_EXIT_AT:
+		var exit_push := ((prog - AKIRA_EXIT_AT) / AKIRA_EXIT_SPAN) * enemy.spec.accel * 1.15 * dt
 		if enemy.slow_timer > 0.0:
 			exit_push *= 1.0 - stats.ash_slow
 		enemy.vx += sin(enemy.heading) * exit_push
@@ -1600,9 +1719,9 @@ func _step_akira_slide(enemy: Enemy, dt: float, stats: Upgrades.Stats) -> void:
 
 
 func _update_akira_fx(enemy: Enemy, dt: float, car: CarBody, smoke: SmokeSystem, on_scrape: Callable) -> void:
-	if enemy.akira_timer > 0.0:
+	if enemy.akira_state == AKIRA_SLIDING:
 		var prog := 1.0 - enemy.akira_timer / maxf(0.01, enemy.akira_duration)
-		var target_blend := 1.0 if prog < 0.80 else clampf((1.0 - prog) / 0.20, 0.0, 1.0)
+		var target_blend := 1.0 if prog < AKIRA_FX_FADE_AT else clampf((1.0 - prog) / AKIRA_FX_FADE_SPAN, 0.0, 1.0)
 		enemy.akira_blend = SimMath.damp(enemy.akira_blend, target_blend, 18.0 if target_blend > enemy.akira_blend else 10.0, dt)
 	else:
 		enemy.akira_blend = SimMath.damp(enemy.akira_blend, 0.0, 10.0, dt)
@@ -1676,7 +1795,7 @@ func _update_enemy_tracks(enemy: Enemy, car: CarBody, tracks: SkidTracks, track_
 		intensity = lerpf(0.75, 1.3, enemy.akira_blend) * clampf(spd / 12.0, 0.5, 1.0)
 	else:
 		drifting = spd > 5.0 and side_slip > ENEMY_TRACK_SLIP_SPEED and slip_ratio > ENEMY_TRACK_SLIP_RATIO
-		heavy = drifting and (side_slip > ENEMY_TRACK_HEAVY_SLIP or enemy.blind > 0.35 or enemy.reel > 0.25)
+		heavy = drifting and (side_slip > ENEMY_TRACK_HEAVY_SLIP or enemy.blind > BLIND_NO_AKIRA or enemy.reel > REEL_NO_AKIRA)
 		intensity = clampf((side_slip - ENEMY_TRACK_SLIP_SPEED) / 8.0, 0.28, 1.0)
 
 	if not drifting:
@@ -1792,8 +1911,8 @@ func _drive_toward(
 
 	# Clear-sighted enemies actively steer around rocks, walls, outposts, barrels, and sturdy trees;
 	# smoke-blinded enemies lose obstacle awareness and can crash into terrain
-	var sight := clampf(1.0 - enemy.blind * 1.6, 0.0, 1.0)
-	if sight > 0.05:
+	var sight := clampf(1.0 - enemy.blind * BLIND_SIGHT_LOSS, 0.0, 1.0)
+	if sight > SIGHT_MIN:
 		var cur_spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
 		var look_cap := target_dist + 1.0 if charging_target else 999.0
 		if not enemy.avoid_cached or ((enemy.avoid_phase + _frame) & 1) == 0:
@@ -1832,7 +1951,7 @@ func _drive_toward(
 
 	var desired := base_desired + sin(enemy.sway_phase) * SWAY_ANGLE * loose
 	var err := SimMath.wrap_angle(desired - enemy.heading)
-	var turn_boost := 1.25 if is_avoiding and sight > 0.5 else 1.0
+	var turn_boost := 1.25 if is_avoiding and sight > SIGHT_SHARP else 1.0
 	var turn := spec.turn * turn_boost * dt * (1.0 - REEL_STEER_LOSS * enemy.reel)
 	enemy.heading += clampf(err, -turn, turn)
 
@@ -1880,7 +1999,7 @@ func _update_biker_pipe(
 ) -> void:
 	enemy.pipe_cooldown = maxf(0.0, enemy.pipe_cooldown - dt)
 	# Heavy smoke directly on the biker (or holding both bars during an Akira slide) prevents throwing
-	if enemy.blind >= 0.65 or enemy.akira_timer > 0.0:
+	if enemy.blind >= BLIND_NO_THROW or enemy.akira_state == AKIRA_SLIDING:
 		enemy.pipe_state = PIPE_IDLE
 		enemy.pipe_timer = 0.0
 		return
@@ -1913,8 +2032,7 @@ func _update_biker_pipe(
 				enemy.pipe_timer = PIPE_FOLLOW_SECONDS
 				enemy.pipe_cooldown = PIPE_COOLDOWN_SECONDS
 				# Peel away after hurling the pipe during the drive-by pass
-				enemy.ai_state = AI_RECOVER
-				enemy.ai_timer = 0.0
+				_enter_ai(enemy, AI_RECOVER)
 
 		PIPE_FOLLOW:
 			enemy.pipe_timer -= dt
@@ -1946,7 +2064,7 @@ func _release_biker_pipe(
 
 	# Check whether drift smoke obscures line of sight between biker and player
 	var obscuration := smoke.obscuration_along_ray(enemy.x, enemy.z, car.x, car.z)
-	var obscured := obscuration >= PIPE_SMOKE_LOS_THRESHOLD or enemy.blind >= 0.25
+	var obscured := obscuration >= PIPE_SMOKE_LOS_THRESHOLD or enemy.blind >= BLIND_WILD_THROW
 
 	var pvx := 0.0
 	var pvy := 0.0
@@ -2176,9 +2294,8 @@ func _collide_with_car(
 	on_player_hit.call(enemy, dmg_to_player, closing)
 
 	# After an impact, peel off and loop around for a fresh ramming/swoop run
-	enemy.akira_timer = 0.0
-	enemy.ai_state = AI_RECOVER
-	enemy.ai_timer = 0.0
+	end_akira_slide(enemy)
+	_enter_ai(enemy, AI_RECOVER)
 
 
 func _separate() -> void:

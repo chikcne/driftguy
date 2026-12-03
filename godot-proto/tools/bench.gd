@@ -158,6 +158,7 @@ func _blow_up_nearest(count: int) -> void:
 		enemies.active[index] = enemies.active[enemies.active.size() - 1]
 		enemies.active.pop_back()
 		enemy.hp = 0.0
+		enemy.life = EnemySystem.LIFE_GONE
 	enemies._grid_valid = false
 	var start := Time.get_ticks_usec()
 	Perf.begin()
