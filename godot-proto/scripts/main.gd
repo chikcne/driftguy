@@ -742,8 +742,9 @@ func _simulate(dt: float) -> void:
 	Perf.mark("sweep+blasts+pickups")
 
 	_effects.update_effects(dt)
+	Perf.mark("effects")
 	_gibs.update_gibs(dt, _smoke, _car, _cb_pipe_hit)
-	Perf.mark("effects+gibs")
+	Perf.mark("gibs")
 	_update_smoke(dt)
 	Perf.mark("smoke.update")
 	_update_car_visuals(dt)

@@ -10,6 +10,13 @@ const BAKED_SHAPES := ["wheel", "spark", "rider"]
 const RIDER_HEIGHT := 1.1
 const RIDER_THICKNESS := 0.34
 const MAX_GIBS := 640
+# A big enough pile-up of kills in one frame spawns more pieces than the pool
+# holds, and the ring buffer would overwrite the first explosions' debris
+# before it is ever drawn. Past these shares of the pool, later bursts in the
+# same frame keep every 2nd, then every 4th piece, so every explosion keeps
+# some debris and the work stays bounded.
+const THIN_HALF_AT := MAX_GIBS / 2
+const THIN_QUARTER_AT := MAX_GIBS * 3 / 4
 # Off-screen gibs are not drawn. Pieces are at most a couple of metres across,
 # but they fly up to ~10 m high and their shadows fall ~0.93 m per metre.
 const GIB_VIEW_PAD := 14.0
@@ -28,6 +35,10 @@ const FADE_SECONDS := 0.6
 const INHERIT := 0.45
 const TRAIL_INTERVAL := 0.06
 const TRAIL_SECONDS := 1.4
+# Trails pause while the smoke system is this full. A pile-up of kills can
+# leave a hundred trailing pieces, enough to fill the whole puff pool with
+# soot, which then starts overwriting the player's smoke.
+const TRAIL_SMOKE_CAP := 1200
 const HALF_TURN := PI
 
 const MODE_AIR := 0
@@ -45,6 +56,12 @@ class Part:
 	var size: Vector3
 	var at: Vector3
 	var color: Color
+	# Worked out once in setup() so burst() does not redo them per piece.
+	var batch: SimMath.InstanceBatch = null
+	var tinted: bool = false
+	var heft: float = 1.0
+	var rest_clearance: float = 0.0
+	var clearance: float = 0.0
 
 	func _init(p_shape: String, p_size: Vector3, p_at: Vector3, p_color: Color) -> void:
 		shape = p_shape
@@ -86,6 +103,9 @@ class Gib:
 	# Set by _take(): the batch this shape draws into and whether it is tinted.
 	var batch: SimMath.InstanceBatch = null
 	var tinted: bool = false
+	# Set on coming to rest: the transform _render() would build until the gib
+	# starts fading, which never changes while it lies still.
+	var rest_xform: Transform3D
 
 
 var _pool: Array[Gib] = []
@@ -93,6 +113,8 @@ var _batches: Dictionary = {} # String -> SimMath.InstanceBatch
 var _recipes: Dictionary = {} # String -> Array[Part]
 var _cursor := 0
 var _live := 0
+var _spawned_this_frame := 0
+var _tinted_shapes: Dictionary = {} # String -> bool
 var _drawn := false # batches still hold instances from the last _render()
 
 
@@ -251,6 +273,17 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	for i in MAX_GIBS:
 		_pool[i] = Gib.new()
 
+	for shape: String in SHAPES:
+		_tinted_shapes[shape] = not BAKED_SHAPES.has(shape)
+	for pieces: Array[Part] in _recipes.values():
+		for piece in pieces:
+			var largest := maxf(piece.size.x, maxf(piece.size.y, piece.size.z))
+			piece.batch = _batches[piece.shape]
+			piece.tinted = _tinted_shapes[piece.shape]
+			piece.heft = 1.0 / (0.75 + largest * 0.22)
+			piece.rest_clearance = piece.size.x * 0.5 if piece.shape == "wheel" else piece.size.y * 0.5
+			piece.clearance = piece.size.y * 0.5 if piece.shape == "wheel" else maxf(piece.rest_clearance, minf(largest * 0.35, 0.9))
+
 
 func clear() -> void:
 	for g in _pool:
@@ -291,41 +324,48 @@ func burst(
 	var base := DesertTerrain.ground_height(x, z)
 	var trail_chance := 0.5 if burning else 0.16
 	var pieces: Array[Part] = _recipes[kind]
+	var stride := _thinning_stride()
+	var index := -1
 	for piece in pieces:
-		var ox := piece.at.x
-		var oy := piece.at.y
-		var oz := piece.at.z
+		index += 1
+		if index % stride != 0:
+			continue
+		var at := piece.at
+		var size := piece.size
+		var ox := at.x
+		var oy := at.y
+		var oz := at.z
 		var off_x := oz * fx + ox * fz
 		var off_z := oz * fz - ox * fx
 		var reach := sqrt(off_x * off_x + off_z * off_z)
 		var stray := randf() * TAU
 		var dir_x := off_x / reach if reach > 0.25 else sin(stray)
 		var dir_z := off_z / reach if reach > 0.25 else cos(stray)
-		var largest := maxf(piece.size.x, maxf(piece.size.y, piece.size.z))
-		var heft := 1.0 / (0.75 + largest * 0.22)
+		var heft := piece.heft
 		var fling := randf_range(3.5, 10.0) * power * heft
-		var g := _take(piece.shape)
+		var g := _take_part(piece)
 		g.mode = MODE_AIR
 		g.x = x + off_x
 		g.y = base + oy
 		g.z = z + off_z
-		g.vx = vx * INHERIT + push_x + dir_x * fling + SimMath.rand_signed(2.5)
-		g.vz = vz * INHERIT + push_z + dir_z * fling + SimMath.rand_signed(2.5)
+		g.vx = vx * INHERIT + push_x + dir_x * fling + (randf() * 2.0 - 1.0) * 2.5
+		g.vz = vz * INHERIT + push_z + dir_z * fling + (randf() * 2.0 - 1.0) * 2.5
 		g.vy = randf_range(7.0, 15.0) * sqrt(power) * heft + oy * 0.8
 		g.yaw = heading
 		g.pitch = 0.0
 		g.roll = 0.0
 		var spin := 15.0 * heft
-		g.spin_yaw = SimMath.rand_signed(spin)
-		g.spin_pitch = SimMath.rand_signed(spin)
-		g.spin_roll = SimMath.rand_signed(spin)
-		g.sx = piece.size.x
-		g.sy = piece.size.y
-		g.sz = piece.size.z
+		g.spin_yaw = (randf() * 2.0 - 1.0) * spin
+		g.spin_pitch = (randf() * 2.0 - 1.0) * spin
+		g.spin_roll = (randf() * 2.0 - 1.0) * spin
+		g.sx = size.x
+		g.sy = size.y
+		g.sz = size.z
 		var ch := randf_range(0.3, 0.7) if burning else randf_range(0.82, 1.0)
-		g.color = Color(piece.color.r * ch, piece.color.g * ch, piece.color.b * ch, 1.0)
-		g.rest_clearance = piece.size.x * 0.5 if piece.shape == "wheel" else piece.size.y * 0.5
-		g.clearance = piece.size.y * 0.5 if piece.shape == "wheel" else maxf(g.rest_clearance, minf(largest * 0.35, 0.9))
+		var col := piece.color
+		g.color = Color(col.r * ch, col.g * ch, col.b * ch, 1.0)
+		g.rest_clearance = piece.rest_clearance
+		g.clearance = piece.clearance
 		g.age = 0.0
 		g.life = randf_range(4.5, 7.5)
 		if randf() < trail_chance:
@@ -400,6 +440,9 @@ func throw_pipe(
 
 
 func sparks(x: float, y: float, z: float, count: int, spd: float, vx: float, vz: float) -> void:
+	var stride := _thinning_stride()
+	if stride > 1:
+		count = (count + stride - 1) / stride
 	for _i in count:
 		var angle := randf() * TAU
 		var out := randf_range(0.3, 1.0) * spd
@@ -415,9 +458,9 @@ func sparks(x: float, y: float, z: float, count: int, spd: float, vx: float, vz:
 		g.yaw = angle
 		g.pitch = 0.0
 		g.roll = 0.0
-		g.spin_yaw = SimMath.rand_signed(20.0)
-		g.spin_pitch = SimMath.rand_signed(20.0)
-		g.spin_roll = SimMath.rand_signed(20.0)
+		g.spin_yaw = (randf() * 2.0 - 1.0) * 20.0
+		g.spin_pitch = (randf() * 2.0 - 1.0) * 20.0
+		g.spin_roll = (randf() * 2.0 - 1.0) * 20.0
 		g.sx = sz
 		g.sy = sz
 		g.sz = sz * randf_range(1.0, 2.5)
@@ -429,26 +472,59 @@ func sparks(x: float, y: float, z: float, count: int, spd: float, vx: float, vz:
 
 
 func update_gibs(dt: float, smoke: SmokeSystem, car: CarBody = null, on_pipe_hit: Callable = Callable()) -> void:
+	_spawned_this_frame = 0
 	if _live == 0 and not _drawn:
 		return
+	# Each gib is drawn right after it moves: one pass over the pool, not two.
+	for shape: String in SHAPES:
+		(_batches[shape] as SimMath.InstanceBatch).begin()
+	var cull := SimMath.view_active
+	var view_cx := SimMath.view_cx
+	var view_cz := SimMath.view_cz
+	var view_ux := SimMath.view_ux
+	var view_uz := SimMath.view_uz
+	var reach_u := SimMath.view_half_u + GIB_VIEW_PAD
+	var reach_v := SimMath.view_half_v + GIB_VIEW_PAD
 	for g in _pool:
 		if not g.live:
 			continue
-		g.age += dt
-		if g.age >= g.life:
+		var age := g.age + dt
+		g.age = age
+		var life := g.life
+		if age >= life:
 			g.live = false
 			_live -= 1
 			continue
-		if g.mode == MODE_AIR:
+		var mode := g.mode
+		if mode == MODE_AIR:
 			var prev_x := g.x
 			var prev_y := g.y
 			var prev_z := g.z
 			_fly(g, dt, smoke)
 			if g.hostile and car != null:
 				_check_pipe_hit_car(g, prev_x, prev_y, prev_z, car, on_pipe_hit)
-		elif g.mode == MODE_GROUND:
+		elif mode == MODE_GROUND:
 			_settle(g, dt)
-	_render()
+		if cull:
+			var dx := g.x - view_cx
+			var dz := g.z - view_cz
+			if absf(dx * view_ux + dz * view_uz) > reach_u or absf(dx * view_uz - dz * view_ux) > reach_v:
+				continue
+		var batch := g.batch
+		var fade := minf(1.0, (life - age) / FADE_SECONDS)
+		if fade >= 1.0:
+			if g.mode == MODE_REST:
+				batch.push_transform(g.rest_xform)
+			else:
+				batch.push(g.x, g.y, g.z, g.yaw, g.pitch, g.roll, g.sx, g.sy, g.sz)
+		else:
+			var sink := 0.0 if g.mode == MODE_AIR else g.clearance * (1.0 - fade)
+			batch.push(g.x, g.y - sink, g.z, g.yaw, g.pitch, g.roll, g.sx * fade, g.sy * fade, g.sz * fade)
+		if g.tinted:
+			batch.tint(g.color)
+	for shape: String in SHAPES:
+		(_batches[shape] as SimMath.InstanceBatch).commit()
+	_drawn = _live > 0
 
 
 func _check_pipe_hit_car(g: Gib, prev_x: float, prev_y: float, prev_z: float, car: CarBody, on_pipe_hit: Callable) -> void:
@@ -526,16 +602,41 @@ func _check_pipe_hit_car(g: Gib, prev_x: float, prev_y: float, prev_z: float, ca
 func _take(shape: String) -> Gib:
 	var g := _pool[_cursor]
 	_cursor = (_cursor + 1) % MAX_GIBS
+	_spawned_this_frame += 1
 	if not g.live:
 		_live += 1
 	g.live = true
 	g.shape = shape
 	g.batch = _batches[shape]
-	g.tinted = not BAKED_SHAPES.has(shape)
+	g.tinted = _tinted_shapes[shape]
 	g.hostile = false
 	g.damage = 0.0
 	g.source_enemy = null
 	return g
+
+
+func _take_part(piece: Part) -> Gib:
+	var g := _pool[_cursor]
+	_cursor = (_cursor + 1) % MAX_GIBS
+	_spawned_this_frame += 1
+	if not g.live:
+		_live += 1
+	g.live = true
+	g.shape = piece.shape
+	g.batch = piece.batch
+	g.tinted = piece.tinted
+	g.hostile = false
+	g.damage = 0.0
+	g.source_enemy = null
+	return g
+
+
+func _thinning_stride() -> int:
+	if _spawned_this_frame < THIN_HALF_AT:
+		return 1
+	if _spawned_this_frame < THIN_QUARTER_AT:
+		return 2
+	return 4
 
 
 static func _nearest_half_turn(angle: float) -> float:
@@ -556,7 +657,7 @@ func _fly(g: Gib, dt: float, smoke: SmokeSystem) -> void:
 
 	if g.trail != TRAIL_NONE and g.age < TRAIL_SECONDS:
 		g.trail_timer -= dt
-		if g.trail_timer <= 0.0:
+		if g.trail_timer <= 0.0 and smoke.count < TRAIL_SMOKE_CAP:
 			g.trail_timer = TRAIL_INTERVAL
 			var fire := g.trail == TRAIL_FIRE and g.age < TRAIL_SECONDS * 0.6
 			smoke.emit(
@@ -629,6 +730,10 @@ func _settle(g: Gib, dt: float) -> void:
 	g.mode = MODE_REST
 	g.clearance = g.rest_clearance
 	g.y = DesertTerrain.ground_height(g.x, g.z) + g.clearance
+	g.rest_xform = Transform3D(
+		Basis.from_euler(Vector3(-g.pitch, -g.yaw, g.roll), EULER_ORDER_YXZ).scaled_local(Vector3(g.sx, g.sy, g.sz)),
+		Vector3(g.x, g.y, -g.z),
+	)
 
 
 func _render() -> void:
@@ -642,19 +747,34 @@ func _render() -> void:
 	var reach_u := SimMath.view_half_u + GIB_VIEW_PAD
 	var reach_v := SimMath.view_half_v + GIB_VIEW_PAD
 	for g in _pool:
-		if not g.live:
-			continue
-		if cull:
-			var dx := g.x - view_cx
-			var dz := g.z - view_cz
-			if absf(dx * view_ux + dz * view_uz) > reach_u or absf(dx * view_uz - dz * view_ux) > reach_v:
-				continue
-		var batch := g.batch
-		var fade := minf(1.0, (g.life - g.age) / FADE_SECONDS)
-		var sink := 0.0 if g.mode == MODE_AIR else g.clearance * (1.0 - fade)
-		batch.push(g.x, g.y - sink, g.z, g.yaw, g.pitch, g.roll, g.sx * fade, g.sy * fade, g.sz * fade)
-		if g.tinted:
-			batch.tint(g.color)
+		if g.live:
+			_draw(g, cull, view_cx, view_cz, view_ux, view_uz, reach_u, reach_v)
 	for shape: String in SHAPES:
 		(_batches[shape] as SimMath.InstanceBatch).commit()
 	_drawn = _live > 0
+
+
+func _draw(
+	g: Gib,
+	cull: bool,
+	view_cx: float,
+	view_cz: float,
+	view_ux: float,
+	view_uz: float,
+	reach_u: float,
+	reach_v: float,
+) -> void:
+	if cull:
+		var dx := g.x - view_cx
+		var dz := g.z - view_cz
+		if absf(dx * view_ux + dz * view_uz) > reach_u or absf(dx * view_uz - dz * view_ux) > reach_v:
+			return
+	var batch := g.batch
+	var fade := minf(1.0, (g.life - g.age) / FADE_SECONDS)
+	if g.mode == MODE_REST and fade >= 1.0:
+		batch.push_transform(g.rest_xform)
+	else:
+		var sink := 0.0 if g.mode == MODE_AIR else g.clearance * (1.0 - fade)
+		batch.push(g.x, g.y - sink, g.z, g.yaw, g.pitch, g.roll, g.sx * fade, g.sy * fade, g.sz * fade)
+	if g.tinted:
+		batch.tint(g.color)

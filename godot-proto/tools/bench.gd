@@ -8,6 +8,13 @@ extends SceneTree
 # spawning the shortfall 18-45 m from the car so the whole crowd is on screen.
 # `enemies=100` is the on-screen crowd target for an iPhone 11 at 60 fps.
 #
+# gpuprobe=WxH (windowed runs only) asks for a WxH pixel window (the desktop
+# may clamp it; the report gives the size used), and once the measured frames
+# are done freezes the game and redraws the final scene GPU_PROBE_FRAMES times
+# without presenting. The CPU then has almost nothing to do, so the time per
+# frozen frame is the GPU's cost for that scene at full clocks. Use
+# `gpuprobe=828x1792` for an iPhone 11 sized frame.
+#
 # blasts=N (any position) blows up the N enemies nearest the car in a single
 # frame, through the game's own kill path, once every BLAST_INTERVAL measured
 # frames. The report adds the worst frames in the second after each burst.
@@ -34,6 +41,8 @@ const SHOT_INTERVAL := 300
 const BLAST_INTERVAL := 600
 const BLAST_OFFSET := 300
 const BLAST_WINDOW := 60
+const GPU_PROBE_FRAMES := 300
+const GPU_PROBE_SETTLE := 30
 
 var _main: Node
 var _frames := 3000
@@ -45,6 +54,10 @@ var _blast_count := 0
 var _blast_frames := PackedFloat64Array() # frame ms in the BLAST_WINDOW after each burst
 var _blast_peak := 0.0
 var _blasts_fired := 0
+var _blast_acc: Dictionary = {} # section -> microseconds over the post-burst frames
+var _probe_size := Vector2i.ZERO
+var _probe_frame := -1 # counts frozen frames once probing starts
+var _probe_start := 0
 var _carry_usec := 0 # game work done inside this script, owed to the next frame
 var _frame := 0
 var _prev_tick := 0
@@ -57,6 +70,7 @@ var _peak_enemies := 0
 var _sum_enemies := 0
 var _sum_puffs := 0
 var _peak_puffs := 0
+var _sum_gibs := 0
 
 
 func _initialize() -> void:
@@ -64,6 +78,9 @@ func _initialize() -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("enemies="):
 			_hold_enemies = int(arg.get_slice("=", 1))
+		elif arg.begins_with("gpuprobe="):
+			var dims := arg.get_slice("=", 1).split("x")
+			_probe_size = Vector2i(int(dims[0]), int(dims[1]))
 		elif arg.begins_with("blasts="):
 			_blast_count = int(arg.get_slice("=", 1))
 		else:
@@ -82,6 +99,8 @@ func _initialize() -> void:
 	Input.emulate_touch_from_mouse = false
 	root.gui_disable_input = true
 
+	if _probe_size != Vector2i.ZERO and DisplayServer.get_name() != "headless":
+		root.size = _probe_size
 	_main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(_main)
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
@@ -134,13 +153,16 @@ func _blow_up_nearest(count: int) -> void:
 	var picked: Array[EnemySystem.Enemy] = []
 	for entry in by_distance.slice(0, count):
 		picked.append(enemies.active[int(entry.y)])
+	for enemy in picked:
+		var index := enemies.active.find(enemy)
+		enemies.active[index] = enemies.active[enemies.active.size() - 1]
+		enemies.active.pop_back()
+		enemy.hp = 0.0
+	enemies._grid_valid = false
 	var start := Time.get_ticks_usec()
 	Perf.begin()
 	for enemy in picked:
-		enemies.active.erase(enemy)
-		enemy.hp = 0.0
 		_main._on_enemy_killed(enemy)
-	enemies._grid_valid = false
 	Perf.mark("bench.blasts")
 	_carry_usec += Time.get_ticks_usec() - start
 	_blasts_fired += picked.size()
@@ -159,6 +181,8 @@ func _key(code: Key, down: bool) -> void:
 
 
 func _process(_delta: float) -> bool:
+	if _probe_frame >= 0:
+		return _probe_step()
 	if _frame == 0:
 		_setup_run()
 	_frame += 1
@@ -187,11 +211,15 @@ func _process(_delta: float) -> bool:
 		Perf.peak.clear()
 		Perf.enabled = true
 	elif measured > 0:
+		var in_blast_window := _blast_count > 0 and measured > BLAST_OFFSET and (measured - BLAST_OFFSET - 1) % BLAST_INTERVAL < BLAST_WINDOW
+		if in_blast_window:
+			for section: String in Perf._frame:
+				_blast_acc[section] = int(_blast_acc.get(section, 0)) + int(Perf._frame[section])
 		Perf.end_frame()
 		var frame_ms := float(Time.get_ticks_usec() - _prev_tick + _carry_usec) / 1000.0
 		_carry_usec = 0
 		_frame_ms.append(frame_ms)
-		if _blast_count > 0 and measured > BLAST_OFFSET and (measured - BLAST_OFFSET - 1) % BLAST_INTERVAL < BLAST_WINDOW:
+		if in_blast_window:
 			_blast_frames.append(frame_ms)
 			_blast_peak = maxf(_blast_peak, frame_ms)
 		_render_cpu += RenderingServer.viewport_get_measured_render_time_cpu(root.get_viewport_rid()) + RenderingServer.get_frame_setup_time_cpu()
@@ -203,6 +231,7 @@ func _process(_delta: float) -> bool:
 		_peak_enemies = maxi(_peak_enemies, enemy_count)
 		_sum_puffs += int(_main._smoke.count)
 		_peak_puffs = maxi(_peak_puffs, int(_main._smoke.count))
+		_sum_gibs += int(_main._gibs._live)
 		if _shot_dir != "" and measured % SHOT_INTERVAL == 0:
 			root.get_texture().get_image().save_png("%s/frame_%04d.png" % [_shot_dir, measured])
 
@@ -212,8 +241,35 @@ func _process(_delta: float) -> bool:
 	_prev_tick = Time.get_ticks_usec()
 	if measured >= _frames:
 		_report()
+		if _probe_size != Vector2i.ZERO and DisplayServer.get_name() != "headless":
+			# Freeze the game where it stands and keep drawing it.
+			for key: Key in [KEY_W, KEY_A, KEY_D, KEY_SPACE, KEY_E]:
+				_key(key, false)
+			_main.process_mode = Node.PROCESS_MODE_DISABLED
+			_probe_frame = 0
+			return false
 		return true
 	return false
+
+
+func _probe_step() -> bool:
+	# Presented frames are paced by the display, so the probe renders the
+	# frozen scene with force_draw() (no present) back to back instead.
+	_probe_frame += 1
+	if _probe_frame < GPU_PROBE_SETTLE:
+		return false
+	for i in 10:
+		RenderingServer.force_draw(false)
+	var start := Time.get_ticks_usec()
+	for i in GPU_PROBE_FRAMES:
+		RenderingServer.force_draw(false)
+	var per_frame := float(Time.get_ticks_usec() - start) / 1000.0 / GPU_PROBE_FRAMES
+	print("gpu probe       %.3f ms per frozen frame at %dx%d  (%d draw calls, %d primitives)" % [
+		per_frame, root.size.x, root.size.y,
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+	])
+	return true
 
 
 func _report() -> void:
@@ -232,8 +288,8 @@ func _report() -> void:
 	print("render          cpu %.3f ms  gpu %.3f ms  draw calls %.0f  primitives %.0f  (zero when headless)" % [
 		_render_cpu / n, _render_gpu / n, _draw_calls / n, _prims / n,
 	])
-	print("load            enemies avg %.1f peak %d  puffs avg %.0f peak %d  kills %d" % [
-		float(_sum_enemies) / n, _peak_enemies, float(_sum_puffs) / n, _peak_puffs, int(_main._kills),
+	print("load            enemies avg %.1f peak %d  puffs avg %.0f peak %d  gibs avg %.0f  kills %d" % [
+		float(_sum_enemies) / n, _peak_enemies, float(_sum_puffs) / n, _peak_puffs, float(_sum_gibs) / n, int(_main._kills),
 	])
 
 	if _blast_count > 0:
@@ -250,14 +306,28 @@ func _report() -> void:
 	var digest := float(_main._car.x) * 3.0 + float(_main._car.z) * 7.0 + float(_main._car.heading)
 	for enemy in _main._enemies.active:
 		digest += enemy.x + enemy.z * 0.5 + enemy.hp * 0.01
+	# Dust, fire and soot puffs are drawn but never sampled, so they cannot
+	# steer gameplay. The gameplay digest leaves them out; the state digest
+	# covers every puff.
+	var gameplay := digest
 	var smoke: SmokeSystem = _main._smoke
 	for i in smoke.count:
-		digest += smoke.px[i] * 0.001 + smoke.pz[i] * 0.002
+		var term := smoke.px[i] * 0.001 + smoke.pz[i] * 0.002
+		digest += term
+		if smoke.kind[i] < SmokeSystem.DAMAGING_KINDS:
+			gameplay += term
 	print("state digest    %.9f" % digest)
+	print("gameplay digest %.9f" % gameplay)
 
 	var names := Perf.acc.keys()
 	names.sort_custom(func(a: String, b: String) -> bool: return Perf.acc[a] > Perf.acc[b])
+	var bn := maxi(1, _blast_frames.size())
+	if _blast_count > 0:
+		print("  %-22s %10s %14s %14s" % ["section", "avg ms", "peak ms", "post-burst ms"])
 	for section: String in names:
-		print("  %-22s %7.3f ms   peak %7.3f" % [
+		var line := "  %-22s %7.3f ms   peak %7.3f" % [
 			section, float(Perf.acc[section]) / 1000.0 / n, float(Perf.peak.get(section, 0)) / 1000.0,
-		])
+		]
+		if _blast_count > 0:
+			line += "   post-burst %7.3f" % [float(_blast_acc.get(section, 0)) / 1000.0 / bn]
+		print(line)

@@ -99,6 +99,10 @@ var vigor := PackedFloat32Array()
 var floor_y := PackedFloat32Array()
 var seed_arr := PackedFloat32Array()
 var kind := PackedByteArray()
+var _phase := PackedByteArray() # 0 or 1: which frames a puff runs its full update on
+var _flow_x := PackedFloat32Array()
+var _flow_y := PackedFloat32Array()
+var _flow_z := PackedFloat32Array()
 
 var _wave := PackedFloat32Array()
 var _grid_head := PackedInt32Array()
@@ -145,6 +149,10 @@ func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Ve
 	floor_y.resize(MAX_PUFFS)
 	seed_arr.resize(MAX_PUFFS)
 	kind.resize(MAX_PUFFS)
+	_phase.resize(MAX_PUFFS)
+	_flow_x.resize(MAX_PUFFS)
+	_flow_y.resize(MAX_PUFFS)
+	_flow_z.resize(MAX_PUFFS)
 
 	_grid_head.resize(GRID_SPAN * GRID_SPAN)
 	_grid_next.resize(MAX_PUFFS)
@@ -274,6 +282,7 @@ func emit(
 	vigor[i] = minf(VIGOR_MAX, 0.35 + sqrt(p_vx * p_vx + p_vy * p_vy + p_vz * p_vz) * 0.12)
 	floor_y[i] = DesertTerrain.ground_height(x, z)
 	seed_arr[i] = randf()
+	_phase[i] = int(seed_arr[i] * 4096.0) & 1
 	if p_kind < DAMAGING_KINDS:
 		_grid_reach = maxf(_grid_reach, minf(MAX_RADIUS, p_radius + maxf(0.0, p_growth) * sqrt(p_life)))
 
@@ -349,91 +358,146 @@ func update_smoke(
 		var warmth := heat[i] * heat_keep
 		heat[i] = warmth
 
-		var a1 := int((x * 0.07 + wind_p1_x) * WAVE_SCALE)
-		var b1 := int((z * 0.07 + wind_p1_z) * WAVE_SCALE)
-		var a2 := int((x * 0.23 + wind_p2_x) * WAVE_SCALE)
-		var b2 := int((z * 0.23 + wind_p2_z) * WAVE_SCALE)
-		var flow_x := prevailing_x - _wave[a1 & WAVE_MASK] * _wave[b1 & WAVE_MASK] - 0.8 * _wave[a2 & WAVE_MASK] * _wave[b2 & WAVE_MASK]
-		var flow_z := prevailing_z - _wave[(a1 + WAVE_QUARTER) & WAVE_MASK] * _wave[(b1 + WAVE_QUARTER) & WAVE_MASK] - 0.8 * _wave[(a2 + WAVE_QUARTER) & WAVE_MASK] * _wave[(b2 + WAVE_QUARTER) & WAVE_MASK]
+		# Dust, fire and soot are only ever looked at: nothing samples them. Off
+		# screen they coast on their current velocity and skip the flow field,
+		# wake and drawing, picking the full model back up once in view.
+		var visual := kind[i] >= DAMAGING_KINDS
+		if cull and visual:
+			var reach := rad + h + VIEW_SLACK
+			var vdx := x - view_cx
+			var vdz := z - view_cz
+			if absf(vdx * view_ux + vdz * view_uz) > view_half_u + reach or absf(vdx * view_uz - vdz * view_ux) > view_half_v + reach:
+				vigor[i] = vig
+				radius[i] = rad
+				px[i] = x + vx[i] * dt
+				pz[i] = z + vz[i] * dt
+				py[i] = minf(py[i] + vy[i] * dt, fl + CEILING_HEIGHT)
+				i -= 1
+				continue
 
-		var a3 := int((x * BILLOW_WAVENUMBER + billow_px) * WAVE_SCALE)
-		var b3 := int((z * BILLOW_WAVENUMBER + billow_pz) * WAVE_SCALE)
-		var c3 := int(h * BILLOW_HEIGHT_WAVENUMBER * WAVE_SCALE)
-		var sin_a := _wave[a3 & WAVE_MASK]
-		var cos_a := _wave[(a3 + WAVE_QUARTER) & WAVE_MASK]
-		var sin_b := _wave[b3 & WAVE_MASK]
-		var cos_b := _wave[(b3 + WAVE_QUARTER) & WAVE_MASK]
-		var sin_c := _wave[c3 & WAVE_MASK]
-		var cos_c := _wave[(c3 + WAVE_QUARTER) & WAVE_MASK]
-		var billow := BILLOW_CALM + BILLOW_GAIN * vig
-		flow_x += billow * (BILLOW_ROLL * cos_a * cos_c - sin_a * sin_b)
-		flow_z += billow * (BILLOW_ROLL * sin_b * cos_c - cos_a * cos_b)
-		var flow_y := COOL_RISE_SPEED + HOT_RISE_SPEED * warmth + billow * (sin_a - cos_b) * sin_c
+		# Each puff does its full update on alternate frames (fresh puffs on
+		# every frame). Puffs that enemies can breathe keep their forces at the
+		# full rate and only reuse the flow field, the costliest part, from the
+		# frame before. Visual puffs apply a double step of forces on their full
+		# frames and simply move on their velocity in between.
+		var full := ((_phase[i] + _frame) & 1) == 0 or a <= dt * 2.0
+		var fdt := dt
+		var y: float
+		var ph: float
+		if visual and not full:
+			x += vx[i] * dt
+			z += vz[i] * dt
+			y = py[i] + vy[i] * dt
+			ph = rad / (1.0 + rad / SQUASH_RADIUS)
+			var rest_c := fl + ph * GROUND_HUG
+			if y < rest_c:
+				y = rest_c
+				if vy[i] < 0.0:
+					vy[i] = 0.0
+			vigor[i] = vig
+		else:
+			if visual and a > dt * 2.0:
+				fdt = dt * 2.0
+			var flow_x: float
+			var flow_y: float
+			var flow_z: float
+			if full:
+				var a1 := int((x * 0.07 + wind_p1_x) * WAVE_SCALE)
+				var b1 := int((z * 0.07 + wind_p1_z) * WAVE_SCALE)
+				var a2 := int((x * 0.23 + wind_p2_x) * WAVE_SCALE)
+				var b2 := int((z * 0.23 + wind_p2_z) * WAVE_SCALE)
+				flow_x = prevailing_x - _wave[a1 & WAVE_MASK] * _wave[b1 & WAVE_MASK] - 0.8 * _wave[a2 & WAVE_MASK] * _wave[b2 & WAVE_MASK]
+				flow_z = prevailing_z - _wave[(a1 + WAVE_QUARTER) & WAVE_MASK] * _wave[(b1 + WAVE_QUARTER) & WAVE_MASK] - 0.8 * _wave[(a2 + WAVE_QUARTER) & WAVE_MASK] * _wave[(b2 + WAVE_QUARTER) & WAVE_MASK]
 
-		var a4 := int((x * EDDY_WAVENUMBER + h * EDDY_SHEAR + eddy_px) * WAVE_SCALE)
-		var b4 := int((z * EDDY_WAVENUMBER + eddy_pz) * WAVE_SCALE)
-		var eddy := (EDDY_CALM + EDDY_GAIN * vig) / (1.0 + 0.35 * rad)
-		flow_x -= eddy * _wave[a4 & WAVE_MASK] * _wave[b4 & WAVE_MASK]
-		flow_z -= eddy * _wave[(a4 + WAVE_QUARTER) & WAVE_MASK] * _wave[(b4 + WAVE_QUARTER) & WAVE_MASK]
+				var a3 := int((x * BILLOW_WAVENUMBER + billow_px) * WAVE_SCALE)
+				var b3 := int((z * BILLOW_WAVENUMBER + billow_pz) * WAVE_SCALE)
+				var c3 := int(h * BILLOW_HEIGHT_WAVENUMBER * WAVE_SCALE)
+				var sin_a := _wave[a3 & WAVE_MASK]
+				var cos_a := _wave[(a3 + WAVE_QUARTER) & WAVE_MASK]
+				var sin_b := _wave[b3 & WAVE_MASK]
+				var cos_b := _wave[(b3 + WAVE_QUARTER) & WAVE_MASK]
+				var sin_c := _wave[c3 & WAVE_MASK]
+				var cos_c := _wave[(c3 + WAVE_QUARTER) & WAVE_MASK]
+				var billow := BILLOW_CALM + BILLOW_GAIN * vig
+				flow_x += billow * (BILLOW_ROLL * cos_a * cos_c - sin_a * sin_b)
+				flow_z += billow * (BILLOW_ROLL * sin_b * cos_c - cos_a * cos_b)
+				flow_y = COOL_RISE_SPEED + HOT_RISE_SPEED * warmth + billow * (sin_a - cos_b) * sin_c
 
-		var pvx := vx[i]
-		var pvy := vy[i]
-		var pvz := vz[i]
-		var slip_x := flow_x - pvx
-		var slip_y := flow_y - pvy
-		var slip_z := flow_z - pvz
-		var drag_step := (AIR_DRAG + JET_DRAG * sqrt(slip_x * slip_x + slip_y * slip_y + slip_z * slip_z)) * dt
-		var follow := drag_step / (1.0 + drag_step)
-		pvx += slip_x * follow
-		pvy += slip_y * follow
-		pvz += slip_z * follow
+				var a4 := int((x * EDDY_WAVENUMBER + h * EDDY_SHEAR + eddy_px) * WAVE_SCALE)
+				var b4 := int((z * EDDY_WAVENUMBER + eddy_pz) * WAVE_SCALE)
+				var eddy := (EDDY_CALM + EDDY_GAIN * vig) / (1.0 + 0.35 * rad)
+				flow_x -= eddy * _wave[a4 & WAVE_MASK] * _wave[b4 & WAVE_MASK]
+				flow_z -= eddy * _wave[(a4 + WAVE_QUARTER) & WAVE_MASK] * _wave[(b4 + WAVE_QUARTER) & WAVE_MASK]
+				_flow_x[i] = flow_x
+				_flow_y[i] = flow_y
+				_flow_z[i] = flow_z
+			else:
+				flow_x = _flow_x[i]
+				flow_y = _flow_y[i]
+				flow_z = _flow_z[i]
 
-		var dx := x - car_x
-		var dz := z - car_z
-		var dist_sq := dx * dx + dz * dz
-		if dist_sq < near_sq:
-			if dist_sq < wake_reach_sq:
-				var behind := -(dx * travel_x + dz * travel_z)
-				var across := dx * travel_z - dz * travel_x
-				var half_w := WAKE_HALF_WIDTH + (behind * WAKE_FLARE if behind > 0.0 else 0.0)
-				var offset := across / half_w
-				var core := 1.0 - offset * offset
-				var taper := (1.0 + behind / WAKE_LEAD) if behind < 0.0 else (1.0 - behind / wake_length)
-				if core > 0.0 and taper > 0.0:
-					var hold := wake_gate * core * taper
-					var pull := minf(1.0, hold * WAKE_PULL * dt)
-					var side_coef := 0.0
-					if behind < 0.0:
-						side_coef = BOW_PUSH * (1.0 if across >= 0.0 else -1.0)
-					elif behind > 1.0:
-						side_coef = -WAKE_INFLOW * offset
-					var sideways := side_coef * car_speed * pull
-					pvx += (car_vx * WAKE_CARRY - pvx) * pull + travel_z * sideways
-					pvz += (car_vz * WAKE_CARRY - pvz) * pull - travel_x * sideways
-					pvy += car_speed * WAKE_UPWASH * pull
-					vig = minf(VIGOR_MAX, vig + hold * WAKE_CHURN * dt)
-			if dist_sq < fan_reach_sq and dist_sq > 0.01:
-				var dist := sqrt(dist_sq)
-				var behind := clampf(0.3 - (dx * car_fx + dz * car_fz) / dist, 0.0, 1.0)
-				var push := fan_power * (1.0 - dist / fan_range) * (0.4 + 0.6 * behind) * dt
-				pvx += (dx / dist) * push
-				pvz += (dz / dist) * push
+			var pvx := vx[i]
+			var pvy := vy[i]
+			var pvz := vz[i]
+			var slip_x := flow_x - pvx
+			var slip_y := flow_y - pvy
+			var slip_z := flow_z - pvz
+			var drag_step := (AIR_DRAG + JET_DRAG * sqrt(slip_x * slip_x + slip_y * slip_y + slip_z * slip_z)) * fdt
+			var follow := drag_step / (1.0 + drag_step)
+			pvx += slip_x * follow
+			pvy += slip_y * follow
+			pvz += slip_z * follow
 
-		x += pvx * dt
-		z += pvz * dt
-		if ((i + _frame) & FLOOR_REFRESH_MASK) == 0:
-			fl = DesertTerrain.ground_height(x, z)
-			floor_y[i] = fl
-		var y := py[i] + pvy * dt
-		var ceiling := fl + CEILING_HEIGHT
-		if y > ceiling:
-			pvy -= (y - ceiling) * 3.0 * dt
-		var ph := puff_height(rad)
-		var rest := fl + ph * GROUND_HUG
-		if y < rest:
-			y = rest
-			if pvy < 0.0:
-				pvy = 0.0
+			var dx := x - car_x
+			var dz := z - car_z
+			var dist_sq := dx * dx + dz * dz
+			if dist_sq < near_sq:
+				if dist_sq < wake_reach_sq:
+					var behind := -(dx * travel_x + dz * travel_z)
+					var across := dx * travel_z - dz * travel_x
+					var half_w := WAKE_HALF_WIDTH + (behind * WAKE_FLARE if behind > 0.0 else 0.0)
+					var offset := across / half_w
+					var core := 1.0 - offset * offset
+					var taper := (1.0 + behind / WAKE_LEAD) if behind < 0.0 else (1.0 - behind / wake_length)
+					if core > 0.0 and taper > 0.0:
+						var hold := wake_gate * core * taper
+						var pull := minf(1.0, hold * WAKE_PULL * fdt)
+						var side_coef := 0.0
+						if behind < 0.0:
+							side_coef = BOW_PUSH * (1.0 if across >= 0.0 else -1.0)
+						elif behind > 1.0:
+							side_coef = -WAKE_INFLOW * offset
+						var sideways := side_coef * car_speed * pull
+						pvx += (car_vx * WAKE_CARRY - pvx) * pull + travel_z * sideways
+						pvz += (car_vz * WAKE_CARRY - pvz) * pull - travel_x * sideways
+						pvy += car_speed * WAKE_UPWASH * pull
+						vig = minf(VIGOR_MAX, vig + hold * WAKE_CHURN * fdt)
+				if dist_sq < fan_reach_sq and dist_sq > 0.01:
+					var dist := sqrt(dist_sq)
+					var behind := clampf(0.3 - (dx * car_fx + dz * car_fz) / dist, 0.0, 1.0)
+					var push := fan_power * (1.0 - dist / fan_range) * (0.4 + 0.6 * behind) * fdt
+					pvx += (dx / dist) * push
+					pvz += (dz / dist) * push
+
+			x += pvx * dt
+			z += pvz * dt
+			if ((i + (_frame >> 1 if visual else _frame)) & (1 if visual else FLOOR_REFRESH_MASK)) == 0:
+				fl = DesertTerrain.ground_height(x, z)
+				floor_y[i] = fl
+			y = py[i] + pvy * dt
+			var ceiling := fl + CEILING_HEIGHT
+			if y > ceiling:
+				pvy -= (y - ceiling) * 3.0 * fdt
+			ph = rad / (1.0 + rad / SQUASH_RADIUS)
+			var rest := fl + ph * GROUND_HUG
+			if y < rest:
+				y = rest
+				if pvy < 0.0:
+					pvy = 0.0
+			vx[i] = pvx
+			vy[i] = pvy
+			vz[i] = pvz
+			vigor[i] = vig
 
 		var life_frac := a / lf
 		var fade_in := clampf(a / 0.12, 0.0, 1.0)
@@ -446,10 +510,6 @@ func update_smoke(
 		px[i] = x
 		py[i] = y
 		pz[i] = z
-		vx[i] = pvx
-		vy[i] = pvy
-		vz[i] = pvz
-		vigor[i] = vig
 
 		# Push visual instance to dense cel-shaded clouds or translucent dust,
 		# unless neither the puff nor its shadow can reach the screen.
@@ -635,6 +695,10 @@ func _remove_at(i: int) -> void:
 	floor_y[i] = floor_y[last]
 	seed_arr[i] = seed_arr[last]
 	kind[i] = kind[last]
+	_phase[i] = _phase[last]
+	_flow_x[i] = _flow_x[last]
+	_flow_y[i] = _flow_y[last]
+	_flow_z[i] = _flow_z[last]
 
 
 func _rebuild_grid(center_x: float, center_z: float) -> void:
