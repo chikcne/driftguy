@@ -519,6 +519,12 @@ func _poll_gamepad_menus() -> void:
 	_prev_pause_pad = pad_pause
 	_prev_menu_dir = dir
 
+	if _hud.is_editing_layout():
+		# The menus are hidden behind the editor. Start closes it, as Escape does.
+		if pause_edge:
+			_hud.end_layout_edit()
+		return
+
 	match _phase:
 		GamePhase.TITLE, GamePhase.GAMEOVER:
 			if confirm_edge:
@@ -532,7 +538,7 @@ func _poll_gamepad_menus() -> void:
 		GamePhase.LEVELUP:
 			if dir_edge != 0:
 				_hud.move_selection(dir_edge)
-			if confirm_edge and _pick_guard <= 0.0:
+			if confirm_edge:
 				_hud.confirm_selection()
 
 
@@ -551,6 +557,12 @@ func _toggle_mute() -> void:
 # The only writer of _phase. See GamePhase for the transitions.
 func _set_phase(new_phase: int) -> void:
 	_phase = new_phase
+	if new_phase == GamePhase.PLAYING:
+		# Nitro and dash fire on a press seen during play. A button already down
+		# when play starts or resumes (gamepad A confirms menus and is also
+		# nitro) has to be let go and pressed again.
+		_prev_nitro_key = true
+		_prev_reverse_dash_input = true
 	if new_phase != GamePhase.PLAYING and _dashing():
 		_end_reverse_dash()
 	if new_phase == GamePhase.DYING:
@@ -598,7 +610,6 @@ func _reset_run() -> void:
 	_reverse_dash_cooldown = 0.0
 	_reverse_dash_distance = 0.0
 	_reverse_dash_time = 0.0
-	_prev_reverse_dash_input = false
 	_dust_acc = 0.0
 	_smoke_output = 0.0
 	_smoke_acc.fill(0.0)
@@ -1460,8 +1471,11 @@ func _collect(kind: String, value: float) -> void:
 		_audio.level_up()
 
 
+# Every way of picking (card tap or click, Enter or Space, gamepad A) lands
+# here. _pick_guard ignores picks for a moment after the screen opens, so a
+# tap, handbrake Space or A press meant for driving does not choose a card.
 func _apply_upgrade(upgrade: Upgrades.UpgradeDef) -> void:
-	if _phase != GamePhase.LEVELUP:
+	if _phase != GamePhase.LEVELUP or _pick_guard > 0.0:
 		return
 	_levels[upgrade.id] = int(_levels[upgrade.id]) + 1
 	_stats = Upgrades.derive_stats(_levels)
