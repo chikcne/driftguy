@@ -19,8 +19,8 @@ const DRIFT_STYLE_THUMB_1D := "thumb_1d"
 const DRIFT_STYLE_STICK_2D := "stick_2d"
 const DRIFT_PAD_GRIP_ZONE := 0.35
 const LEFT_PEDAL_BRAKE_THRESHOLD := 0.18
-const RIGHT_PAD_COAST_THRESHOLD := 0.20
-const RIGHT_PAD_BRAKE_THRESHOLD := 0.52
+const RIGHT_PAD_COAST_THRESHOLD := 0.36
+const RIGHT_PAD_BRAKE_THRESHOLD := 0.62
 
 # What the reverse-dash widgets show, worked out once in set_reverse_dash().
 const DASH_SHOW_READY := 0
@@ -1006,9 +1006,11 @@ class TwinStickTouchLayer:
 				_right_knob = Vector2(dx, 0.0)
 				right_axis_y = 0.0
 			else:
-				var dy := clampf(pos.y - _right_origin.y, -brake_r * 0.25, brake_r)
-				_right_knob = Vector2(dx, maxf(0.0, dy))
-				right_axis_y = clampf(-(pos.y - _right_origin.y) / brake_r, -1.0, 1.0)
+				var raw_dy := pos.y - _right_origin.y
+				var coast_px := brake_r * RIGHT_PAD_COAST_THRESHOLD
+				var vis_dy := clampf(raw_dy, 0.0, brake_r) if raw_dy > coast_px else 0.0
+				_right_knob = Vector2(dx, vis_dy)
+				right_axis_y = clampf(-raw_dy / brake_r, -1.0, 1.0)
 			var adx := absf(dx)
 			if adx <= _right_deadzone:
 				right_magnitude = 0.0
@@ -1172,12 +1174,15 @@ class TwinStickTouchLayer:
 			var v_half_w := v_rail_w * 0.5
 			var v_top := center.y + half_h
 			var v_bot := center.y + brake_r
+			var coast_y := center.y + brake_r * RIGHT_PAD_COAST_THRESHOLD
 			var brake_y := center.y + brake_r * RIGHT_PAD_BRAKE_THRESHOLD
 			if v_bot > v_top + 4.0:
 				draw_rect(Rect2(center.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.168, 0.114, 0.102, 0.26), true)
 				if v_bot > brake_y:
 					draw_rect(Rect2(center.x - v_half_w, maxf(v_top, brake_y), v_rail_w, v_bot - maxf(v_top, brake_y)), Color(0.92, 0.32, 0.24, 0.14), true)
 				draw_rect(Rect2(center.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.984, 0.945, 0.875, 0.26), false, 1.5)
+				if coast_y > v_top:
+					draw_line(Vector2(center.x - v_half_w - 3.0, coast_y), Vector2(center.x + v_half_w + 3.0, coast_y), Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.50), 1.8, true)
 				draw_line(Vector2(center.x - v_half_w - 4.0, brake_y), Vector2(center.x + v_half_w + 4.0, brake_y), Color(0.92, 0.32, 0.24, 0.55), 2.0, true)
 			draw_rect(Rect2(left_pt.x, center.y - half_h, draw_r * 2.0, track_h), Color(0.28, 0.10, 0.09, 0.30))
 			draw_circle(left_pt, half_h, Color(0.28, 0.10, 0.09, 0.30))
@@ -1231,6 +1236,8 @@ class TwinStickTouchLayer:
 				if v_bot > brake_y:
 					draw_rect(Rect2(_right_origin.x - v_half_w, maxf(v_top, brake_y), v_rail_w, v_bot - maxf(v_top, brake_y)), Color(0.92, 0.32, 0.24, 0.22 if pad_braking else 0.10), true)
 				draw_rect(Rect2(_right_origin.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.984, 0.945, 0.875, 0.24), false, 1.5)
+				if coast_y > v_top:
+					draw_line(Vector2(_right_origin.x - v_half_w - 3.0, coast_y), Vector2(_right_origin.x + v_half_w + 3.0, coast_y), Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.68 if pad_coasting else 0.45), 1.8, true)
 				draw_line(Vector2(_right_origin.x - v_half_w - 4.0, brake_y), Vector2(_right_origin.x + v_half_w + 4.0, brake_y), Color(0.92, 0.32, 0.24, 0.78 if pad_braking else 0.45), 2.0, true)
 				if pull_down > RIGHT_PAD_COAST_THRESHOLD:
 					var fill_bot := clampf(_right_origin.y + _right_knob.y, coast_y, v_bot)
