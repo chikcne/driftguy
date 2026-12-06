@@ -12,6 +12,7 @@ const POP_GAP := 0.045
 const BLAST_GAP := 0.07
 const SCREECH_GAP := 0.12
 const CRUNCH_GAP := 0.06
+const RAM_SMASH_GAP := 0.06
 const SHOT_GAP := 0.05
 const SFX_POOL_SIZE := 18
 
@@ -33,6 +34,7 @@ var _last_shot := -1.0
 var _last_pop := -1.0
 var _last_screech := -1.0
 var _last_crunch := -1.0
+var _last_ram_smash := -1.0
 var _last_blast := -1.0
 
 var _engine_freq := 42.0
@@ -119,6 +121,15 @@ func crunch(strength: float, loudness: float) -> void:
 		return
 	_last_crunch = _clock
 	_play_sfx("crunch", (0.35 + strength * 0.3) * loudness, randf_range(0.9, 1.12), "Impacts")
+
+
+func ram_smash(strength: float, loudness: float) -> void:
+	if loudness <= 0.03 or _clock - _last_ram_smash < RAM_SMASH_GAP:
+		return
+	_last_ram_smash = _clock
+	var s := clampf(strength, 0.0, 1.0)
+	var pitch := lerpf(0.92, 1.14, s) * randf_range(0.96, 1.04)
+	_play_sfx("ram_smash", (0.58 + s * 0.34) * loudness, pitch, "Impacts")
 
 
 func explosion(power: float, loudness: float) -> void:
@@ -392,6 +403,17 @@ func _generate_all_streams() -> void:
 	_mix_sine_drop(rd_buf, 0.0, 0.22, 220.0, 52.0, 0.8)
 	_mix_sweep(rd_buf, 0.0, 0.28, 3200.0, 380.0, 0.55, true, rng)
 	_streams["reverse_dash"] = _make_wav(rd_buf, false)
+
+	# 19. Ram plow smash: tight punchy bass kick + crisp steel impact + rewarding harmonic ring
+	var ram_buf := _zero_buf(0.30)
+	_mix_sine_drop(ram_buf, 0.0, 0.16, 200.0, 56.0, 0.72)
+	_mix_sweep(ram_buf, 0.0, 0.085, 3600.0, 750.0, 0.36, true, rng)
+	_mix_notes_into(ram_buf, [
+		[440.0, 0.0, 0.20, 0.32, 2],
+		[660.0, 0.012, 0.22, 0.28, 0],
+		[880.0, 0.024, 0.20, 0.20, 2],
+	])
+	_streams["ram_smash"] = _make_wav(ram_buf, false)
 
 
 static func _zero_buf(seconds: float) -> PackedFloat32Array:

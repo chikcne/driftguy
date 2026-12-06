@@ -119,6 +119,13 @@ const COAST_HAPTIC_AMP := 0.35
 const BRAKE_HAPTIC_MS := 14
 const BRAKE_HAPTIC_AMP := 0.75
 const BRAKE_HAPTIC_COOLDOWN := 0.14
+const PLOW_HAPTIC_MIN_MS := 28
+const PLOW_HAPTIC_MAX_MS := 46
+const PLOW_HAPTIC_MIN_AMP := 0.85
+const PLOW_HAPTIC_MAX_AMP := 1.0
+const PLOW_HAPTIC_ECHO_DELAY := 0.055
+const PLOW_HAPTIC_ECHO_MS := 18
+const PLOW_HAPTIC_ECHO_AMP := 0.55
 const DRIFT_STICK_DEADZONE := 0.06
 
 # "Drifting" has no single owner. Each system below asks its own question about
@@ -271,6 +278,9 @@ var _in_coast_zone := false
 var _coast_haptic_cd := 0.0
 var _left_in_brake_zone := false
 var _brake_haptic_cd := 0.0
+var _haptic_echo_timer := 0.0
+var _haptic_echo_ms := 0
+var _haptic_echo_amp := -1.0
 var _prewarm_frames := 0
 
 # Edge-triggered keyboard/gamepad state
@@ -602,6 +612,7 @@ func _reset_run() -> void:
 	_time = 0.0
 	_invulnerable = 0.0
 	_shake = 0.0
+	_haptic_echo_timer = 0.0
 	_pending_blasts.clear()
 	_next_crate = randf_range(CRATE_INTERVAL_MIN, CRATE_INTERVAL_MAX)
 	_nitro_state = NITRO_IDLE
@@ -684,6 +695,10 @@ func _simulate(dt: float) -> void:
 	var drift_is_1d := _hud.get_drift_style() == GameHud.DRIFT_STYLE_THUMB_1D
 	_coast_haptic_cd = maxf(0.0, _coast_haptic_cd - dt)
 	_brake_haptic_cd = maxf(0.0, _brake_haptic_cd - dt)
+	if _haptic_echo_timer > 0.0:
+		_haptic_echo_timer -= dt
+		if _haptic_echo_timer <= 0.0:
+			_haptic(_haptic_echo_ms, _haptic_echo_amp)
 	var pad_connected := _controller_connected()
 	var pad_steer := 0.0
 	var pad_throttle := 0.0
@@ -1318,7 +1333,32 @@ func _damage_player(damage: float) -> bool:
 	return true
 
 
-func _hurt_player(enemy: EnemySystem.Enemy, damage: float, closing_speed: float) -> void:
+func _hurt_player(enemy: EnemySystem.Enemy, damage: float, closing_speed: float, plow_hit: bool = false) -> void:
+	if plow_hit:
+		var strength := SimMath.saturate((closing_speed - EnemySystem.COLLISION_MIN_SPEED) / 25.0)
+		var fx := sin(_car.heading)
+		var fz := cos(_car.heading)
+		var hx := lerpf(_car.x + fx * 2.4, enemy.x, 0.35)
+		var hz := lerpf(_car.z + fz * 2.4, enemy.z, 0.35)
+		var hy := DesertTerrain.ground_height(hx, hz) + 0.85
+		_gibs.sparks(
+			hx, hy, hz,
+			9 + int(round(strength * 9.0)),
+			lerpf(16.0, 24.0, strength),
+			enemy.vx * 0.6 + _car.vx * 0.4,
+			enemy.vz * 0.6 + _car.vz * 0.4,
+		)
+		_effects.spawn_ring(hx, hz, lerpf(2.2, 4.0, strength))
+		_shake = maxf(_shake, 0.18 + strength * 0.28)
+		_audio.ram_smash(strength, _loudness_at(hx, hz))
+		_damage_player(damage)
+		var hit_ms := int(round(lerpf(float(PLOW_HAPTIC_MIN_MS), float(PLOW_HAPTIC_MAX_MS), strength)))
+		var hit_amp := lerpf(PLOW_HAPTIC_MIN_AMP, PLOW_HAPTIC_MAX_AMP, strength)
+		_haptic(hit_ms, hit_amp)
+		_haptic_echo_timer = PLOW_HAPTIC_ECHO_DELAY
+		_haptic_echo_ms = PLOW_HAPTIC_ECHO_MS
+		_haptic_echo_amp = PLOW_HAPTIC_ECHO_AMP
+		return
 	_shake = maxf(_shake, 0.22 + SimMath.saturate(closing_speed / 30.0) * 0.45)
 	_audio.thud(0.35 + SimMath.saturate(closing_speed / 30.0) * 0.35 + enemy.spec.mass * 0.15)
 	if _damage_player(damage):

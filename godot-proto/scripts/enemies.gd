@@ -2289,9 +2289,10 @@ func _collide_with_car(
 			enemy.spin = clampf(enemy.spin + spin_dir * minf(eff * 0.25, BUMP_SPIN), -BUMP_SPIN, BUMP_SPIN)
 			enemy.reel = maxf(enemy.reel, clampf(eff / 22.0, 0.25, 1.0))
 
-	if on_bump.is_valid():
+	var plow_hit := player_face == FACE_FRONT and stats.ram_front_armor > 0.0
+	if not plow_hit and on_bump.is_valid():
 		on_bump.call(enemy, clampf(eff / 25.0, 0.25, 1.0))
-	on_player_hit.call(enemy, dmg_to_player, closing)
+	on_player_hit.call(enemy, dmg_to_player, closing, plow_hit)
 
 	# After an impact, peel off and loop around for a fresh ramming/swoop run
 	end_akira_slide(enemy)
