@@ -334,8 +334,8 @@ class ThreatArrow:
 class TwinStickTouchLayer:
 	extends Control
 	# True Twin-Stick Multi-Touch Layer:
-	# - Left half of screen: Floating 360° Drive Joystick (steer + manual analog gas), double-tap to reverse dash
-	# - Right half of screen: Floating 360° Rear-Drift Joystick (swings rear wheels in joystick direction), double-tap to nitro
+	# - Left half of screen: Floating Cartesian Drive Pad (X steer + Y gas/brake), double-tap to nitro
+	# - Right half of screen: Floating Rear-Drift Control (1D slider or 2D stick), double-tap to reverse dash
 	# - Moveable action buttons: NITRO, BACK DASH (saved separately per orientation)
 
 	signal nitro_triggered
@@ -365,12 +365,12 @@ class TwinStickTouchLayer:
 	const DOUBLE_TAP_MAX_DIST_MM := 22.0
 
 	const DEFAULT_PORTRAIT := {
-		"dash": Vector2(0.24, 0.925),
-		"nitro": Vector2(0.76, 0.925),
+		"nitro": Vector2(0.24, 0.925),
+		"dash": Vector2(0.76, 0.925),
 	}
 	const DEFAULT_LANDSCAPE := {
-		"dash": Vector2(0.72, 0.855),
-		"nitro": Vector2(0.84, 0.855),
+		"nitro": Vector2(0.72, 0.855),
+		"dash": Vector2(0.84, 0.855),
 	}
 
 	var edit_mode := false
@@ -425,8 +425,8 @@ class TwinStickTouchLayer:
 	const OWNER_DASH := 4
 	var _finger_owner: Dictionary = {}
 
-	# Double-tap recogniser, one per half of the screen (left fires the reverse
-	# dash, right fires nitro). The taps are the same presses that grab the stick.
+	# Double-tap recogniser, one per half of the screen (left fires nitro,
+	# right fires reverse dash). The taps are the same presses that grab the stick.
 	#
 	#   IDLE --press--> DOWN --lifted within MAX_HOLD_MS--> ARMED --press in time and nearby--> IDLE (fires)
 	#   DOWN --dragged too far, or held too long--> IDLE
@@ -493,8 +493,8 @@ class TwinStickTouchLayer:
 	var _right_radius := 88.0
 	var _right_deadzone := 10.0
 
-	var _left_tap := DoubleTap.new() # -> reverse dash
-	var _right_tap := DoubleTap.new() # -> nitro
+	var _left_tap := DoubleTap.new() # -> nitro
+	var _right_tap := DoubleTap.new() # -> reverse dash
 
 	# Layout editor drag state
 	var _edit_finger := NO_FINGER
@@ -816,10 +816,10 @@ class TwinStickTouchLayer:
 			else:
 				_right_tap.disarm()
 			if hit == "nitro":
-				_right_tap.disarm()
+				_left_tap.disarm()
 				nitro_triggered.emit()
 			elif hit == "dash":
-				_left_tap.disarm()
+				_right_tap.disarm()
 				dash_triggered.emit()
 			_recompute_buttons()
 			return
@@ -828,21 +828,21 @@ class TwinStickTouchLayer:
 		if pos.y < _top_ignore_y():
 			return
 
-		# 3. Left half -> Floating Drive Joystick (double-tap -> reverse dash);
-		#    Right half -> Floating Rear-Drift Joystick (double-tap -> nitro)
+		# 3. Left half -> Floating Drive Pad (double-tap -> nitro);
+		#    Right half -> Floating Rear-Drift Control (double-tap -> reverse dash)
 		var max_double_dist := _double_tap_max_dist()
 		if pos.x < size.x * 0.5:
 			if _left_finger == NO_FINGER:
 				_finger_owner[idx] = OWNER_LEFT_STICK
 				_grab_left(idx, pos)
 				if _left_tap.press(pos, max_double_dist):
-					dash_triggered.emit()
+					nitro_triggered.emit()
 		else:
 			if _right_finger == NO_FINGER:
 				_finger_owner[idx] = OWNER_RIGHT_STICK
 				_grab_right(idx, pos)
 				if _right_tap.press(pos, max_double_dist):
-					nitro_triggered.emit()
+					dash_triggered.emit()
 
 	func _handle_play_drag(idx: int, pos: Vector2) -> void:
 		var owner: int = _finger_owner.get(idx, OWNER_NONE)
@@ -1601,74 +1601,74 @@ class CarHugArcsLayer:
 		var track_w := 2.0
 		var fill_w := 3.0
 
-		# === LEFT VISOR ARC: REVERSE DASH ===
+		# === LEFT VISOR ARC: SEGMENTED NITRO ===
 		var left_bot := PI - arc_span * 0.5
 		var left_top := PI + arc_span * 0.5
-		var dash_ready := not _dash_cooling and not _dash_active
-		var left_alpha := (0.46 + _dash_pop * 0.50) if dash_ready else 0.90
-
-		draw_arc(c, radius, left_bot, left_top, 24, Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * left_alpha), halo_w, true)
-		draw_arc(c, radius, left_bot, left_top, 24, Color(TRACK_COL.r, TRACK_COL.g, TRACK_COL.b, TRACK_COL.a * left_alpha), track_w, true)
-		_draw_visor_tick(c, radius, left_bot, 5.5, left_alpha)
-		_draw_visor_tick(c, radius, left_top, 5.5, left_alpha)
-
-		if _dash_active:
-			var pulse := 0.72 + 0.28 * sin(_anim_clock * 24.0)
-			draw_arc(c, radius, left_bot, left_top, 24, Color(Palette.PAPER.r, Palette.PAPER.g, Palette.PAPER.b, pulse * 0.92), fill_w + 0.8, true)
-		elif _dash_cd_frac > 0.01:
-			var fill_end := left_bot + arc_span * _dash_cd_frac
-			var d_col := DASH_READY_COL if dash_ready else DASH_CHARGE_COL
-			var pts_d := maxi(4, int(ceil(24.0 * _dash_cd_frac)))
-			draw_arc(c, radius, left_bot, fill_end, pts_d, Color(d_col.r, d_col.g, d_col.b, left_alpha), fill_w, true)
-			if _dash_pop > 0.02:
-				draw_arc(c, radius, left_bot, left_top, 24, Color(Palette.PAPER.r, Palette.PAPER.g, Palette.PAPER.b, _dash_pop * 0.72), fill_w + 2.0, true)
-
-		var l_glyph_a := left_bot - 0.16
-		_draw_chevron_glyph(c + Vector2(cos(l_glyph_a), sin(l_glyph_a)) * radius, left_alpha, DASH_READY_COL if dash_ready else Palette.PAPER)
-
-		# === RIGHT VISOR ARC: SEGMENTED NITRO ===
-		var right_bot := arc_span * 0.5
-		var right_top := -arc_span * 0.5
 		var slots := maxi(1, _nitro_max_tanks)
 		var filled := clampi(_nitro_tanks, 0, slots)
 		var nitro_full_idle := filled >= slots and not _nitro_burning
-		var right_alpha := (0.50 + _nitro_pop * 0.46) if nitro_full_idle else 0.92
+		var left_alpha := (0.50 + _nitro_pop * 0.46) if nitro_full_idle else 0.92
 
 		var gap := 0.075 if slots <= 4 else 0.055
 		var seg_span := maxf(0.06, (arc_span - gap * float(slots - 1)) / float(slots))
 		var burn_pulse := 0.78 + 0.22 * sin(_anim_clock * 22.0)
 
-		_draw_visor_tick(c, radius, right_bot, 5.5, right_alpha)
-		_draw_visor_tick(c, radius, right_top, 5.5, right_alpha)
+		_draw_visor_tick(c, radius, left_bot, 5.5, left_alpha)
+		_draw_visor_tick(c, radius, left_top, 5.5, left_alpha)
 
 		for i in slots:
-			var seg_bot := right_bot - float(i) * (seg_span + gap)
-			var seg_top := seg_bot - seg_span
+			var seg_bot := left_bot + float(i) * (seg_span + gap)
+			var seg_top := seg_bot + seg_span
 			var seg_pts := maxi(5, int(ceil(24.0 / float(slots))))
 
-			draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * right_alpha), halo_w, true)
-			draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(TRACK_COL.r, TRACK_COL.g, TRACK_COL.b, TRACK_COL.a * right_alpha), track_w, true)
+			draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * left_alpha), halo_w, true)
+			draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(TRACK_COL.r, TRACK_COL.g, TRACK_COL.b, TRACK_COL.a * left_alpha), track_w, true)
 
 			if i < filled:
 				var n_col := Palette.NITRO_CORE if _nitro_burning else Palette.NITRO_CYAN
 				var w_arc := fill_w + 0.8 if _nitro_burning else fill_w
 				if _nitro_burning:
-					draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(Palette.NITRO_CYAN.r, Palette.NITRO_CYAN.g, Palette.NITRO_CYAN.b, 0.30 * burn_pulse), fill_w + 3.8, true)
-				draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(n_col.r, n_col.g, n_col.b, right_alpha), w_arc, true)
+					draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(Palette.NITRO_CYAN.r, Palette.NITRO_CYAN.g, Palette.NITRO_CYAN.b, 0.30 * burn_pulse), fill_w + 3.8, true)
+				draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(n_col.r, n_col.g, n_col.b, left_alpha), w_arc, true)
 			elif i == filled and _nitro_burning:
-				draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(Palette.NITRO_CYAN.r, Palette.NITRO_CYAN.g, Palette.NITRO_CYAN.b, 0.30 * burn_pulse), fill_w + 3.8, true)
-				draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(Palette.NITRO_CORE.r, Palette.NITRO_CORE.g, Palette.NITRO_CORE.b, burn_pulse), fill_w + 0.8, true)
+				draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(Palette.NITRO_CYAN.r, Palette.NITRO_CYAN.g, Palette.NITRO_CYAN.b, 0.30 * burn_pulse), fill_w + 3.8, true)
+				draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(Palette.NITRO_CORE.r, Palette.NITRO_CORE.g, Palette.NITRO_CORE.b, burn_pulse), fill_w + 0.8, true)
 			elif i == filled and not _nitro_burning and _nitro_fill > 0.01:
-				var fill_top := seg_bot - seg_span * _nitro_fill
+				var fill_top := seg_bot + seg_span * _nitro_fill
 				var p_pts := maxi(3, int(ceil(float(seg_pts) * _nitro_fill)))
-				draw_arc(c, radius, fill_top, seg_bot, p_pts, Color(NITRO_CHARGE_COL.r, NITRO_CHARGE_COL.g, NITRO_CHARGE_COL.b, right_alpha), fill_w, true)
+				draw_arc(c, radius, seg_bot, fill_top, p_pts, Color(NITRO_CHARGE_COL.r, NITRO_CHARGE_COL.g, NITRO_CHARGE_COL.b, left_alpha), fill_w, true)
 
 			if _nitro_pop > 0.02 and i <= filled:
-				draw_arc(c, radius, seg_top, seg_bot, seg_pts, Color(Palette.NITRO_CORE.r, Palette.NITRO_CORE.g, Palette.NITRO_CORE.b, _nitro_pop * 0.65), fill_w + 2.0, true)
+				draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(Palette.NITRO_CORE.r, Palette.NITRO_CORE.g, Palette.NITRO_CORE.b, _nitro_pop * 0.65), fill_w + 2.0, true)
+
+		var l_glyph_a := left_bot - 0.16
+		var has_nitro := filled > 0 or _nitro_burning
+		_draw_bolt_glyph(c + Vector2(cos(l_glyph_a), sin(l_glyph_a)) * radius, left_alpha, Palette.NITRO_CYAN if has_nitro else Palette.PAPER)
+
+		# === RIGHT VISOR ARC: REVERSE DASH ===
+		var right_bot := arc_span * 0.5
+		var right_top := -arc_span * 0.5
+		var dash_ready := not _dash_cooling and not _dash_active
+		var right_alpha := (0.46 + _dash_pop * 0.50) if dash_ready else 0.90
+
+		draw_arc(c, radius, right_top, right_bot, 24, Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * right_alpha), halo_w, true)
+		draw_arc(c, radius, right_top, right_bot, 24, Color(TRACK_COL.r, TRACK_COL.g, TRACK_COL.b, TRACK_COL.a * right_alpha), track_w, true)
+		_draw_visor_tick(c, radius, right_bot, 5.5, right_alpha)
+		_draw_visor_tick(c, radius, right_top, 5.5, right_alpha)
+
+		if _dash_active:
+			var pulse := 0.72 + 0.28 * sin(_anim_clock * 24.0)
+			draw_arc(c, radius, right_top, right_bot, 24, Color(Palette.PAPER.r, Palette.PAPER.g, Palette.PAPER.b, pulse * 0.92), fill_w + 0.8, true)
+		elif _dash_cd_frac > 0.01:
+			var fill_top := right_bot - arc_span * _dash_cd_frac
+			var d_col := DASH_READY_COL if dash_ready else DASH_CHARGE_COL
+			var pts_d := maxi(4, int(ceil(24.0 * _dash_cd_frac)))
+			draw_arc(c, radius, fill_top, right_bot, pts_d, Color(d_col.r, d_col.g, d_col.b, right_alpha), fill_w, true)
+			if _dash_pop > 0.02:
+				draw_arc(c, radius, right_top, right_bot, 24, Color(Palette.PAPER.r, Palette.PAPER.g, Palette.PAPER.b, _dash_pop * 0.72), fill_w + 2.0, true)
 
 		var r_glyph_a := right_bot + 0.16
-		var has_nitro := filled > 0 or _nitro_burning
-		_draw_bolt_glyph(c + Vector2(cos(r_glyph_a), sin(r_glyph_a)) * radius, right_alpha, Palette.NITRO_CYAN if has_nitro else Palette.PAPER)
+		_draw_chevron_glyph(c + Vector2(cos(r_glyph_a), sin(r_glyph_a)) * radius, right_alpha, DASH_READY_COL if dash_ready else Palette.PAPER)
 
 		# === TOP-RIGHT PROJECTED SPEEDOMETER: 30^KM/H (moves as one with visor arcs) ===
 		var font := ThemeDB.fallback_font
@@ -3171,7 +3171,7 @@ func _build_title_screen() -> void:
 	var card := _make_control_card("TWIN-STICK DRIFT CONTROLS", [
 		["LEFT PAD (2-AXIS)", "X = steer · Y = gas / coast / brake"],
 		["RIGHT SIDE SLIDER", "Slide left/right to whip tail (car-relative)"],
-		["DOUBLE-TAP SIDES", "Left = back dash · right = nitro (buttons optional)"],
+		["DOUBLE-TAP SIDES", "Left = nitro · right = back dash (buttons optional)"],
 	])
 	card.custom_minimum_size = Vector2(440.0, 0.0)
 	card_wrap.add_child(card)
