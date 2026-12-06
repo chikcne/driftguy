@@ -421,6 +421,7 @@ class TwinStickTouchLayer:
 	const OWNER_NITRO := 3
 	const OWNER_DASH := 4
 	var _finger_owner: Dictionary = {}
+	var _finger_tap_side: Dictionary = {} # finger index -> 0 (left half = nitro) or 1 (right half = dash)
 
 	# Double-tap recogniser, one per half of the screen (left fires nitro,
 	# right fires reverse dash). The taps are the same presses that grab the stick.
@@ -720,6 +721,7 @@ class TwinStickTouchLayer:
 
 	func release_all() -> void:
 		_finger_owner.clear()
+		_finger_tap_side.clear()
 		_left_finger = NO_FINGER
 		left_active = false
 		left_dir = Vector2.ZERO
@@ -814,53 +816,69 @@ class TwinStickTouchLayer:
 		if pos.y < _top_ignore_y():
 			return
 
-		# 3. Left half -> Floating Drive Pad (double-tap -> nitro);
-		#    Right half -> Floating Rear-Drift Control (double-tap -> reverse dash)
+		# 3. No left/right split for pads:
+		#    - 1st thumb anywhere -> Drift Pad (hybrid pull-down coast/brake while solo)
+		#    - 2nd thumb anywhere -> Dedicated Coast & Brake Pedal (1st thumb becomes pure drift pad)
+		#    Double-tap side still maps by screen half: left = nitro, right = reverse dash.
 		var max_double_dist := _double_tap_max_dist()
-		if pos.x < size.x * 0.5:
-			if _left_finger == NO_FINGER:
-				_finger_owner[idx] = OWNER_LEFT_STICK
-				_grab_left(idx, pos)
+		var tap_side := 0 if pos.x < size.x * 0.5 else 1
+		if _right_finger == NO_FINGER:
+			_finger_owner[idx] = OWNER_RIGHT_STICK
+			_finger_tap_side[idx] = tap_side
+			_grab_right(idx, pos)
+			if tap_side == 0:
 				if _left_tap.press(pos, max_double_dist):
 					nitro_triggered.emit()
-		else:
-			if _right_finger == NO_FINGER:
-				_finger_owner[idx] = OWNER_RIGHT_STICK
-				_grab_right(idx, pos)
+			else:
+				if _right_tap.press(pos, max_double_dist):
+					dash_triggered.emit()
+		elif _left_finger == NO_FINGER:
+			_finger_owner[idx] = OWNER_LEFT_STICK
+			_finger_tap_side[idx] = tap_side
+			_grab_left(idx, pos)
+			if tap_side == 0:
+				if _left_tap.press(pos, max_double_dist):
+					nitro_triggered.emit()
+			else:
 				if _right_tap.press(pos, max_double_dist):
 					dash_triggered.emit()
 
 	func _handle_play_drag(idx: int, pos: Vector2) -> void:
+		var tap_side: int = _finger_tap_side.get(idx, -1)
+		if tap_side == 0 and _left_tap.state == DoubleTap.DOWN and pos.distance_to(_left_tap.at) > _tap_max_drag():
+			_left_tap.drop_press()
+		elif tap_side == 1 and _right_tap.state == DoubleTap.DOWN and pos.distance_to(_right_tap.at) > _tap_max_drag():
+			_right_tap.drop_press()
+
 		var owner: int = _finger_owner.get(idx, OWNER_NONE)
 		match owner:
 			OWNER_LEFT_STICK:
-				if _left_tap.state == DoubleTap.DOWN and pos.distance_to(_left_tap.at) > _tap_max_drag():
-					_left_tap.drop_press()
 				_follow_left(pos)
 			OWNER_RIGHT_STICK:
-				if _right_tap.state == DoubleTap.DOWN and pos.distance_to(_right_tap.at) > _tap_max_drag():
-					_right_tap.drop_press()
 				_follow_right(pos)
 			OWNER_NONE:
 				if pos.y >= _top_ignore_y() and _hit_button(pos) == "":
-					if pos.x < size.x * 0.5 and _left_finger == NO_FINGER:
-						_finger_owner[idx] = OWNER_LEFT_STICK
-						_left_tap.drop_press()
-						_grab_left(idx, pos)
-					elif pos.x >= size.x * 0.5 and _right_finger == NO_FINGER:
+					if _right_finger == NO_FINGER:
 						_finger_owner[idx] = OWNER_RIGHT_STICK
-						_right_tap.drop_press()
 						_grab_right(idx, pos)
+					elif _left_finger == NO_FINGER:
+						_finger_owner[idx] = OWNER_LEFT_STICK
+						_grab_left(idx, pos)
 
 	func _handle_play_release(idx: int) -> void:
 		var owner: int = _finger_owner.get(idx, OWNER_NONE)
 		_finger_owner.erase(idx)
+		var tap_side: int = _finger_tap_side.get(idx, -1)
+		_finger_tap_side.erase(idx)
+		if tap_side == 0:
+			_left_tap.lift()
+		elif tap_side == 1:
+			_right_tap.lift()
 		match owner:
 			OWNER_NITRO, OWNER_DASH:
 				_recompute_buttons()
 			OWNER_LEFT_STICK:
 				if idx == _left_finger:
-					_left_tap.lift()
 					_left_finger = NO_FINGER
 					left_active = false
 					left_dir = Vector2.ZERO
@@ -870,7 +888,6 @@ class TwinStickTouchLayer:
 					queue_redraw()
 			OWNER_RIGHT_STICK:
 				if idx == _right_finger:
-					_right_tap.lift()
 					_right_finger = NO_FINGER
 					right_active = false
 					right_dir = Vector2.ZERO
@@ -934,6 +951,11 @@ class TwinStickTouchLayer:
 		left_dir = Vector2.ZERO
 		left_magnitude = 0.0
 		left_axis = Vector2.ZERO
+		if right_active and drift_style == "thumb_1d":
+			# Dedicated brake thumb is down: collapse drift pad cleanly into pure 1D drift mode.
+			_right_origin.y += _right_knob.y
+			_right_knob.y = 0.0
+			right_axis_y = 0.0
 		queue_redraw()
 
 	func _follow_left(pos: Vector2) -> void:
@@ -979,9 +1001,16 @@ class TwinStickTouchLayer:
 		var inv_r := 1.0 / maxf(1.0, _right_radius)
 		if drift_style == "thumb_1d":
 			var dx := clampf(pos.x - _right_origin.x, -_right_radius, _right_radius)
-			var dy := clampf(pos.y - _right_origin.y, -_right_radius * 0.25, _right_radius)
-			_right_knob = Vector2(dx, maxf(0.0, dy))
-			right_axis_y = clampf(-(pos.y - _right_origin.y) * inv_r, -1.0, 1.0)
+			if left_active:
+				# Second thumb owns brake/coast: keep drift pad pure 1D and track Y silently
+				# so releasing the second thumb never causes a sudden brake jump.
+				_right_origin.y = pos.y
+				_right_knob = Vector2(dx, 0.0)
+				right_axis_y = 0.0
+			else:
+				var dy := clampf(pos.y - _right_origin.y, -_right_radius * 0.25, _right_radius)
+				_right_knob = Vector2(dx, maxf(0.0, dy))
+				right_axis_y = clampf(-(pos.y - _right_origin.y) * inv_r, -1.0, 1.0)
 			var adx := absf(dx)
 			if adx <= _right_deadzone:
 				right_magnitude = 0.0
@@ -1162,12 +1191,13 @@ class TwinStickTouchLayer:
 			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - r - 10.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.CAR_STRIPE)
 
 	func _draw_right_thumb_slider() -> void:
+		var hybrid_active := not left_active
 		var abs_x := absf(right_axis_x)
-		var pull_down := maxf(0.0, -right_axis_y)
+		var pull_down := maxf(0.0, -right_axis_y) if hybrid_active else 0.0
 		var active_tail := abs_x > DRIFT_PAD_GRIP_ZONE
 		var active_steer := abs_x > 0.05 and not active_tail
-		var pad_braking := pull_down > RIGHT_PAD_BRAKE_THRESHOLD
-		var pad_coasting := pull_down > RIGHT_PAD_COAST_THRESHOLD and not pad_braking
+		var pad_braking := hybrid_active and pull_down > RIGHT_PAD_BRAKE_THRESHOLD
+		var pad_coasting := hybrid_active and pull_down > RIGHT_PAD_COAST_THRESHOLD and not pad_braking
 		var brake_col := Color(0.92, 0.32, 0.24, 0.95)
 		var accent := brake_col if pad_braking else (Palette.CAR_STRIPE if active_tail else (Palette.SCRAP if (active_steer or pad_coasting) else Color(0.984, 0.945, 0.875, 0.76)))
 		var half_w := _right_radius
@@ -1176,21 +1206,22 @@ class TwinStickTouchLayer:
 		var left_pt := Vector2(_right_origin.x - half_w, _right_origin.y)
 		var right_pt := Vector2(_right_origin.x + half_w, _right_origin.y)
 
-		# Subtle downward Coast -> Brake rail below center
-		var v_rail_w := 16.0
-		var v_half_w := v_rail_w * 0.5
-		var v_top := _right_origin.y + half_h
-		var v_bot := _right_origin.y + half_w
-		var coast_y := _right_origin.y + half_w * RIGHT_PAD_COAST_THRESHOLD
-		var brake_y := _right_origin.y + half_w * RIGHT_PAD_BRAKE_THRESHOLD
-		draw_rect(Rect2(_right_origin.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.168, 0.114, 0.102, 0.26), true)
-		draw_rect(Rect2(_right_origin.x - v_half_w, brake_y, v_rail_w, v_bot - brake_y), Color(0.92, 0.32, 0.24, 0.22 if pad_braking else 0.10), true)
-		draw_rect(Rect2(_right_origin.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.984, 0.945, 0.875, 0.24), false, 1.5)
-		draw_line(Vector2(_right_origin.x - v_half_w - 4.0, brake_y), Vector2(_right_origin.x + v_half_w + 4.0, brake_y), Color(0.92, 0.32, 0.24, 0.78 if pad_braking else 0.45), 2.0, true)
-		if pull_down > RIGHT_PAD_COAST_THRESHOLD:
-			var fill_bot := clampf(_right_origin.y + _right_knob.y, coast_y, v_bot)
-			var v_col := brake_col if pad_braking else Palette.SCRAP
-			draw_rect(Rect2(_right_origin.x - v_half_w + 3.0, maxf(v_top, coast_y), v_rail_w - 6.0, maxf(0.0, fill_bot - maxf(v_top, coast_y))), Color(v_col.r, v_col.g, v_col.b, 0.80), true)
+		# Subtle downward Coast -> Brake rail below center (hidden when 2nd thumb is braking)
+		if hybrid_active:
+			var v_rail_w := 16.0
+			var v_half_w := v_rail_w * 0.5
+			var v_top := _right_origin.y + half_h
+			var v_bot := _right_origin.y + half_w
+			var coast_y := _right_origin.y + half_w * RIGHT_PAD_COAST_THRESHOLD
+			var brake_y := _right_origin.y + half_w * RIGHT_PAD_BRAKE_THRESHOLD
+			draw_rect(Rect2(_right_origin.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.168, 0.114, 0.102, 0.26), true)
+			draw_rect(Rect2(_right_origin.x - v_half_w, brake_y, v_rail_w, v_bot - brake_y), Color(0.92, 0.32, 0.24, 0.22 if pad_braking else 0.10), true)
+			draw_rect(Rect2(_right_origin.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.984, 0.945, 0.875, 0.24), false, 1.5)
+			draw_line(Vector2(_right_origin.x - v_half_w - 4.0, brake_y), Vector2(_right_origin.x + v_half_w + 4.0, brake_y), Color(0.92, 0.32, 0.24, 0.78 if pad_braking else 0.45), 2.0, true)
+			if pull_down > RIGHT_PAD_COAST_THRESHOLD:
+				var fill_bot := clampf(_right_origin.y + _right_knob.y, coast_y, v_bot)
+				var v_col := brake_col if pad_braking else Palette.SCRAP
+				draw_rect(Rect2(_right_origin.x - v_half_w + 3.0, maxf(v_top, coast_y), v_rail_w - 6.0, maxf(0.0, fill_bot - maxf(v_top, coast_y))), Color(v_col.r, v_col.g, v_col.b, 0.80), true)
 
 		# Pill rail backing + end caps
 		draw_rect(Rect2(left_pt.x, _right_origin.y - half_h, half_w * 2.0, track_h), Color(0.28, 0.10, 0.09, 0.30))
@@ -1247,15 +1278,17 @@ class TwinStickTouchLayer:
 		draw_line(Vector2(knob.x + 4.2, knob.y - 5.0), Vector2(knob.x + 4.2, knob.y + 5.0), Palette.INK, 1.8, true)
 
 	func _draw_right_drift_stick() -> void:
-		var pull_down := maxf(0.0, -right_axis_y)
+		var hybrid_active := not left_active
+		var pull_down := maxf(0.0, -right_axis_y) if hybrid_active else 0.0
 		var active_tail := right_magnitude > DRIFT_PAD_GRIP_ZONE
 		var active_steer := right_magnitude > 0.05 and not active_tail
-		var pad_braking := pull_down > RIGHT_PAD_BRAKE_THRESHOLD
+		var pad_braking := hybrid_active and pull_down > RIGHT_PAD_BRAKE_THRESHOLD
 		var brake_col := Color(0.92, 0.32, 0.24, 0.95)
 		var accent := brake_col if pad_braking else (Palette.CAR_STRIPE if active_tail else (Palette.SCRAP if active_steer else Color(0.984, 0.945, 0.875, 0.72)))
 		draw_circle(_right_origin, _right_radius, Color(0.28, 0.10, 0.09, 0.26))
 		draw_arc(_right_origin, _right_radius * DRIFT_PAD_GRIP_ZONE, 0.0, TAU, 36, Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.45), 1.8, true)
-		draw_arc(_right_origin, _right_radius, deg_to_rad(32.0), deg_to_rad(148.0), 24, Color(0.92, 0.32, 0.24, 0.65 if pad_braking else 0.30), 3.0, true)
+		if hybrid_active:
+			draw_arc(_right_origin, _right_radius, deg_to_rad(32.0), deg_to_rad(148.0), 24, Color(0.92, 0.32, 0.24, 0.65 if pad_braking else 0.30), 3.0, true)
 		draw_arc(_right_origin, _right_radius, 0.0, TAU, 48, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.65 if active_tail else 0.34), 3.5 if active_tail else 2.5, true)
 		draw_circle(_right_origin, 5.0, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.55))
 		var knob := _right_origin + _right_knob
@@ -2040,7 +2073,7 @@ func _sync_drift_style_ui() -> void:
 	if _pause_drift_btn != null:
 		_pause_drift_btn.text = "Drift: 1D Thumb (Car)" if is_1d else "Drift: 2D Stick (Screen)"
 	if _title_drift_key_lbl != null:
-		_title_drift_key_lbl.text = "RIGHT DRIFT PAD" if is_1d else "RIGHT DRIFT STICK"
+		_title_drift_key_lbl.text = "1ST THUMB (DRIFT PAD)" if is_1d else "1ST THUMB (DRIFT STICK)"
 	if _title_drift_desc_lbl != null:
 		_title_drift_desc_lbl.text = "Slide = steer & drift · pull down = coast / brake" if is_1d else "Aim = steer & drift · pull down = coast / brake"
 
@@ -3119,8 +3152,8 @@ func _build_title_screen() -> void:
 	center.add_child(card_wrap)
 
 	var card := _make_control_card("AUTO-GAS DRIFT CONTROLS", [
-		["RIGHT DRIFT PAD", "Slide = steer & drift · pull down = coast / brake"],
-		["LEFT PEDAL", "Hold = coast (lift off) · drag down = brake"],
+		["1ST THUMB (DRIFT PAD)", "Slide = steer & drift · pull down = coast / brake"],
+		["2ND THUMB (BRAKE PAD)", "Hold = coast · drag down = brake (1st = pure drift)"],
 		["DOUBLE-TAP SIDES", "Left = nitro · right = back dash (buttons optional)"],
 	])
 	card.custom_minimum_size = Vector2(440.0, 0.0)

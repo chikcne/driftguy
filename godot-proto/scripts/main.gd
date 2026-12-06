@@ -905,7 +905,8 @@ func _sample_hybrid_touch_drive(drift_is_1d: bool) -> Vector3:
 			)
 			left_brake = pow(b_norm, 1.15)
 
-	# 2. Right Drift Pad: steering (X) + one-handed coast/brake (pull down on Y)
+	# 2. First thumb (Drift Pad): steering (X) + hybrid pull-down coast/brake ONLY when solo.
+	#    When a second thumb is down (pad.left_active), this pad becomes a pure drift pad.
 	var steer := 0.0
 	var right_throttle := 1.0
 	var right_brake := 0.0
@@ -916,22 +917,23 @@ func _sample_hybrid_touch_drive(drift_is_1d: bool) -> Vector3:
 			var sx_norm := clampf((abs_x - DRIFT_STICK_DEADZONE) / (1.0 - DRIFT_STICK_DEADZONE), 0.0, 1.0)
 			steer = pow(sx_norm, DRIFT_PAD_STEER_EXPO) * signf(sx)
 
-		var right_pull := maxf(0.0, -pad.right_axis_y)
-		if right_pull > GameHud.RIGHT_PAD_BRAKE_THRESHOLD:
-			right_throttle = 0.0
-			var rb_norm := clampf(
-				(right_pull - GameHud.RIGHT_PAD_BRAKE_THRESHOLD) / (RIGHT_PAD_BRAKE_FULL - GameHud.RIGHT_PAD_BRAKE_THRESHOLD),
-				0.0,
-				1.0,
-			)
-			right_brake = pow(rb_norm, 1.15)
-		elif right_pull > GameHud.RIGHT_PAD_COAST_THRESHOLD:
-			var coast_t := clampf(
-				(right_pull - GameHud.RIGHT_PAD_COAST_THRESHOLD) / (GameHud.RIGHT_PAD_BRAKE_THRESHOLD - GameHud.RIGHT_PAD_COAST_THRESHOLD),
-				0.0,
-				1.0,
-			)
-			right_throttle = 1.0 - coast_t
+		if not pad.left_active:
+			var right_pull := maxf(0.0, -pad.right_axis_y)
+			if right_pull > GameHud.RIGHT_PAD_BRAKE_THRESHOLD:
+				right_throttle = 0.0
+				var rb_norm := clampf(
+					(right_pull - GameHud.RIGHT_PAD_BRAKE_THRESHOLD) / (RIGHT_PAD_BRAKE_FULL - GameHud.RIGHT_PAD_BRAKE_THRESHOLD),
+					0.0,
+					1.0,
+				)
+				right_brake = pow(rb_norm, 1.15)
+			elif right_pull > GameHud.RIGHT_PAD_COAST_THRESHOLD:
+				var coast_t := clampf(
+					(right_pull - GameHud.RIGHT_PAD_COAST_THRESHOLD) / (GameHud.RIGHT_PAD_BRAKE_THRESHOLD - GameHud.RIGHT_PAD_COAST_THRESHOLD),
+					0.0,
+					1.0,
+				)
+				right_throttle = 1.0 - coast_t
 
 	# 3. Combine both pedals: either hand can coast or brake cleanly
 	var brake := maxf(left_brake, right_brake)
