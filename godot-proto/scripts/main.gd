@@ -111,9 +111,16 @@ const REVERSE_DASH_SHAKE_KICK := 1.15
 const REVERSE_DASH_SHAKE := 0.68
 const LEVEL_UP_PICK_GUARD := 0.55
 const STICK_DEADZONE := 0.06
-const STICK_FULL_GAS_MAG := 0.98
-const STICK_MIN_GAS := 0.0
-const STICK_FULL_STEER_ERR_RAD := deg_to_rad(30.0)
+const CART_STEER_DEADZONE := 0.08
+const CART_GAS_DEADZONE := 0.12
+const CART_GAS_FULL := 0.82
+const CART_BRAKE_DEADZONE := 0.18
+const CART_BRAKE_FULL := 0.88
+const CART_STEER_EXPO := 1.35
+const SPLIT_MACRO_STEER_EXPO := 1.85
+const SPLIT_FINE_STEER_MAX := 0.48
+const BRAKE_HAPTIC_MS := 12
+const BRAKE_HAPTIC_COOLDOWN := 0.14
 const DRIFT_STICK_DEADZONE := 0.06
 
 # "Drifting" has no single owner. Each system below asks its own question about
@@ -262,6 +269,8 @@ var _pick_guard := 0.0
 var _last_handbrake := false
 var _last_tail_drifting := false
 var _last_throttle := 0.0
+var _left_in_brake_zone := false
+var _brake_haptic_cd := 0.0
 var _prewarm_frames := 0
 
 # Edge-triggered keyboard/gamepad state
@@ -673,6 +682,8 @@ func _simulate(dt: float) -> void:
 	var key_dash := Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_C)
 
 	var drift_is_1d := _hud.get_drift_style() == GameHud.DRIFT_STYLE_THUMB_1D
+	var split_fine := _hud.get_drive_style() == GameHud.DRIVE_STYLE_SPLIT_FINE
+	_brake_haptic_cd = maxf(0.0, _brake_haptic_cd - dt)
 	var pad_connected := _controller_connected()
 	var pad_steer := 0.0
 	var pad_throttle := 0.0
@@ -711,13 +722,16 @@ func _simulate(dt: float) -> void:
 
 	var manual_drive := pad_connected or key_left or key_right or key_throttle or key_brake
 	if manual_drive:
+		_left_in_brake_zone = false
 		var key_steer := (1.0 if key_right else 0.0) - (1.0 if key_left else 0.0)
 		steer = pad_steer if absf(pad_steer) > 0.01 else key_steer
 		if brake <= 0.0:
 			throttle = 1.0 if key_throttle else pad_throttle
 	else:
-		var left_in := _sample_left_stick()
+		var left_in := _sample_left_stick(split_fine)
 		steer = left_in.x
+		if split_fine:
+			steer = clampf(steer + _sample_right_fine_steer(drift_is_1d), -1.0, 1.0)
 		throttle = left_in.y
 		brake = maxf(brake, left_in.z)
 	_hud.set_drive_feedback(throttle, brake)
@@ -726,9 +740,9 @@ func _simulate(dt: float) -> void:
 	var tail_drift := Vector2.ZERO
 	var tail_drift_1d := 0.0
 	if drift_is_1d:
-		tail_drift_1d = (pad_tail_drift_1d if absf(pad_tail_drift_1d) > 0.01 else _sample_right_drift_1d()) * drift_sign
+		tail_drift_1d = (pad_tail_drift_1d if absf(pad_tail_drift_1d) > 0.01 else _sample_right_drift_1d(split_fine)) * drift_sign
 	else:
-		tail_drift = (pad_tail_drift if pad_tail_drift.length_squared() > 0.001 else _sample_right_drift_stick()) * drift_sign
+		tail_drift = (pad_tail_drift if pad_tail_drift.length_squared() > 0.001 else _sample_right_drift_stick(split_fine)) * drift_sign
 
 	var dash_pressed_now := key_dash or pad_dash
 	var dash_trigger := (dash_pressed_now and not _prev_reverse_dash_input) or _hud.consume_touch_reverse_dash()
@@ -874,60 +888,80 @@ func _simulate(dt: float) -> void:
 		_set_phase(GamePhase.LEVELUP)
 
 
-func _sample_left_stick() -> Vector3:
-	# Left floating joystick (camera-aligned):
-	# - Upper hemisphere + horizontal sides: aim-to-steer + full-range 0..100% analog gas.
-	# - Pull back / down: smooth 0..100% analog brake + direct left/right trail-brake steering.
-	# - Released or inside center deadzone: 0% gas, 0% brake (foot off pedals -> smooth coasting).
+func _sample_left_stick(split_fine: bool) -> Vector3:
+	# Left floating Cartesian pad (orthogonal X steer + Y pedal):
+	# - X axis: pure car-relative steering (-1..+1), decoupled from gas/brake.
+	#   In Split Fine mode, uses a calmer macro curve so the right stick handles fine trim.
+	# - Y axis: up = 0..100% gas (with a forgiving full-gas plateau), neutral band = coast,
+	#   down = 0..100% brake with a light haptic tick on crossing into the brake zone.
 	var pad := _hud.get_touch_layer()
-	if not pad.left_active or pad.left_magnitude < STICK_DEADZONE:
+	if not pad.left_active:
+		_left_in_brake_zone = false
 		return Vector3.ZERO
 
 	var sx := pad.left_axis.x
 	var sy := pad.left_axis.y
-	var dir_y := -pad.left_dir.y # +1 up, 0 pure left/right, -1 straight down
 
-	var gas_gate := SimMath.smoothstep_f(-0.26, -0.05, dir_y)
-	var gas_norm := clampf((pad.left_magnitude - STICK_DEADZONE) / (STICK_FULL_GAS_MAG - STICK_DEADZONE), 0.0, 1.0)
-	var throttle := pow(gas_norm, 1.15) * gas_gate
+	var throttle := 0.0
+	var brake := 0.0
+	if sy > CART_GAS_DEADZONE:
+		var gas_norm := clampf((sy - CART_GAS_DEADZONE) / (CART_GAS_FULL - CART_GAS_DEADZONE), 0.0, 1.0)
+		throttle = pow(gas_norm, 1.15)
+	elif sy < -CART_BRAKE_DEADZONE:
+		var brake_norm := clampf((-sy - CART_BRAKE_DEADZONE) / (CART_BRAKE_FULL - CART_BRAKE_DEADZONE), 0.0, 1.0)
+		brake = pow(brake_norm, 1.15)
 
-	var back_pull := maxf(0.0, -sy)
-	var brake_norm := clampf((back_pull - 0.14) / (STICK_FULL_GAS_MAG - 0.14), 0.0, 1.0)
-	var brake := pow(brake_norm, 1.15) * (1.0 - gas_gate)
+	var in_brake := sy < -CART_BRAKE_DEADZONE
+	if in_brake and not _left_in_brake_zone and _brake_haptic_cd <= 0.0:
+		_haptic(BRAKE_HAPTIC_MS)
+		_brake_haptic_cd = BRAKE_HAPTIC_COOLDOWN
+	_left_in_brake_zone = in_brake
 
-	var fwd_ang := atan2(pad.left_dir.x, maxf(0.0, dir_y))
-	var desired := SimMath.wrap_angle(_cam_yaw + fwd_ang)
-	var heading_err := SimMath.wrap_angle(desired - _car.heading)
-	var vel_err := heading_err
-	if _car.speed > 4.5 and _car.forward_speed > 1.0:
-		vel_err = SimMath.wrap_angle(desired - atan2(_car.vx, _car.vz))
-	var err_delta := SimMath.wrap_angle(vel_err - heading_err)
-	var steer_err := SimMath.wrap_angle(heading_err + err_delta * 0.35)
-	var mag_scale := SimMath.smoothstep_f(STICK_DEADZONE, 0.42, pad.left_magnitude)
-	var fwd_steer := clampf(steer_err / STICK_FULL_STEER_ERR_RAD, -1.0, 1.0) * mag_scale
+	var steer := 0.0
+	var abs_x := absf(sx)
+	if abs_x > CART_STEER_DEADZONE:
+		var sx_norm := clampf((abs_x - CART_STEER_DEADZONE) / (1.0 - CART_STEER_DEADZONE), 0.0, 1.0)
+		var expo := SPLIT_MACRO_STEER_EXPO if split_fine else CART_STEER_EXPO
+		steer = pow(sx_norm, expo) * signf(sx)
 
-	var brake_steer := clampf(sx / 0.72, -1.0, 1.0) * mag_scale
-	var steer := lerpf(brake_steer, fwd_steer, gas_gate)
 	return Vector3(steer, throttle, brake)
 
 
-func _sample_right_drift_stick() -> Vector2:
+func _sample_right_fine_steer(drift_is_1d: bool) -> float:
+	# Option 3 (Split Fine+Drift): inner 0..38% of right stick provides fine grip
+	# micro-steering without breaking rear traction, tapering out as drift engages.
+	var pad := _hud.get_touch_layer()
+	if not pad.right_active:
+		return 0.0
+	var mag := absf(pad.right_axis_x) if drift_is_1d else pad.right_magnitude
+	if mag < DRIFT_STICK_DEADZONE:
+		return 0.0
+	var dir_x := signf(pad.right_axis_x) if drift_is_1d else pad.right_dir.x
+	var thr := GameHud.SPLIT_FINE_THRESHOLD
+	var fine_in := SimMath.smoothstep_f(DRIFT_STICK_DEADZONE, thr, mag)
+	var fine_fade := 1.0 - SimMath.smoothstep_f(thr, 0.72, mag)
+	return dir_x * fine_in * fine_fade * SPLIT_FINE_STEER_MAX
+
+
+func _sample_right_drift_stick(split_fine: bool) -> Vector2:
 	# Right floating 360° joystick (2D screen-relative): moves rear wheels in screen direction.
 	# Rotated by _cam_yaw so screen directions stay aligned as the game world rotates with the car.
 	var pad := _hud.get_touch_layer()
-	if not pad.right_active or pad.right_magnitude < DRIFT_STICK_DEADZONE:
+	var start_thr := GameHud.SPLIT_FINE_THRESHOLD if split_fine else DRIFT_STICK_DEADZONE
+	if not pad.right_active or pad.right_magnitude < start_thr:
 		return Vector2.ZERO
-	var mag := SimMath.smoothstep_f(DRIFT_STICK_DEADZONE, 0.92, pad.right_magnitude)
+	var mag := SimMath.smoothstep_f(start_thr, 0.94, pad.right_magnitude)
 	var world_ang := _cam_yaw + atan2(pad.right_dir.x, -pad.right_dir.y)
 	return Vector2(sin(world_ang), cos(world_ang)) * mag
 
 
-func _sample_right_drift_1d() -> float:
+func _sample_right_drift_1d(split_fine: bool) -> float:
 	# Right floating 1D Thumb Drift slider (car-relative): -1 left, +1 right.
 	var pad := _hud.get_touch_layer()
-	if not pad.right_active or absf(pad.right_axis_x) < DRIFT_STICK_DEADZONE:
+	var start_thr := GameHud.SPLIT_FINE_THRESHOLD if split_fine else DRIFT_STICK_DEADZONE
+	if not pad.right_active or absf(pad.right_axis_x) < start_thr:
 		return 0.0
-	var mag := SimMath.smoothstep_f(DRIFT_STICK_DEADZONE, 0.92, absf(pad.right_axis_x))
+	var mag := SimMath.smoothstep_f(start_thr, 0.94, absf(pad.right_axis_x))
 	return signf(pad.right_axis_x) * mag
 
 
