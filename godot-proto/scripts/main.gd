@@ -114,7 +114,10 @@ const STICK_DEADZONE := 0.06
 const DRIFT_PAD_STEER_EXPO := 1.35
 const LEFT_PEDAL_BRAKE_FULL := 0.88
 const RIGHT_PAD_BRAKE_FULL := 0.94
-const BRAKE_HAPTIC_MS := 12
+const COAST_HAPTIC_MS := 8
+const COAST_HAPTIC_AMP := 0.35
+const BRAKE_HAPTIC_MS := 14
+const BRAKE_HAPTIC_AMP := 0.75
 const BRAKE_HAPTIC_COOLDOWN := 0.14
 const DRIFT_STICK_DEADZONE := 0.06
 
@@ -264,6 +267,8 @@ var _pick_guard := 0.0
 var _last_handbrake := false
 var _last_tail_drifting := false
 var _last_throttle := 0.0
+var _in_coast_zone := false
+var _coast_haptic_cd := 0.0
 var _left_in_brake_zone := false
 var _brake_haptic_cd := 0.0
 var _prewarm_frames := 0
@@ -677,6 +682,7 @@ func _simulate(dt: float) -> void:
 	var key_dash := Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_C)
 
 	var drift_is_1d := _hud.get_drift_style() == GameHud.DRIFT_STYLE_THUMB_1D
+	_coast_haptic_cd = maxf(0.0, _coast_haptic_cd - dt)
 	_brake_haptic_cd = maxf(0.0, _brake_haptic_cd - dt)
 	var pad_connected := _controller_connected()
 	var pad_steer := 0.0
@@ -716,6 +722,7 @@ func _simulate(dt: float) -> void:
 
 	var manual_drive := pad_connected or key_left or key_right or key_throttle or key_brake
 	if manual_drive:
+		_in_coast_zone = false
 		_left_in_brake_zone = false
 		var key_steer := (1.0 if key_right else 0.0) - (1.0 if key_left else 0.0)
 		steer = pad_steer if absf(pad_steer) > 0.01 else key_steer
@@ -940,9 +947,14 @@ func _sample_hybrid_touch_drive(drift_is_1d: bool) -> Vector3:
 	var throttle := 0.0 if brake > 0.0 else minf(left_throttle, right_throttle)
 
 	var in_brake := brake > 0.0
+	var in_coast := throttle < 0.99 and not in_brake
 	if in_brake and not _left_in_brake_zone and _brake_haptic_cd <= 0.0:
-		_haptic(BRAKE_HAPTIC_MS)
+		_haptic(BRAKE_HAPTIC_MS, BRAKE_HAPTIC_AMP)
 		_brake_haptic_cd = BRAKE_HAPTIC_COOLDOWN
+	elif in_coast and not _in_coast_zone and not _left_in_brake_zone and _coast_haptic_cd <= 0.0:
+		_haptic(COAST_HAPTIC_MS, COAST_HAPTIC_AMP)
+		_coast_haptic_cd = BRAKE_HAPTIC_COOLDOWN
+	_in_coast_zone = in_coast
 	_left_in_brake_zone = in_brake
 
 	return Vector3(steer, throttle, brake)
@@ -1729,9 +1741,9 @@ func _update_camera(dt: float) -> void:
 	SimMath.update_view(_camera)
 
 
-func _haptic(ms: int) -> void:
+func _haptic(ms: int, amplitude: float = -1.0) -> void:
 	if OS.has_feature("mobile"):
-		Input.vibrate_handheld(ms)
+		Input.vibrate_handheld(ms, amplitude)
 
 
 func _setup_environment() -> void:
