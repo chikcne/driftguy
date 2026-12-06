@@ -952,8 +952,7 @@ class TwinStickTouchLayer:
 		left_magnitude = 0.0
 		left_axis = Vector2.ZERO
 		if right_active and drift_style == "thumb_1d":
-			# Dedicated brake thumb is down: collapse drift pad cleanly into pure 1D drift mode.
-			_right_origin.y += _right_knob.y
+			# Dedicated brake thumb is down: keep drift pad anchored in place and convert to pure 1D drift.
 			_right_knob.y = 0.0
 			right_axis_y = 0.0
 		queue_redraw()
@@ -1002,9 +1001,7 @@ class TwinStickTouchLayer:
 		if drift_style == "thumb_1d":
 			var dx := clampf(pos.x - _right_origin.x, -_right_radius, _right_radius)
 			if left_active:
-				# Second thumb owns brake/coast: keep drift pad pure 1D and track Y silently
-				# so releasing the second thumb never causes a sudden brake jump.
-				_right_origin.y = pos.y
+				# Second thumb owns brake/coast: keep drift pad anchored in place as a pure 1D drift rail.
 				_right_knob = Vector2(dx, 0.0)
 				right_axis_y = 0.0
 			else:
