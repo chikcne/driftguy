@@ -330,9 +330,9 @@ class ThreatArrow:
 
 class TwinStickTouchLayer:
 	extends Control
-	# True Twin-Stick Multi-Touch Layer:
-	# - Left half of screen: Floating Cartesian Drive Pad (X steer + Y gas/brake), double-tap to nitro
-	# - Right half of screen: Floating Rear-Drift Control (1D slider or 2D stick), double-tap to reverse dash
+	# Multi-Touch Layer:
+	# - 1st thumb anywhere: Floating Hybrid Drift Pad (steer/drift + pull-down coast/brake while solo)
+	# - 2nd thumb anywhere: Dedicated Coast & Brake Pad (1st thumb becomes pure drift pad)
 	# - Moveable action buttons: NITRO, BACK DASH (saved separately per orientation)
 
 	signal nitro_triggered
@@ -358,8 +358,6 @@ class TwinStickTouchLayer:
 	const DRIFT_SCALE_MAX := 1.65
 	const DRIFT_SCALE_DEFAULT := 1.0
 	const STICK_DEADZONE_MM := 1.7
-	const TAP_MAX_DRAG_MM := 5.0
-	const DOUBLE_TAP_MAX_DIST_MM := 22.0
 
 	const DEFAULT_PORTRAIT := {
 		"nitro": Vector2(0.24, 0.925),
@@ -371,7 +369,7 @@ class TwinStickTouchLayer:
 	}
 
 	var edit_mode := false
-	var show_action_buttons := false
+	var show_action_buttons := true
 	var drift_style := "thumb_1d"
 	var drift_inverted := false
 	var stick_scale := STICK_SCALE_DEFAULT
@@ -421,78 +419,20 @@ class TwinStickTouchLayer:
 	const OWNER_NITRO := 3
 	const OWNER_DASH := 4
 	var _finger_owner: Dictionary = {}
-	var _finger_tap_side: Dictionary = {} # finger index -> 0 (left half = nitro) or 1 (right half = dash)
 
-	# Double-tap recogniser, one per half of the screen (left fires nitro,
-	# right fires reverse dash). The taps are the same presses that grab the stick.
-	#
-	#   IDLE --press--> DOWN --lifted within MAX_HOLD_MS--> ARMED --press in time and nearby--> IDLE (fires)
-	#   DOWN --dragged too far, or held too long--> IDLE
-	#   ARMED --press too late or too far away--> DOWN (it counts as a new first tap)
-	#   ARMED --a button pressed on this half--> IDLE
-	#
-	# ARMED does not time out on its own; the gap is measured at the next press.
-	class DoubleTap:
-		extends RefCounted
-		const MAX_HOLD_MS := 240
-		const GAP_MS := 280
-		const IDLE := 0
-		const DOWN := 1
-		const ARMED := 2
-		var state := IDLE
-		var at := Vector2.ZERO # Where the tap went down
-		var since_ms := 0 # DOWN: when it was pressed. ARMED: when it was lifted
-
-		# A finger took this half's stick. Returns true when that completes a double tap.
-		func press(pos: Vector2, max_dist: float) -> bool:
-			var now_ms := Time.get_ticks_msec()
-			if state == ARMED and (now_ms - since_ms) <= GAP_MS and pos.distance_to(at) <= max_dist:
-				state = IDLE
-				return true
-			state = DOWN
-			since_ms = now_ms
-			at = pos
-			return false
-
-		# The pressed finger moved or was replaced: this press is a stick grab, not a tap.
-		func drop_press() -> void:
-			if state == DOWN:
-				state = IDLE
-
-		func lift() -> void:
-			if state != DOWN:
-				return
-			var now_ms := Time.get_ticks_msec()
-			if (now_ms - since_ms) <= MAX_HOLD_MS:
-				state = ARMED
-				since_ms = now_ms
-			else:
-				state = IDLE
-
-		# Forget a first tap that is waiting for its second.
-		func disarm() -> void:
-			if state == ARMED:
-				state = IDLE
-
-		func reset() -> void:
-			state = IDLE
-
-	# Left drive joystick state
+	# Dedicated brake pad state (2nd thumb)
 	var _left_finger := NO_FINGER
 	var _left_origin := Vector2.ZERO
 	var _left_knob := Vector2.ZERO
 	var _left_radius := 96.0
 	var _left_deadzone := 11.0
 
-	# Right rear-drift joystick state
+	# Main drift pad state (1st thumb)
 	var _right_finger := NO_FINGER
 	var _right_origin := Vector2.ZERO
 	var _right_knob := Vector2.ZERO
 	var _right_radius := 88.0
 	var _right_deadzone := 10.0
-
-	var _left_tap := DoubleTap.new() # -> nitro
-	var _right_tap := DoubleTap.new() # -> reverse dash
 
 	# Layout editor drag state
 	var _edit_finger := NO_FINGER
@@ -578,7 +518,7 @@ class TwinStickTouchLayer:
 		var saved_drift_scale: Variant = cfg.get_value("settings", "drift_scale", DRIFT_SCALE_DEFAULT)
 		if saved_drift_scale is float or saved_drift_scale is int:
 			drift_scale = clampf(float(saved_drift_scale), DRIFT_SCALE_MIN, DRIFT_SCALE_MAX)
-		var saved_btns: Variant = cfg.get_value("settings", "show_action_buttons", false)
+		var saved_btns: Variant = cfg.get_value("settings", "show_action_buttons", true)
 		if saved_btns is bool:
 			show_action_buttons = saved_btns
 
@@ -641,7 +581,6 @@ class TwinStickTouchLayer:
 		right_axis_x = 0.0
 		right_axis_y = 0.0
 		_right_knob = Vector2.ZERO
-		_right_tap.reset()
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -721,7 +660,6 @@ class TwinStickTouchLayer:
 
 	func release_all() -> void:
 		_finger_owner.clear()
-		_finger_tap_side.clear()
 		_left_finger = NO_FINGER
 		left_active = false
 		left_dir = Vector2.ZERO
@@ -739,8 +677,6 @@ class TwinStickTouchLayer:
 		_edit_key = ""
 		dash_held = false
 		nitro_held = false
-		_left_tap.reset()
-		_right_tap.reset()
 		queue_redraw()
 
 	func _notification(what: int) -> void:
@@ -799,15 +735,9 @@ class TwinStickTouchLayer:
 		var hit := _hit_button(pos)
 		if hit != "":
 			_finger_owner[idx] = OWNER_NITRO if hit == "nitro" else OWNER_DASH
-			if pos.x < size.x * 0.5:
-				_left_tap.disarm()
-			else:
-				_right_tap.disarm()
 			if hit == "nitro":
-				_left_tap.disarm()
 				nitro_triggered.emit()
 			elif hit == "dash":
-				_right_tap.disarm()
 				dash_triggered.emit()
 			_recompute_buttons()
 			return
@@ -819,37 +749,14 @@ class TwinStickTouchLayer:
 		# 3. No left/right split for pads:
 		#    - 1st thumb anywhere -> Drift Pad (hybrid pull-down coast/brake while solo)
 		#    - 2nd thumb anywhere -> Dedicated Coast & Brake Pedal (1st thumb becomes pure drift pad)
-		#    Double-tap side still maps by screen half: left = nitro, right = reverse dash.
-		var max_double_dist := _double_tap_max_dist()
-		var tap_side := 0 if pos.x < size.x * 0.5 else 1
 		if _right_finger == NO_FINGER:
 			_finger_owner[idx] = OWNER_RIGHT_STICK
-			_finger_tap_side[idx] = tap_side
 			_grab_right(idx, pos)
-			if tap_side == 0:
-				if _left_tap.press(pos, max_double_dist):
-					nitro_triggered.emit()
-			else:
-				if _right_tap.press(pos, max_double_dist):
-					dash_triggered.emit()
 		elif _left_finger == NO_FINGER:
 			_finger_owner[idx] = OWNER_LEFT_STICK
-			_finger_tap_side[idx] = tap_side
 			_grab_left(idx, pos)
-			if tap_side == 0:
-				if _left_tap.press(pos, max_double_dist):
-					nitro_triggered.emit()
-			else:
-				if _right_tap.press(pos, max_double_dist):
-					dash_triggered.emit()
 
 	func _handle_play_drag(idx: int, pos: Vector2) -> void:
-		var tap_side: int = _finger_tap_side.get(idx, -1)
-		if tap_side == 0 and _left_tap.state == DoubleTap.DOWN and pos.distance_to(_left_tap.at) > _tap_max_drag():
-			_left_tap.drop_press()
-		elif tap_side == 1 and _right_tap.state == DoubleTap.DOWN and pos.distance_to(_right_tap.at) > _tap_max_drag():
-			_right_tap.drop_press()
-
 		var owner: int = _finger_owner.get(idx, OWNER_NONE)
 		match owner:
 			OWNER_LEFT_STICK:
@@ -868,12 +775,6 @@ class TwinStickTouchLayer:
 	func _handle_play_release(idx: int) -> void:
 		var owner: int = _finger_owner.get(idx, OWNER_NONE)
 		_finger_owner.erase(idx)
-		var tap_side: int = _finger_tap_side.get(idx, -1)
-		_finger_tap_side.erase(idx)
-		if tap_side == 0:
-			_left_tap.lift()
-		elif tap_side == 1:
-			_right_tap.lift()
 		match owner:
 			OWNER_NITRO, OWNER_DASH:
 				_recompute_buttons()
@@ -916,18 +817,6 @@ class TwinStickTouchLayer:
 		if ppu <= 0.0 or dpi <= 0:
 			return maxf(1.0, short_side) / FALLBACK_SHORT_MM
 		return float(dpi) / MM_PER_INCH / ppu
-
-	func _tap_max_drag() -> float:
-		var short_side := minf(size.x, size.y)
-		if short_side < 10.0:
-			short_side = 590.0
-		return clampf(TAP_MAX_DRAG_MM * _units_per_mm(), short_side * 0.035, short_side * 0.085)
-
-	func _double_tap_max_dist() -> float:
-		var short_side := minf(size.x, size.y)
-		if short_side < 10.0:
-			short_side = 590.0
-		return clampf(DOUBLE_TAP_MAX_DIST_MM * _units_per_mm(), short_side * 0.18, short_side * 0.42)
 
 	func _calc_left_radius() -> float:
 		var short_side := minf(size.x, size.y)
@@ -3175,7 +3064,7 @@ func _build_title_screen() -> void:
 	var card := _make_control_card("AUTO-GAS DRIFT CONTROLS", [
 		["1ST THUMB (DRIFT PAD)", "Slide = steer & drift · pull down = coast / brake"],
 		["2ND THUMB (BRAKE PAD)", "Hold = coast · drag down = brake (1st = pure drift)"],
-		["DOUBLE-TAP SIDES", "Left = nitro · right = back dash (buttons optional)"],
+		["ACTION BUTTONS", "Tap Nitro or Back Dash (moveable in Layout)"],
 	])
 	card.custom_minimum_size = Vector2(440.0, 0.0)
 	card_wrap.add_child(card)
