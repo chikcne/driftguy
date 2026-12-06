@@ -111,14 +111,9 @@ const REVERSE_DASH_SHAKE_KICK := 1.15
 const REVERSE_DASH_SHAKE := 0.68
 const LEVEL_UP_PICK_GUARD := 0.55
 const STICK_DEADZONE := 0.06
-const CART_STEER_DEADZONE := 0.08
-const CART_GAS_DEADZONE := 0.12
-const CART_GAS_FULL := 0.82
-const CART_BRAKE_DEADZONE := 0.18
-const CART_BRAKE_FULL := 0.88
-const CART_STEER_EXPO := 1.35
-const SPLIT_MACRO_STEER_EXPO := 1.85
-const SPLIT_FINE_STEER_MAX := 0.48
+const DRIFT_PAD_STEER_EXPO := 1.35
+const LEFT_PEDAL_BRAKE_FULL := 0.88
+const RIGHT_PAD_BRAKE_FULL := 0.94
 const BRAKE_HAPTIC_MS := 12
 const BRAKE_HAPTIC_COOLDOWN := 0.14
 const DRIFT_STICK_DEADZONE := 0.06
@@ -682,7 +677,6 @@ func _simulate(dt: float) -> void:
 	var key_dash := Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_C)
 
 	var drift_is_1d := _hud.get_drift_style() == GameHud.DRIFT_STYLE_THUMB_1D
-	var split_fine := _hud.get_drive_style() == GameHud.DRIVE_STYLE_SPLIT_FINE
 	_brake_haptic_cd = maxf(0.0, _brake_haptic_cd - dt)
 	var pad_connected := _controller_connected()
 	var pad_steer := 0.0
@@ -728,21 +722,19 @@ func _simulate(dt: float) -> void:
 		if brake <= 0.0:
 			throttle = 1.0 if key_throttle else pad_throttle
 	else:
-		var left_in := _sample_left_stick(split_fine)
-		steer = left_in.x
-		if split_fine:
-			steer = clampf(steer + _sample_right_fine_steer(drift_is_1d), -1.0, 1.0)
-		throttle = left_in.y
-		brake = maxf(brake, left_in.z)
+		var touch_in := _sample_hybrid_touch_drive(drift_is_1d)
+		steer = touch_in.x
+		throttle = touch_in.y
+		brake = maxf(brake, touch_in.z)
 	_hud.set_drive_feedback(throttle, brake)
 
 	var drift_sign := -1.0 if _hud.is_drift_inverted() else 1.0
 	var tail_drift := Vector2.ZERO
 	var tail_drift_1d := 0.0
 	if drift_is_1d:
-		tail_drift_1d = (pad_tail_drift_1d if absf(pad_tail_drift_1d) > 0.01 else _sample_right_drift_1d(split_fine)) * drift_sign
+		tail_drift_1d = (pad_tail_drift_1d if absf(pad_tail_drift_1d) > 0.01 else _sample_right_drift_1d()) * drift_sign
 	else:
-		tail_drift = (pad_tail_drift if pad_tail_drift.length_squared() > 0.001 else _sample_right_drift_stick(split_fine)) * drift_sign
+		tail_drift = (pad_tail_drift if pad_tail_drift.length_squared() > 0.001 else _sample_right_drift_stick()) * drift_sign
 
 	var dash_pressed_now := key_dash or pad_dash
 	var dash_trigger := (dash_pressed_now and not _prev_reverse_dash_input) or _hud.consume_touch_reverse_dash()
@@ -888,66 +880,76 @@ func _simulate(dt: float) -> void:
 		_set_phase(GamePhase.LEVELUP)
 
 
-func _sample_left_stick(split_fine: bool) -> Vector3:
-	# Left floating Cartesian pad (orthogonal X steer + Y pedal):
-	# - X axis: pure car-relative steering (-1..+1), decoupled from gas/brake.
-	#   In Split Fine mode, uses a calmer macro curve so the right stick handles fine trim.
-	# - Y axis: up = 0..100% gas (with a forgiving full-gas plateau), neutral band = coast,
-	#   down = 0..100% brake with a light haptic tick on crossing into the brake zone.
+func _sample_hybrid_touch_drive(drift_is_1d: bool) -> Vector3:
+	# Hybrid Auto-Gas + Single Drift Pad:
+	# - Car auto-accelerates at 100% throttle by default.
+	# - Steering comes solely from the right Drift Pad (X axis).
+	# - Lift-off (coast) & analog brake come from EITHER:
+	#   1. Left Pedal: hold = coast (0% gas), drag down past threshold = 0..100% brake.
+	#   2. Right Drift Pad Y-axis: pull down lightly = feather 100%->0% gas,
+	#      pull down past brake threshold = 0..100% brake.
+	# - Fires a light haptic tick the moment either input crosses into the brake zone.
 	var pad := _hud.get_touch_layer()
-	if not pad.left_active:
-		_left_in_brake_zone = false
-		return Vector3.ZERO
 
-	var sx := pad.left_axis.x
-	var sy := pad.left_axis.y
+	# 1. Left dedicated Coast & Brake Pedal
+	var left_throttle := 1.0
+	var left_brake := 0.0
+	if pad.left_active:
+		left_throttle = 0.0
+		var left_pull := maxf(0.0, -pad.left_axis.y)
+		if left_pull > GameHud.LEFT_PEDAL_BRAKE_THRESHOLD:
+			var b_norm := clampf(
+				(left_pull - GameHud.LEFT_PEDAL_BRAKE_THRESHOLD) / (LEFT_PEDAL_BRAKE_FULL - GameHud.LEFT_PEDAL_BRAKE_THRESHOLD),
+				0.0,
+				1.0,
+			)
+			left_brake = pow(b_norm, 1.15)
 
-	var throttle := 0.0
-	var brake := 0.0
-	if sy > CART_GAS_DEADZONE:
-		var gas_norm := clampf((sy - CART_GAS_DEADZONE) / (CART_GAS_FULL - CART_GAS_DEADZONE), 0.0, 1.0)
-		throttle = pow(gas_norm, 1.15)
-	elif sy < -CART_BRAKE_DEADZONE:
-		var brake_norm := clampf((-sy - CART_BRAKE_DEADZONE) / (CART_BRAKE_FULL - CART_BRAKE_DEADZONE), 0.0, 1.0)
-		brake = pow(brake_norm, 1.15)
+	# 2. Right Drift Pad: steering (X) + one-handed coast/brake (pull down on Y)
+	var steer := 0.0
+	var right_throttle := 1.0
+	var right_brake := 0.0
+	if pad.right_active:
+		var sx := pad.right_axis_x if drift_is_1d else (pad.right_dir.x * pad.right_magnitude)
+		var abs_x := absf(sx)
+		if abs_x > DRIFT_STICK_DEADZONE:
+			var sx_norm := clampf((abs_x - DRIFT_STICK_DEADZONE) / (1.0 - DRIFT_STICK_DEADZONE), 0.0, 1.0)
+			steer = pow(sx_norm, DRIFT_PAD_STEER_EXPO) * signf(sx)
 
-	var in_brake := sy < -CART_BRAKE_DEADZONE
+		var right_pull := maxf(0.0, -pad.right_axis_y)
+		if right_pull > GameHud.RIGHT_PAD_BRAKE_THRESHOLD:
+			right_throttle = 0.0
+			var rb_norm := clampf(
+				(right_pull - GameHud.RIGHT_PAD_BRAKE_THRESHOLD) / (RIGHT_PAD_BRAKE_FULL - GameHud.RIGHT_PAD_BRAKE_THRESHOLD),
+				0.0,
+				1.0,
+			)
+			right_brake = pow(rb_norm, 1.15)
+		elif right_pull > GameHud.RIGHT_PAD_COAST_THRESHOLD:
+			var coast_t := clampf(
+				(right_pull - GameHud.RIGHT_PAD_COAST_THRESHOLD) / (GameHud.RIGHT_PAD_BRAKE_THRESHOLD - GameHud.RIGHT_PAD_COAST_THRESHOLD),
+				0.0,
+				1.0,
+			)
+			right_throttle = 1.0 - coast_t
+
+	# 3. Combine both pedals: either hand can coast or brake cleanly
+	var brake := maxf(left_brake, right_brake)
+	var throttle := 0.0 if brake > 0.0 else minf(left_throttle, right_throttle)
+
+	var in_brake := brake > 0.0
 	if in_brake and not _left_in_brake_zone and _brake_haptic_cd <= 0.0:
 		_haptic(BRAKE_HAPTIC_MS)
 		_brake_haptic_cd = BRAKE_HAPTIC_COOLDOWN
 	_left_in_brake_zone = in_brake
 
-	var steer := 0.0
-	var abs_x := absf(sx)
-	if abs_x > CART_STEER_DEADZONE:
-		var sx_norm := clampf((abs_x - CART_STEER_DEADZONE) / (1.0 - CART_STEER_DEADZONE), 0.0, 1.0)
-		var expo := SPLIT_MACRO_STEER_EXPO if split_fine else CART_STEER_EXPO
-		steer = pow(sx_norm, expo) * signf(sx)
-
 	return Vector3(steer, throttle, brake)
 
 
-func _sample_right_fine_steer(drift_is_1d: bool) -> float:
-	# Option 3 (Split Fine+Drift): inner 0..38% of right stick provides fine grip
-	# micro-steering without breaking rear traction, tapering out as drift engages.
+func _sample_right_drift_stick() -> Vector2:
+	# Right floating 2D Drift Pad: inner 0..35% = grip steer only, outer 35..94% = rear-slip drift.
 	var pad := _hud.get_touch_layer()
-	if not pad.right_active:
-		return 0.0
-	var mag := absf(pad.right_axis_x) if drift_is_1d else pad.right_magnitude
-	if mag < DRIFT_STICK_DEADZONE:
-		return 0.0
-	var dir_x := signf(pad.right_axis_x) if drift_is_1d else pad.right_dir.x
-	var thr := GameHud.SPLIT_FINE_THRESHOLD
-	var fine_in := SimMath.smoothstep_f(DRIFT_STICK_DEADZONE, thr, mag)
-	var fine_fade := 1.0 - SimMath.smoothstep_f(thr, 0.72, mag)
-	return dir_x * fine_in * fine_fade * SPLIT_FINE_STEER_MAX
-
-
-func _sample_right_drift_stick(split_fine: bool) -> Vector2:
-	# Right floating 360° joystick (2D screen-relative): moves rear wheels in screen direction.
-	# Rotated by _cam_yaw so screen directions stay aligned as the game world rotates with the car.
-	var pad := _hud.get_touch_layer()
-	var start_thr := GameHud.SPLIT_FINE_THRESHOLD if split_fine else DRIFT_STICK_DEADZONE
+	var start_thr := GameHud.DRIFT_PAD_GRIP_ZONE
 	if not pad.right_active or pad.right_magnitude < start_thr:
 		return Vector2.ZERO
 	var mag := SimMath.smoothstep_f(start_thr, 0.94, pad.right_magnitude)
@@ -955,14 +957,15 @@ func _sample_right_drift_stick(split_fine: bool) -> Vector2:
 	return Vector2(sin(world_ang), cos(world_ang)) * mag
 
 
-func _sample_right_drift_1d(split_fine: bool) -> float:
-	# Right floating 1D Thumb Drift slider (car-relative): -1 left, +1 right.
+func _sample_right_drift_1d() -> float:
+	# Right floating Drift Pad (1D car-relative): inner 0..35% = grip steer only,
+	# outer 35..94% kicks tail opposite the turn direction so sliding right drifts right.
 	var pad := _hud.get_touch_layer()
-	var start_thr := GameHud.SPLIT_FINE_THRESHOLD if split_fine else DRIFT_STICK_DEADZONE
+	var start_thr := GameHud.DRIFT_PAD_GRIP_ZONE
 	if not pad.right_active or absf(pad.right_axis_x) < start_thr:
 		return 0.0
 	var mag := SimMath.smoothstep_f(start_thr, 0.94, absf(pad.right_axis_x))
-	return signf(pad.right_axis_x) * mag
+	return -signf(pad.right_axis_x) * mag
 
 
 func _dashing() -> bool:
