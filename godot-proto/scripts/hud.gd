@@ -983,6 +983,7 @@ class TwinStickTouchLayer:
 
 	func _grab_right(finger: int, at: Vector2) -> void:
 		var upm := _units_per_mm()
+		_left_radius = _calc_left_radius()
 		_right_radius = _calc_right_radius()
 		var dz_frac := 0.14 if drift_style == "thumb_1d" else 0.18
 		_right_deadzone = minf(STICK_DEADZONE_MM * upm, _right_radius * dz_frac)
@@ -997,7 +998,7 @@ class TwinStickTouchLayer:
 		queue_redraw()
 
 	func _follow_right(pos: Vector2) -> void:
-		var inv_r := 1.0 / maxf(1.0, _right_radius)
+		var brake_r := maxf(1.0, _left_radius)
 		if drift_style == "thumb_1d":
 			var dx := clampf(pos.x - _right_origin.x, -_right_radius, _right_radius)
 			if left_active:
@@ -1005,9 +1006,9 @@ class TwinStickTouchLayer:
 				_right_knob = Vector2(dx, 0.0)
 				right_axis_y = 0.0
 			else:
-				var dy := clampf(pos.y - _right_origin.y, -_right_radius * 0.25, _right_radius)
+				var dy := clampf(pos.y - _right_origin.y, -brake_r * 0.25, brake_r)
 				_right_knob = Vector2(dx, maxf(0.0, dy))
-				right_axis_y = clampf(-(pos.y - _right_origin.y) * inv_r, -1.0, 1.0)
+				right_axis_y = clampf(-(pos.y - _right_origin.y) / brake_r, -1.0, 1.0)
 			var adx := absf(dx)
 			if adx <= _right_deadzone:
 				right_magnitude = 0.0
@@ -1030,7 +1031,7 @@ class TwinStickTouchLayer:
 		right_magnitude = clampf((dist - _right_deadzone) / maxf(1.0, _right_radius - _right_deadzone), 0.0, 1.0)
 		right_dir = delta / dist if dist > 0.5 else Vector2.ZERO
 		right_axis_x = 0.0
-		right_axis_y = clampf(-delta.y * inv_r, -1.0, 1.0)
+		right_axis_y = clampf(-(pos.y - _right_origin.y) / brake_r, -1.0, 1.0)
 		queue_redraw()
 
 	func _draw() -> void:
@@ -1150,12 +1151,13 @@ class TwinStickTouchLayer:
 		draw_arc(Vector2(center.x, center.y + r), half_rw, 0.0, PI, 16, Color(0.92, 0.32, 0.24, 0.65), 2.4, true)
 		draw_circle(center, knob_r, Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.80))
 		draw_arc(center, knob_r, 0.0, TAU, 32, Palette.INK, 2.0, true)
-		var lbl := "LEFT PEDAL %d%%" % int(round(stick_scale * 100.0))
+		var lbl := "BRAKE PAD %d%%" % int(round(stick_scale * 100.0))
 		var ts := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
 		draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - half_rw - 12.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.SCRAP)
 
 	func _draw_right_drift_preview(font: Font) -> void:
 		var r := _calc_right_radius()
+		var brake_r := _calc_left_radius()
 		var center := Vector2(size.x * (0.80 if _is_landscape() else 0.72), size.y * (0.62 if _is_landscape() else 0.58))
 		var pct := int(round(drift_scale * 100.0))
 		if drift_style == "thumb_1d":
@@ -1165,6 +1167,18 @@ class TwinStickTouchLayer:
 			var draw_r := minf(r, max_half_w)
 			var left_pt := Vector2(center.x - draw_r, center.y)
 			var right_pt := Vector2(center.x + draw_r, center.y)
+			# Hybrid downward Coast -> Brake rail preview (obeys Brake Pad size)
+			var v_rail_w := 16.0
+			var v_half_w := v_rail_w * 0.5
+			var v_top := center.y + half_h
+			var v_bot := center.y + brake_r
+			var brake_y := center.y + brake_r * RIGHT_PAD_BRAKE_THRESHOLD
+			if v_bot > v_top + 4.0:
+				draw_rect(Rect2(center.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.168, 0.114, 0.102, 0.26), true)
+				if v_bot > brake_y:
+					draw_rect(Rect2(center.x - v_half_w, maxf(v_top, brake_y), v_rail_w, v_bot - maxf(v_top, brake_y)), Color(0.92, 0.32, 0.24, 0.14), true)
+				draw_rect(Rect2(center.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.984, 0.945, 0.875, 0.26), false, 1.5)
+				draw_line(Vector2(center.x - v_half_w - 4.0, brake_y), Vector2(center.x + v_half_w + 4.0, brake_y), Color(0.92, 0.32, 0.24, 0.55), 2.0, true)
 			draw_rect(Rect2(left_pt.x, center.y - half_h, draw_r * 2.0, track_h), Color(0.28, 0.10, 0.09, 0.30))
 			draw_circle(left_pt, half_h, Color(0.28, 0.10, 0.09, 0.30))
 			draw_circle(right_pt, half_h, Color(0.28, 0.10, 0.09, 0.30))
@@ -1175,7 +1189,7 @@ class TwinStickTouchLayer:
 			draw_line(Vector2(center.x, center.y - half_h + 5.0), Vector2(center.x, center.y + half_h - 5.0), Color(0.984, 0.945, 0.875, 0.45), 2.0, true)
 			draw_circle(center, 19.0, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.82))
 			draw_arc(center, 19.0, 0.0, TAU, 32, Palette.INK, 2.2, true)
-			var lbl := "DRIFT BAR %d%%" % pct
+			var lbl := "HYBRID DRIFT %d%%" % pct
 			var ts := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
 			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - half_h - 14.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.CAR_STRIPE)
 		else:
@@ -1198,27 +1212,30 @@ class TwinStickTouchLayer:
 		var brake_col := Color(0.92, 0.32, 0.24, 0.95)
 		var accent := brake_col if pad_braking else (Palette.CAR_STRIPE if active_tail else (Palette.SCRAP if (active_steer or pad_coasting) else Color(0.984, 0.945, 0.875, 0.76)))
 		var half_w := _right_radius
+		var brake_len := _left_radius
 		var track_h := 29.0
 		var half_h := track_h * 0.5
 		var left_pt := Vector2(_right_origin.x - half_w, _right_origin.y)
 		var right_pt := Vector2(_right_origin.x + half_w, _right_origin.y)
 
-		# Subtle downward Coast -> Brake rail below center (hidden when 2nd thumb is braking)
+		# Subtle downward Coast -> Brake rail below center (obeys Brake Pad size; hidden when 2nd thumb is braking)
 		if hybrid_active:
 			var v_rail_w := 16.0
 			var v_half_w := v_rail_w * 0.5
 			var v_top := _right_origin.y + half_h
-			var v_bot := _right_origin.y + half_w
-			var coast_y := _right_origin.y + half_w * RIGHT_PAD_COAST_THRESHOLD
-			var brake_y := _right_origin.y + half_w * RIGHT_PAD_BRAKE_THRESHOLD
-			draw_rect(Rect2(_right_origin.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.168, 0.114, 0.102, 0.26), true)
-			draw_rect(Rect2(_right_origin.x - v_half_w, brake_y, v_rail_w, v_bot - brake_y), Color(0.92, 0.32, 0.24, 0.22 if pad_braking else 0.10), true)
-			draw_rect(Rect2(_right_origin.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.984, 0.945, 0.875, 0.24), false, 1.5)
-			draw_line(Vector2(_right_origin.x - v_half_w - 4.0, brake_y), Vector2(_right_origin.x + v_half_w + 4.0, brake_y), Color(0.92, 0.32, 0.24, 0.78 if pad_braking else 0.45), 2.0, true)
-			if pull_down > RIGHT_PAD_COAST_THRESHOLD:
-				var fill_bot := clampf(_right_origin.y + _right_knob.y, coast_y, v_bot)
-				var v_col := brake_col if pad_braking else Palette.SCRAP
-				draw_rect(Rect2(_right_origin.x - v_half_w + 3.0, maxf(v_top, coast_y), v_rail_w - 6.0, maxf(0.0, fill_bot - maxf(v_top, coast_y))), Color(v_col.r, v_col.g, v_col.b, 0.80), true)
+			var v_bot := _right_origin.y + brake_len
+			var coast_y := _right_origin.y + brake_len * RIGHT_PAD_COAST_THRESHOLD
+			var brake_y := _right_origin.y + brake_len * RIGHT_PAD_BRAKE_THRESHOLD
+			if v_bot > v_top + 4.0:
+				draw_rect(Rect2(_right_origin.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.168, 0.114, 0.102, 0.26), true)
+				if v_bot > brake_y:
+					draw_rect(Rect2(_right_origin.x - v_half_w, maxf(v_top, brake_y), v_rail_w, v_bot - maxf(v_top, brake_y)), Color(0.92, 0.32, 0.24, 0.22 if pad_braking else 0.10), true)
+				draw_rect(Rect2(_right_origin.x - v_half_w, v_top, v_rail_w, v_bot - v_top), Color(0.984, 0.945, 0.875, 0.24), false, 1.5)
+				draw_line(Vector2(_right_origin.x - v_half_w - 4.0, brake_y), Vector2(_right_origin.x + v_half_w + 4.0, brake_y), Color(0.92, 0.32, 0.24, 0.78 if pad_braking else 0.45), 2.0, true)
+				if pull_down > RIGHT_PAD_COAST_THRESHOLD:
+					var fill_bot := clampf(_right_origin.y + _right_knob.y, coast_y, v_bot)
+					var v_col := brake_col if pad_braking else Palette.SCRAP
+					draw_rect(Rect2(_right_origin.x - v_half_w + 3.0, maxf(v_top, coast_y), v_rail_w - 6.0, maxf(0.0, fill_bot - maxf(v_top, coast_y))), Color(v_col.r, v_col.g, v_col.b, 0.80), true)
 
 		# Pill rail backing + end caps
 		draw_rect(Rect2(left_pt.x, _right_origin.y - half_h, half_w * 2.0, track_h), Color(0.28, 0.10, 0.09, 0.30))
@@ -2025,11 +2042,11 @@ func cycle_stick_scale() -> void:
 func _sync_stick_scale_ui() -> void:
 	var pct := int(round(get_stick_scale() * 100.0))
 	if _stick_size_label != null:
-		_stick_size_label.text = "LEFT STICK: %d%%" % pct
+		_stick_size_label.text = "BRAKE PAD: %d%%" % pct
 	if _stick_size_slider != null and absf(_stick_size_slider.value - get_stick_scale()) > 0.005:
 		_stick_size_slider.set_value_no_signal(get_stick_scale())
 	if _pause_stick_btn != null:
-		_pause_stick_btn.text = "Left Stick: %d%%" % pct
+		_pause_stick_btn.text = "Brake Pad: %d%%" % pct
 
 
 func get_drift_scale() -> float:
@@ -3030,7 +3047,7 @@ func _build_layout_edit_bar() -> void:
 	col.add_child(stick_row)
 
 	_stick_size_label = Label.new()
-	_stick_size_label.text = "LEFT STICK: 100%"
+	_stick_size_label.text = "BRAKE PAD: 100%"
 	_stick_size_label.custom_minimum_size = Vector2(118.0, 0.0)
 	_stick_size_label.add_theme_font_size_override("font_size", 11)
 	_stick_size_label.add_theme_color_override("font_color", Palette.SCRAP)
@@ -3315,7 +3332,7 @@ func _build_pause_screen() -> void:
 	tune_row.add_theme_constant_override("separation", 10)
 	center.add_child(tune_row)
 
-	_pause_stick_btn = _make_pause_button("Left Stick: 100%", Color("#3c2823"), Palette.PAPER)
+	_pause_stick_btn = _make_pause_button("Brake Pad: 100%", Color("#3c2823"), Palette.PAPER)
 	_pause_stick_btn.pressed.connect(cycle_stick_scale)
 	tune_row.add_child(_pause_stick_btn)
 
