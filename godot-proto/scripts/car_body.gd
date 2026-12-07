@@ -85,8 +85,8 @@ const ARCADE_HANDBRAKE_ANGLE_LIMIT := 1.24
 const ARCADE_DRIFT_CATCH_STIFFNESS := 21.0
 const ARCADE_DRIFT_CATCH_DAMPING := 3.8
 const ARCADE_SLIDE_SCRUB := 0.16
-const ARCADE_STRAIGHTEN_STIFFNESS := 5.5
-const ARCADE_STRAIGHTEN_DAMP := 1.8
+const ARCADE_EXIT_YAW_DAMP := 9.0
+const ARCADE_EXIT_VEL_ALIGN_RATE := 5.2
 const TAIL_DRIFT_MIN_REAR_GRIP := 0.32
 const TAIL_DRIFT_LAT_PUSH := 5.2
 const TAIL_DRIFT_YAW_TORQUE := 10.5
@@ -263,6 +263,22 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		lat_accel = lerpf(lat_accel, 0.0, 0.06)
 		return
 
+	var tail_1d := clampf(in_tail_drift_1d, -1.0, 1.0)
+	var tail_1d_mag := absf(tail_1d)
+	var tail_1d_active := tail_1d_mag > 0.05
+	var tail_mag := 0.0 if tail_1d_active else clampf(in_tail_drift.length(), 0.0, 1.0)
+	var tail_2d_active := tail_mag > 0.05
+	var tail_any_active := tail_1d_active or tail_2d_active
+	var tail_any_mag := tail_1d_mag if tail_1d_active else tail_mag
+
+	var spd_now := sqrt(v_f * v_f + v_r * v_r)
+	# When the player releases steering/drift in arcade mode, preserve the car's
+	# current heading instead of rubber-banding the nose back to the travel vector,
+	# and smoothly hook the velocity vector up into the car's heading.
+	var neutral_exit := 0.0
+	if arcade_drift and not in_handbrake and not tail_any_active and absf(in_steer) < 0.14 and v_f > -0.5:
+		neutral_exit = (1.0 - absf(in_steer) / 0.14) * _saturate((spd_now - 2.0) / 6.0)
+
 	var front_lat := v_r + AXLE_FRONT * w
 	var rear_lat := v_r - AXLE_REAR * w
 
@@ -273,7 +289,8 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		lock *= lerpf(1.08, ARCADE_STEER_LOCK_MULT, speed_fraction)
 		eff_steer_speed *= ARCADE_STEER_SPEED_MULT
 	var align_angle := atan2(front_lat, abs_f + 1.0) if v_f > 2.0 else 0.0
-	var steer_target := clampf(in_steer * lock + SELF_ALIGN * align_angle, -MAX_STEER_ANGLE, MAX_STEER_ANGLE)
+	var self_align := SELF_ALIGN * (1.0 - neutral_exit)
+	var steer_target := clampf(in_steer * lock + self_align * align_angle, -MAX_STEER_ANGLE, MAX_STEER_ANGLE)
 	steer_angle = move_toward(steer_angle, steer_target, eff_steer_speed * dt)
 
 	var boost := _saturate(in_boost)
@@ -308,18 +325,11 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	else:
 		_auto_drift = lerpf(_auto_drift, 0.0, 1.0 - exp(-6.0 * dt))
 
-	var tail_1d := clampf(in_tail_drift_1d, -1.0, 1.0)
-	var tail_1d_mag := absf(tail_1d)
-	var tail_1d_active := tail_1d_mag > 0.05
-	var tail_mag := 0.0 if tail_1d_active else clampf(in_tail_drift.length(), 0.0, 1.0)
-	var tail_2d_active := tail_mag > 0.05
-	var tail_any_active := tail_1d_active or tail_2d_active
-	var tail_any_mag := tail_1d_mag if tail_1d_active else tail_mag
 	var tail_lat := 0.0
 	var tail_err := 0.0
 	var tail_speed_gate := 0.0
 	if tail_any_active:
-		tail_speed_gate = _saturate((sqrt(v_f * v_f + v_r * v_r) - 1.2) / 5.5)
+		tail_speed_gate = _saturate((spd_now - 1.2) / 5.5)
 	if tail_2d_active:
 		var tx := in_tail_drift.x / tail_mag
 		var tz := in_tail_drift.y / tail_mag
@@ -390,18 +400,19 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 			arcade_yaw += in_steer * _auto_drift * turn_room * ARCADE_TURN_IN_YAW * speed_gate
 		if brake > 0.02:
 			arcade_yaw += in_steer * brake * TRAIL_BRAKE_YAW_ASSIST * 0.65 * speed_gate
-		if not in_handbrake and absf(in_steer) < 0.14:
-			var straight_blend := 1.0 - absf(in_steer) / 0.14
-			arcade_yaw += straight_blend * speed_gate * (
-				signf(slip_now) * minf(abs_slip, 0.7) * ARCADE_STRAIGHTEN_STIFFNESS
-				- w * ARCADE_STRAIGHTEN_DAMP
-			)
+		if neutral_exit > 0.001:
+			arcade_yaw -= neutral_exit * w * ARCADE_EXIT_YAW_DAMP
 
+	var tyre_yaw := ((AXLE_FRONT * front_force * cd - AXLE_REAR * rear_lat_force) / (AXLE_FRONT * AXLE_REAR)) * yaw_response
+	if neutral_exit > 0.001:
+		# Suppress unbalanced rear self-straightening torque on release so the nose
+		# holds its aimed heading instead of snapping back into the old velocity vector.
+		tyre_yaw *= (1.0 - neutral_exit)
 	var yaw_accel := (
-		((AXLE_FRONT * front_force * cd - AXLE_REAR * rear_lat_force) / (AXLE_FRONT * AXLE_REAR)) * yaw_response
+		tyre_yaw
 		- w * YAW_DAMPING
 		+ arcade_yaw
-		+ _drift_catch(v_f, v_r, w, in_handbrake, tail_any_mag)
+		+ _drift_catch(v_f, v_r, w, in_handbrake, tail_any_mag) * (1.0 - neutral_exit)
 	)
 
 	var spd_total := sqrt(v_f * v_f + v_r * v_r)
@@ -438,6 +449,16 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		z += vz * dt
 		v_f = vx * fx + vz * fz
 		v_r = vx * rx + vz * rz
+		if neutral_exit > 0.001:
+			var spd_after := sqrt(v_f * v_f + v_r * v_r)
+			if spd_after > 1.0:
+				var slip_after := atan2(v_r, v_f)
+				if absf(slip_after) < PI * 0.65:
+					var next_slip := slip_after * exp(-ARCADE_EXIT_VEL_ALIGN_RATE * neutral_exit * dt)
+					v_f = spd_after * cos(next_slip)
+					v_r = spd_after * sin(next_slip)
+					vx = fx * v_f + rx * v_r
+					vz = fz * v_f + rz * v_r
 		if brake > 0.0 and ((prev_vf >= 0.0 and v_f < 0.0) or (prev_vf <= 0.0 and v_f > 0.0)):
 			# Normal braking never pushes the car into reverse.
 			vx -= fx * v_f

@@ -30,7 +30,11 @@ const CAMERA_FOV_LANDSCAPE_FAST_DEG := 35.5
 const CAMERA_LEAD_LANDSCAPE_SLOW := 1.5
 const CAMERA_LEAD_LANDSCAPE_FAST := 6.0
 
-const CAMERA_VELOCITY_BLEND := 0.72
+const CAMERA_VELOCITY_BLEND := 0.78
+const CAMERA_VELOCITY_BLEND_DRIFT_TURN := 0.22
+const CAMERA_DRIFT_COMMIT_IN_RATE := 1.9
+const CAMERA_DRIFT_COMMIT_FLIP_RATE := 3.6
+const CAMERA_DRIFT_COMMIT_OUT_RATE := 3.0
 const CAMERA_YAW_SMOOTH_GRIP := 0.30
 const CAMERA_YAW_SMOOTH_DRIFT := 0.48
 const CAMERA_YAW_SMOOTH_LOW_SPEED := 0.42
@@ -248,6 +252,7 @@ var _cam_drift_zoom := 0.0
 var _cam_yaw := 0.0
 var _cam_yaw_vel := 0.0
 var _cam_vel_blend := 0.0
+var _cam_drift_commit := 0.0
 var _cam_foreshortening := 0.8
 var _is_landscape := false
 var _dust_acc := 0.0
@@ -1605,6 +1610,7 @@ func _snap_camera() -> void:
 	_cam_yaw = SimMath.wrap_angle(_car.heading)
 	_cam_yaw_vel = 0.0
 	_cam_vel_blend = 0.0
+	_cam_drift_commit = 0.0
 	_nitro_view = 0.0
 	_nitro_view_vel = 0.0
 	_nitro_pull = 0.0
@@ -1613,16 +1619,17 @@ func _snap_camera() -> void:
 	_update_camera(0.0)
 
 
-func _world_target_yaw(dt: float) -> float:
+func _world_target_yaw(dt: float, drift_commit: float) -> float:
 	if _car.has_dash_momentum():
 		return _cam_yaw
 	var speed_gate := SimMath.smoothstep_f(1.5, 5.0, _car.speed)
 	var fwd_gate := SimMath.smoothstep_f(-1.5, 0.5, _car.forward_speed)
-	var target_blend := speed_gate * fwd_gate * CAMERA_VELOCITY_BLEND
+	var vel_weight := lerpf(CAMERA_VELOCITY_BLEND, CAMERA_VELOCITY_BLEND_DRIFT_TURN, drift_commit)
+	var target_blend := speed_gate * fwd_gate * vel_weight
 	if dt > 0.0:
-		# Smoothly damp velocity-vs-heading blend so braking into a deep drift
-		# never swings the camera to car heading and then snaps it back on release.
-		var blend_rate := 1.6 if target_blend < _cam_vel_blend else 2.2
+		# Smoothly damp velocity-vs-heading blend so braking or releasing a drift
+		# never swings the camera abruptly or snaps it back.
+		var blend_rate := 1.8 if target_blend < _cam_vel_blend else 2.2
 		_cam_vel_blend = SimMath.damp(_cam_vel_blend, target_blend, blend_rate, dt)
 	else:
 		_cam_vel_blend = target_blend
@@ -1665,9 +1672,23 @@ func _update_camera(dt: float) -> void:
 	var lead_fast := CAMERA_LEAD_LANDSCAPE_FAST if _is_landscape else CAMERA_LEAD_PORTRAIT_FAST
 
 	var aim_y := DesertTerrain.ground_height(_car.x, _car.z)
-	var raw_target_yaw := _world_target_yaw(dt)
-	var abs_slip := absf(_car.get_drift_angle()) if _car.speed > CAMERA_DRIFT_MIN_SPEED else 0.0
+	var drift_angle := _car.get_drift_angle() if _car.speed > CAMERA_DRIFT_MIN_SPEED else 0.0
+	var abs_slip := absf(drift_angle)
 	var drift_factor := SimMath.smoothstep_f(CAMERA_DRIFT_ANGLE_MIN, CAMERA_DRIFT_ANGLE_FULL, abs_slip)
+	# Signed drift commitment: builds smoothly during a sustained drift turn so the
+	# camera follows the car like a regular turn, while alternating manji drifts
+	# cancel out around zero to keep the camera steady without wobble.
+	var signed_drift := -signf(drift_angle) * drift_factor
+	if dt > 0.0:
+		var commit_rate := CAMERA_DRIFT_COMMIT_OUT_RATE
+		if drift_factor > 0.05:
+			var reversing := signed_drift * _cam_drift_commit < -0.01
+			commit_rate = CAMERA_DRIFT_COMMIT_FLIP_RATE if reversing else CAMERA_DRIFT_COMMIT_IN_RATE
+		_cam_drift_commit = SimMath.damp(_cam_drift_commit, signed_drift, commit_rate, dt)
+	else:
+		_cam_drift_commit = 0.0
+	var drift_commit := SimMath.smoothstep_f(0.40, 0.88, absf(_cam_drift_commit))
+	var raw_target_yaw := _world_target_yaw(dt, drift_commit)
 	# Dash framing holds from launch until the arrest skid has shed its speed.
 	var dash_cam := _car.has_dash_momentum()
 	var target_fwd_lead := (
@@ -1687,7 +1708,8 @@ func _update_camera(dt: float) -> void:
 		if dash_cam:
 			yaw_smooth = CAMERA_YAW_SMOOTH_DASH
 		else:
-			yaw_smooth = lerpf(CAMERA_YAW_SMOOTH_GRIP, CAMERA_YAW_SMOOTH_DRIFT, drift_factor)
+			var manji_factor := drift_factor * (1.0 - drift_commit)
+			yaw_smooth = lerpf(CAMERA_YAW_SMOOTH_GRIP, CAMERA_YAW_SMOOTH_DRIFT, manji_factor)
 			yaw_smooth = maxf(yaw_smooth, lerpf(CAMERA_YAW_SMOOTH_GRIP, CAMERA_YAW_SMOOTH_LOW_SPEED, low_speed_factor))
 
 		var yaw_step := SimMath.smooth_damp_angle(
