@@ -76,6 +76,8 @@ var _arrows_shown := 0
 var _layout_edit_bar: PanelContainer
 var _drift_size_label: Label
 var _drift_size_slider: HSlider
+var _pad_opacity_label: Label
+var _pad_opacity_slider: HSlider
 var _edit_buttons_btn: Button
 
 # Scratch buffers for set_enemy_indicators(), reused every frame.
@@ -124,6 +126,7 @@ var _pause_screen: Control
 var _pause_drift_btn: Button
 var _pause_invert_btn: Button
 var _pause_drift_size_btn: Button
+var _pause_pad_opacity_btn: Button
 var _pause_buttons_btn: Button
 var _pause_mute_btn: Button
 var _gameover_screen: Control
@@ -352,6 +355,9 @@ class TwinStickTouchLayer:
 	const DRIFT_SCALE_MIN := 0.65
 	const DRIFT_SCALE_MAX := 1.65
 	const DRIFT_SCALE_DEFAULT := 1.0
+	const PAD_OPACITY_MIN := 0.0
+	const PAD_OPACITY_MAX := 1.0
+	const PAD_OPACITY_DEFAULT := 0.30
 	const STICK_DEADZONE_MM := 1.7
 
 	const DEFAULT_PORTRAIT := {
@@ -371,6 +377,7 @@ class TwinStickTouchLayer:
 	var drift_inverted := false
 	var stick_scale := STICK_SCALE_DEFAULT
 	var drift_scale := DRIFT_SCALE_DEFAULT
+	var pad_opacity := PAD_OPACITY_DEFAULT
 
 	# Live outputs
 	var left_active := false
@@ -468,6 +475,7 @@ class TwinStickTouchLayer:
 			_layout_portrait = DEFAULT_PORTRAIT.duplicate()
 		stick_scale = STICK_SCALE_DEFAULT
 		drift_scale = DRIFT_SCALE_DEFAULT
+		pad_opacity = PAD_OPACITY_DEFAULT
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -477,6 +485,7 @@ class TwinStickTouchLayer:
 		_layout_landscape = DEFAULT_LANDSCAPE.duplicate()
 		stick_scale = STICK_SCALE_DEFAULT
 		drift_scale = DRIFT_SCALE_DEFAULT
+		pad_opacity = PAD_OPACITY_DEFAULT
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -490,6 +499,7 @@ class TwinStickTouchLayer:
 		cfg.set_value("settings", "drift_inverted", drift_inverted)
 		cfg.set_value("settings", "stick_scale", stick_scale)
 		cfg.set_value("settings", "drift_scale", drift_scale)
+		cfg.set_value("settings", "pad_opacity", pad_opacity)
 		cfg.set_value("settings", "show_action_buttons", show_action_buttons)
 		cfg.save(LAYOUT_SAVE_PATH)
 
@@ -516,6 +526,9 @@ class TwinStickTouchLayer:
 		var saved_drift_scale: Variant = cfg.get_value("settings", "drift_scale", DRIFT_SCALE_DEFAULT)
 		if saved_drift_scale is float or saved_drift_scale is int:
 			drift_scale = clampf(float(saved_drift_scale), DRIFT_SCALE_MIN, DRIFT_SCALE_MAX)
+		var saved_opacity: Variant = cfg.get_value("settings", "pad_opacity", PAD_OPACITY_DEFAULT)
+		if saved_opacity is float or saved_opacity is int:
+			pad_opacity = clampf(float(saved_opacity), PAD_OPACITY_MIN, PAD_OPACITY_MAX)
 		var saved_btns: Variant = cfg.get_value("settings", "show_action_buttons", true)
 		if saved_btns is bool:
 			show_action_buttons = saved_btns
@@ -539,6 +552,15 @@ class TwinStickTouchLayer:
 		_right_radius = _calc_right_radius()
 		var dz_frac := 0.14 if drift_style == "thumb_1d" else 0.18
 		_right_deadzone = minf(STICK_DEADZONE_MM * _units_per_mm(), _right_radius * dz_frac)
+		if save_now:
+			save_layout()
+		queue_redraw()
+
+	func set_pad_opacity(opacity_val: float, save_now: bool = true) -> void:
+		var next_opacity := clampf(opacity_val, PAD_OPACITY_MIN, PAD_OPACITY_MAX)
+		if absf(pad_opacity - next_opacity) < 0.001:
+			return
+		pad_opacity = next_opacity
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -964,6 +986,9 @@ class TwinStickTouchLayer:
 			draw_line(Vector2(c.x, min_y), Vector2(c.x, max_y), guide_col, 1.5, true)
 			draw_line(Vector2(min_x, c.y), Vector2(max_x, c.y), guide_col, 1.5, true)
 
+	func _with_pad_alpha(col: Color) -> Color:
+		return Color(col.r, col.g, col.b, col.a * pad_opacity)
+
 	func _draw_right_drift_preview(font: Font) -> void:
 		var r := _calc_right_radius()
 		var center := Vector2(size.x * 0.5, size.y * (0.62 if _is_landscape() else 0.58))
@@ -975,33 +1000,39 @@ class TwinStickTouchLayer:
 			var draw_r := minf(r, max_half_w)
 			var left_pt := Vector2(center.x - draw_r, center.y)
 			var right_pt := Vector2(center.x + draw_r, center.y)
-			draw_rect(Rect2(left_pt.x, center.y - half_h, draw_r * 2.0, track_h), Color(0.28, 0.10, 0.09, 0.30))
-			draw_circle(left_pt, half_h, Color(0.28, 0.10, 0.09, 0.30))
-			draw_circle(right_pt, half_h, Color(0.28, 0.10, 0.09, 0.30))
-			draw_line(Vector2(left_pt.x, center.y - half_h), Vector2(right_pt.x, center.y - half_h), Palette.CAR_STRIPE, 2.8, true)
-			draw_line(Vector2(left_pt.x, center.y + half_h), Vector2(right_pt.x, center.y + half_h), Palette.CAR_STRIPE, 2.8, true)
-			draw_arc(left_pt, half_h, PI * 0.5, PI * 1.5, 16, Palette.CAR_STRIPE, 2.8, true)
-			draw_arc(right_pt, half_h, -PI * 0.5, PI * 0.5, 16, Palette.CAR_STRIPE, 2.8, true)
-			draw_line(Vector2(center.x, center.y - half_h + 5.0), Vector2(center.x, center.y + half_h - 5.0), Color(0.984, 0.945, 0.875, 0.45), 2.0, true)
-			draw_circle(center, 19.0, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.82))
-			draw_arc(center, 19.0, 0.0, TAU, 32, Palette.INK, 2.2, true)
+			if pad_opacity > 0.001:
+				var backing := _with_pad_alpha(Color(0.28, 0.10, 0.09, 0.30))
+				var stripe := _with_pad_alpha(Palette.CAR_STRIPE)
+				draw_rect(Rect2(left_pt.x, center.y - half_h, draw_r * 2.0, track_h), backing)
+				draw_circle(left_pt, half_h, backing)
+				draw_circle(right_pt, half_h, backing)
+				draw_line(Vector2(left_pt.x, center.y - half_h), Vector2(right_pt.x, center.y - half_h), stripe, 2.8, true)
+				draw_line(Vector2(left_pt.x, center.y + half_h), Vector2(right_pt.x, center.y + half_h), stripe, 2.8, true)
+				draw_arc(left_pt, half_h, PI * 0.5, PI * 1.5, 16, stripe, 2.8, true)
+				draw_arc(right_pt, half_h, -PI * 0.5, PI * 0.5, 16, stripe, 2.8, true)
+				draw_line(Vector2(center.x, center.y - half_h + 5.0), Vector2(center.x, center.y + half_h - 5.0), _with_pad_alpha(Color(0.984, 0.945, 0.875, 0.45)), 2.0, true)
+				draw_circle(center, 19.0, _with_pad_alpha(Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.82)))
+				draw_arc(center, 19.0, 0.0, TAU, 32, _with_pad_alpha(Palette.INK), 2.2, true)
 			var lbl := "DRIFT BAR %d%%" % pct
 			var ts := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
 			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - half_h - 14.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.CAR_STRIPE)
 		else:
-			draw_circle(center, r, Color(0.28, 0.10, 0.09, 0.26))
-			draw_arc(center, r, 0.0, TAU, 48, Palette.CAR_STRIPE, 3.0, true)
-			draw_circle(center, 20.4, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.78))
-			draw_arc(center, 20.4, 0.0, TAU, 32, Palette.INK, 2.2, true)
+			if pad_opacity > 0.001:
+				draw_circle(center, r, _with_pad_alpha(Color(0.28, 0.10, 0.09, 0.26)))
+				draw_arc(center, r, 0.0, TAU, 48, _with_pad_alpha(Palette.CAR_STRIPE), 3.0, true)
+				draw_circle(center, 20.4, _with_pad_alpha(Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.78)))
+				draw_arc(center, 20.4, 0.0, TAU, 32, _with_pad_alpha(Palette.INK), 2.2, true)
 			var lbl := "DRIFT STICK %d%%" % pct
 			var ts := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
 			draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - r - 10.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.CAR_STRIPE)
 
 	func _draw_right_thumb_slider() -> void:
+		if pad_opacity <= 0.001:
+			return
 		var abs_x := absf(right_axis_x)
 		var active_tail := abs_x > DRIFT_PAD_GRIP_ZONE
 		var active_steer := abs_x > 0.05 and not active_tail
-		var accent := Palette.CAR_STRIPE if active_tail else (Palette.SCRAP if active_steer else Color(0.984, 0.945, 0.875, 0.76))
+		var accent := _with_pad_alpha(Palette.CAR_STRIPE if active_tail else (Palette.SCRAP if active_steer else Color(0.984, 0.945, 0.875, 0.76)))
 		var half_w := _right_radius
 		var track_h := 29.0
 		var half_h := track_h * 0.5
@@ -1009,14 +1040,16 @@ class TwinStickTouchLayer:
 		var right_pt := Vector2(_right_origin.x + half_w, _right_origin.y)
 
 		# Pill rail backing + end caps
-		draw_rect(Rect2(left_pt.x, _right_origin.y - half_h, half_w * 2.0, track_h), Color(0.28, 0.10, 0.09, 0.30))
-		draw_circle(left_pt, half_h, Color(0.28, 0.10, 0.09, 0.30))
-		draw_circle(right_pt, half_h, Color(0.28, 0.10, 0.09, 0.30))
+		var backing := _with_pad_alpha(Color(0.28, 0.10, 0.09, 0.30))
+		draw_rect(Rect2(left_pt.x, _right_origin.y - half_h, half_w * 2.0, track_h), backing)
+		draw_circle(left_pt, half_h, backing)
+		draw_circle(right_pt, half_h, backing)
 
 		# Rail outline
 		var rail_col := Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.68 if active_tail else 0.36)
 		if active_steer:
 			rail_col = Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.62)
+		rail_col = _with_pad_alpha(rail_col)
 		var rail_w := 3.0 if (active_tail or active_steer) else 2.2
 		draw_line(Vector2(left_pt.x, _right_origin.y - half_h), Vector2(right_pt.x, _right_origin.y - half_h), rail_col, rail_w, true)
 		draw_line(Vector2(left_pt.x, _right_origin.y + half_h), Vector2(right_pt.x, _right_origin.y + half_h), rail_col, rail_w, true)
@@ -1027,20 +1060,20 @@ class TwinStickTouchLayer:
 		draw_line(
 			Vector2(_right_origin.x, _right_origin.y - half_h + 5.0),
 			Vector2(_right_origin.x, _right_origin.y + half_h - 5.0),
-			Color(0.984, 0.945, 0.875, 0.42),
+			_with_pad_alpha(Color(0.984, 0.945, 0.875, 0.42)),
 			2.0,
 			true,
 		)
 
 		# Dual-zone grip-steer / drift divider ticks
 		var split_dx := half_w * DRIFT_PAD_GRIP_ZONE
-		var split_col := Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.55)
+		var split_col := _with_pad_alpha(Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.55))
 		draw_line(Vector2(_right_origin.x - split_dx, _right_origin.y - half_h + 3.0), Vector2(_right_origin.x - split_dx, _right_origin.y + half_h - 3.0), split_col, 1.8, true)
 		draw_line(Vector2(_right_origin.x + split_dx, _right_origin.y - half_h + 3.0), Vector2(_right_origin.x + split_dx, _right_origin.y + half_h - 3.0), split_col, 1.8, true)
 
 		# Left / right directional chevrons inside rail ends
-		var l_col := Palette.PAPER if right_axis_x < -0.05 else Color(0.984, 0.945, 0.875, 0.32)
-		var r_col := Palette.PAPER if right_axis_x > 0.05 else Color(0.984, 0.945, 0.875, 0.32)
+		var l_col := _with_pad_alpha(Palette.PAPER if right_axis_x < -0.05 else Color(0.984, 0.945, 0.875, 0.32))
+		var r_col := _with_pad_alpha(Palette.PAPER if right_axis_x > 0.05 else Color(0.984, 0.945, 0.875, 0.32))
 		var lx := left_pt.x + 2.0
 		draw_line(Vector2(lx + 6.0, _right_origin.y - 6.0), Vector2(lx - 2.0, _right_origin.y), l_col, 2.2, true)
 		draw_line(Vector2(lx + 6.0, _right_origin.y + 6.0), Vector2(lx - 2.0, _right_origin.y), l_col, 2.2, true)
@@ -1054,32 +1087,36 @@ class TwinStickTouchLayer:
 			var fill_x := minf(_right_origin.x, knob.x)
 			var fill_w := absf(knob.x - _right_origin.x)
 			var fill_col := Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.78) if active_tail else Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.72)
-			draw_rect(Rect2(fill_x, _right_origin.y - 7.0, fill_w, 14.0), fill_col)
+			draw_rect(Rect2(fill_x, _right_origin.y - 7.0, fill_w, 14.0), _with_pad_alpha(fill_col))
 
 		# Sliding thumb knob
+		var ink_col := _with_pad_alpha(Palette.INK)
 		draw_circle(knob, 19.0, accent)
-		draw_arc(knob, 19.0, 0.0, TAU, 32, Palette.INK, 2.3, true)
-		draw_line(Vector2(knob.x - 4.2, knob.y - 5.0), Vector2(knob.x - 4.2, knob.y + 5.0), Palette.INK, 1.8, true)
-		draw_line(Vector2(knob.x + 4.2, knob.y - 5.0), Vector2(knob.x + 4.2, knob.y + 5.0), Palette.INK, 1.8, true)
+		draw_arc(knob, 19.0, 0.0, TAU, 32, ink_col, 2.3, true)
+		draw_line(Vector2(knob.x - 4.2, knob.y - 5.0), Vector2(knob.x - 4.2, knob.y + 5.0), ink_col, 1.8, true)
+		draw_line(Vector2(knob.x + 4.2, knob.y - 5.0), Vector2(knob.x + 4.2, knob.y + 5.0), ink_col, 1.8, true)
 
 	func _draw_right_drift_stick() -> void:
+		if pad_opacity <= 0.001:
+			return
 		var active_tail := right_magnitude > DRIFT_PAD_GRIP_ZONE
 		var active_steer := right_magnitude > 0.05 and not active_tail
-		var accent := Palette.CAR_STRIPE if active_tail else (Palette.SCRAP if active_steer else Color(0.984, 0.945, 0.875, 0.72))
-		draw_circle(_right_origin, _right_radius, Color(0.28, 0.10, 0.09, 0.26))
-		draw_arc(_right_origin, _right_radius * DRIFT_PAD_GRIP_ZONE, 0.0, TAU, 36, Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.45), 1.8, true)
-		draw_arc(_right_origin, _right_radius, 0.0, TAU, 48, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.65 if active_tail else 0.34), 3.5 if active_tail else 2.5, true)
-		draw_circle(_right_origin, 5.0, Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.55))
+		var accent := _with_pad_alpha(Palette.CAR_STRIPE if active_tail else (Palette.SCRAP if active_steer else Color(0.984, 0.945, 0.875, 0.72)))
+		draw_circle(_right_origin, _right_radius, _with_pad_alpha(Color(0.28, 0.10, 0.09, 0.26)))
+		draw_arc(_right_origin, _right_radius * DRIFT_PAD_GRIP_ZONE, 0.0, TAU, 36, _with_pad_alpha(Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.45)), 1.8, true)
+		draw_arc(_right_origin, _right_radius, 0.0, TAU, 48, _with_pad_alpha(Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.65 if active_tail else 0.34)), 3.5 if active_tail else 2.5, true)
+		draw_circle(_right_origin, 5.0, _with_pad_alpha(Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.55)))
 		var knob := _right_origin + _right_knob
 		if active_tail or active_steer:
 			draw_line(_right_origin, knob, accent, 5.5, true)
 			# Directional tail chevron at knob edge
 			var perp := Vector2(-right_dir.y, right_dir.x)
 			var tip := knob + right_dir * 10.5
-			draw_line(knob + perp * 7.0, tip, Palette.PAPER, 2.3, true)
-			draw_line(knob - perp * 7.0, tip, Palette.PAPER, 2.3, true)
+			var paper_col := _with_pad_alpha(Palette.PAPER)
+			draw_line(knob + perp * 7.0, tip, paper_col, 2.3, true)
+			draw_line(knob - perp * 7.0, tip, paper_col, 2.3, true)
 		draw_circle(knob, 20.4, accent)
-		draw_arc(knob, 20.4, 0.0, TAU, 32, Palette.INK, 2.3, true)
+		draw_arc(knob, 20.4, 0.0, TAU, 32, _with_pad_alpha(Palette.INK), 2.3, true)
 
 	func _draw_nitro_button(center: Vector2, selected_edit: bool) -> void:
 		var slots := maxi(1, _nitro_max_tanks)
@@ -1649,6 +1686,7 @@ func setup() -> void:
 	_sync_drift_style_ui()
 	_sync_drift_inverted_ui()
 	_sync_drift_scale_ui()
+	_sync_pad_opacity_ui()
 	_sync_action_buttons_ui()
 
 
@@ -1833,6 +1871,36 @@ func _sync_drift_scale_ui() -> void:
 		_drift_size_slider.set_value_no_signal(get_drift_scale())
 	if _pause_drift_size_btn != null:
 		_pause_drift_size_btn.text = ("Drift Bar: %d%%" if is_1d else "Drift Stick: %d%%") % pct
+
+
+func get_pad_opacity() -> float:
+	return _touch_layer.pad_opacity if _touch_layer != null else TwinStickTouchLayer.PAD_OPACITY_DEFAULT
+
+
+func set_pad_opacity(opacity_val: float) -> void:
+	if _touch_layer != null:
+		_touch_layer.set_pad_opacity(opacity_val, true)
+	_sync_pad_opacity_ui()
+
+
+func cycle_pad_opacity() -> void:
+	var cur := get_pad_opacity()
+	var steps: Array[float] = [0.0, 0.15, 0.30, 0.50, 0.75, 1.00]
+	for s in steps:
+		if s > cur + 0.04:
+			set_pad_opacity(s)
+			return
+	set_pad_opacity(steps[0])
+
+
+func _sync_pad_opacity_ui() -> void:
+	var pct := int(round(get_pad_opacity() * 100.0))
+	if _pad_opacity_label != null:
+		_pad_opacity_label.text = "PAD OPACITY: %d%%" % pct
+	if _pad_opacity_slider != null and absf(_pad_opacity_slider.value - get_pad_opacity()) > 0.005:
+		_pad_opacity_slider.set_value_no_signal(get_pad_opacity())
+	if _pause_pad_opacity_btn != null:
+		_pause_pad_opacity_btn.text = "Pad Opacity: %d%%" % pct
 
 
 func _sync_drift_style_ui() -> void:
@@ -2826,6 +2894,36 @@ func _build_layout_edit_bar() -> void:
 	d_plus_btn.pressed.connect(func() -> void: set_drift_scale(get_drift_scale() + 0.10))
 	drift_row.add_child(d_plus_btn)
 
+	var opacity_row := HBoxContainer.new()
+	opacity_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	opacity_row.add_theme_constant_override("separation", 8)
+	col.add_child(opacity_row)
+
+	_pad_opacity_label = Label.new()
+	_pad_opacity_label.text = "PAD OPACITY: 30%"
+	_pad_opacity_label.custom_minimum_size = Vector2(118.0, 0.0)
+	_pad_opacity_label.add_theme_font_size_override("font_size", 11)
+	_pad_opacity_label.add_theme_color_override("font_color", Palette.CAR_STRIPE)
+	opacity_row.add_child(_pad_opacity_label)
+
+	var o_minus_btn := _make_pill_button("-", Color("#3c2823"), Palette.PAPER)
+	o_minus_btn.pressed.connect(func() -> void: set_pad_opacity(get_pad_opacity() - 0.10))
+	opacity_row.add_child(o_minus_btn)
+
+	_pad_opacity_slider = HSlider.new()
+	_pad_opacity_slider.min_value = TwinStickTouchLayer.PAD_OPACITY_MIN
+	_pad_opacity_slider.max_value = TwinStickTouchLayer.PAD_OPACITY_MAX
+	_pad_opacity_slider.step = 0.05
+	_pad_opacity_slider.value = get_pad_opacity()
+	_pad_opacity_slider.custom_minimum_size = Vector2(150.0, 22.0)
+	_pad_opacity_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pad_opacity_slider.value_changed.connect(func(v: float) -> void: set_pad_opacity(v))
+	opacity_row.add_child(_pad_opacity_slider)
+
+	var o_plus_btn := _make_pill_button("+", Color("#3c2823"), Palette.PAPER)
+	o_plus_btn.pressed.connect(func() -> void: set_pad_opacity(get_pad_opacity() + 0.10))
+	opacity_row.add_child(o_plus_btn)
+
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
@@ -2839,6 +2937,7 @@ func _build_layout_edit_bar() -> void:
 	reset_btn.pressed.connect(func() -> void:
 		_touch_layer.reset_current_layout(true)
 		_sync_drift_scale_ui()
+		_sync_pad_opacity_ui()
 	)
 	row.add_child(reset_btn)
 
@@ -3059,6 +3158,10 @@ func _build_pause_screen() -> void:
 	_pause_drift_size_btn = _make_pause_button("Drift Bar: 100%", Color("#3c2823"), Palette.PAPER)
 	_pause_drift_size_btn.pressed.connect(cycle_drift_scale)
 	tune_row.add_child(_pause_drift_size_btn)
+
+	_pause_pad_opacity_btn = _make_pause_button("Pad Opacity: 30%", Color("#3c2823"), Palette.PAPER)
+	_pause_pad_opacity_btn.pressed.connect(cycle_pad_opacity)
+	tune_row.add_child(_pause_pad_opacity_btn)
 
 	var layout_row := HBoxContainer.new()
 	layout_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
