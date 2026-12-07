@@ -26,6 +26,15 @@ const OBSTACLE_BOUNCE := 0.3
 const GYRATION := 0.6
 const UPROOT_SPIN := 0.8
 
+# Car wrecks act as collision-only scrap pinatas: every 20% HP lost drops 1 scrap.
+const WRECK_MAX_HP := 100.0
+const WRECK_SCRAP_STEPS := 5
+const WRECK_MIN_HIT_IMPULSE := 1.5
+const WRECK_DAMAGE_PER_IMPULSE := 2.2
+const WRECK_OBSTACLE_MIN_SPEED := 4.0
+const WRECK_OBSTACLE_DAMAGE_PER_IMPULSE := 1.8
+const WRECK_FLINCH_DECAY := 5.0
+
 # Broadphase grid for shove(): every mover used to test all bodies each frame.
 # Rebuilt once per step() around the focus; bodies outside the span are clamped
 # into the border cells so they are still found.
@@ -51,6 +60,19 @@ class Obstruction:
 	var hit: bool = false
 	var nx: float = 0.0
 	var nz: float = 0.0
+
+
+class WreckHitEvent:
+	extends RefCounted
+	var x: float = 0.0
+	var y: float = 0.0
+	var z: float = 0.0
+	var vx: float = 0.0
+	var vz: float = 0.0
+	var yaw: float = 0.0
+	var damage: float = 0.0
+	var drops: int = 0
+	var destroyed: bool = false
 
 
 class LooseBody:
@@ -79,9 +101,15 @@ class LooseBody:
 	var points: PackedFloat32Array = PackedFloat32Array()
 	var calm: float = 0.0
 	var asleep: bool = false
+	var max_hp: float = 0.0
+	var hp: float = 0.0
+	var flinch: float = 0.0
+	var drops_given: int = 0
+	var dead: bool = false
 
 
 var bodies: Array[LooseBody] = []
+var wreck_events: Array[WreckHitEvent] = []
 # Set whenever a body is added, removed or moved; the renderer clears it once
 # it has redrawn. Lets a field of sleeping debris cost nothing per frame.
 var dirty := true
@@ -104,6 +132,7 @@ func _init() -> void:
 
 func clear() -> void:
 	bodies.clear()
+	wreck_events.clear()
 	_leftover = 0.0
 	_grid_head.fill(-1)
 	_max_reach = 0.0
@@ -164,6 +193,9 @@ func spawn(kind: String, spec: Props.LooseSpec, x: float, base_y: float, z: floa
 	body.reach = reach
 	body.girth = spec.radius * scale
 	body.points = pts
+	if kind == "wreck":
+		body.max_hp = WRECK_MAX_HP
+		body.hp = WRECK_MAX_HP
 	bodies.append(body)
 	if bodies.size() > MAX_BODIES:
 		bodies.pop_front()
@@ -245,8 +277,16 @@ func shove(
 	if _near.size() > 1:
 		_near.sort()
 	var ceiling := DesertTerrain.ground_height(mx, mz) + SHOVE_CLEARANCE
+	var any_dead := false
 	for index in _near:
-		_shove_body(bodies[index], mover, mx, mz, radius, mass, ceiling, out, plow_mass, plow_wedge, plow_lift, plow_extend, heading)
+		var body := bodies[index]
+		if body.dead:
+			continue
+		_shove_body(body, mover, mx, mz, radius, mass, ceiling, out, plow_mass, plow_wedge, plow_lift, plow_extend, heading)
+		if body.dead:
+			any_dead = true
+	if any_dead:
+		_prune_dead()
 	if out.impulse > 0.0:
 		out.x /= out.impulse
 		out.z /= out.impulse
@@ -295,6 +335,7 @@ func _shove_body(
 	var pts := body.points
 	var i := 0
 	var plen := pts.size()
+	var body_imp := 0.0
 	while i < plen:
 		var lx := pts[i]
 		var ly := pts[i + 1]
@@ -370,20 +411,63 @@ func _shove_body(
 		mover.vz -= nz * dv
 		out.impulse += imp
 		out.recoil += dv
+		body_imp += imp
 		if body.kind == "wreck":
 			out.metal_impulse += imp
 		out.x += (car_x + nx * radius) * imp
 		out.z += (car_z + nz * radius) * imp
+	if body.max_hp > 0.0 and body_imp >= WRECK_MIN_HIT_IMPULSE:
+		_damage_wreck(body, body_imp * WRECK_DAMAGE_PER_IMPULSE)
+
+
+func _damage_wreck(body: LooseBody, damage: float) -> void:
+	if body.dead or body.max_hp <= 0.0 or damage <= 0.0:
+		return
+	body.hp = maxf(0.0, body.hp - damage)
+	body.flinch = 1.0
+	var damage_frac := 1.0 - (body.hp / body.max_hp)
+	var target_drops := mini(WRECK_SCRAP_STEPS, int(floor(damage_frac * float(WRECK_SCRAP_STEPS) + 0.0001)))
+	var new_drops := maxi(0, target_drops - body.drops_given)
+	body.drops_given = maxi(body.drops_given, target_drops)
+	var destroyed := body.hp <= 0.0
+	if destroyed:
+		body.dead = true
+		dirty = true
+	var ev := WreckHitEvent.new()
+	ev.x = body.x
+	ev.y = body.y
+	ev.z = body.z
+	ev.vx = body.vx
+	ev.vz = body.vz
+	ev.yaw = atan2(2.0 * (body.qw * body.qy + body.qx * body.qz), 1.0 - 2.0 * (body.qy * body.qy + body.qz * body.qz))
+	ev.damage = damage
+	ev.drops = new_drops
+	ev.destroyed = destroyed
+	wreck_events.append(ev)
+
+
+func _prune_dead() -> void:
+	var removed := false
+	for i in range(bodies.size() - 1, -1, -1):
+		if bodies[i].dead:
+			bodies.remove_at(i)
+			removed = true
+	if removed:
+		dirty = true
+		_rebuild_grid()
 
 
 func step(dt: float, focus_x: float, focus_z: float, resolve_fn: Callable = Callable()) -> void:
 	for i in range(bodies.size() - 1, -1, -1):
 		var body := bodies[i]
-		if absf(body.x - focus_x) > DESPAWN_DISTANCE or absf(body.z - focus_z) > DESPAWN_DISTANCE:
+		if body.dead or absf(body.x - focus_x) > DESPAWN_DISTANCE or absf(body.z - focus_z) > DESPAWN_DISTANCE:
 			bodies.remove_at(i)
 			dirty = true
+		elif body.flinch > 0.0:
+			body.flinch = maxf(0.0, body.flinch - dt * WRECK_FLINCH_DECAY)
 	_leftover += dt
 	var steps := 0
+	var any_dead := false
 	while _leftover >= STEP:
 		_leftover -= STEP
 		if steps >= MAX_STEPS:
@@ -391,8 +475,15 @@ func step(dt: float, focus_x: float, focus_z: float, resolve_fn: Callable = Call
 			continue
 		steps += 1
 		for body in bodies:
-			if not body.asleep:
+			if not body.dead and not body.asleep:
 				_integrate(body, STEP, resolve_fn)
+				if body.dead:
+					any_dead = true
+				dirty = true
+	if any_dead:
+		for i in range(bodies.size() - 1, -1, -1):
+			if bodies[i].dead:
+				bodies.remove_at(i)
 				dirty = true
 	_grid_ox = int(floor(focus_x / GRID_CELL)) - GRID_HALF
 	_grid_oz = int(floor(focus_z / GRID_CELL)) - GRID_HALF
@@ -487,6 +578,8 @@ func _integrate(body: LooseBody, dt: float, resolve_fn: Callable) -> void:
 			if into < 0.0:
 				body.vx -= (1.0 + OBSTACLE_BOUNCE) * into * _obstruction.nx
 				body.vz -= (1.0 + OBSTACLE_BOUNCE) * into * _obstruction.nz
+				if body.max_hp > 0.0 and -into >= WRECK_OBSTACLE_MIN_SPEED:
+					_damage_wreck(body, body.mass * (-into) * WRECK_OBSTACLE_DAMAGE_PER_IMPULSE)
 
 	var speed_sq := body.vx * body.vx + body.vy * body.vy + body.vz * body.vz
 	var spin_sq := body.wx * body.wx + body.wy * body.wy + body.wz * body.wz

@@ -173,26 +173,36 @@ static func build_props() -> Dictionary:
 	var wreck := kit \
 		# Dark heavy chassis frame / undercarriage (grounds the silhouette & reads well if flipped)
 		.box(Vector3(1.95, 0.32, 4.7), Vector3(0.0, 0.34, 0.0), Palette.METAL_DARK, Vector3(0.03, 0.0, 0.08)) \
-		# Main battered rusted car hull & crumpled rear deck
+		# Main battered rusted car hull, faded yellow-gold salvage side stripes, & crumpled rear deck
 		.box(Vector3(2.2, 0.62, 4.9), Vector3(0.0, 0.72, 0.0), Palette.RUST, Vector3(0.03, 0.0, 0.08)) \
+		.box(Vector3(2.26, 0.16, 4.2), Vector3(0.0, 0.82, 0.05), Palette.RAIDER_YELLOW, Vector3(0.03, 0.0, 0.08)) \
 		.box(Vector3(2.05, 0.16, 1.35), Vector3(-0.04, 1.08, -1.7), Palette.RUST_DARK, Vector3(0.14, 0.06, 0.1)) \
-		# Crushed cabin: dark broken glass interior, caved-in skewed roof, and A/C pillars
+		# Crushed cabin: dark broken glass interior, salvage-yellow caved-in roof, and A/C pillars
 		.box(Vector3(1.78, 0.56, 2.05), Vector3(0.04, 1.28, -0.35), Palette.GLASS, Vector3(0.04, 0.0, 0.1)) \
-		.box(Vector3(1.88, 0.16, 1.95), Vector3(0.08, 1.62, -0.38), Palette.RUST_DARK, Vector3(0.08, -0.04, 0.14)) \
+		.box(Vector3(1.88, 0.16, 1.95), Vector3(0.08, 1.62, -0.38), Palette.RAIDER_YELLOW, Vector3(0.08, -0.04, 0.14)) \
 		.box(Vector3(0.16, 0.65, 0.16), Vector3(-0.82, 1.30, 0.58), Palette.RUST, Vector3(0.42, 0.0, 0.1)) \
 		.box(Vector3(0.16, 0.62, 0.16), Vector3(0.76, 1.26, 0.55), Palette.RUST, Vector3(0.45, 0.0, 0.24)) \
 		.box(Vector3(0.18, 0.62, 0.22), Vector3(-0.84, 1.28, -1.32), Palette.RUST_DARK, Vector3(-0.32, 0.0, 0.08)) \
 		.box(Vector3(0.18, 0.62, 0.22), Vector3(0.84, 1.25, -1.32), Palette.RUST_DARK, Vector3(-0.32, 0.0, 0.12)) \
-		# Twisted roof cross-bar
+		# Twisted roof cross-bar & gleaming gold scrap loot strapped to roof (signals smashable pinata)
 		.box(Vector3(1.95, 0.12, 0.14), Vector3(0.08, 1.74, -0.95), Palette.METAL, Vector3(0.0, 0.18, 0.16)) \
-		# Charred open engine bay, exposed block, and buckled popped-open hood
+		.cylinder(0.88, 0.88, 0.34, 6, Vector3(0.14, 1.84, -0.36), Palette.SCRAP, Vector3(0.12, 0.4, 0.18)) \
+		.cylinder(0.44, 0.44, 0.42, 6, Vector3(0.14, 1.84, -0.36), Palette.SCRAP_CORE, Vector3(0.12, 0.4, 0.18)) \
+		# Charred open engine bay, gleaming gold salvage core, and buckled popped-open hood with gold stripe
 		.box(Vector3(1.5, 0.45, 1.25), Vector3(0.0, 0.95, 1.55), Palette.METAL_DARK, Vector3(0.03, 0.0, 0.08)) \
-		.box(Vector3(0.78, 0.36, 0.85), Vector3(-0.08, 1.16, 1.45), Palette.METAL, Vector3(0.05, 0.12, 0.08)) \
+		.cylinder(0.78, 0.78, 0.36, 6, Vector3(0.24, 1.18, 1.58), Palette.SCRAP, Vector3(0.35, -0.3, -0.4)) \
+		.cylinder(0.38, 0.38, 0.44, 6, Vector3(0.24, 1.18, 1.58), Palette.SCRAP_CORE, Vector3(0.35, -0.3, -0.4)) \
 		.box(Vector3(1.98, 0.14, 1.45), Vector3(-0.06, 1.36, 1.48), Palette.RUST_LIGHT, Vector3(-0.38, -0.08, 0.14)) \
+		.box(Vector3(0.44, 0.16, 1.38), Vector3(-0.06, 1.38, 1.48), Palette.RAIDER_YELLOW, Vector3(-0.38, -0.08, 0.14)) \
+		# Gold scrap spilling out of the crumpled rear trunk
+		.cylinder(0.76, 0.76, 0.32, 6, Vector3(-0.22, 1.26, -1.78), Palette.SCRAP, Vector3(0.42, 0.5, 0.25)) \
+		.cylinder(0.36, 0.36, 0.40, 6, Vector3(-0.22, 1.26, -1.78), Palette.SCRAP_CORE, Vector3(0.42, 0.5, 0.25)) \
 		# Sprung left front door hanging open
 		.box(Vector3(0.14, 0.62, 1.15), Vector3(-1.42, 0.80, 0.15), Palette.RUST_LIGHT, Vector3(0.06, 0.58, 0.18)) \
-		# Heavy bent bumpers, radiator grille, and jutting exhaust
+		# Heavy bent bumpers with yellow salvage corners, radiator grille, and jutting exhaust
 		.box(Vector3(2.35, 0.26, 0.28), Vector3(0.06, 0.52, 2.52), Palette.METAL_DARK, Vector3(0.05, 0.12, -0.06)) \
+		.box(Vector3(0.42, 0.28, 0.30), Vector3(-0.98, 0.55, 2.40), Palette.RAIDER_YELLOW, Vector3(0.05, 0.12, -0.06)) \
+		.box(Vector3(0.42, 0.28, 0.30), Vector3(1.06, 0.48, 2.62), Palette.RAIDER_YELLOW, Vector3(0.05, 0.12, -0.06)) \
 		.box(Vector3(1.65, 0.34, 0.12), Vector3(0.0, 0.80, 2.46), Palette.METAL, Vector3(0.03, 0.0, 0.08)) \
 		.box(Vector3(2.3, 0.26, 0.28), Vector3(0.0, 0.56, -2.52), Palette.METAL_DARK, Vector3(0.02, -0.06, 0.1)) \
 		.cylinder(0.16, 0.16, 1.1, 6, Vector3(-0.78, 0.38, -2.55), Palette.METAL, Vector3(HALF_PI - 0.15, -0.22, 0.0)) \

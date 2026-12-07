@@ -794,6 +794,7 @@ func _simulate(dt: float) -> void:
 	)
 	Perf.mark("enemies.update")
 	_world.step_world(dt, _car.x, _car.z)
+	_process_wreck_events()
 	Perf.mark("world.step")
 	_combat.update_gun(dt, _car, _stats, _enemies, _cb_shot)
 	Perf.mark("combat.gun")
@@ -847,7 +848,7 @@ func _simulate(dt: float) -> void:
 		Engine.get_frames_per_second(),
 	)
 	_hud.set_enemy_indicators(_enemies.active, _spawner.threats, _combat.get_pickups(), _car, _camera)
-	_hud.set_enemy_health_bars(_enemies.active, _camera)
+	_hud.set_enemy_health_bars(_enemies.active, _camera, _world.get_loose_bodies())
 	var arcs_drifting := _last_tail_drifting or _last_handbrake or absf(_car.rear_slip_speed) > ARCS_REAR_SLIP_SPEED
 	_hud.update_car_arcs(
 		dt,
@@ -1147,6 +1148,41 @@ func _plough_through_plants() -> void:
 		_shake = maxf(_shake, SimMath.saturate(recoil / 14.0))
 		_audio.thud(recoil / 10.0)
 		_haptic(80)
+
+
+func _process_wreck_events() -> void:
+	var events := _world.drain_wreck_events()
+	if events.is_empty():
+		return
+	for ev in events:
+		var gnd := DesertTerrain.ground_height(ev.x, ev.z)
+		var hy := maxf(ev.y, gnd + 0.65)
+		var strength := SimMath.saturate(ev.damage / 35.0)
+		var loud := _loudness_at(ev.x, ev.z)
+		var near := _nearness_at(ev.x, ev.z)
+		if ev.drops > 0:
+			_combat.drop_pickup("scrap", ev.x, ev.z, ev.drops, 1.0)
+		if ev.destroyed:
+			_effects.spawn_blast(ev.x, hy, ev.z, 2.6)
+			_gibs.burst("wreck", ev.x, ev.z, ev.yaw, ev.vx, ev.vz, ev.vx, ev.vz, 1.15, false)
+			_gibs.sparks(ev.x, hy, ev.z, 12, 18.0, ev.vx * 0.4, ev.vz * 0.4)
+			for i in 4:
+				_smoke.emit(
+					SmokeSystem.PUFF_DUST if i % 2 == 0 else SmokeSystem.PUFF_SOOT,
+					ev.x + SimMath.rand_signed(1.4), hy, ev.z + SimMath.rand_signed(1.4),
+					ev.vx * 0.3 + SimMath.rand_signed(3.5), randf_range(1.8, 4.5), ev.vz * 0.3 + SimMath.rand_signed(3.5),
+					randf_range(0.7, 1.2), 1.4, randf_range(0.9, 1.6), 0.75, 1.6,
+				)
+			_audio.wreck(0.6, loud)
+			_shake = maxf(_shake, 0.28 * near)
+			if near > 0.75:
+				_haptic(120)
+		else:
+			var spark_count := 3 + ev.drops * 3 + int(round(strength * 4.0))
+			_gibs.sparks(ev.x, hy, ev.z, spark_count, 12.0 + strength * 6.0, ev.vx * 0.4, ev.vz * 0.4)
+			_audio.crunch(0.28 + strength * 0.45 + (0.15 if ev.drops > 0 else 0.0), loud)
+			if ev.drops > 0:
+				_shake = maxf(_shake, (0.10 + 0.08 * minf(float(ev.drops), 3.0)) * near)
 
 
 func _burst_soil(x: float, z: float, vx: float, vz: float) -> void:

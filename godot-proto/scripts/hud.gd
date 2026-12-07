@@ -154,11 +154,17 @@ class EnemyHealthBarsLayer:
 
 	const BG_COLOR := Color(0.168, 0.114, 0.102, 0.82)
 	const FILL_COLOR := Palette.CAR_STRIPE
+	const GOLD_FILL_COLOR := Palette.SCRAP
+	const GOLD_FLASH_COLOR := Palette.SCRAP_CORE
+	const GOLD_TICK_COLOR := Color(Palette.INK.r, Palette.INK.g, Palette.INK.b, 0.52)
 	const BORDER_COLOR := Color(Palette.INK.r, Palette.INK.g, Palette.INK.b, 0.94)
 	const BOSS_BORDER_COLOR := Palette.SCRAP
 	const FLASH_COLOR := Palette.PAPER
 	const SCREEN_LIFT := 8.0
 	const OFFSCREEN_PAD := 40.0
+	const STYLE_ENEMY := 0
+	const STYLE_BOSS := 1
+	const STYLE_WRECK := 2
 
 	var _xs := PackedFloat32Array()
 	var _ys := PackedFloat32Array()
@@ -166,7 +172,7 @@ class EnemyHealthBarsLayer:
 	var _hs := PackedFloat32Array()
 	var _fracs := PackedFloat32Array()
 	var _flinches := PackedFloat32Array()
-	var _bosses := PackedByteArray()
+	var _styles := PackedByteArray()
 	var _count := 0
 	var _had_bars := false
 
@@ -176,9 +182,28 @@ class EnemyHealthBarsLayer:
 			_had_bars = false
 			queue_redraw()
 
-	func update_bars(enemies: Array, camera: Camera3D, vp_size: Vector2) -> void:
+	func _push_bar(px: float, py: float, bar_w: float, bar_h: float, frac: float, flinch: float, style: int) -> void:
+		if _count >= _xs.size():
+			var next_cap := maxi(32, _xs.size() * 2)
+			_xs.resize(next_cap)
+			_ys.resize(next_cap)
+			_ws.resize(next_cap)
+			_hs.resize(next_cap)
+			_fracs.resize(next_cap)
+			_flinches.resize(next_cap)
+			_styles.resize(next_cap)
+		_xs[_count] = px
+		_ys[_count] = py
+		_ws[_count] = bar_w
+		_hs[_count] = bar_h
+		_fracs[_count] = frac
+		_flinches[_count] = flinch
+		_styles[_count] = style
+		_count += 1
+
+	func update_bars(enemies: Array, camera: Camera3D, vp_size: Vector2, loose_bodies: Array = []) -> void:
 		_count = 0
-		if camera != null and not enemies.is_empty():
+		if camera != null and (not enemies.is_empty() or not loose_bodies.is_empty()):
 			var inv_cam := camera.global_transform.affine_inverse()
 			for enemy: EnemySystem.Enemy in enemies:
 				if enemy.hp <= 0.0 or enemy.max_hp <= 0.0 or enemy.hp >= enemy.max_hp:
@@ -186,7 +211,7 @@ class EnemyHealthBarsLayer:
 				var height_offset := 2.5
 				var bar_w := 30.0
 				var bar_h := 4.5
-				var is_boss := 0
+				var style := STYLE_ENEMY
 				match enemy.spec.kind:
 					"bike":
 						height_offset = 2.4
@@ -208,7 +233,7 @@ class EnemyHealthBarsLayer:
 						height_offset = 5.3
 						bar_w = 56.0
 						bar_h = 7.0
-						is_boss = 1
+						style = STYLE_BOSS
 
 				var world_pos := Vector3(enemy.x, DesertTerrain.ground_height(enemy.x, enemy.z) + height_offset, -enemy.z)
 				var cam_local := inv_cam * world_pos
@@ -222,25 +247,24 @@ class EnemyHealthBarsLayer:
 					or proj.y > vp_size.y + OFFSCREEN_PAD
 				):
 					continue
+				_push_bar(proj.x, proj.y, bar_w, bar_h, clampf(enemy.hp / enemy.max_hp, 0.0, 1.0), clampf(enemy.flinch, 0.0, 1.0), style)
 
-				if _count >= _xs.size():
-					var next_cap := maxi(32, _xs.size() * 2)
-					_xs.resize(next_cap)
-					_ys.resize(next_cap)
-					_ws.resize(next_cap)
-					_hs.resize(next_cap)
-					_fracs.resize(next_cap)
-					_flinches.resize(next_cap)
-					_bosses.resize(next_cap)
-
-				_xs[_count] = proj.x
-				_ys[_count] = proj.y
-				_ws[_count] = bar_w
-				_hs[_count] = bar_h
-				_fracs[_count] = clampf(enemy.hp / enemy.max_hp, 0.0, 1.0)
-				_flinches[_count] = clampf(enemy.flinch, 0.0, 1.0)
-				_bosses[_count] = is_boss
-				_count += 1
+			for body: LooseSystem.LooseBody in loose_bodies:
+				if body.dead or body.max_hp <= 0.0 or body.hp <= 0.0 or body.hp >= body.max_hp:
+					continue
+				var world_pos := Vector3(body.x, body.y + 1.85, -body.z)
+				var cam_local := inv_cam * world_pos
+				if cam_local.z >= -0.5:
+					continue
+				var proj := camera.unproject_position(world_pos)
+				if (
+					proj.x < -OFFSCREEN_PAD
+					or proj.x > vp_size.x + OFFSCREEN_PAD
+					or proj.y < -OFFSCREEN_PAD
+					or proj.y > vp_size.y + OFFSCREEN_PAD
+				):
+					continue
+				_push_bar(proj.x, proj.y, 38.0, 5.0, clampf(body.hp / body.max_hp, 0.0, 1.0), clampf(body.flinch, 0.0, 1.0), STYLE_WRECK)
 
 		if _count > 0 or _had_bars:
 			_had_bars = _count > 0
@@ -251,16 +275,16 @@ class EnemyHealthBarsLayer:
 			return
 		var has_boss := false
 		for i in _count:
-			if _bosses[i] != 0:
+			if _styles[i] == STYLE_BOSS:
 				has_boss = true
 				continue
-			_draw_bar(i, false)
+			_draw_bar(i, _styles[i])
 		if has_boss:
 			for i in _count:
-				if _bosses[i] != 0:
-					_draw_bar(i, true)
+				if _styles[i] == STYLE_BOSS:
+					_draw_bar(i, STYLE_BOSS)
 
-	func _draw_bar(i: int, is_boss: bool) -> void:
+	func _draw_bar(i: int, style: int) -> void:
 		var w := _ws[i]
 		var h := _hs[i]
 		var x := _xs[i] - w * 0.5
@@ -268,9 +292,16 @@ class EnemyHealthBarsLayer:
 		var rect := Rect2(x, y, w, h)
 		draw_rect(rect, BG_COLOR, true)
 		var fill_w := clampf(w * _fracs[i], 1.5, w)
-		var fill_col := FILL_COLOR.lerp(FLASH_COLOR, _flinches[i] * 0.45)
+		var base_col := GOLD_FILL_COLOR if style == STYLE_WRECK else FILL_COLOR
+		var flash_col := GOLD_FLASH_COLOR if style == STYLE_WRECK else FLASH_COLOR
+		var fill_col := base_col.lerp(flash_col, _flinches[i] * 0.45)
 		draw_rect(Rect2(x, y, fill_w, h), fill_col, true)
-		if is_boss:
+		if style == STYLE_WRECK:
+			for step_idx in range(1, LooseSystem.WRECK_SCRAP_STEPS):
+				var tx := x + w * (float(step_idx) / float(LooseSystem.WRECK_SCRAP_STEPS))
+				draw_line(Vector2(tx, y), Vector2(tx, y + h), GOLD_TICK_COLOR, 1.0)
+			draw_rect(rect, BORDER_COLOR, false, 1.2)
+		elif style == STYLE_BOSS:
 			draw_rect(rect.grow(1.5), BORDER_COLOR, false, 1.5)
 			draw_rect(rect, BOSS_BORDER_COLOR, false, 1.2)
 		else:
@@ -2290,13 +2321,13 @@ func clear_enemy_health_bars() -> void:
 		_enemy_health_bars.clear_bars()
 
 
-func set_enemy_health_bars(enemies: Array, camera: Camera3D) -> void:
+func set_enemy_health_bars(enemies: Array, camera: Camera3D, loose_bodies: Array = []) -> void:
 	if _enemy_health_bars == null:
 		return
 	var vp_size := _root.get_viewport_rect().size
 	if vp_size.x < 10.0 or vp_size.y < 10.0:
 		return
-	_enemy_health_bars.update_bars(enemies, camera, vp_size)
+	_enemy_health_bars.update_bars(enemies, camera, vp_size, loose_bodies)
 
 
 func clear_enemy_indicators() -> void:

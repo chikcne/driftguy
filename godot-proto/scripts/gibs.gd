@@ -246,12 +246,29 @@ func _build_recipes() -> void:
 		_box(Vector3(1.3, 0.06, 0.8), Vector3(1.2, 5.8, -5.3), Palette.RAIDER_YELLOW),
 	])
 
+	var wreck_prop: Array[Part] = []
+	_add_axle(wreck_prop, 1.14, -1.52, 0.98, 0.42)
+	wreck_prop.append_array([
+		_wheel(0.96, 0.40, Vector3(-1.16, 0.48, 1.48)),
+		_box(Vector3(2.2, 0.56, 2.3), Vector3(0.0, 0.72, 1.2), Palette.RUST),
+		_box(Vector3(2.2, 0.56, 2.3), Vector3(0.0, 0.72, -1.2), Palette.RUST_DARK),
+		_box(Vector3(1.88, 0.16, 1.95), Vector3(0.08, 1.62, -0.38), Palette.RAIDER_YELLOW),
+		_box(Vector3(1.98, 0.14, 1.45), Vector3(-0.06, 1.36, 1.48), Palette.RUST_LIGHT),
+		_box(Vector3(0.14, 0.62, 1.15), Vector3(-1.42, 0.80, 0.15), Palette.RUST_LIGHT),
+		_box(Vector3(2.35, 0.26, 0.28), Vector3(0.06, 0.52, 2.52), Palette.METAL_DARK),
+		_box(Vector3(2.3, 0.26, 0.28), Vector3(0.0, 0.56, -2.52), Palette.METAL_DARK),
+		_box(Vector3(0.78, 0.36, 0.85), Vector3(-0.08, 1.16, 1.45), Palette.SCRAP),
+		_box(Vector3(0.65, 0.24, 0.65), Vector3(0.15, 1.22, -1.6), Palette.SCRAP),
+		_pipe(0.16, 1.1, Vector3(-0.78, 0.38, -2.55), Palette.METAL),
+	])
+
 	_recipes = {
 		"bike": bike,
 		"buggy": buggy,
 		"truck": truck,
 		"interceptor": interceptor,
 		"rig": rig,
+		"wreck": wreck_prop,
 	}
 
 

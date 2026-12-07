@@ -340,6 +340,18 @@ func step_world(dt: float, focus_x: float, focus_z: float) -> void:
 	_render_loose()
 
 
+func get_loose_bodies() -> Array[LooseSystem.LooseBody]:
+	return _loose.bodies
+
+
+func drain_wreck_events() -> Array[LooseSystem.WreckHitEvent]:
+	if _loose.wreck_events.is_empty():
+		return []
+	var out: Array[LooseSystem.WreckHitEvent] = _loose.wreck_events.duplicate()
+	_loose.wreck_events.clear()
+	return out
+
+
 func shove(
 	mover: Variant,
 	radius: float,
