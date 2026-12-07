@@ -360,7 +360,7 @@ class TwinStickTouchLayer:
 	const DRIFT_SCALE_DEFAULT := 1.0
 	const PAD_OPACITY_MIN := 0.0
 	const PAD_OPACITY_MAX := 1.0
-	const PAD_OPACITY_DEFAULT := 0.30
+	const PAD_OPACITY_DEFAULT := 1.0
 	const BTN_OPACITY_MIN := 0.0
 	const BTN_OPACITY_MAX := 1.0
 	const BTN_OPACITY_DEFAULT := 0.50
@@ -2962,7 +2962,7 @@ func _build_layout_edit_bar() -> void:
 	col.add_child(opacity_row)
 
 	_pad_opacity_label = Label.new()
-	_pad_opacity_label.text = "PAD OPACITY: 30%"
+	_pad_opacity_label.text = "PAD OPACITY: 100%"
 	_pad_opacity_label.custom_minimum_size = Vector2(118.0, 0.0)
 	_pad_opacity_label.add_theme_font_size_override("font_size", 11)
 	_pad_opacity_label.add_theme_color_override("font_color", Palette.CAR_STRIPE)
@@ -3252,7 +3252,7 @@ func _build_pause_screen() -> void:
 	_pause_drift_size_btn.pressed.connect(cycle_drift_scale)
 	tune_row.add_child(_pause_drift_size_btn)
 
-	_pause_pad_opacity_btn = _make_pause_button("Pad Opacity: 30%", Color("#3c2823"), Palette.PAPER)
+	_pause_pad_opacity_btn = _make_pause_button("Pad Opacity: 100%", Color("#3c2823"), Palette.PAPER)
 	_pause_pad_opacity_btn.pressed.connect(cycle_pad_opacity)
 	tune_row.add_child(_pause_pad_opacity_btn)
 
