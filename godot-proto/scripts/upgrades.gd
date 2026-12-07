@@ -46,7 +46,8 @@ const GRENADE_FUSE := 1.5
 
 # Capture Net weapon tables (alternating radius & hold duration per tier)
 const NET_INTERVAL := 4.0
-const NET_SEARCH_RADIUS := 5.0
+const NET_MIN_RANGE := 2.0
+const NET_MAX_RANGE := 15.0
 const NET_RADIUS := [0.0, 3.2, 4.4, 4.4, 5.8, 5.8]
 const NET_DURATION := [0.0, 2.2, 2.2, 3.2, 3.2, 4.2]
 
@@ -186,7 +187,7 @@ class UpgradeDef:
 				return "Bigger frag blast: %.1fm radius, %d damage (every %.1fs)" % [GRENADE_RADIUS[next_level], int(GRENADE_DAMAGE[next_level]), GRENADE_INTERVAL[next_level]]
 			"net":
 				if next_level == 1:
-					return "Fires a capture net every %.1fs at crowded raiders within %dm (%.1fm radius, %.1fs hold)" % [NET_INTERVAL, int(NET_SEARCH_RADIUS), NET_RADIUS[1], NET_DURATION[1]]
+					return "Fires a capture net every %.1fs at crowded raiders %d–%dm away (%.1fm radius, %.1fs hold)" % [NET_INTERVAL, int(NET_MIN_RANGE), int(NET_MAX_RANGE), NET_RADIUS[1], NET_DURATION[1]]
 				if NET_RADIUS[next_level] > NET_RADIUS[next_level - 1]:
 					return "Wider net: %.1fm radius (holds %.1fs, every %.1fs)" % [NET_RADIUS[next_level], NET_DURATION[next_level], NET_INTERVAL]
 				return "Longer net hold: %.1fs duration (%.1fm radius, every %.1fs)" % [NET_DURATION[next_level], NET_RADIUS[next_level], NET_INTERVAL]

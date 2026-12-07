@@ -37,13 +37,14 @@ const GRENADE_PLAYER_GRACE := 0.28
 const GRENADE_TRAIL_INTERVAL := 0.11
 
 const MAX_NETS := 32
+const NET_CAR_CLEARANCE := 1.45
 const NET_LAUNCH_HEIGHT := 1.45
 const NET_LAUNCH_FORWARD := 1.25
-const NET_FLIGHT_SPEED := 36.0
-const NET_MIN_FLIGHT := 0.12
-const NET_MAX_FLIGHT := 0.24
-const NET_LEAD_FACTOR := 0.45
-const NET_MAX_LEAD := 2.4
+const NET_FLIGHT_SPEED := 34.0
+const NET_MIN_FLIGHT := 0.14
+const NET_MAX_FLIGHT := 0.46
+const NET_LEAD_FACTOR := 0.50
+const NET_MAX_LEAD := 4.5
 const NET_CANOPY_HEIGHT := 1.85
 const NET_FADE_SECONDS := 0.32
 
@@ -722,12 +723,16 @@ func update_nets(
 
 
 func _try_launch_net(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) -> Net:
+	var min_range := NET_CAR_CLEARANCE + Upgrades.NET_MIN_RANGE
+	var max_range := NET_CAR_CLEARANCE + Upgrades.NET_MAX_RANGE
+	var min_sq := min_range * min_range
 	var candidates: Array[EnemySystem.Enemy] = []
 	for enemy in enemies.active:
-		var reach := Upgrades.NET_SEARCH_RADIUS + enemy.spec.radius
+		var max_reach := max_range + enemy.spec.radius
 		var dx := enemy.x - car.x
 		var dz := enemy.z - car.z
-		if dx * dx + dz * dz <= reach * reach:
+		var dist_sq := dx * dx + dz * dz
+		if dist_sq >= min_sq and dist_sq <= max_reach * max_reach:
 			candidates.append(enemy)
 	if candidates.is_empty():
 		return null
@@ -824,7 +829,25 @@ func _try_launch_net(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) 
 
 	var tx := aim_x + lead_x
 	var tz := aim_z + lead_z
-	net_aim_angle = atan2(tx - sx, tz - sz)
+	# Keep landing point cleanly within the 2m..15m band outside the car body
+	var from_car_x := tx - car.x
+	var from_car_z := tz - car.z
+	var from_car_dist := sqrt(from_car_x * from_car_x + from_car_z * from_car_z)
+	if from_car_dist < 0.001:
+		tx = car.x + fx * min_range
+		tz = car.z + fz * min_range
+	elif from_car_dist < min_range:
+		tx = car.x + (from_car_x / from_car_dist) * min_range
+		tz = car.z + (from_car_z / from_car_dist) * min_range
+	elif from_car_dist > max_range:
+		tx = car.x + (from_car_x / from_car_dist) * max_range
+		tz = car.z + (from_car_z / from_car_dist) * max_range
+
+	var flight_dx := tx - sx
+	var flight_dz := tz - sz
+	var flight_dist := sqrt(flight_dx * flight_dx + flight_dz * flight_dz)
+	flight_t = clampf(flight_dist / NET_FLIGHT_SPEED, NET_MIN_FLIGHT, NET_MAX_FLIGHT)
+	net_aim_angle = atan2(flight_dx, flight_dz)
 
 	var n := Net.new()
 	n.start_x = sx
@@ -837,7 +860,7 @@ func _try_launch_net(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) 
 	n.target_z = tz
 	n.flight_time = 0.0
 	n.flight_duration = flight_t
-	n.arc_height = clampf(dist * 0.25 + 1.5, 1.8, 3.4)
+	n.arc_height = clampf(flight_dist * 0.24 + 1.4, 1.8, 5.2)
 	n.yaw = net_aim_angle
 	n.spin = 7.5 if randf() < 0.5 else -7.5
 	n.radius = stats.net_radius
