@@ -234,6 +234,7 @@ class EnemySpec:
 	var scrap: float
 	var half_length: float
 	var half_width: float
+	var height: float
 	var mass: float
 	var sway: float
 	var wreck_seconds: float
@@ -252,7 +253,7 @@ class EnemySpec:
 		p_hw: float, p_mass: float, p_sway: float, p_wsec: float, p_wspin: float,
 		p_front_armor: float = 0.0, p_side_armor: float = 0.0, p_rear_armor: float = 0.0,
 		p_front_bonus: float = 0.0, p_side_bonus: float = 0.0, p_rear_bonus: float = 0.0,
-		p_ram_arc: float = 14.0,
+		p_ram_arc: float = 14.0, p_height: float = 1.8,
 	) -> void:
 		kind = p_kind
 		radius = p_radius
@@ -265,6 +266,7 @@ class EnemySpec:
 		scrap = p_scrap
 		half_length = p_hl
 		half_width = p_hw
+		height = p_height
 		mass = p_mass
 		sway = p_sway
 		wreck_seconds = p_wsec
@@ -788,11 +790,11 @@ func setup(base_material: StandardMaterial3D) -> void:
 	# Positional args: kind, radius, hp, speed, accel, turn, grip, damage, scrap, half_length, half_width, mass, sway, wreck_seconds, wreck_spin,
 	#                  front_armor, side_armor, rear_armor, front_bonus, side_bonus, rear_bonus, ram_arc
 	specs = {
-		"bike": EnemySpec.new("bike", 0.95, 8.0, 24.0, 16.0, 2.8, 3.6, PIPE_DAMAGE, 1.0, 0.9, 0.4, 0.2, 1.0, 0.9, 4.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 11.0),
-		"buggy": EnemySpec.new("buggy", 1.55, 26.0, 18.2, 12.0, 2.1, 2.6, 7.0, 2.0, 1.5, 0.95, 0.6, 0.85, 1.25, 4.6, 18.0, 0.0, 0.0, 10.0, 0.0, 0.0, 14.0),
-		"truck": EnemySpec.new("truck", 2.4, 110.0, 13.3, 7.0, 1.2, 2.0, 18.0, 7.0, 2.8, 1.2, 1.5, 0.5, 1.6, 2.4, 28.0, 6.0, 0.0, 16.0, 2.0, 0.0, 22.0),
-		"interceptor": EnemySpec.new("interceptor", 1.7, 60.0, 24.5, 15.0, 1.9, 2.2, 14.0, 4.0, 2.2, 1.0, 0.9, 0.75, 1.35, 4.0, 20.0, 0.0, 0.0, 14.0, 0.0, 0.0, 16.0),
-		"rig": EnemySpec.new("rig", 3.6, 900.0, 15.4, 6.0, 0.85, 1.8, 30.0, 45.0, 5.4, 1.5, 4.0, 0.25, 2.0, 1.1, 40.0, 10.0, 0.0, 22.0, 4.0, 0.0, 30.0),
+		"bike": EnemySpec.new("bike", 0.95, 8.0, 24.0, 16.0, 2.8, 3.6, PIPE_DAMAGE, 1.0, 0.9, 0.4, 0.2, 1.0, 0.9, 4.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 11.0, 1.75),
+		"buggy": EnemySpec.new("buggy", 1.55, 26.0, 18.2, 12.0, 2.1, 2.6, 7.0, 2.0, 1.5, 0.95, 0.6, 0.85, 1.25, 4.6, 18.0, 0.0, 0.0, 10.0, 0.0, 0.0, 14.0, 1.78),
+		"truck": EnemySpec.new("truck", 2.4, 110.0, 13.3, 7.0, 1.2, 2.0, 18.0, 7.0, 2.8, 1.2, 1.5, 0.5, 1.6, 2.4, 28.0, 6.0, 0.0, 16.0, 2.0, 0.0, 22.0, 2.45),
+		"interceptor": EnemySpec.new("interceptor", 1.7, 60.0, 24.5, 15.0, 1.9, 2.2, 14.0, 4.0, 2.2, 1.0, 0.9, 0.75, 1.35, 4.0, 20.0, 0.0, 0.0, 14.0, 0.0, 0.0, 16.0, 1.35),
+		"rig": EnemySpec.new("rig", 3.6, 900.0, 15.4, 6.0, 0.85, 1.8, 30.0, 45.0, 5.4, 1.5, 4.0, 0.25, 2.0, 1.1, 40.0, 10.0, 0.0, 22.0, 4.0, 0.0, 30.0, 3.95),
 	}
 
 	# Duplicate base material: write stencil=1 on visible enemy fragments so the

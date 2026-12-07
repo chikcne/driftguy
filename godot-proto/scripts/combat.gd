@@ -37,15 +37,20 @@ const GRENADE_PLAYER_GRACE := 0.28
 const GRENADE_TRAIL_INTERVAL := 0.11
 
 const MAX_NETS := 32
+const NET_SIDES := 8
+const NET_NODE_COUNT := 25 # 1 center + 8 inner + 8 mid + 8 weighted outer
+const NET_CORD_COUNT := 72 # 8 center + 8 inner ring + 8+8 inner->mid + 8 mid ring + 8+16 mid->outer + 8 outer ring
 const NET_CAR_CLEARANCE := 1.45
-const NET_LAUNCH_HEIGHT := 1.45
+const NET_LAUNCH_HEIGHT := 1.55
 const NET_LAUNCH_FORWARD := 1.25
-const NET_FLIGHT_SPEED := 34.0
-const NET_MIN_FLIGHT := 0.14
-const NET_MAX_FLIGHT := 0.46
+const NET_FLIGHT_SPEED := 22.0
+const NET_MIN_FLIGHT := 0.36
+const NET_MAX_FLIGHT := 0.68
+const NET_GRAVITY := 30.0
 const NET_LEAD_FACTOR := 0.50
-const NET_MAX_LEAD := 4.5
-const NET_CANOPY_HEIGHT := 1.85
+const NET_MAX_LEAD := 5.0
+const NET_SOLVER_ITERS := 4
+const NET_MAX_NODE_SPEED := 48.0
 const NET_FADE_SECONDS := 0.32
 
 # Thrown ordnance (Mine.mode and Grenade.mode).
@@ -145,15 +150,20 @@ class Net:
 	var target_z: float
 	var flight_time: float
 	var flight_duration: float
-	var arc_height: float
-	var yaw: float
-	var spin: float
 	var radius: float
 	var duration: float
 	var hold_timer: float
 	var max_hold: float
 	var age: float
+	var flutter_seed: float
 	var mode: int = MODE_AIR
+	var pos: PackedVector3Array
+	var prev_pos: PackedVector3Array
+	var vel: PackedVector3Array
+	var on_ground: PackedByteArray
+	var hit_mode: PackedByteArray # 0=none, 1=vehicle side, 2=vehicle roof
+	var hit_vx: PackedFloat32Array
+	var hit_vz: PackedFloat32Array
 
 
 class Pickup:
@@ -188,7 +198,22 @@ var _mine_batch: SimMath.InstanceBatch
 var _mine_beacon_batch: SimMath.InstanceBatch
 var _grenade_batch: SimMath.InstanceBatch
 var _grenade_spark_batch: SimMath.InstanceBatch
-var _net_batch: SimMath.InstanceBatch
+var _net_cord_batch: SimMath.InstanceBatch
+var _net_weight_batch: SimMath.InstanceBatch
+var _net_knot_batch: SimMath.InstanceBatch
+
+# Shared unit-radius net topology (25 joints, 72 rope constraints)
+var _net_rest_xz: PackedVector2Array
+var _net_inv_mass: PackedFloat32Array
+var _net_air_drag: PackedFloat32Array
+var _net_cord_a: PackedInt32Array
+var _net_cord_b: PackedInt32Array
+var _net_cord_rest: PackedFloat32Array
+var _net_cord_kind: PackedByteArray
+var _net_near_enemies: Array[EnemySystem.Enemy] = []
+var _net_near_efx: PackedFloat32Array
+var _net_near_efz: PackedFloat32Array
+var _net_near_gnd: PackedFloat32Array
 
 var _pickups: Array[Pickup] = []
 var _scrap_batch: SimMath.InstanceBatch
@@ -215,7 +240,10 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	_mine_beacon_batch = SimMath.InstanceBatch.new(self, Models.build_mine_beacon_model(), beacon_mat, MAX_MINES, true, false, "MineBeacons")
 	_grenade_batch = SimMath.InstanceBatch.new(self, Models.build_grenade_model(), shared_material, MAX_GRENADES, false, true, "Grenades")
 	_grenade_spark_batch = SimMath.InstanceBatch.new(self, Models.build_grenade_spark_model(), beacon_mat, MAX_GRENADES, true, false, "GrenadeSparks")
-	_net_batch = SimMath.InstanceBatch.new(self, Models.build_net_model(), shared_material, MAX_NETS, false, true, "CaptureNets")
+	_init_net_topology()
+	_net_cord_batch = SimMath.InstanceBatch.new(self, Models.build_net_cord_model(), shared_material, MAX_NETS * NET_CORD_COUNT, true, true, "CaptureNetCords")
+	_net_weight_batch = SimMath.InstanceBatch.new(self, Models.build_net_weight_model(), shared_material, MAX_NETS * NET_SIDES, false, true, "CaptureNetWeights")
+	_net_knot_batch = SimMath.InstanceBatch.new(self, Models.build_net_knot_model(), shared_material, MAX_NETS * (NET_NODE_COUNT - NET_SIDES), false, true, "CaptureNetKnots")
 
 	var sil_shader: Shader = load("res://shaders/enemy_silhouette.gdshader")
 	var outline_shader: Shader = load("res://shaders/scrap_outline.gdshader")
@@ -672,6 +700,66 @@ func _try_kick_grenade_by_circle(
 	return true
 
 
+func _init_net_topology() -> void:
+	_net_rest_xz = PackedVector2Array()
+	_net_rest_xz.resize(NET_NODE_COUNT)
+	_net_inv_mass = PackedFloat32Array()
+	_net_inv_mass.resize(NET_NODE_COUNT)
+	_net_air_drag = PackedFloat32Array()
+	_net_air_drag.resize(NET_NODE_COUNT)
+
+	_net_rest_xz[0] = Vector2.ZERO
+	_net_inv_mass[0] = 1.0 / 0.85
+	_net_air_drag[0] = 2.4
+
+	for i in NET_SIDES:
+		var a := (float(i) / float(NET_SIDES)) * TAU
+		var s := sin(a)
+		var c := cos(a)
+		# Inner ring (1..8)
+		_net_rest_xz[1 + i] = Vector2(s * 0.36, c * 0.36)
+		_net_inv_mass[1 + i] = 1.0 / 0.70
+		_net_air_drag[1 + i] = 2.1
+		# Mid ring (9..16)
+		_net_rest_xz[9 + i] = Vector2(s * 0.68, c * 0.68)
+		_net_inv_mass[9 + i] = 1.0 / 0.80
+		_net_air_drag[9 + i] = 1.65
+		# Weighted outer perimeter ring (17..24)
+		_net_rest_xz[17 + i] = Vector2(s * 1.0, c * 1.0)
+		_net_inv_mass[17 + i] = 1.0 / 2.20
+		_net_air_drag[17 + i] = 0.45
+
+	_net_cord_a = PackedInt32Array()
+	_net_cord_b = PackedInt32Array()
+	_net_cord_rest = PackedFloat32Array()
+	_net_cord_kind = PackedByteArray()
+
+	for i in NET_SIDES:
+		var j := (i + 1) % NET_SIDES
+		var in_i := 1 + i
+		var in_j := 1 + j
+		var mid_i := 9 + i
+		var mid_j := 9 + j
+		var out_i := 17 + i
+		var out_j := 17 + j
+		_add_net_cord(0, in_i, 2) # center -> inner
+		_add_net_cord(in_i, in_j, 2) # inner ring
+		_add_net_cord(in_i, mid_i, 1) # inner -> mid spoke
+		_add_net_cord(in_i, mid_j, 2) # inner -> mid diagonal
+		_add_net_cord(mid_i, mid_j, 1) # mid ring
+		_add_net_cord(mid_i, out_i, 1) # mid -> outer spoke
+		_add_net_cord(mid_i, out_j, 2) # mid -> outer diamond A
+		_add_net_cord(mid_j, out_i, 1) # mid -> outer diamond B
+		_add_net_cord(out_i, out_j, 0) # outer perimeter cable
+
+
+func _add_net_cord(a: int, b: int, kind: int) -> void:
+	_net_cord_a.append(a)
+	_net_cord_b.append(b)
+	_net_cord_rest.append(_net_rest_xz[a].distance_to(_net_rest_xz[b]))
+	_net_cord_kind.append(kind)
+
+
 func update_nets(
 	dt: float,
 	car: CarBody,
@@ -693,33 +781,206 @@ func update_nets(
 
 	for i in range(_nets.size() - 1, -1, -1):
 		var n := _nets[i]
+		n.age += dt
+		var touch := _step_net_physics(n, dt, enemies)
+		var veh_hits: int = touch.x
+		var ground_hits: int = touch.y
+
 		if n.mode == MODE_AIR:
 			n.flight_time += dt
-			var t := clampf(n.flight_time / maxf(0.01, n.flight_duration), 0.0, 1.0)
-			n.x = lerpf(n.start_x, n.target_x, t)
-			n.z = lerpf(n.start_z, n.target_z, t)
-			var end_y := DesertTerrain.ground_height(n.target_x, n.target_z)
-			n.y = lerpf(n.start_y, end_y, t) + 4.0 * n.arc_height * t * (1.0 - t)
-			n.yaw += n.spin * dt
-			if t >= 1.0:
+			var past_climb := n.flight_time >= n.flight_duration * 0.50
+			if (
+				(past_climb and (veh_hits > 0 or ground_hits >= 3))
+				or veh_hits >= 4
+				or n.flight_time >= n.flight_duration + 0.45
+			):
 				n.mode = MODE_GROUND
-				n.x = n.target_x
-				n.z = n.target_z
-				n.y = end_y
-				n.age = 0.0
 				n.hold_timer = n.duration
 				n.max_hold = n.duration
 				var caught := enemies.snare_area(n.x, n.z, n.radius, n.hold_timer, true)
 				if on_net_land.is_valid():
 					on_net_land.call(n.x, n.z, n.radius, caught)
 		else:
-			n.age += dt
 			n.hold_timer -= dt
 			if n.hold_timer > 0.0:
 				enemies.snare_area(n.x, n.z, n.radius, n.hold_timer, false)
 			else:
 				_nets[i] = _nets[_nets.size() - 1]
 				_nets.pop_back()
+
+
+func _step_net_physics(n: Net, dt: float, enemies: EnemySystem) -> Vector2i:
+	if dt <= 0.0001:
+		return Vector2i.ZERO
+
+	# Gather nearby vehicles (active raiders + wrecks) once per net for fast 3D OBB draping
+	_net_near_enemies.clear()
+	_net_near_efx.clear()
+	_net_near_efz.clear()
+	_net_near_gnd.clear()
+	var broad_r := n.radius + 7.5
+	var broad_sq := broad_r * broad_r
+	for list in [enemies.active, enemies.wrecks]:
+		for e: EnemySystem.Enemy in list:
+			var dx := e.x - n.x
+			var dz := e.z - n.z
+			if dx * dx + dz * dz <= broad_sq:
+				_net_near_enemies.append(e)
+				_net_near_efx.append(sin(e.heading))
+				_net_near_efz.append(cos(e.heading))
+				_net_near_gnd.append(DesertTerrain.ground_height(e.x, e.z))
+
+	var steps := 2 if dt > 0.024 else 1
+	var sub_dt := dt / float(steps)
+	var ground_damp := exp(-12.0 * sub_dt)
+	var settled_damp := exp(-3.2 * sub_dt)
+	var airborne := n.mode == MODE_AIR
+	var near_count := _net_near_enemies.size()
+	var collide_vehicles := n.mode == MODE_GROUND or n.flight_time >= minf(0.22, n.flight_duration * 0.42)
+	var cord_count := _net_cord_a.size()
+
+	var total_veh_hits := 0
+	var total_ground_hits := 0
+
+	for _step in steps:
+		# 1. Integrate forces & predict joint positions
+		for j in NET_NODE_COUNT:
+			var v := n.vel[j]
+			v.y -= NET_GRAVITY * sub_dt
+			if airborne:
+				v *= exp(-_net_air_drag[j] * sub_dt)
+				# Subtle aerodynamic curl/flutter on lightweight inner webbing so joints twist & ripple
+				if j < 17:
+					var ph := n.age * 13.0 + float(j) * 1.45 + n.flutter_seed
+					v.x += sin(ph) * 4.2 * sub_dt
+					v.z += cos(ph * 0.87) * 4.2 * sub_dt
+					v.y += sin(ph * 1.31) * 3.0 * sub_dt
+			else:
+				# Damp horizontal drift once landed while letting outer joints keep collapsing downward
+				v.x *= settled_damp
+				v.z *= settled_damp
+				v.y *= exp(-0.9 * sub_dt)
+			n.prev_pos[j] = n.pos[j]
+			n.pos[j] += v * sub_dt
+			n.on_ground[j] = 0
+			n.hit_mode[j] = 0
+			n.hit_vx[j] = 0.0
+			n.hit_vz[j] = 0.0
+
+		# 2. Position-Based Dynamics constraint iterations (stretch-only ropes + 3D vehicle & terrain collisions)
+		for _iter in NET_SOLVER_ITERS:
+			for c in cord_count:
+				var a := _net_cord_a[c]
+				var b := _net_cord_b[c]
+				var pa := n.pos[a]
+				var pb := n.pos[b]
+				var delta := pb - pa
+				var d_sq := delta.length_squared()
+				var rest := _net_cord_rest[c] * n.radius
+				var max_sq := rest * rest
+				if d_sq > max_sq:
+					var d := sqrt(d_sq)
+					var wa := _net_inv_mass[a]
+					var wb := _net_inv_mass[b]
+					var corr := (d - rest) / (d * (wa + wb))
+					n.pos[a] = pa + delta * (corr * wa)
+					n.pos[b] = pb - delta * (corr * wb)
+				else:
+					var min_d := rest * 0.24
+					if d_sq < min_d * min_d and d_sq > 0.000001:
+						var d := sqrt(d_sq)
+						var wa := _net_inv_mass[a]
+						var wb := _net_inv_mass[b]
+						var corr := (min_d - d) * 0.22 / (d * (wa + wb))
+						n.pos[a] = pa - delta * (corr * wa)
+						n.pos[b] = pb + delta * (corr * wb)
+
+			# Collide every joint against 3D enemy vehicle hulls (roofs + flanks) and desert terrain
+			for j in NET_NODE_COUNT:
+				var p := n.pos[j]
+				var prev_y := n.prev_pos[j].y
+				if collide_vehicles:
+					for ei in near_count:
+						var e := _net_near_enemies[ei]
+						var spec := e.spec
+						var dx := p.x - e.x
+						var dz := p.z - e.z
+						var check_r := spec.radius + 0.65
+						if dx * dx + dz * dz > check_r * check_r:
+							continue
+						var efx := _net_near_efx[ei]
+						var efz := _net_near_efz[ei]
+						var local_f := dx * efx + dz * efz
+						var local_r := dx * efz - dz * efx
+						var hl := spec.half_length + 0.22
+						var hw := spec.half_width + 0.24
+						if absf(local_f) >= hl or absf(local_r) >= hw:
+							continue
+						var top_y := _net_near_gnd[ei] + spec.height + 0.14
+						if p.y >= top_y:
+							continue
+						var pen_top := top_y - p.y
+						var pen_f := hl - absf(local_f)
+						var pen_r := hw - absf(local_r)
+						if prev_y >= top_y - 0.65 or pen_top <= minf(pen_f, pen_r) * 1.45:
+							# Drapes over the vehicle roof / hood
+							p.y = top_y
+							n.hit_mode[j] = 2
+							n.hit_vx[j] = e.vx
+							n.hit_vz[j] = e.vz
+						else:
+							# Collapses down the vehicle's nearest flank
+							if pen_f < pen_r:
+								local_f = hl if local_f >= 0.0 else -hl
+							else:
+								local_r = hw if local_r >= 0.0 else -hw
+							p.x = e.x + local_f * efx + local_r * efz
+							p.z = e.z + local_f * efz - local_r * efx
+							if n.hit_mode[j] == 0:
+								n.hit_mode[j] = 1
+								n.hit_vx[j] = e.vx
+								n.hit_vz[j] = e.vz
+
+				var gnd_y := DesertTerrain.ground_height(p.x, p.z) + (0.16 if j >= 17 else 0.10)
+				if p.y < gnd_y:
+					p.y = gnd_y
+					n.on_ground[j] = 1
+				n.pos[j] = p
+
+		# 3. Derive velocities with snag friction on vehicles & sand friction on terrain
+		total_veh_hits = 0
+		total_ground_hits = 0
+		for j in NET_NODE_COUNT:
+			var v := (n.pos[j] - n.prev_pos[j]) / sub_dt
+			var spd_sq := v.length_squared()
+			if spd_sq > NET_MAX_NODE_SPEED * NET_MAX_NODE_SPEED:
+				v *= NET_MAX_NODE_SPEED / sqrt(spd_sq)
+			var hm := n.hit_mode[j]
+			if hm == 2:
+				total_veh_hits += 1
+				v.x = lerpf(v.x, n.hit_vx[j], 0.65)
+				v.z = lerpf(v.z, n.hit_vz[j], 0.65)
+				v.y = minf(v.y, 0.0)
+			elif hm == 1:
+				total_veh_hits += 1
+				v.x = lerpf(v.x, n.hit_vx[j], 0.35)
+				v.z = lerpf(v.z, n.hit_vz[j], 0.35)
+			if n.on_ground[j] == 1:
+				total_ground_hits += 1
+				v.x *= ground_damp
+				v.z *= ground_damp
+				v.y = maxf(0.0, v.y) * 0.05
+			n.vel[j] = v
+
+	# Update live centroid from all 25 joints
+	var sum := Vector3.ZERO
+	for j in NET_NODE_COUNT:
+		sum += n.pos[j]
+	var center := sum / float(NET_NODE_COUNT)
+	n.x = center.x
+	n.y = center.y
+	n.z = center.z
+	return Vector2i(total_veh_hits, total_ground_hits)
 
 
 func _try_launch_net(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) -> Net:
@@ -860,20 +1121,73 @@ func _try_launch_net(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) 
 	n.target_z = tz
 	n.flight_time = 0.0
 	n.flight_duration = flight_t
-	n.arc_height = clampf(flight_dist * 0.24 + 1.4, 1.8, 5.2)
-	n.yaw = net_aim_angle
-	n.spin = 7.5 if randf() < 0.5 else -7.5
 	n.radius = stats.net_radius
 	n.duration = stats.net_duration
 	n.hold_timer = 0.0
 	n.max_hold = stats.net_duration
 	n.age = 0.0
+	n.flutter_seed = randf() * TAU
 	n.mode = MODE_AIR
+	_init_net_joints(n, sx, sy, sz, tx, tz, flight_t)
 
 	if _nets.size() >= MAX_NETS:
 		_nets.remove_at(0)
 	_nets.append(n)
 	return n
+
+
+func _init_net_joints(n: Net, sx: float, sy: float, sz: float, tx: float, tz: float, flight_t: float) -> void:
+	n.pos = PackedVector3Array()
+	n.pos.resize(NET_NODE_COUNT)
+	n.prev_pos = PackedVector3Array()
+	n.prev_pos.resize(NET_NODE_COUNT)
+	n.vel = PackedVector3Array()
+	n.vel.resize(NET_NODE_COUNT)
+	n.on_ground = PackedByteArray()
+	n.on_ground.resize(NET_NODE_COUNT)
+	n.hit_mode = PackedByteArray()
+	n.hit_mode.resize(NET_NODE_COUNT)
+	n.hit_vx = PackedFloat32Array()
+	n.hit_vx.resize(NET_NODE_COUNT)
+	n.hit_vz = PackedFloat32Array()
+	n.hit_vz.resize(NET_NODE_COUNT)
+
+	var end_y := DesertTerrain.ground_height(tx, tz) + 1.8
+	var eff_drag := 1.06
+	var drag_factor := (1.0 - exp(-eff_drag * flight_t)) / eff_drag
+	var base_vx := (tx - sx) / maxf(0.05, drag_factor)
+	var base_vz := (tz - sz) / maxf(0.05, drag_factor)
+	var base_vy := ((end_y - sy) + 0.5 * NET_GRAVITY * flight_t * flight_t) / maxf(0.05, flight_t) * (1.0 + eff_drag * flight_t * 0.35)
+	var base_vel := Vector3(base_vx, base_vy, base_vz)
+
+	# Tilted 3D launch orientation & oblique spin axis so joints twist, bank, and unfurl in air
+	# without blasting any perimeter weight straight downward into the sand at launch.
+	var launch_basis := Basis.from_euler(Vector3(
+		randf_range(-0.32, 0.32),
+		net_aim_angle + randf_range(-0.4, 0.4),
+		randf_range(-0.38, 0.38),
+	), EULER_ORDER_YXZ)
+	var spin_sign := 1.0 if randf() < 0.5 else -1.0
+	var omega := Vector3(
+		randf_range(-0.48, 0.48),
+		spin_sign,
+		randf_range(-0.48, 0.48),
+	).normalized() * randf_range(7.0, 10.5)
+	var expand_rate := (n.radius * 0.88) / maxf(0.20, flight_t * 0.65)
+	var origin := Vector3(sx, sy + 0.35, sz)
+
+	for j in NET_NODE_COUNT:
+		var rest := _net_rest_xz[j]
+		var dir3 := launch_basis * Vector3(rest.x, 0.0, rest.y)
+		var p := origin + dir3 * (n.radius * 0.16)
+		var expand_v := dir3 * expand_rate
+		var spin_v := omega.cross(dir3 * (n.radius * 0.58))
+		var v := base_vel + expand_v + spin_v
+		v.y = maxf(v.y, base_vy * 0.65)
+		v += Vector3(SimMath.rand_signed(0.7), SimMath.rand_signed(0.6), SimMath.rand_signed(0.7))
+		n.pos[j] = p
+		n.prev_pos[j] = p
+		n.vel[j] = v
 
 
 func drop_pickup(kind: String, x: float, z: float, pieces: int, value_each: float) -> void:
@@ -995,25 +1309,53 @@ func render_all(time_s: float) -> void:
 	_grenade_batch.commit()
 	_grenade_spark_batch.commit()
 
-	_net_batch.begin()
+	_net_cord_batch.begin()
+	_net_weight_batch.begin()
+	_net_knot_batch.begin()
+	var cord_count := _net_cord_a.size()
 	for n in _nets:
-		if n.mode == MODE_AIR:
-			var t := clampf(n.flight_time / maxf(0.01, n.flight_duration), 0.0, 1.0)
-			var open := 1.0 - (1.0 - t) * (1.0 - t)
-			var r := n.radius * lerpf(0.28, 1.0, open)
-			var h := maxf(0.4, lerpf(0.55, NET_CANOPY_HEIGHT * 0.9, sin(t * PI)))
-			_net_batch.push(n.x, n.y, n.z, n.yaw, 0.0, 0.0, r, h, r)
-		else:
-			var slope := DesertTerrain.sample_slope(n.x, n.z, n.yaw, n.radius * 0.65, n.radius * 0.65)
-			var settle := clampf(n.age / 0.14, 0.0, 1.0)
-			var pop := (1.0 - settle) * (1.0 - settle)
+		var scale_f := 1.0
+		if n.mode == MODE_GROUND and n.hold_timer < NET_FADE_SECONDS:
 			var fade := clampf(n.hold_timer / NET_FADE_SECONDS, 0.0, 1.0)
-			var fade_ease := fade * fade * (3.0 - 2.0 * fade)
-			var pulse := 1.0 + 0.025 * sin(time_s * 14.0 + n.yaw)
-			var r := n.radius * (1.0 + 0.07 * pop) * lerpf(0.84, 1.0, fade_ease) * pulse
-			var h := NET_CANOPY_HEIGHT * (1.0 + 0.25 * pop) * lerpf(0.08, 1.0, fade_ease)
-			_net_batch.push(n.x, slope.x, n.z, n.yaw, slope.y, slope.z, r, h, r)
-	_net_batch.commit()
+			scale_f = fade * fade * (3.0 - 2.0 * fade)
+		if scale_f <= 0.01:
+			continue
+
+		for c in cord_count:
+			var p0 := n.pos[_net_cord_a[c]]
+			var p1 := n.pos[_net_cord_b[c]]
+			var delta := p1 - p0
+			var length := delta.length()
+			if length < 0.01:
+				continue
+			var mid := (p0 + p1) * 0.5
+			var horiz := sqrt(delta.x * delta.x + delta.z * delta.z)
+			var yaw := atan2(delta.x, delta.z)
+			var pitch := -atan2(delta.y, horiz)
+			var kind := _net_cord_kind[c]
+			var thick := (0.17 if kind == 0 else (0.13 if kind == 1 else 0.105)) * scale_f
+			_net_cord_batch.push(mid.x, mid.y, mid.z, yaw, pitch, 0.0, thick, thick, length)
+			var col := Palette.TEAL_DARK if kind == 0 else (Palette.TEAL if kind == 1 else Palette.PAPER)
+			_net_cord_batch.tint(col)
+
+		for j in range(0, NET_NODE_COUNT - NET_SIDES):
+			var p := n.pos[j]
+			var k_sc := (1.35 if j == 0 else 0.85) * scale_f
+			_net_knot_batch.push(p.x, p.y, p.z, 0.0, 0.0, 0.0, k_sc, k_sc, k_sc)
+
+		for i in NET_SIDES:
+			var out_idx := 17 + i
+			var mid_idx := 9 + i
+			var p_out := n.pos[out_idx]
+			var spoke := p_out - n.pos[mid_idx]
+			var wyaw := atan2(spoke.x, spoke.z)
+			var wh := sqrt(spoke.x * spoke.x + spoke.z * spoke.z)
+			var wpitch := -atan2(spoke.y, maxf(0.01, wh)) * 0.45
+			_net_weight_batch.push(p_out.x, p_out.y, p_out.z, wyaw, wpitch, 0.0, scale_f, scale_f, scale_f)
+
+	_net_cord_batch.commit()
+	_net_weight_batch.commit()
+	_net_knot_batch.commit()
 
 	_scrap_batch.begin()
 	_scrap_halo_batch.begin()

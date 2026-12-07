@@ -317,64 +317,27 @@ static func build_grenade_spark_model() -> ArrayMesh:
 		.build()
 
 
-static func _net_cord(kit: ModelKit, p0: Vector3, p1: Vector3, thickness: float, color: Color) -> void:
-	var delta := p1 - p0
-	var length := delta.length()
-	if length < 0.001:
-		return
-	var mid := (p0 + p1) * 0.5
-	var horiz := sqrt(delta.x * delta.x + delta.z * delta.z)
-	var yaw := atan2(delta.x, delta.z)
-	var pitch := -atan2(delta.y, horiz)
-	kit.box(Vector3(thickness, thickness, length), mid, color, Vector3(pitch, yaw, 0.0))
+static func build_net_cord_model() -> ArrayMesh:
+	# Unit 1x1x1 white rope segment tinted per-instance by Combat._net_cord_batch.
+	return ModelKit.new() \
+		.box(Vector3(1.0, 1.0, 1.0), Vector3.ZERO, Color.WHITE) \
+		.build()
 
 
-static func build_net_model() -> ArrayMesh:
-	# Unit-radius domed wasteland capture net with weighted perimeter anchors
-	# and criss-crossing diamond mesh strands. Scaled by (radius, height, radius).
-	var kit := ModelKit.new()
-	var sides := 8
-	var outer: Array[Vector3] = []
-	var mid_ring: Array[Vector3] = []
-	var inner: Array[Vector3] = []
-	var apex := Vector3(0.0, 1.0, 0.0)
+static func build_net_weight_model() -> ArrayMesh:
+	# Weighted steel perimeter anchor with high-visibility yellow collar.
+	return ModelKit.new() \
+		.cylinder(0.36, 0.42, 0.34, 6, Vector3(0.0, 0.0, 0.0), Palette.METAL_DARK) \
+		.cylinder(0.28, 0.30, 0.14, 6, Vector3(0.0, 0.20, 0.0), Palette.RAIDER_YELLOW) \
+		.build()
 
-	for i in sides:
-		var a := (float(i) / float(sides)) * TAU
-		var s := sin(a)
-		var c := cos(a)
-		outer.append(Vector3(s * 1.0, 0.08, c * 1.0))
-		mid_ring.append(Vector3(s * 0.62, 0.58, c * 0.62))
-		inner.append(Vector3(s * 0.28, 0.90, c * 0.28))
 
-	for i in sides:
-		var j := (i + 1) % sides
-		var p_out := outer[i]
-		var p_mid := mid_ring[i]
-		var p_in := inner[i]
-
-		# Heavy perimeter anchor weights with hazard collar
-		kit.cylinder(0.16, 0.18, 0.14, 6, p_out + Vector3(0.0, 0.02, 0.0), Palette.METAL_DARK)
-		kit.cylinder(0.12, 0.12, 0.06, 6, p_out + Vector3(0.0, 0.10, 0.0), Palette.RAIDER_YELLOW)
-
-		# Concentric rings (outer perimeter cable, mid webbing, inner crown)
-		_net_cord(kit, p_out, outer[j], 0.058, Palette.TEAL_DARK)
-		_net_cord(kit, p_mid, mid_ring[j], 0.048, Palette.TEAL)
-		_net_cord(kit, p_in, inner[j], 0.042, Palette.PAPER)
-
-		# Radial ribs from perimeter weights up to the central cinch hub
-		_net_cord(kit, p_out, p_mid, 0.046, Palette.TEAL)
-		_net_cord(kit, p_mid, p_in, 0.042, Palette.PAPER)
-		_net_cord(kit, p_in, apex, 0.038, Palette.PAPER)
-
-		# Diagonal diamond lattice strands between outer and mid rings
-		_net_cord(kit, p_out, mid_ring[j], 0.036, Palette.PAPER)
-		_net_cord(kit, outer[j], p_mid, 0.036, Palette.TEAL)
-
-	# Central cinch knot
-	kit.cylinder(0.18, 0.22, 0.12, 6, apex, Palette.METAL_DARK)
-	kit.cylinder(0.12, 0.14, 0.08, 6, apex + Vector3(0.0, 0.07, 0.0), Palette.RAIDER_YELLOW)
-	return kit.build()
+static func build_net_knot_model() -> ArrayMesh:
+	# Compact rope intersection joint (scaled slightly larger at the center hub).
+	return ModelKit.new() \
+		.cylinder(0.22, 0.24, 0.16, 6, Vector3.ZERO, Palette.METAL_DARK) \
+		.cylinder(0.14, 0.16, 0.10, 6, Vector3(0.0, 0.09, 0.0), Palette.RAIDER_YELLOW) \
+		.build()
 
 
 static func build_gib_models() -> Dictionary:
