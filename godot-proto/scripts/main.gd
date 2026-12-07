@@ -131,7 +131,7 @@ const TRACK_BURNOUT_MIN := 0.3
 # and 1 at its best. Stored tyre heat acts as the drift-quality multiplier
 # (it already remembers the slide, so catching it at the line still counts).
 const GATE_HEAT_MIN := 0.35 # Just past smoking
-const GATE_GAP_ZERO := 14.0 # Gaps this wide or wider pay nothing
+const GATE_GAP_ZERO := 18.0 # Strictly above World.GATE_GAP_MAX (16 m) so even the widest spawned gate pays
 const GATE_SPEED_MIN := 40.0 / 3.6
 const GATE_SPEED_FULL := 130.0 / 3.6
 const GATE_XP_MAX_LEVEL_FRACTION := 1.0 # A perfect gate pays a whole level's worth
@@ -1472,9 +1472,7 @@ func _check_drift_gates(_dt: float, prev_x: float, prev_z: float) -> void:
 		return
 	var gap_f := SimMath.saturate((GATE_GAP_ZERO - gate.width) / (GATE_GAP_ZERO - World.GATE_GAP_MIN))
 	var max_xp := maxf(GATE_XP_MAX_MIN, Upgrades.scrap_needed(_level) * GATE_XP_MAX_LEVEL_FRACTION)
-	var xp := roundf(max_xp * heat_f * gap_f * speed_f)
-	if xp < 1.0:
-		return # Below threshold: no reward, and the gate stays up for another go.
+	var xp := maxf(1.0, roundf(max_xp * heat_f * gap_f * speed_f))
 	_world.clear_gate(gate)
 	_scrap += xp
 	_hud.show_xp_popup(int(xp))
