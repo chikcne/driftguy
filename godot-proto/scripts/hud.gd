@@ -747,13 +747,10 @@ class TwinStickTouchLayer:
 		if pos.y < _top_ignore_y():
 			return
 
-		# 3. 1st thumb anywhere -> floating Drift Pad; 2nd thumb anywhere -> Tap/Hold Brake
+		# 3. Floating Drift Pad anywhere on the screen
 		if _right_finger == NO_FINGER:
 			_finger_owner[idx] = OWNER_RIGHT_STICK
 			_grab_right(idx, pos)
-		elif _left_finger == NO_FINGER:
-			_finger_owner[idx] = OWNER_LEFT_STICK
-			_grab_left(idx, pos)
 
 	func _handle_play_drag(idx: int, pos: Vector2) -> void:
 		var owner: int = _finger_owner.get(idx, OWNER_NONE)
@@ -767,9 +764,6 @@ class TwinStickTouchLayer:
 					if _right_finger == NO_FINGER:
 						_finger_owner[idx] = OWNER_RIGHT_STICK
 						_grab_right(idx, pos)
-					elif _left_finger == NO_FINGER:
-						_finger_owner[idx] = OWNER_LEFT_STICK
-						_grab_left(idx, pos)
 
 	func _handle_play_release(idx: int) -> void:
 		var owner: int = _finger_owner.get(idx, OWNER_NONE)
@@ -2897,7 +2891,7 @@ func _build_title_screen() -> void:
 
 	var card := _make_control_card("AUTO-GAS DRIFT CONTROLS", [
 		["DRIFT PAD", "Slide left/right anywhere to steer & drift"],
-		["2ND THUMB / BRAKE", "Tap = trail-brake drift · hold = full brake"],
+		["BRAKE BUTTON", "Tap = trail-brake drift · hold = full brake"],
 		["NITRO & DASH", "Moveable action buttons (edit in Layout)"],
 	])
 	card.custom_minimum_size = Vector2(440.0, 0.0)

@@ -903,7 +903,7 @@ func _sample_touch_drive(dt: float, drift_is_1d: bool) -> Vector3:
 	# Auto-Gas + Pure Drift Pad + 2nd-Thumb Tap/Hold Trail-Brake:
 	# - Car auto-accelerates at 100% throttle by default.
 	# - 1st thumb (Drift Pad): pure X steering & drifting.
-	# - 2nd thumb anywhere (or the Brake button): progressive trail-brake
+	# - 2nd thumb (Brake): touching anywhere applies progressive trail-brake
 	#   (38% on tap -> 100% held over 0.28s) with a haptic tick on touchdown.
 	var pad := _hud.get_touch_layer()
 
@@ -917,7 +917,7 @@ func _sample_touch_drive(dt: float, drift_is_1d: bool) -> Vector3:
 
 	var throttle := 1.0
 	var brake := 0.0
-	if pad.brake_held or pad.left_active:
+	if pad.brake_held:
 		_second_thumb_hold += dt
 		var ramp := clampf(_second_thumb_hold / SECOND_THUMB_BRAKE_RAMP, 0.0, 1.0)
 		throttle = 0.0
