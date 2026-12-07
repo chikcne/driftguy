@@ -48,7 +48,7 @@ const GRENADE_FUSE := 1.5
 const NET_INTERVAL := 4.0
 const NET_MIN_RANGE := 2.0
 const NET_MAX_RANGE := 15.0
-const NET_RADIUS := [0.0, 3.2, 4.4, 4.4, 5.8, 5.8]
+const NET_RADIUS := [0.0, 6.4, 8.8, 8.8, 11.6, 11.6]
 const NET_DURATION := [0.0, 2.2, 2.2, 3.2, 3.2, 4.2]
 
 # Cross-upgrade / multi-weapon rare synergy tables

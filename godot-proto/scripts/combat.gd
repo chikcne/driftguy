@@ -50,7 +50,7 @@ const NET_GRAVITY := 30.0
 const NET_LEAD_FACTOR := 0.50
 const NET_MAX_LEAD := 5.0
 const NET_SOLVER_ITERS := 4
-const NET_MAX_NODE_SPEED := 48.0
+const NET_MAX_NODE_SPEED := 75.0
 const NET_FADE_SECONDS := 0.32
 
 # Thrown ordnance (Mine.mode and Grenade.mode).
@@ -1172,16 +1172,17 @@ func _init_net_joints(n: Net, sx: float, sy: float, sz: float, tx: float, tz: fl
 		randf_range(-0.48, 0.48),
 		spin_sign,
 		randf_range(-0.48, 0.48),
-	).normalized() * randf_range(7.0, 10.5)
-	var expand_rate := (n.radius * 0.88) / maxf(0.20, flight_t * 0.65)
+	).normalized() * randf_range(4.2, 6.5)
+	var bundle_r := minf(n.radius * 0.14, 1.05)
+	var expand_rate := (n.radius - bundle_r) / maxf(0.24, flight_t * 0.72)
 	var origin := Vector3(sx, sy + 0.35, sz)
 
 	for j in NET_NODE_COUNT:
 		var rest := _net_rest_xz[j]
 		var dir3 := launch_basis * Vector3(rest.x, 0.0, rest.y)
-		var p := origin + dir3 * (n.radius * 0.16)
+		var p := origin + dir3 * bundle_r
 		var expand_v := dir3 * expand_rate
-		var spin_v := omega.cross(dir3 * (n.radius * 0.58))
+		var spin_v := omega.cross(dir3 * (n.radius * 0.45))
 		var v := base_vel + expand_v + spin_v
 		v.y = maxf(v.y, base_vy * 0.65)
 		v += Vector3(SimMath.rand_signed(0.7), SimMath.rand_signed(0.6), SimMath.rand_signed(0.7))
@@ -1333,14 +1334,14 @@ func render_all(time_s: float) -> void:
 			var yaw := atan2(delta.x, delta.z)
 			var pitch := -atan2(delta.y, horiz)
 			var kind := _net_cord_kind[c]
-			var thick := (0.17 if kind == 0 else (0.13 if kind == 1 else 0.105)) * scale_f
+			var thick := (0.24 if kind == 0 else (0.18 if kind == 1 else 0.145)) * scale_f
 			_net_cord_batch.push(mid.x, mid.y, mid.z, yaw, pitch, 0.0, thick, thick, length)
 			var col := Palette.TEAL_DARK if kind == 0 else (Palette.TEAL if kind == 1 else Palette.PAPER)
 			_net_cord_batch.tint(col)
 
 		for j in range(0, NET_NODE_COUNT - NET_SIDES):
 			var p := n.pos[j]
-			var k_sc := (1.35 if j == 0 else 0.85) * scale_f
+			var k_sc := (1.75 if j == 0 else 1.15) * scale_f
 			_net_knot_batch.push(p.x, p.y, p.z, 0.0, 0.0, 0.0, k_sc, k_sc, k_sc)
 
 		for i in NET_SIDES:
@@ -1351,7 +1352,8 @@ func render_all(time_s: float) -> void:
 			var wyaw := atan2(spoke.x, spoke.z)
 			var wh := sqrt(spoke.x * spoke.x + spoke.z * spoke.z)
 			var wpitch := -atan2(spoke.y, maxf(0.01, wh)) * 0.45
-			_net_weight_batch.push(p_out.x, p_out.y, p_out.z, wyaw, wpitch, 0.0, scale_f, scale_f, scale_f)
+			var w_sc := 1.35 * scale_f
+			_net_weight_batch.push(p_out.x, p_out.y, p_out.z, wyaw, wpitch, 0.0, w_sc, w_sc, w_sc)
 
 	_net_cord_batch.commit()
 	_net_weight_batch.commit()
