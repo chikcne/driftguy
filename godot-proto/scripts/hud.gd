@@ -37,7 +37,7 @@ var touch_reverse_dash_queued := false
 
 var _root: Control
 var _current_phase := GamePhase.TITLE # Mirror of main.gd's phase; picks the screen
-var _is_landscape := false
+var _is_landscape := true
 # Modal layout editor over the phase's screen. While it is up show_phase() only
 # records the phase; closing it shows whichever phase is current by then.
 var _editing_layout := false
@@ -442,7 +442,7 @@ class TwinStickTouchLayer:
 		load_layout()
 
 	func _is_landscape() -> bool:
-		return size.x > size.y
+		return true
 
 	func _active_layout() -> Dictionary:
 		return _layout_landscape if _is_landscape() else _layout_portrait
@@ -1675,7 +1675,7 @@ func _apply_responsive_layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
 	if vp.x < 10.0 or vp.y < 10.0:
 		return
-	var landscape := vp.x > vp.y
+	var landscape := true
 	var changed := landscape != _is_landscape
 	_is_landscape = landscape
 

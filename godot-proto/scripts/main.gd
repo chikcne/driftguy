@@ -9,42 +9,17 @@ const FOG_END_PORTRAIT := 360.0
 const FOG_START_LANDSCAPE := 125.0
 const FOG_END_LANDSCAPE := 320.0
 const SUN_DIR_GODOT := Vector3(-0.5, -0.7, -0.42) # Matches sim (-0.5, -0.7, +0.42)
-# Hefty Car-Following Drift Camera (Portrait & Landscape):
-# Tracks blended travel velocity + car heading through a critically-damped angular spring
-# with asymmetric drift lag, soft micro-steer deadzone, centered swivel pivot, and drift zoom.
-const CAMERA_PITCH_PORTRAIT_SLOW_RAD := deg_to_rad(59.5)
-const CAMERA_PITCH_PORTRAIT_FAST_RAD := deg_to_rad(56.5)
-const CAMERA_DISTANCE_PORTRAIT_SLOW := 96.0
-const CAMERA_DISTANCE_PORTRAIT_FAST := 112.0
-const CAMERA_FOV_PORTRAIT_SLOW_DEG := 56.0
-const CAMERA_FOV_PORTRAIT_FAST_DEG := 58.5
-const CAMERA_LEAD_PORTRAIT_SLOW := -3.5
-const CAMERA_LEAD_PORTRAIT_FAST := -0.5
-
+# Fixed North-Up Landscape Camera:
+# Non-rotating overhead chase camera with smooth velocity look-ahead, speed zoom, and drift zoom.
 const CAMERA_PITCH_LANDSCAPE_SLOW_RAD := deg_to_rad(53.5)
 const CAMERA_PITCH_LANDSCAPE_FAST_RAD := deg_to_rad(50.5)
 const CAMERA_DISTANCE_LANDSCAPE_SLOW := 78.0
 const CAMERA_DISTANCE_LANDSCAPE_FAST := 102.0
 const CAMERA_FOV_LANDSCAPE_SLOW_DEG := 33.5
 const CAMERA_FOV_LANDSCAPE_FAST_DEG := 35.5
-const CAMERA_LEAD_LANDSCAPE_SLOW := 1.5
-const CAMERA_LEAD_LANDSCAPE_FAST := 6.0
-
-const CAMERA_VELOCITY_BLEND := 0.78
-const CAMERA_VELOCITY_BLEND_DRIFT_TURN := 0.22
-const CAMERA_DRIFT_COMMIT_IN_RATE := 1.9
-const CAMERA_DRIFT_COMMIT_FLIP_RATE := 3.6
-const CAMERA_DRIFT_COMMIT_OUT_RATE := 3.0
-const CAMERA_YAW_SMOOTH_GRIP := 0.30
-const CAMERA_YAW_SMOOTH_DRIFT := 0.48
-const CAMERA_YAW_SMOOTH_LOW_SPEED := 0.42
-const CAMERA_YAW_SMOOTH_DASH := 0.55
-const CAMERA_MAX_YAW_SPEED := 2.05
-const CAMERA_YAW_DEADZONE_RAD := deg_to_rad(5.5)
-const CAMERA_PIVOT_FOLLOW_RATE := 11.0
+const CAMERA_LOOK_AHEAD_LANDSCAPE := 0.36
+const CAMERA_TARGET_FOLLOW_RATE := 5.0
 const CAMERA_DRIFT_ZOOM_EXTRA := 7.0
-const CAMERA_NITRO_LEAD_EXTRA := 2.0
-const CAMERA_DASH_LEAD_EXTRA := -5.0
 const CAR_RADIUS := 1.45
 const PLOW_SHOVE_EXTEND := 0.95
 const WALL_BOUNCE := 0.3
@@ -242,19 +217,14 @@ var _clock := 0.0
 var _track_time := 0.0
 var _invulnerable := 0.0
 var _shake := 0.0
-var _cam_pivot := Vector3.ZERO
 var _cam_target := Vector3.ZERO
-var _cam_distance := CAMERA_DISTANCE_PORTRAIT_SLOW
-var _cam_pitch := CAMERA_PITCH_PORTRAIT_SLOW_RAD
-var _cam_fov := CAMERA_FOV_PORTRAIT_SLOW_DEG
-var _cam_fwd_lead := CAMERA_LEAD_PORTRAIT_SLOW
+var _cam_distance := CAMERA_DISTANCE_LANDSCAPE_SLOW
+var _cam_pitch := CAMERA_PITCH_LANDSCAPE_SLOW_RAD
+var _cam_fov := CAMERA_FOV_LANDSCAPE_SLOW_DEG
 var _cam_drift_zoom := 0.0
 var _cam_yaw := 0.0
-var _cam_yaw_vel := 0.0
-var _cam_vel_blend := 0.0
-var _cam_drift_commit := 0.0
 var _cam_foreshortening := 0.8
-var _is_landscape := false
+var _is_landscape := true
 var _dust_acc := 0.0
 var _death_timer := 0.0
 var _smoke_output := 0.0
@@ -387,6 +357,8 @@ func _ready() -> void:
 	_hud.resume_pressed.connect(func() -> void: _set_phase(GamePhase.PLAYING))
 	_hud.mute_pressed.connect(_toggle_mute)
 	_hud.upgrade_picked.connect(_apply_upgrade)
+	if OS.has_feature("mobile"):
+		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_sync_orientation_camera()
 
@@ -513,13 +485,12 @@ func _on_viewport_resized() -> void:
 
 
 func _sync_orientation_camera() -> void:
-	var vp := get_viewport().get_visible_rect().size
-	_is_landscape = vp.x > vp.y
+	_is_landscape = true
 	if _env != null:
-		_env.fog_depth_begin = FOG_START_LANDSCAPE if _is_landscape else FOG_START_PORTRAIT
-		_env.fog_depth_end = FOG_END_LANDSCAPE if _is_landscape else FOG_END_PORTRAIT
+		_env.fog_depth_begin = FOG_START_LANDSCAPE
+		_env.fog_depth_end = FOG_END_LANDSCAPE
 	if _sun != null:
-		_sun.directional_shadow_max_distance = 190.0 if _is_landscape else 220.0
+		_sun.directional_shadow_max_distance = 190.0
 
 
 func _poll_gamepad_menus() -> void:
@@ -1600,43 +1571,18 @@ func _update_car_visuals(dt: float) -> void:
 func _snap_camera() -> void:
 	_sync_orientation_camera()
 	var h := DesertTerrain.ground_height(_car.x, _car.z)
-	_cam_pivot = Vector3(_car.x, h, -_car.z)
-	_cam_target = _cam_pivot
-	_cam_distance = CAMERA_DISTANCE_LANDSCAPE_SLOW if _is_landscape else CAMERA_DISTANCE_PORTRAIT_SLOW
-	_cam_pitch = CAMERA_PITCH_LANDSCAPE_SLOW_RAD if _is_landscape else CAMERA_PITCH_PORTRAIT_SLOW_RAD
-	_cam_fov = CAMERA_FOV_LANDSCAPE_SLOW_DEG if _is_landscape else CAMERA_FOV_PORTRAIT_SLOW_DEG
-	_cam_fwd_lead = CAMERA_LEAD_LANDSCAPE_SLOW if _is_landscape else CAMERA_LEAD_PORTRAIT_SLOW
+	_cam_target = Vector3(_car.x, h, -_car.z)
+	_cam_distance = CAMERA_DISTANCE_LANDSCAPE_SLOW
+	_cam_pitch = CAMERA_PITCH_LANDSCAPE_SLOW_RAD
+	_cam_fov = CAMERA_FOV_LANDSCAPE_SLOW_DEG
 	_cam_drift_zoom = 0.0
-	_cam_yaw = SimMath.wrap_angle(_car.heading)
-	_cam_yaw_vel = 0.0
-	_cam_vel_blend = 0.0
-	_cam_drift_commit = 0.0
+	_cam_yaw = 0.0
 	_nitro_view = 0.0
 	_nitro_view_vel = 0.0
 	_nitro_pull = 0.0
 	_nitro_pull_vel = 0.0
 	_nitro_kick = 0.0
 	_update_camera(0.0)
-
-
-func _world_target_yaw(dt: float, drift_commit: float) -> float:
-	if _car.has_dash_momentum():
-		return _cam_yaw
-	var speed_gate := SimMath.smoothstep_f(1.5, 5.0, _car.speed)
-	var fwd_gate := SimMath.smoothstep_f(-1.5, 0.5, _car.forward_speed)
-	var vel_weight := lerpf(CAMERA_VELOCITY_BLEND, CAMERA_VELOCITY_BLEND_DRIFT_TURN, drift_commit)
-	var target_blend := speed_gate * fwd_gate * vel_weight
-	if dt > 0.0:
-		# Smoothly damp velocity-vs-heading blend so braking or releasing a drift
-		# never swings the camera abruptly or snaps it back.
-		var blend_rate := 1.8 if target_blend < _cam_vel_blend else 2.2
-		_cam_vel_blend = SimMath.damp(_cam_vel_blend, target_blend, blend_rate, dt)
-	else:
-		_cam_vel_blend = target_blend
-	if _cam_vel_blend <= 0.001 or _car.speed <= 0.5:
-		return _car.heading
-	var vel_angle := atan2(_car.vx, _car.vz)
-	return SimMath.wrap_angle(_car.heading + SimMath.wrap_angle(vel_angle - _car.heading) * _cam_vel_blend)
 
 
 func _update_camera(dt: float) -> void:
@@ -1662,85 +1608,34 @@ func _update_camera(dt: float) -> void:
 	_nitro_pull_vel = nitro_pull_step.y
 	_nitro_kick = maxf(0.0, _nitro_kick - dt * 3.2)
 
-	var dist_slow := CAMERA_DISTANCE_LANDSCAPE_SLOW if _is_landscape else CAMERA_DISTANCE_PORTRAIT_SLOW
-	var dist_fast := CAMERA_DISTANCE_LANDSCAPE_FAST if _is_landscape else CAMERA_DISTANCE_PORTRAIT_FAST
-	var pitch_slow := CAMERA_PITCH_LANDSCAPE_SLOW_RAD if _is_landscape else CAMERA_PITCH_PORTRAIT_SLOW_RAD
-	var pitch_fast := CAMERA_PITCH_LANDSCAPE_FAST_RAD if _is_landscape else CAMERA_PITCH_PORTRAIT_FAST_RAD
-	var fov_slow := CAMERA_FOV_LANDSCAPE_SLOW_DEG if _is_landscape else CAMERA_FOV_PORTRAIT_SLOW_DEG
-	var fov_fast := CAMERA_FOV_LANDSCAPE_FAST_DEG if _is_landscape else CAMERA_FOV_PORTRAIT_FAST_DEG
-	var lead_slow := CAMERA_LEAD_LANDSCAPE_SLOW if _is_landscape else CAMERA_LEAD_PORTRAIT_SLOW
-	var lead_fast := CAMERA_LEAD_LANDSCAPE_FAST if _is_landscape else CAMERA_LEAD_PORTRAIT_FAST
-
+	var look_ahead := CAMERA_LOOK_AHEAD_LANDSCAPE + NITROUS_LOOK_AHEAD * _nitro_view
+	var aim_x := _car.x + _car.vx * look_ahead
+	var aim_z := _car.z + _car.vz * look_ahead
 	var aim_y := DesertTerrain.ground_height(_car.x, _car.z)
-	var drift_angle := _car.get_drift_angle() if _car.speed > CAMERA_DRIFT_MIN_SPEED else 0.0
-	var abs_slip := absf(drift_angle)
+	var abs_slip := absf(_car.get_drift_angle()) if _car.speed > CAMERA_DRIFT_MIN_SPEED else 0.0
 	var drift_factor := SimMath.smoothstep_f(CAMERA_DRIFT_ANGLE_MIN, CAMERA_DRIFT_ANGLE_FULL, abs_slip)
-	# Signed drift commitment: builds smoothly during a sustained drift turn so the
-	# camera follows the car like a regular turn, while alternating manji drifts
-	# cancel out around zero to keep the camera steady without wobble.
-	var signed_drift := -signf(drift_angle) * drift_factor
+
+	_cam_yaw = 0.0
 	if dt > 0.0:
-		var commit_rate := CAMERA_DRIFT_COMMIT_OUT_RATE
-		if drift_factor > 0.05:
-			var reversing := signed_drift * _cam_drift_commit < -0.01
-			commit_rate = CAMERA_DRIFT_COMMIT_FLIP_RATE if reversing else CAMERA_DRIFT_COMMIT_IN_RATE
-		_cam_drift_commit = SimMath.damp(_cam_drift_commit, signed_drift, commit_rate, dt)
-	else:
-		_cam_drift_commit = 0.0
-	var drift_commit := SimMath.smoothstep_f(0.40, 0.88, absf(_cam_drift_commit))
-	var raw_target_yaw := _world_target_yaw(dt, drift_commit)
-	# Dash framing holds from launch until the arrest skid has shed its speed.
-	var dash_cam := _car.has_dash_momentum()
-	var target_fwd_lead := (
-		lead_slow + CAMERA_DASH_LEAD_EXTRA
-		if dash_cam
-		else lerpf(lead_slow, lead_fast, forward_fraction) + CAMERA_NITRO_LEAD_EXTRA * _nitro_view
-	)
-
-	if dt > 0.0:
-		# Soft deadzone suppresses micro-steer wobble down straights without any hard kink
-		var yaw_err := SimMath.wrap_angle(raw_target_yaw - _cam_yaw)
-		var dead_blend := SimMath.smoothstep_f(0.0, CAMERA_YAW_DEADZONE_RAD * 2.4, absf(yaw_err))
-		var eff_target_yaw := SimMath.wrap_angle(_cam_yaw + yaw_err * lerpf(0.22, 1.0, dead_blend))
-
-		var low_speed_factor := 1.0 - SimMath.smoothstep_f(2.0, 9.0, _car.speed)
-		var yaw_smooth := CAMERA_YAW_SMOOTH_GRIP
-		if dash_cam:
-			yaw_smooth = CAMERA_YAW_SMOOTH_DASH
-		else:
-			var manji_factor := drift_factor * (1.0 - drift_commit)
-			yaw_smooth = lerpf(CAMERA_YAW_SMOOTH_GRIP, CAMERA_YAW_SMOOTH_DRIFT, manji_factor)
-			yaw_smooth = maxf(yaw_smooth, lerpf(CAMERA_YAW_SMOOTH_GRIP, CAMERA_YAW_SMOOTH_LOW_SPEED, low_speed_factor))
-
-		var yaw_step := SimMath.smooth_damp_angle(
-			_cam_yaw,
-			eff_target_yaw,
-			_cam_yaw_vel,
-			yaw_smooth,
-			CAMERA_MAX_YAW_SPEED,
-			dt,
-		)
-		_cam_yaw = yaw_step.x
-		_cam_yaw_vel = yaw_step.y
-
-		_cam_pivot.x = SimMath.damp(_cam_pivot.x, _car.x, CAMERA_PIVOT_FOLLOW_RATE, dt)
-		_cam_pivot.z = SimMath.damp(_cam_pivot.z, -_car.z, CAMERA_PIVOT_FOLLOW_RATE, dt)
-		_cam_pivot.y = SimMath.damp(_cam_pivot.y, aim_y, 3.5, dt)
+		_cam_target.x = SimMath.damp(_cam_target.x, aim_x, CAMERA_TARGET_FOLLOW_RATE, dt)
+		_cam_target.z = SimMath.damp(_cam_target.z, -aim_z, CAMERA_TARGET_FOLLOW_RATE, dt)
+		_cam_target.y = SimMath.damp(_cam_target.y, aim_y, 3.0, dt)
 		var drift_zoom_target := drift_factor * speed_fraction
 		_cam_drift_zoom = SimMath.damp(_cam_drift_zoom, drift_zoom_target, 1.8 if drift_zoom_target > _cam_drift_zoom else 1.1, dt)
-		_cam_distance = SimMath.damp(_cam_distance, lerpf(dist_slow, dist_fast, speed_fraction) + CAMERA_DRIFT_ZOOM_EXTRA * _cam_drift_zoom, 2.0, dt)
-		_cam_pitch = SimMath.damp(_cam_pitch, lerpf(pitch_slow, pitch_fast, forward_fraction), 2.2, dt)
-		_cam_fov = SimMath.damp(_cam_fov, lerpf(fov_slow, fov_fast, forward_fraction), 2.2, dt)
-		_cam_fwd_lead = SimMath.damp(_cam_fwd_lead, target_fwd_lead, 3.5, dt)
+		_cam_distance = SimMath.damp(
+			_cam_distance,
+			lerpf(CAMERA_DISTANCE_LANDSCAPE_SLOW, CAMERA_DISTANCE_LANDSCAPE_FAST, speed_fraction) + CAMERA_DRIFT_ZOOM_EXTRA * _cam_drift_zoom,
+			2.0,
+			dt,
+		)
+		_cam_pitch = SimMath.damp(_cam_pitch, lerpf(CAMERA_PITCH_LANDSCAPE_SLOW_RAD, CAMERA_PITCH_LANDSCAPE_FAST_RAD, forward_fraction), 2.2, dt)
+		_cam_fov = SimMath.damp(_cam_fov, lerpf(CAMERA_FOV_LANDSCAPE_SLOW_DEG, CAMERA_FOV_LANDSCAPE_FAST_DEG, forward_fraction), 2.2, dt)
 	else:
-		_cam_yaw = SimMath.wrap_angle(raw_target_yaw)
-		_cam_yaw_vel = 0.0
-		_cam_pivot = Vector3(_car.x, aim_y, -_car.z)
+		_cam_target = Vector3(aim_x, aim_y, -aim_z)
 		_cam_drift_zoom = 0.0
-		_cam_distance = dist_slow
-		_cam_pitch = pitch_slow
-		_cam_fov = fov_slow
-		_cam_fwd_lead = lead_slow
+		_cam_distance = CAMERA_DISTANCE_LANDSCAPE_SLOW
+		_cam_pitch = CAMERA_PITCH_LANDSCAPE_SLOW_RAD
+		_cam_fov = CAMERA_FOV_LANDSCAPE_SLOW_DEG
 
 	var sustain_shake := maxf(
 		NITROUS_SHAKE * _nitro_level,
@@ -1754,13 +1649,9 @@ func _update_camera(dt: float) -> void:
 		SimMath.rand_signed(jolt),
 	) if jolt > 0.001 else Vector3.ZERO
 
-	var sy := sin(_cam_yaw)
-	var cy := cos(_cam_yaw)
-	var cam_fwd := Vector3(sy, 0.0, -cy)
 	var sin_p := sin(_cam_pitch)
 	var cos_p := cos(_cam_pitch)
-	var cam_dir := -cam_fwd * cos_p + Vector3.UP * sin_p
-	_cam_target = _cam_pivot + cam_fwd * _cam_fwd_lead
+	var cam_dir := Vector3(0.0, sin_p, cos_p)
 	var dist := _cam_distance + NITROUS_PULLBACK * _nitro_pull
 
 	_cam_foreshortening = sin_p
@@ -1786,8 +1677,8 @@ func _setup_environment() -> void:
 	_env.fog_mode = Environment.FOG_MODE_DEPTH
 	_env.fog_light_color = Palette.HAZE
 	_env.fog_light_energy = 1.0
-	_env.fog_depth_begin = FOG_START_PORTRAIT
-	_env.fog_depth_end = FOG_END_PORTRAIT
+	_env.fog_depth_begin = FOG_START_LANDSCAPE
+	_env.fog_depth_end = FOG_END_LANDSCAPE
 	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	_env.glow_enabled = true
 	_env.glow_intensity = 0.35
@@ -1814,7 +1705,7 @@ func _setup_environment() -> void:
 func _setup_camera() -> void:
 	_camera = Camera3D.new()
 	_camera.name = "Camera3D"
-	_camera.fov = CAMERA_FOV_PORTRAIT_SLOW_DEG
+	_camera.fov = CAMERA_FOV_LANDSCAPE_SLOW_DEG
 	_camera.near = 2.0
 	_camera.far = 700.0
 	_camera.current = true
