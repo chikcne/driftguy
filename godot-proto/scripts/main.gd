@@ -84,8 +84,7 @@ const NITROUS_FLAME_PUFFS_PER_SECOND := 36.0
 const REVERSE_DASH_COOLDOWN := 2.0
 const REVERSE_DASH_POWERED_DISTANCE := 25.4 # + ~2.6m arrest skid = ~28m (~half gameplay screen)
 const REVERSE_DASH_MAX_SECONDS := 1.25
-const REVERSE_DASH_CANCEL_THROTTLE := 0.20
-const REVERSE_DASH_CANCEL_REARM_THROTTLE := 0.12
+const REVERSE_DASH_CANCEL_DEBOUNCE := 0.2 # Re-tap cancels only after this long, so a double-tap can't kill the launch
 const REVERSE_DASH_SHAKE_KICK := 1.15
 const REVERSE_DASH_SHAKE := 0.68
 const LEVEL_UP_PICK_GUARD := 0.55
@@ -141,16 +140,14 @@ const GATE_XP_MAX_MIN := 30.0
 # CarBody.dash_state is what the wheels do with it, including the arrest skid
 # that runs on into the cooldown.
 #
-#   READY --trigger--> LOCKED or ARMED --exit--> COOLDOWN --REVERSE_DASH_COOLDOWN--> READY
+#   READY --trigger--> ACTIVE --exit--> COOLDOWN --REVERSE_DASH_COOLDOWN--> READY
 #
-# LOCKED: launched with the throttle down, so the throttle cannot cancel yet.
-# ARMED: the throttle has been lifted since launch; pressing it again cancels.
-# Exits: throttle cancel (ARMED only), REVERSE_DASH_POWERED_DISTANCE covered,
+# Exits: pressing dash again once REVERSE_DASH_CANCEL_DEBOUNCE has passed
+# (earlier presses are ignored), REVERSE_DASH_POWERED_DISTANCE covered,
 # REVERSE_DASH_MAX_SECONDS elapsed, backing hard into a wall, or leaving
 # GamePhase.PLAYING. Dying drops straight to READY with no cooldown.
 const DASH_READY := 0
-const DASH_LOCKED := 1
-const DASH_ARMED := 2
+const DASH_ACTIVE := 1
 const DASH_COOLDOWN := 3
 
 # Nitrous burn. Tanks are banked separately (_gather_nitrous); this is only
@@ -738,7 +735,7 @@ func _simulate(dt: float) -> void:
 	var dash_pressed_now := key_dash or pad_dash
 	var dash_trigger := (dash_pressed_now and not _prev_reverse_dash_input) or _hud.consume_touch_reverse_dash()
 	_prev_reverse_dash_input = dash_pressed_now
-	var reverse_dashing := _update_reverse_dash(dt, dash_trigger, throttle)
+	var reverse_dashing := _update_reverse_dash(dt, dash_trigger)
 
 	var nitro_pressed_now := key_nitro or pad_nitro
 	var nitro_trigger := (nitro_pressed_now and not _prev_nitro_key) or _hud.consume_touch_nitro()
@@ -934,18 +931,16 @@ func _sample_touch_handbrake(drift_is_1d: bool) -> float:
 
 
 func _dashing() -> bool:
-	return _dash_state == DASH_LOCKED or _dash_state == DASH_ARMED
+	return _dash_state == DASH_ACTIVE
 
 
 # Ticks the dash ability once per simulated frame, before the car steps.
 # Returns whether the car is dashing this frame. The distance and wall exits
 # are taken after the car has moved (_simulate, _collide_car_with_world).
-func _update_reverse_dash(dt: float, trigger: bool, throttle: float) -> bool:
-	if _dash_state == DASH_LOCKED or _dash_state == DASH_ARMED:
-		if _dash_state == DASH_LOCKED and throttle < REVERSE_DASH_CANCEL_REARM_THROTTLE:
-			_dash_state = DASH_ARMED
-		var throttle_cancel := _dash_state == DASH_ARMED and throttle >= REVERSE_DASH_CANCEL_THROTTLE
-		if throttle_cancel or _reverse_dash_time >= REVERSE_DASH_MAX_SECONDS:
+func _update_reverse_dash(dt: float, trigger: bool) -> bool:
+	if _dash_state == DASH_ACTIVE:
+		var tap_cancel := trigger and _reverse_dash_time >= REVERSE_DASH_CANCEL_DEBOUNCE
+		if tap_cancel or _reverse_dash_time >= REVERSE_DASH_MAX_SECONDS:
 			_end_reverse_dash()
 			return false
 		_reverse_dash_time += dt
@@ -957,13 +952,13 @@ func _update_reverse_dash(dt: float, trigger: bool, throttle: float) -> bool:
 			return false
 		_dash_state = DASH_READY
 	if trigger:
-		_begin_reverse_dash(throttle)
+		_begin_reverse_dash()
 		return true
 	return false
 
 
-func _begin_reverse_dash(throttle: float) -> void:
-	_dash_state = DASH_ARMED if throttle < REVERSE_DASH_CANCEL_REARM_THROTTLE else DASH_LOCKED
+func _begin_reverse_dash() -> void:
+	_dash_state = DASH_ACTIVE
 	_reverse_dash_distance = 0.0
 	_reverse_dash_time = 0.0
 	_cancel_nitrous()
