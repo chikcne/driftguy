@@ -29,10 +29,15 @@ const REVERSE_DASH_YAW_DAMP := 12.0
 const REVERSE_DASH_LAT_DAMP := 14.0
 const REVERSE_DASH_MOMENTUM_MIN_SPEED := 4.0
 const BRAKE_REAR_UNLOAD := 0.3
-const LIFT_OFF_REAR_UNLOAD := 0.1
+const BRAKE_FRONT_LOAD := 0.34
+const LIFT_OFF_REAR_UNLOAD := 0.14
+const LIFT_OFF_FRONT_LOAD := 0.14
+const TRAIL_BRAKE_YAW_ASSIST := 3.8
+const TRAIL_BRAKE_SLIP_BONUS_RAD := deg_to_rad(14.0)
+const DRIFT_BRAKE_DECEL_MULT := 0.62
 const ROLLING_DRAG := 0.5
 const LINEAR_DRAG := 0.012
-const ENGINE_BRAKING := 1.2
+const ENGINE_BRAKING := 3.8
 const DRIFT_ANGLE_LIMIT := 0.8
 # Thermal tyre-smoke model: rubber smokes when the contact patch gets hot.
 # Heat input is kinetic friction power (constant mu*N) x contact-patch sliding
@@ -271,16 +276,19 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	var steer_target := clampf(in_steer * lock + SELF_ALIGN * align_angle, -MAX_STEER_ANGLE, MAX_STEER_ANGLE)
 	steer_angle = move_toward(steer_angle, steer_target, eff_steer_speed * dt)
 
+	var boost := _saturate(in_boost)
+	var throttle := maxf(in_throttle, boost)
+	var brake := _saturate(in_brake)
+
 	var cd := cos(steer_angle)
 	var sd := sin(steer_angle)
 	var wheel_lat := -sd * v_f + cd * front_lat
 	var wheel_long := cd * v_f + sd * front_lat
 	var front_slip_angle := atan2(wheel_lat, absf(wheel_long) + LOW_SPEED_SOFTENING)
-	var front_force := -grip_front * WEIGHT_FRONT * _tyre_curve(front_slip_angle)
+	var speed_load := _saturate(abs_f / 6.0)
+	var front_load := 1.0 + BRAKE_FRONT_LOAD * brake * speed_load + (LIFT_OFF_FRONT_LOAD * speed_load if throttle <= 0.05 else 0.0)
+	var front_force := -grip_front * WEIGHT_FRONT * front_load * _tyre_curve(front_slip_angle)
 
-	var boost := _saturate(in_boost)
-	var throttle := maxf(in_throttle, boost)
-	var brake := _saturate(in_brake)
 	var speed_limit := top_speed * (1.0 + NITROUS_TOP_SPEED * boost)
 	var throttle_limit := speed_limit if boost > 0.01 else speed_limit * lerpf(0.18, 1.0, throttle)
 	var ratio := v_f / maxf(1.0, throttle_limit)
@@ -348,7 +356,8 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		var rear_slip_angle := atan2(rear_lat, abs_f + LOW_SPEED_SOFTENING)
 		rear_lat_force = -grip_rear * WEIGHT_REAR * rear_grip_factor * _tyre_curve(rear_slip_angle)
 
-	var brake_force := -brake * BRAKE_DECEL * clampf(v_f, -1.0, 1.0)
+	var drift_brake_scale := lerpf(1.0, DRIFT_BRAKE_DECEL_MULT, tail_any_mag) if tail_any_active else 1.0
+	var brake_force := -brake * BRAKE_DECEL * drift_brake_scale * clampf(v_f, -1.0, 1.0)
 	var coasting := ENGINE_BRAKING if throttle <= 0.05 else (ENGINE_BRAKING * _saturate(1.0 - throttle) if v_f > throttle_limit else 0.0)
 	var drag_force := -((ROLLING_DRAG + coasting) * tanh(v_f) + LINEAR_DRAG * v_f + OVERSPEED_DRAG * maxf(0.0, v_f - speed_limit))
 	var force_long := engine + boost * NITROUS_THRUST * headroom + brake_force + drag_force + rear_long_force - front_force * sd
@@ -357,15 +366,19 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	if tail_1d_active:
 		# Thumb Drift 1D car-relative: slide right (+1) kicks rear to car's right, slide left (-1) to car's left.
 		var slip_now := atan2(v_r, maxf(v_f, 1.0))
-		var desired_slip := tail_1d * TAIL_1D_MAX_SLIP_RAD
+		var desired_slip := tail_1d * (TAIL_1D_MAX_SLIP_RAD + TRAIL_BRAKE_SLIP_BONUS_RAD * brake)
 		var slip_err := clampf(desired_slip - slip_now, -1.4, 1.4)
 		force_lat += clampf(slip_err / 0.75, -1.0, 1.0) * TAIL_1D_LAT_PUSH * tail_speed_gate
 		arcade_yaw += (-slip_err * TAIL_1D_SLIP_STIFFNESS - tail_1d * TAIL_1D_TURN_BIAS - w * TAIL_1D_YAW_DAMP) * tail_speed_gate
+		if brake > 0.02:
+			arcade_yaw += in_steer * brake * TRAIL_BRAKE_YAW_ASSIST * tail_speed_gate
 	elif tail_2d_active:
 		# 2D screen-relative joystick: push rear axle sideways toward the requested world/screen direction.
 		force_lat += tail_lat * tail_mag * TAIL_DRIFT_LAT_PUSH * tail_speed_gate
 		var tail_cmd := clampf(tail_err / TAIL_DRIFT_FULL_ERR_RAD, -1.0, 1.0)
 		arcade_yaw += (tail_cmd * TAIL_DRIFT_YAW_TORQUE - w * TAIL_DRIFT_YAW_DAMP) * tail_mag * tail_speed_gate
+		if brake > 0.02:
+			arcade_yaw += in_steer * brake * TRAIL_BRAKE_YAW_ASSIST * tail_speed_gate
 	elif arcade_drift and v_f > 4.0:
 		var slip_now := atan2(v_r, v_f)
 		var abs_slip := absf(slip_now)
@@ -375,6 +388,8 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		elif _auto_drift > 0.02:
 			var turn_room := _saturate(1.0 - abs_slip / 0.58)
 			arcade_yaw += in_steer * _auto_drift * turn_room * ARCADE_TURN_IN_YAW * speed_gate
+		if brake > 0.02:
+			arcade_yaw += in_steer * brake * TRAIL_BRAKE_YAW_ASSIST * 0.65 * speed_gate
 		if not in_handbrake and absf(in_steer) < 0.14:
 			var straight_blend := 1.0 - absf(in_steer) / 0.14
 			arcade_yaw += straight_blend * speed_gate * (

@@ -846,17 +846,12 @@ class TwinStickTouchLayer:
 			right_axis_y = 0.0
 		queue_redraw()
 
-	func _follow_left(pos: Vector2) -> void:
-		# Dedicated Left Coast & Brake Pedal:
-		# - Touch & hold (neutral/up): 0.0 (lift-off / coast)
-		# - Drag down: 0.0 -> -1.0 (analog brake)
-		var dy := clampf(pos.y - _left_origin.y, 0.0, _left_radius)
-		_left_knob = Vector2(0.0, dy)
-		var inv_r := 1.0 / maxf(1.0, _left_radius)
-		var pull := dy * inv_r
-		left_magnitude = pull
-		left_dir = Vector2(0.0, 1.0) if dy > 0.5 else Vector2.ZERO
-		left_axis = Vector2(0.0, -pull)
+	func _follow_left(_pos: Vector2) -> void:
+		# Dedicated 2nd-thumb Tap/Hold Brake Pad: no vertical drag required.
+		_left_knob = Vector2.ZERO
+		left_magnitude = 1.0
+		left_dir = Vector2.ZERO
+		left_axis = Vector2(0.0, -1.0)
 		queue_redraw()
 
 	func _calc_right_radius() -> float:
@@ -948,53 +943,17 @@ class TwinStickTouchLayer:
 			_draw_dash_button(get_button_center("dash"), edit_mode and _edit_key == "dash")
 
 	func _draw_left_stick() -> void:
-		# Dedicated Left Coast & Brake Pedal rail
-		var r := _left_radius
+		# Dedicated 2nd-thumb Tap/Hold Trail-Brake Pad
 		var o := _left_origin
-		var braking := _shown_brake > 0.02
+		var pad_r := clampf(_left_radius * 0.48, 28.0, 48.0)
 		var brake_col := Color(0.92, 0.32, 0.24, 0.95)
-		var coast_col := Palette.SCRAP
-		var accent := brake_col if braking else coast_col
-
-		var rail_w := 32.0
-		var half_rw := rail_w * 0.5
-		var top_y := o.y
-		var bot_y := o.y + r
-		var brake_y := o.y + r * LEFT_PEDAL_BRAKE_THRESHOLD
-
-		# Pill rail backing (top = coast cap, downward = analog brake)
-		draw_rect(Rect2(o.x - half_rw, top_y, rail_w, r), Color(0.168, 0.114, 0.102, 0.28), true)
-		draw_circle(Vector2(o.x, top_y), half_rw, Color(0.168, 0.114, 0.102, 0.28))
-		draw_circle(Vector2(o.x, bot_y), half_rw, Color(0.168, 0.114, 0.102, 0.28))
-
-		# Crimson brake zone tint below the brake notch
-		draw_rect(Rect2(o.x - half_rw, brake_y, rail_w, bot_y - brake_y), Color(0.92, 0.32, 0.24, 0.18 if braking else 0.09), true)
-		draw_arc(Vector2(o.x, bot_y), half_rw, 0.0, PI, 16, Color(0.92, 0.32, 0.24, 0.55 if braking else 0.32), 2.5, true)
-
-		# Rail outline
-		var outline_col := Color(accent.r, accent.g, accent.b, 0.65 if braking else 0.45)
-		draw_line(Vector2(o.x - half_rw, top_y), Vector2(o.x - half_rw, bot_y), outline_col, 2.4, true)
-		draw_line(Vector2(o.x + half_rw, top_y), Vector2(o.x + half_rw, bot_y), outline_col, 2.4, true)
-		draw_arc(Vector2(o.x, top_y), half_rw, PI, TAU, 16, outline_col, 2.4, true)
-
-		# Brake notch tick
-		draw_line(Vector2(o.x - half_rw - 5.0, brake_y), Vector2(o.x + half_rw + 5.0, brake_y), Color(0.92, 0.32, 0.24, 0.80 if braking else 0.50), 2.2, true)
-
-		# Active crimson brake fill from notch to knob
-		var knob := o + _left_knob
-		if braking:
-			var fill_h := maxf(0.0, knob.y - brake_y)
-			draw_rect(Rect2(o.x - half_rw + 4.0, brake_y, rail_w - 8.0, fill_h), Color(brake_col.r, brake_col.g, brake_col.b, 0.82), true)
-
-		# Subtle downward chevron at bottom of pedal rail
-		var chev_col := Palette.PAPER if braking else Color(0.984, 0.945, 0.875, 0.34)
-		draw_line(Vector2(o.x - 6.0, bot_y - 3.0), Vector2(o.x, bot_y + 4.0), chev_col, 2.2, true)
-		draw_line(Vector2(o.x + 6.0, bot_y - 3.0), Vector2(o.x, bot_y + 4.0), chev_col, 2.2, true)
-
-		# Pedal knob
-		var knob_r := _calc_left_knob_radius()
-		draw_circle(knob, knob_r, accent)
-		draw_arc(knob, knob_r, 0.0, TAU, 32, Palette.INK, 2.5, true)
+		var fill_frac := clampf(_shown_brake, 0.35, 1.0)
+		draw_circle(o, pad_r, Color(0.28, 0.10, 0.09, 0.34))
+		draw_circle(o, pad_r * fill_frac, Color(brake_col.r, brake_col.g, brake_col.b, 0.36 + 0.34 * fill_frac))
+		draw_arc(o, pad_r, 0.0, TAU, 36, Color(brake_col.r, brake_col.g, brake_col.b, 0.55), 2.5, true)
+		draw_arc(o, pad_r, -PI * 0.5, -PI * 0.5 + TAU * fill_frac, 36, brake_col, 4.5, true)
+		draw_circle(o, 14.0, brake_col)
+		draw_arc(o, 14.0, 0.0, TAU, 24, Palette.INK, 2.2, true)
 
 	func _draw_edit_grid() -> void:
 		var side := _side_safe()
@@ -3063,7 +3022,7 @@ func _build_title_screen() -> void:
 
 	var card := _make_control_card("AUTO-GAS DRIFT CONTROLS", [
 		["1ST THUMB (DRIFT PAD)", "Slide = steer & drift · pull down = coast / brake"],
-		["2ND THUMB (BRAKE PAD)", "Hold = coast · drag down = brake (1st = pure drift)"],
+		["2ND THUMB (BRAKE)", "Tap = trail-brake drift · hold = full brake"],
 		["ACTION BUTTONS", "Tap Nitro or Back Dash (moveable in Layout)"],
 	])
 	card.custom_minimum_size = Vector2(440.0, 0.0)

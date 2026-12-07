@@ -112,7 +112,8 @@ const REVERSE_DASH_SHAKE := 0.68
 const LEVEL_UP_PICK_GUARD := 0.55
 const STICK_DEADZONE := 0.06
 const DRIFT_PAD_STEER_EXPO := 1.35
-const LEFT_PEDAL_BRAKE_FULL := 0.88
+const SECOND_THUMB_BRAKE_MIN := 0.38
+const SECOND_THUMB_BRAKE_RAMP := 0.28
 const RIGHT_PAD_BRAKE_FULL := 0.94
 const COAST_HAPTIC_MS := 8
 const COAST_HAPTIC_AMP := 0.35
@@ -278,6 +279,7 @@ var _in_coast_zone := false
 var _coast_haptic_cd := 0.0
 var _left_in_brake_zone := false
 var _brake_haptic_cd := 0.0
+var _second_thumb_hold := 0.0
 var _haptic_echo_timer := 0.0
 var _haptic_echo_ms := 0
 var _haptic_echo_amp := -1.0
@@ -739,12 +741,13 @@ func _simulate(dt: float) -> void:
 	if manual_drive:
 		_in_coast_zone = false
 		_left_in_brake_zone = false
+		_second_thumb_hold = 0.0
 		var key_steer := (1.0 if key_right else 0.0) - (1.0 if key_left else 0.0)
 		steer = pad_steer if absf(pad_steer) > 0.01 else key_steer
 		if brake <= 0.0:
 			throttle = 1.0 if key_throttle else pad_throttle
 	else:
-		var touch_in := _sample_hybrid_touch_drive(drift_is_1d)
+		var touch_in := _sample_hybrid_touch_drive(dt, drift_is_1d)
 		steer = touch_in.x
 		throttle = touch_in.y
 		brake = maxf(brake, touch_in.z)
@@ -902,30 +905,24 @@ func _simulate(dt: float) -> void:
 		_set_phase(GamePhase.LEVELUP)
 
 
-func _sample_hybrid_touch_drive(drift_is_1d: bool) -> Vector3:
+func _sample_hybrid_touch_drive(dt: float, drift_is_1d: bool) -> Vector3:
 	# Hybrid Auto-Gas + Single Drift Pad:
 	# - Car auto-accelerates at 100% throttle by default.
-	# - Steering comes solely from the right Drift Pad (X axis).
-	# - Lift-off (coast) & analog brake come from EITHER:
-	#   1. Left Pedal: hold = coast (0% gas), drag down past threshold = 0..100% brake.
-	#   2. Right Drift Pad Y-axis: pull down lightly = feather 100%->0% gas,
-	#      pull down past brake threshold = 0..100% brake.
-	# - Fires a light haptic tick the moment either input crosses into the brake zone.
+	# - 1st thumb (Drift Pad): X = steer & drift; Y pull-down = coast -> brake when solo.
+	# - 2nd thumb (Tap/Hold Brake): touching anywhere immediately applies progressive
+	#   trail-brake (38% on tap -> 100% held over 0.28s) and converts 1st thumb to pure drift.
 	var pad := _hud.get_touch_layer()
 
-	# 1. Left dedicated Coast & Brake Pedal
+	# 1. Second thumb: simple Tap/Hold progressive trail-brake (no vertical drag needed)
 	var left_throttle := 1.0
 	var left_brake := 0.0
 	if pad.left_active:
+		_second_thumb_hold += dt
+		var ramp := clampf(_second_thumb_hold / SECOND_THUMB_BRAKE_RAMP, 0.0, 1.0)
 		left_throttle = 0.0
-		var left_pull := maxf(0.0, -pad.left_axis.y)
-		if left_pull > GameHud.LEFT_PEDAL_BRAKE_THRESHOLD:
-			var b_norm := clampf(
-				(left_pull - GameHud.LEFT_PEDAL_BRAKE_THRESHOLD) / (LEFT_PEDAL_BRAKE_FULL - GameHud.LEFT_PEDAL_BRAKE_THRESHOLD),
-				0.0,
-				1.0,
-			)
-			left_brake = pow(b_norm, 1.15)
+		left_brake = lerpf(SECOND_THUMB_BRAKE_MIN, 1.0, ramp * ramp * (3.0 - 2.0 * ramp))
+	else:
+		_second_thumb_hold = 0.0
 
 	# 2. First thumb (Drift Pad): steering (X) + hybrid pull-down coast/brake ONLY when solo.
 	#    When a second thumb is down (pad.left_active), this pad becomes a pure drift pad.
