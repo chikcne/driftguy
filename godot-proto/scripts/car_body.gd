@@ -28,13 +28,13 @@ const REVERSE_DASH_THROTTLE_ARREST_DECEL := 90.0 # extra rapid halt when acceler
 const REVERSE_DASH_YAW_DAMP := 12.0
 const REVERSE_DASH_LAT_DAMP := 14.0
 const REVERSE_DASH_MOMENTUM_MIN_SPEED := 4.0
-const BRAKE_REAR_UNLOAD := 0.3
-const BRAKE_FRONT_LOAD := 0.34
+const BRAKE_REAR_UNLOAD := 0.26
+const BRAKE_FRONT_LOAD := 0.42
 const LIFT_OFF_REAR_UNLOAD := 0.14
 const LIFT_OFF_FRONT_LOAD := 0.14
-const TRAIL_BRAKE_YAW_ASSIST := 3.8
-const TRAIL_BRAKE_SLIP_BONUS_RAD := deg_to_rad(14.0)
-const DRIFT_BRAKE_DECEL_MULT := 0.62
+const TRAIL_BRAKE_YAW_ASSIST := 3.4
+const TRAIL_BRAKE_SLIP_BONUS_RAD := deg_to_rad(10.0)
+const DRIFT_BRAKE_DECEL_MULT := 0.78
 const ROLLING_DRAG := 0.5
 const LINEAR_DRAG := 0.012
 const ENGINE_BRAKING := 3.8
@@ -49,7 +49,7 @@ const DRIFT_ANGLE_LIMIT := 0.8
 #  - Bulk layer: tread carcass, slow to heat and slow to cool (thermal inertia).
 # Calibrated from sim: left-stick-only drifts sustain ~18-22 m/s rear sliding,
 # full drift-stick drifts ~30-33 m/s, manji crossovers dip to ~6-12 m/s briefly.
-const TYRE_FULL_SLIP := 31.0 # Sliding speed (m/s) whose equilibrium temp = 1.0 (max smoke)
+const TYRE_FULL_SLIP := 23.0 # Sliding speed (m/s) whose equilibrium temp = 1.0 (max smoke)
 const TYRE_FLASH_SHARE := 0.3
 const TYRE_FLASH_RATE := 18.0
 const TYRE_BULK_HEAT_RATE := 2.2 # Bulk warms toward its target with this rate (1/s)
@@ -69,24 +69,45 @@ const SLIDE_SCRUB := 0.38
 const HANDBRAKE_DRIFT_ANGLE_LIMIT := 1.25
 const DRIFT_CATCH_STIFFNESS := 16.0
 const DRIFT_CATCH_DAMPING := 3.0
-# Arcade-drift + Twin-Stick rear-tail drift tuning:
-# Left stick steers cleanly; right drift stick breaks rear traction and swings
-# the rear wheels directly toward the right-stick direction.
-const ARCADE_STEER_LOCK_MULT := 1.28
-const ARCADE_STEER_SPEED_MULT := 1.45
-const ARCADE_AUTO_DRIFT_GRIP_DROP := 0.12
-const ARCADE_TURN_IN_YAW := 1.2
-const ARCADE_HANDBRAKE_ENGINE_KEEP := 0.58
-const ARCADE_HANDBRAKE_LAT_FRICTION := 0.42
-const ARCADE_HANDBRAKE_LONG_DRAG := 0.28
-const ARCADE_HANDBRAKE_YAW := 5.6
-const ARCADE_DRIFT_ANGLE_LIMIT := 0.78
-const ARCADE_HANDBRAKE_ANGLE_LIMIT := 1.24
-const ARCADE_DRIFT_CATCH_STIFFNESS := 21.0
-const ARCADE_DRIFT_CATCH_DAMPING := 3.8
-const ARCADE_SLIDE_SCRUB := 0.16
-const ARCADE_EXIT_YAW_DAMP := 9.0
-const ARCADE_EXIT_VEL_ALIGN_RATE := 5.2
+# Absolute Drift-inspired handling tuning:
+# Inner swipe turns cleanly with responsive countersteer and natural throttle oversteer;
+# outer swipe applies progressive handbrake to kick the tail out smoothly while keeping
+# momentum, and kinetic rear-grip hysteresis + throttle velocity carving lets drifts
+# flow through sweeping arcs, tight hairpins, donuts, and snappy manji transitions.
+const ARCADE_STEER_LOCK_LOW_MULT := 1.25
+const ARCADE_STEER_LOCK_HIGH_MULT := 1.35
+const ARCADE_STEER_LOCK_DRIFT_HIGH_MULT := 1.85
+const ARCADE_STEER_SPEED_MULT := 2.6
+const ARCADE_FRONT_GRIP_MULT := 1.35
+const ARCADE_REAR_GRIP_MULT := 1.25
+const ARCADE_SELF_ALIGN := 0.45
+const ARCADE_YAW_DAMPING := 2.4
+const ARCADE_SLIDE_ENTER_RAD := deg_to_rad(14.0)
+const ARCADE_SLIDE_FULL_RAD := deg_to_rad(30.0)
+const ARCADE_SLIDE_REAR_GRIP := 0.56
+const ARCADE_SLIDE_IN_RATE := 11.0
+const ARCADE_SLIDE_OUT_RATE := 4.5
+const ARCADE_AUTO_DRIFT_GRIP_DROP := 0.14
+const ARCADE_TURN_IN_YAW := 1.6
+const ARCADE_DRIFT_HOLD_YAW := 3.6
+const ARCADE_COUNTERSTEER_YAW := 7.2
+const ARCADE_HANDBRAKE_ENGINE_KEEP := 0.78
+const ARCADE_HANDBRAKE_REAR_GRIP := 0.28
+const ARCADE_HANDBRAKE_LAT_FRICTION := 0.34
+const ARCADE_HANDBRAKE_LONG_DRAG := 0.12
+const ARCADE_HANDBRAKE_YAW := 7.8
+const ARCADE_HANDBRAKE_TARGET_SLIP := deg_to_rad(54.0)
+const ARCADE_DRIFT_ANGLE_LIMIT := deg_to_rad(48.0)
+const ARCADE_HANDBRAKE_ANGLE_LIMIT := deg_to_rad(58.0)
+const ARCADE_DRIFT_CATCH_STIFFNESS := 26.0
+const ARCADE_DRIFT_CATCH_DAMPING := 5.8
+const ARCADE_DRIFT_CARVE_LOW := 2.45 # rad/s velocity carve at low speed (tight donuts)
+const ARCADE_DRIFT_CARVE_HIGH := 1.65 # rad/s velocity carve at top speed (sweeping arcs)
+const ARCADE_DRIFT_CARVE_HB_MULT := 0.82 # handbrake swings slightly wider on entry
+const ARCADE_SLIDE_SCRUB := 0.06
+const ARCADE_DRIFT_DRIVE_BONUS := 0.18
+const ARCADE_EXIT_YAW_DAMP := 8.0
+const ARCADE_EXIT_VEL_ALIGN_RATE := 4.2
 const TAIL_DRIFT_MIN_REAR_GRIP := 0.32
 const TAIL_DRIFT_LAT_PUSH := 5.2
 const TAIL_DRIFT_YAW_TORQUE := 10.5
@@ -154,6 +175,9 @@ var _rear_soak := 0.0
 
 var _leftover := 0.0
 var _auto_drift := 0.0
+var _drift_slide := 0.0
+var _last_throttle := 0.0
+var _last_hb_amount := 0.0
 
 
 static func _saturate(v: float) -> float:
@@ -188,6 +212,9 @@ func reset() -> void:
 	dash_state = DASH_OFF
 	_leftover = 0.0
 	_auto_drift = 0.0
+	_drift_slide = 0.0
+	_last_throttle = 0.0
+	_last_hb_amount = 0.0
 
 
 func start_reverse_dash() -> void:
@@ -223,15 +250,19 @@ func get_drift_angle() -> float:
 	return atan2(lateral_speed, absf(forward_speed) + 0.5)
 
 
-func step(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_tail_drift: Vector2 = Vector2.ZERO, in_tail_drift_1d: float = 0.0) -> void:
+func step(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_tail_drift: Vector2 = Vector2.ZERO, in_tail_drift_1d: float = 0.0, in_handbrake_amount: float = -1.0) -> void:
+	var hb := clampf(in_handbrake_amount, 0.0, 1.0) if in_handbrake_amount >= 0.0 else (1.0 if in_handbrake else 0.0)
+	_last_throttle = clampf(maxf(in_throttle, in_boost), 0.0, 1.0)
+	_last_hb_amount = hb
 	_leftover += minf(dt, 0.05)
 	while _leftover >= SUBSTEP:
-		_substep(SUBSTEP, in_throttle, in_brake, in_steer, in_handbrake, in_boost, in_tail_drift, in_tail_drift_1d)
+		_substep(SUBSTEP, in_throttle, in_brake, in_steer, hb, in_boost, in_tail_drift, in_tail_drift_1d)
 		_leftover -= SUBSTEP
-	_update_tyre_heat(dt, in_handbrake)
+	_update_tyre_heat(dt, hb)
 
 
-func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_tail_drift: Vector2, in_tail_drift_1d: float) -> void:
+func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, hb: float, in_boost: float, in_tail_drift: Vector2, in_tail_drift_1d: float) -> void:
+	var in_handbrake := hb > 0.02
 	var fx := sin(heading)
 	var fz := cos(heading)
 	var rx := fz
@@ -272,8 +303,19 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	var tail_any_mag := tail_1d_mag if tail_1d_active else tail_mag
 
 	var spd_now := sqrt(v_f * v_f + v_r * v_r)
-	# When the player releases steering/drift in arcade mode, preserve the car's
-	# current heading instead of rubber-banding the nose back to the travel vector,
+	var slip_now := atan2(v_r, maxf(v_f, 1.0)) if spd_now > 1.0 else 0.0
+	var abs_slip := absf(slip_now)
+
+	# Kinetic rear-slide hysteresis: static grip is crisp on straights, while once
+	# the rear breaks loose (via handbrake or hard turn-in) it stays on a silky
+	# kinetic slide plateau so you can glide and modulate drifts in the inner zone.
+	var slip_frac := _saturate((abs_slip - ARCADE_SLIDE_ENTER_RAD) / (ARCADE_SLIDE_FULL_RAD - ARCADE_SLIDE_ENTER_RAD))
+	var slide_target := maxf(hb, slip_frac) * _saturate((spd_now - 2.5) / 5.0)
+	var slide_rate := ARCADE_SLIDE_IN_RATE if slide_target > _drift_slide else ARCADE_SLIDE_OUT_RATE
+	_drift_slide = lerpf(_drift_slide, slide_target, 1.0 - exp(-slide_rate * dt))
+
+	# When the player releases steering/handbrake in arcade mode, preserve the car's
+	# aimed heading instead of rubber-banding the nose back to the travel vector,
 	# and smoothly hook the velocity vector up into the car's heading.
 	var neutral_exit := 0.0
 	if arcade_drift and not in_handbrake and not tail_any_active and absf(in_steer) < 0.14 and v_f > -0.5:
@@ -282,14 +324,17 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	var front_lat := v_r + AXLE_FRONT * w
 	var rear_lat := v_r - AXLE_REAR * w
 
-	var speed_fraction := _saturate(abs_f / top_speed)
+	var speed_fraction := _saturate(spd_now / top_speed)
 	var lock := lerpf(steer_lock_low, steer_lock_high, speed_fraction)
 	var eff_steer_speed := steer_speed
+	var base_self_align := SELF_ALIGN
 	if arcade_drift:
-		lock *= lerpf(1.08, ARCADE_STEER_LOCK_MULT, speed_fraction)
+		var high_mult := lerpf(ARCADE_STEER_LOCK_HIGH_MULT, ARCADE_STEER_LOCK_DRIFT_HIGH_MULT, _drift_slide)
+		lock *= lerpf(ARCADE_STEER_LOCK_LOW_MULT, high_mult, speed_fraction)
 		eff_steer_speed *= ARCADE_STEER_SPEED_MULT
+		base_self_align = ARCADE_SELF_ALIGN
 	var align_angle := atan2(front_lat, abs_f + 1.0) if v_f > 2.0 else 0.0
-	var self_align := SELF_ALIGN * (1.0 - neutral_exit)
+	var self_align := base_self_align * (1.0 - neutral_exit)
 	var steer_target := clampf(in_steer * lock + self_align * align_angle, -MAX_STEER_ANGLE, MAX_STEER_ANGLE)
 	steer_angle = move_toward(steer_angle, steer_target, eff_steer_speed * dt)
 
@@ -302,9 +347,14 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	var wheel_lat := -sd * v_f + cd * front_lat
 	var wheel_long := cd * v_f + sd * front_lat
 	var front_slip_angle := atan2(wheel_lat, absf(wheel_long) + LOW_SPEED_SOFTENING)
-	var speed_load := _saturate(abs_f / 6.0)
+	# In arcade mode, soften post-peak front tyre dropoff so steering harder always
+	# yields more bite instead of washing out into understeer.
+	var eff_front_slip := clampf(front_slip_angle, -0.28, 0.28) if arcade_drift else front_slip_angle
+	var speed_load := _saturate(spd_now / 6.0)
 	var front_load := 1.0 + BRAKE_FRONT_LOAD * brake * speed_load + (LIFT_OFF_FRONT_LOAD * speed_load if throttle <= 0.05 else 0.0)
-	var front_force := -grip_front * WEIGHT_FRONT * front_load * _tyre_curve(front_slip_angle)
+	var eff_grip_front := grip_front * (ARCADE_FRONT_GRIP_MULT if arcade_drift else 1.0)
+	var eff_grip_rear := grip_rear * (ARCADE_REAR_GRIP_MULT if arcade_drift else 1.0)
+	var front_force := -eff_grip_front * WEIGHT_FRONT * front_load * _tyre_curve(eff_front_slip)
 
 	var speed_limit := top_speed * (1.0 + NITROUS_TOP_SPEED * boost)
 	var throttle_limit := speed_limit if boost > 0.01 else speed_limit * lerpf(0.18, 1.0, throttle)
@@ -312,14 +362,13 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 	var headroom := maxf(0.0, 1.0 - ratio * ratio) if v_f > 0.0 else 1.0
 	var engine := 0.0
 	if brake <= 0.0:
-		if not in_handbrake:
-			engine = throttle * engine_accel * headroom
-		elif arcade_drift:
-			engine = throttle * engine_accel * headroom * ARCADE_HANDBRAKE_ENGINE_KEEP
+		var hb_engine_scale := lerpf(1.0, ARCADE_HANDBRAKE_ENGINE_KEEP, hb) if arcade_drift else (0.0 if in_handbrake else 1.0)
+		var drift_drive := 1.0 + (ARCADE_DRIFT_DRIVE_BONUS * _drift_slide if arcade_drift else 0.0)
+		engine = throttle * engine_accel * headroom * hb_engine_scale * drift_drive
 
-	var speed_gate := _saturate((v_f - 6.0) / 10.0)
+	var speed_gate := _saturate((spd_now - 4.0) / 9.0)
 	if arcade_drift and throttle > 0.15 and brake <= 0.05:
-		var steer_demand := _saturate((absf(in_steer) - 0.30) / 0.55) * speed_gate
+		var steer_demand := _saturate((absf(in_steer) - 0.50) / 0.45) * speed_gate
 		var ramp_rate := 6.5 if steer_demand > _auto_drift else 4.8
 		_auto_drift = lerpf(_auto_drift, steer_demand, 1.0 - exp(-ramp_rate * dt))
 	else:
@@ -340,42 +389,49 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 			var tie_sign := signf(w) if absf(w) > 0.3 else (-signf(in_steer) if absf(in_steer) > 0.1 else 1.0)
 			tail_err = tie_sign * absf(tail_err)
 
-	var traction_use := minf(0.97, absf(engine) / TRACTION_LIMIT)
+	var traction_use := minf(0.75, absf(engine) / (TRACTION_LIMIT * 1.35)) if arcade_drift else minf(0.97, absf(engine) / TRACTION_LIMIT)
 	var rear_grip_factor := sqrt(1.0 - traction_use * traction_use)
-	rear_grip_factor *= 1.0 - BRAKE_REAR_UNLOAD * brake * _saturate(abs_f / 6.0)
+	rear_grip_factor *= 1.0 - BRAKE_REAR_UNLOAD * brake * speed_load
 	if throttle <= 0.05:
 		rear_grip_factor *= 1.0 - LIFT_OFF_REAR_UNLOAD
-	if arcade_drift and not in_handbrake:
+	if arcade_drift:
+		rear_grip_factor *= lerpf(1.0, ARCADE_SLIDE_REAR_GRIP, _drift_slide)
 		rear_grip_factor *= 1.0 - ARCADE_AUTO_DRIFT_GRIP_DROP * _auto_drift
+		rear_grip_factor *= lerpf(1.0, ARCADE_HANDBRAKE_REAR_GRIP, hb)
 	if tail_any_active:
 		rear_grip_factor *= lerpf(1.0, TAIL_DRIFT_MIN_REAR_GRIP, tail_any_mag)
 
-	var rear_lat_force := 0.0
+	var rear_slip_angle := atan2(rear_lat, abs_f + LOW_SPEED_SOFTENING)
+	var grip_rear_lat := -eff_grip_rear * WEIGHT_REAR * rear_grip_factor * _tyre_curve(rear_slip_angle)
+	var rear_lat_force := grip_rear_lat
 	var rear_long_force := 0.0
 	if in_handbrake:
 		var rear_speed := sqrt(v_f * v_f + rear_lat * rear_lat)
 		if arcade_drift:
-			var lat_scale := (ARCADE_HANDBRAKE_LAT_FRICTION * grip_rear * WEIGHT_REAR * _saturate(rear_speed / 1.5)) / (rear_speed + 0.0001)
-			rear_lat_force = -rear_lat * lat_scale
-			rear_long_force = -v_f * lat_scale * ARCADE_HANDBRAKE_LONG_DRAG
+			var lat_scale := (ARCADE_HANDBRAKE_LAT_FRICTION * eff_grip_rear * WEIGHT_REAR * _saturate(rear_speed / 1.5)) / (rear_speed + 0.0001)
+			var hb_lat := -rear_lat * lat_scale
+			rear_lat_force = lerpf(grip_rear_lat, hb_lat, hb)
+			rear_long_force = -v_f * lat_scale * ARCADE_HANDBRAKE_LONG_DRAG * hb
 		else:
 			var scale := (LOCKED_REAR_FRICTION * grip_rear * WEIGHT_REAR * _saturate(rear_speed / 1.5)) / (rear_speed + 0.0001)
 			rear_lat_force = -rear_lat * scale
 			rear_long_force = -v_f * scale
-	else:
-		var rear_slip_angle := atan2(rear_lat, abs_f + LOW_SPEED_SOFTENING)
-		rear_lat_force = -grip_rear * WEIGHT_REAR * rear_grip_factor * _tyre_curve(rear_slip_angle)
 
-	var drift_brake_scale := lerpf(1.0, DRIFT_BRAKE_DECEL_MULT, tail_any_mag) if tail_any_active else 1.0
-	var brake_force := -brake * BRAKE_DECEL * drift_brake_scale * clampf(v_f, -1.0, 1.0)
 	var coasting := ENGINE_BRAKING if throttle <= 0.05 else (ENGINE_BRAKING * _saturate(1.0 - throttle) if v_f > throttle_limit else 0.0)
 	var drag_force := -((ROLLING_DRAG + coasting) * tanh(v_f) + LINEAR_DRAG * v_f + OVERSPEED_DRAG * maxf(0.0, v_f - speed_limit))
-	var force_long := engine + boost * NITROUS_THRUST * headroom + brake_force + drag_force + rear_long_force - front_force * sd
+	var force_long := engine + boost * NITROUS_THRUST * headroom + drag_force + rear_long_force - front_force * sd
 	var force_lat := front_force * cd + rear_lat_force
+	# 4-wheel foot brake decelerates smoothly along the car's velocity vector so
+	# braking mid-drift shaves speed cleanly without snapping the drift angle.
+	if brake > 0.0 and spd_now > 0.05:
+		var brake_scale := lerpf(1.0, DRIFT_BRAKE_DECEL_MULT, _drift_slide) if arcade_drift else 1.0
+		var brake_mag := minf(brake * BRAKE_DECEL * brake_scale, spd_now / dt)
+		force_long -= brake_mag * (v_f / spd_now)
+		force_lat -= brake_mag * (v_r / spd_now)
+
 	var arcade_yaw := 0.0
 	if tail_1d_active:
-		# Thumb Drift 1D car-relative: slide right (+1) kicks rear to car's right, slide left (-1) to car's left.
-		var slip_now := atan2(v_r, maxf(v_f, 1.0))
+		# Thumb Drift 1D car-relative (gamepad right-stick fallback)
 		var desired_slip := tail_1d * (TAIL_1D_MAX_SLIP_RAD + TRAIL_BRAKE_SLIP_BONUS_RAD * brake)
 		var slip_err := clampf(desired_slip - slip_now, -1.4, 1.4)
 		force_lat += clampf(slip_err / 0.75, -1.0, 1.0) * TAIL_1D_LAT_PUSH * tail_speed_gate
@@ -383,23 +439,34 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		if brake > 0.02:
 			arcade_yaw += in_steer * brake * TRAIL_BRAKE_YAW_ASSIST * tail_speed_gate
 	elif tail_2d_active:
-		# 2D screen-relative joystick: push rear axle sideways toward the requested world/screen direction.
+		# 2D screen-relative joystick fallback
 		force_lat += tail_lat * tail_mag * TAIL_DRIFT_LAT_PUSH * tail_speed_gate
 		var tail_cmd := clampf(tail_err / TAIL_DRIFT_FULL_ERR_RAD, -1.0, 1.0)
 		arcade_yaw += (tail_cmd * TAIL_DRIFT_YAW_TORQUE - w * TAIL_DRIFT_YAW_DAMP) * tail_mag * tail_speed_gate
 		if brake > 0.02:
 			arcade_yaw += in_steer * brake * TRAIL_BRAKE_YAW_ASSIST * tail_speed_gate
-	elif arcade_drift and v_f > 4.0:
-		var slip_now := atan2(v_r, v_f)
-		var abs_slip := absf(slip_now)
+	elif arcade_drift and spd_now > 2.5:
+		var counter_dir := (in_steer * slip_now > 0.0) and abs_slip > 0.10
+		var hb_speed_gate := _saturate((spd_now - 2.5) / 6.0)
 		if in_handbrake:
-			var hb_room := _saturate(1.0 - abs_slip / 1.05)
-			arcade_yaw += in_steer * hb_room * ARCADE_HANDBRAKE_YAW * speed_gate
-		elif _auto_drift > 0.02:
-			var turn_room := _saturate(1.0 - abs_slip / 0.58)
-			arcade_yaw += in_steer * _auto_drift * turn_room * ARCADE_TURN_IN_YAW * speed_gate
-		if brake > 0.02:
-			arcade_yaw += in_steer * brake * TRAIL_BRAKE_YAW_ASSIST * 0.65 * speed_gate
+			var hb_room := _saturate(1.0 - abs_slip / ARCADE_HANDBRAKE_TARGET_SLIP)
+			var hb_authority := 1.0 if counter_dir else hb_room
+			arcade_yaw += in_steer * hb * hb_authority * ARCADE_HANDBRAKE_YAW * hb_speed_gate
+		if counter_dir:
+			# Crisp countersteer & manji transition authority
+			var cs_boost := 1.0 + 0.45 * _drift_slide
+			arcade_yaw += in_steer * ARCADE_COUNTERSTEER_YAW * cs_boost * hb_speed_gate
+		elif throttle > 0.15 and brake <= 0.05:
+			if _drift_slide > 0.12 and absf(in_steer) > 0.14:
+				# Smooth drift-angle sustain on throttle once the tail is out
+				var hold_room := _saturate(1.0 - abs_slip / deg_to_rad(46.0))
+				arcade_yaw += in_steer * _drift_slide * hold_room * ARCADE_DRIFT_HOLD_YAW * hb_speed_gate
+			elif _auto_drift > 0.02:
+				var turn_room := _saturate(1.0 - abs_slip / deg_to_rad(30.0))
+				arcade_yaw += in_steer * _auto_drift * turn_room * ARCADE_TURN_IN_YAW * speed_gate
+		if brake > 0.02 and absf(in_steer) > 0.05:
+			var brake_room := 1.0 if counter_dir else _saturate(1.0 - abs_slip / deg_to_rad(48.0))
+			arcade_yaw += in_steer * brake * brake_room * TRAIL_BRAKE_YAW_ASSIST * hb_speed_gate
 		if neutral_exit > 0.001:
 			arcade_yaw -= neutral_exit * w * ARCADE_EXIT_YAW_DAMP
 
@@ -408,11 +475,12 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		# Suppress unbalanced rear self-straightening torque on release so the nose
 		# holds its aimed heading instead of snapping back into the old velocity vector.
 		tyre_yaw *= (1.0 - neutral_exit)
+	var eff_yaw_damp := ARCADE_YAW_DAMPING if arcade_drift else YAW_DAMPING
 	var yaw_accel := (
 		tyre_yaw
-		- w * YAW_DAMPING
+		- w * eff_yaw_damp
 		+ arcade_yaw
-		+ _drift_catch(v_f, v_r, w, in_handbrake, tail_any_mag) * (1.0 - neutral_exit)
+		+ _drift_catch(v_f, v_r, w, hb, tail_any_mag) * (1.0 - neutral_exit)
 	)
 
 	var spd_total := sqrt(v_f * v_f + v_r * v_r)
@@ -449,12 +517,23 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		z += vz * dt
 		v_f = vx * fx + vz * fz
 		v_r = vx * rx + vz * rz
-		if neutral_exit > 0.001:
-			var spd_after := sqrt(v_f * v_f + v_r * v_r)
-			if spd_after > 1.0:
-				var slip_after := atan2(v_r, v_f)
-				if absf(slip_after) < PI * 0.65:
-					var next_slip := slip_after * exp(-ARCADE_EXIT_VEL_ALIGN_RATE * neutral_exit * dt)
+		var spd_after := sqrt(v_f * v_f + v_r * v_r)
+		if arcade_drift and spd_after > 1.0:
+			var slip_after := atan2(v_r, v_f)
+			if absf(slip_after) < PI * 0.65:
+				var next_slip := slip_after
+				if neutral_exit > 0.001:
+					# Smoothly hook velocity up into heading on thumb release (zero snap-back).
+					next_slip = slip_after * exp(-ARCADE_EXIT_VEL_ALIGN_RATE * neutral_exit * dt)
+				elif _drift_slide > 0.02 and absf(slip_after) > 0.02:
+					# Absolute Drift velocity carving: forward drive + cornering bite smoothly
+					# curves the travel vector toward the angled nose so drifts carve brisk,
+					# sweeping arcs and tight donuts instead of floating straight like a puck.
+					var carve_base := lerpf(ARCADE_DRIFT_CARVE_LOW, ARCADE_DRIFT_CARVE_HIGH, speed_fraction)
+					var drive_scale := lerpf(0.35, 1.0, throttle) * lerpf(1.0, ARCADE_DRIFT_CARVE_HB_MULT, hb)
+					var carve_step := carve_base * drive_scale * _drift_slide * absf(sin(slip_after)) * dt
+					next_slip = move_toward(slip_after, 0.0, carve_step)
+				if next_slip != slip_after:
 					v_f = spd_after * cos(next_slip)
 					v_r = spd_after * sin(next_slip)
 					vx = fx * v_f + rx * v_r
@@ -472,14 +551,15 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, i
 		dash_state = DASH_ARREST_FAST if v_f < -REVERSE_DASH_MOMENTUM_MIN_SPEED else DASH_ARREST_SLOW
 	var arrest_slip := absf(v_f) * 0.25 if dash_state == DASH_ARREST_FAST else 0.0
 	var tail_slip := (absf(rear_lat) + tail_any_mag * tail_speed_gate * 3.2) if tail_any_active else absf(rear_lat)
-	rear_slip_speed = maxf(arrest_slip, sqrt(v_f * v_f + rear_lat * rear_lat) if in_handbrake else tail_slip)
+	var hb_slip := lerpf(tail_slip, sqrt(v_f * v_f + rear_lat * rear_lat), hb * 0.7) if in_handbrake else tail_slip
+	rear_slip_speed = maxf(arrest_slip, hb_slip)
 	front_slip_speed = maxf(arrest_slip * 0.6, absf(wheel_lat))
 	burnout = 0.0 if (in_handbrake or v_f < -0.5) else traction_use * throttle * _saturate(1.0 - abs_f / (top_speed * 0.6))
 	long_accel = lerpf(long_accel, force_long, 0.02)
 	lat_accel = lerpf(lat_accel, force_lat, 0.02)
 
 
-func _drift_catch(v_f: float, v_r: float, w: float, in_handbrake: bool, tail_mag: float = 0.0) -> float:
+func _drift_catch(v_f: float, v_r: float, w: float, hb_amount: float, tail_mag: float = 0.0) -> float:
 	var spd := sqrt(v_f * v_f + v_r * v_r)
 	if spd < 3.0:
 		return 0.0
@@ -488,12 +568,12 @@ func _drift_catch(v_f: float, v_r: float, w: float, in_handbrake: bool, tail_mag
 	var stiff: float
 	var damp: float
 	if arcade_drift or tail_mag > 0.05:
-		var tail_blend := 1.0 if in_handbrake else _saturate(tail_mag / 0.6)
+		var tail_blend := maxf(hb_amount, _saturate(tail_mag / 0.6))
 		limit = lerpf(ARCADE_DRIFT_ANGLE_LIMIT, ARCADE_HANDBRAKE_ANGLE_LIMIT, tail_blend)
 		stiff = ARCADE_DRIFT_CATCH_STIFFNESS
 		damp = ARCADE_DRIFT_CATCH_DAMPING
 	else:
-		limit = HANDBRAKE_DRIFT_ANGLE_LIMIT if in_handbrake else DRIFT_ANGLE_LIMIT
+		limit = HANDBRAKE_DRIFT_ANGLE_LIMIT if hb_amount > 0.05 else DRIFT_ANGLE_LIMIT
 		stiff = DRIFT_CATCH_STIFFNESS
 		damp = DRIFT_CATCH_DAMPING
 	var excess := absf(slip_angle) - limit
@@ -509,14 +589,16 @@ func slide_intensity() -> float:
 	return _saturate((rear_slip_speed - 1.1) / 5.5) if arcade_drift else _saturate((rear_slip_speed - 2.0) / 7.0)
 
 
-func _update_tyre_heat(dt: float, in_handbrake: bool) -> void:
+func _update_tyre_heat(dt: float, hb_amount: float) -> void:
 	var rear_lat := absf(lateral_speed - AXLE_REAR * yaw_rate)
 	var long_slip := burnout * TYRE_BURNOUT_SLIP
 	if dash_state == DASH_POWERED or dash_state == DASH_ARREST_FAST:
 		long_slip = maxf(long_slip, absf(forward_speed) * TYRE_REVERSE_DASH_SLIP)
-	elif in_handbrake:
-		# Arcade handbrake only partially locks the rears; classic fully locks them.
-		long_slip = maxf(long_slip, absf(forward_speed) * (ARCADE_HANDBRAKE_LONG_DRAG if arcade_drift else 1.0))
+	else:
+		if _drift_slide > 0.1 and _last_throttle > 0.1:
+			long_slip = maxf(long_slip, _drift_slide * _last_throttle * 9.5)
+		if hb_amount > 0.02:
+			long_slip = maxf(long_slip, absf(forward_speed) * (0.45 * hb_amount if arcade_drift else hb_amount))
 	rear_tyre_slip = sqrt(rear_lat * rear_lat + long_slip * long_slip)
 	var heat_in := rear_tyre_slip / TYRE_FULL_SLIP
 	var rear := _heat_layers(dt, heat_in, _rear_bulk, rear_tyre_temp)

@@ -90,9 +90,10 @@ const REVERSE_DASH_SHAKE_KICK := 1.15
 const REVERSE_DASH_SHAKE := 0.68
 const LEVEL_UP_PICK_GUARD := 0.55
 const STICK_DEADZONE := 0.06
-const DRIFT_PAD_STEER_EXPO := 1.35
-const SECOND_THUMB_BRAKE_MIN := 0.38
-const SECOND_THUMB_BRAKE_RAMP := 0.28
+const DRIFT_PAD_STEER_FULL := 0.56
+const DRIFT_PAD_STEER_EXPO := 1.15
+const SECOND_THUMB_BRAKE_MIN := 0.45
+const SECOND_THUMB_BRAKE_RAMP := 0.22
 const BRAKE_HAPTIC_MS := 14
 const BRAKE_HAPTIC_AMP := 0.75
 const BRAKE_HAPTIC_COOLDOWN := 0.14
@@ -705,6 +706,7 @@ func _simulate(dt: float) -> void:
 
 	var brake := maxf(pad_brake, 1.0 if key_brake else 0.0)
 	var handbrake := key_handbrake or pad_handbrake
+	var handbrake_amount := 1.0 if handbrake else 0.0
 	var steer := 0.0
 	var throttle := 0.0
 
@@ -721,15 +723,17 @@ func _simulate(dt: float) -> void:
 		steer = touch_in.x
 		throttle = touch_in.y
 		brake = maxf(brake, touch_in.z)
+		handbrake_amount = maxf(handbrake_amount, _sample_touch_handbrake(drift_is_1d))
 	_hud.set_drive_feedback(throttle, brake)
 
 	var drift_sign := -1.0 if _hud.is_drift_inverted() else 1.0
 	var tail_drift := Vector2.ZERO
 	var tail_drift_1d := 0.0
-	if drift_is_1d:
-		tail_drift_1d = (pad_tail_drift_1d if absf(pad_tail_drift_1d) > 0.01 else _sample_right_drift_1d()) * drift_sign
-	else:
-		tail_drift = (pad_tail_drift if pad_tail_drift.length_squared() > 0.001 else _sample_right_drift_stick()) * drift_sign
+	if pad_connected:
+		if drift_is_1d:
+			tail_drift_1d = pad_tail_drift_1d * drift_sign
+		else:
+			tail_drift = pad_tail_drift * drift_sign
 
 	var dash_pressed_now := key_dash or pad_dash
 	var dash_trigger := (dash_pressed_now and not _prev_reverse_dash_input) or _hud.consume_touch_reverse_dash()
@@ -741,13 +745,18 @@ func _simulate(dt: float) -> void:
 	_prev_nitro_key = nitro_pressed_now
 	var boost := 0.0 if reverse_dashing else _update_nitrous(dt, nitro_trigger)
 
-	_last_handbrake = handbrake
-	_last_tail_drifting = absf(tail_drift_1d) > DRIFT_STICK_DEADZONE or tail_drift.length() > DRIFT_STICK_DEADZONE
+	_last_handbrake = handbrake_amount > 0.05
+	_last_tail_drifting = (
+		_last_handbrake
+		or absf(tail_drift_1d) > DRIFT_STICK_DEADZONE
+		or tail_drift.length() > DRIFT_STICK_DEADZONE
+		or (_car.speed > 6.0 and absf(_car.get_drift_angle()) > deg_to_rad(18.0))
+	)
 	_last_throttle = 0.0 if reverse_dashing else throttle
 
 	var prev_x := _car.x
 	var prev_z := _car.z
-	_car.step(dt, throttle, brake, steer, handbrake, boost, tail_drift, tail_drift_1d)
+	_car.step(dt, throttle, brake, steer, _last_handbrake, boost, tail_drift, tail_drift_1d, handbrake_amount)
 	Perf.mark("input+car")
 	_collide_car_with_world()
 	if _dashing():
@@ -876,11 +885,11 @@ func _simulate(dt: float) -> void:
 
 
 func _sample_touch_drive(dt: float, drift_is_1d: bool) -> Vector3:
-	# Auto-Gas + Pure Drift Pad + 2nd-Thumb Tap/Hold Trail-Brake:
+	# Auto-Gas + Absolute Drift Swipe Pad + Foot Brake Button:
 	# - Car auto-accelerates at 100% throttle by default.
-	# - 1st thumb (Drift Pad): pure X steering & drifting.
-	# - 2nd thumb (Brake): touching anywhere applies progressive trail-brake
-	#   (38% on tap -> 100% held over 0.28s) with a haptic tick on touchdown.
+	# - Swipe Pad inner zone (0..48%): full steering & countersteering.
+	# - Swipe Pad outer zone (48..94%): progressive handbrake turning.
+	# - Brake button: progressive foot brakes (45% on tap -> 100% held over 0.22s).
 	var pad := _hud.get_touch_layer()
 
 	var steer := 0.0
@@ -888,7 +897,7 @@ func _sample_touch_drive(dt: float, drift_is_1d: bool) -> Vector3:
 		var sx := pad.right_axis_x if drift_is_1d else (pad.right_dir.x * pad.right_magnitude)
 		var abs_x := absf(sx)
 		if abs_x > DRIFT_STICK_DEADZONE:
-			var sx_norm := clampf((abs_x - DRIFT_STICK_DEADZONE) / (1.0 - DRIFT_STICK_DEADZONE), 0.0, 1.0)
+			var sx_norm := clampf((abs_x - DRIFT_STICK_DEADZONE) / (DRIFT_PAD_STEER_FULL - DRIFT_STICK_DEADZONE), 0.0, 1.0)
 			steer = pow(sx_norm, DRIFT_PAD_STEER_EXPO) * signf(sx)
 
 	var throttle := 1.0
@@ -910,26 +919,17 @@ func _sample_touch_drive(dt: float, drift_is_1d: bool) -> Vector3:
 	return Vector3(steer, throttle, brake)
 
 
-func _sample_right_drift_stick() -> Vector2:
-	# Right floating 2D Drift Pad: inner 0..35% = grip steer only, outer 35..94% = rear-slip drift.
+func _sample_touch_handbrake(drift_is_1d: bool) -> float:
+	# Outer zone of the swipe pad (48..94%) applies progressive handbrake for crisp
+	# drift initiation and tight handbrake turns; easing back into 0..48% glides on throttle.
 	var pad := _hud.get_touch_layer()
-	var start_thr := GameHud.DRIFT_PAD_GRIP_ZONE
-	if not pad.right_active or pad.right_magnitude < start_thr:
-		return Vector2.ZERO
-	var mag := SimMath.smoothstep_f(start_thr, 0.94, pad.right_magnitude)
-	var world_ang := _cam_yaw + atan2(pad.right_dir.x, -pad.right_dir.y)
-	return Vector2(sin(world_ang), cos(world_ang)) * mag
-
-
-func _sample_right_drift_1d() -> float:
-	# Right floating Drift Pad (1D car-relative): inner 0..35% = grip steer only,
-	# outer 35..94% kicks tail opposite the turn direction so sliding right drifts right.
-	var pad := _hud.get_touch_layer()
-	var start_thr := GameHud.DRIFT_PAD_GRIP_ZONE
-	if not pad.right_active or absf(pad.right_axis_x) < start_thr:
+	if not pad.right_active:
 		return 0.0
-	var mag := SimMath.smoothstep_f(start_thr, 0.94, absf(pad.right_axis_x))
-	return -signf(pad.right_axis_x) * mag
+	var mag := absf(pad.right_axis_x) if drift_is_1d else pad.right_magnitude
+	var start_thr := GameHud.DRIFT_PAD_GRIP_ZONE
+	if mag < start_thr:
+		return 0.0
+	return SimMath.smoothstep_f(start_thr, 0.94, mag)
 
 
 func _dashing() -> bool:

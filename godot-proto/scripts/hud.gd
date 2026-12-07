@@ -17,7 +17,7 @@ signal upgrade_picked(upgrade: Upgrades.UpgradeDef)
 const LAYOUT_SAVE_PATH := "user://button_layout_v2.cfg"
 const DRIFT_STYLE_THUMB_1D := "thumb_1d"
 const DRIFT_STYLE_STICK_2D := "stick_2d"
-const DRIFT_PAD_GRIP_ZONE := 0.35
+const DRIFT_PAD_GRIP_ZONE := 0.48
 
 # What the reverse-dash widgets show, worked out once in set_reverse_dash().
 const DASH_SHOW_READY := 0
