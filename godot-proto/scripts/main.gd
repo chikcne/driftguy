@@ -272,6 +272,8 @@ var _cb_explode: Callable
 var _cb_mine_drop: Callable
 var _cb_grenade_toss: Callable
 var _cb_grenade_kick: Callable
+var _cb_net_launch: Callable
+var _cb_net_land: Callable
 var _cb_throw_pipe: Callable
 var _cb_pipe_hit: Callable
 var _cb_akira: Callable
@@ -371,6 +373,8 @@ func _ready() -> void:
 	_cb_mine_drop = Callable(_audio, "mine_drop")
 	_cb_grenade_toss = Callable(_audio, "grenade_toss")
 	_cb_grenade_kick = Callable(self, "_on_grenade_kick")
+	_cb_net_launch = Callable(self, "_on_net_launch")
+	_cb_net_land = Callable(self, "_on_net_land")
 	_cb_throw_pipe = Callable(_gibs, "throw_pipe")
 	_cb_pipe_hit = Callable(self, "_on_pipe_hit")
 	_cb_akira = Callable(self, "_on_enemy_akira")
@@ -623,7 +627,7 @@ func _reset_run() -> void:
 	_remember_wheels()
 
 	_car_model.visible = true
-	_car_model.sync_attachments(false, false, false, false, false)
+	_car_model.sync_attachments(false, false, false, false, false, false)
 	_hud.set_loadout(_levels)
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, 0.0, false)
 	_hud.set_reverse_dash(0.0, REVERSE_DASH_COOLDOWN, false)
@@ -808,6 +812,8 @@ func _simulate(dt: float) -> void:
 		_cb_grenade_kick,
 	)
 	Perf.mark("combat.explosives")
+	_combat.update_nets(dt, _car, _stats, _enemies, _cb_net_launch, _cb_net_land)
+	Perf.mark("combat.nets")
 	_enemies.sweep_dead(_cb_wreck, _cb_kill)
 	_update_blasts(dt)
 	_gather_nitrous()
@@ -1376,6 +1382,35 @@ func _on_grenade_kick(gx: float, gy: float, gz: float, gvx: float, gvz: float) -
 	_audio.crunch(0.28, _loudness_at(gx, gz))
 
 
+func _on_net_launch(_nx: float, _nz: float) -> void:
+	_audio.net_launch()
+
+
+func _on_net_land(nx: float, nz: float, radius: float, caught: int) -> void:
+	for i in 8:
+		var a := (float(i) / 8.0) * TAU
+		var px := nx + sin(a) * radius
+		var pz := nz + cos(a) * radius
+		_smoke.emit(
+			SmokeSystem.PUFF_DUST,
+			px,
+			DesertTerrain.ground_height(px, pz) + 0.25,
+			pz,
+			sin(a) * 2.2,
+			randf_range(0.9, 1.8),
+			cos(a) * 2.2,
+			0.55,
+			1.1,
+			randf_range(0.55, 0.95),
+			0.6,
+			0.2,
+		)
+	if caught > 0:
+		var gnd := DesertTerrain.ground_height(nx, nz)
+		_gibs.sparks(nx, gnd + 0.9, nz, mini(14, 4 + caught * 2), 11.0, 0.0, 0.0)
+	_audio.net_snare(_loudness_at(nx, nz))
+
+
 func _on_enemy_akira(enemy: EnemySystem.Enemy) -> void:
 	_audio.screech(enemy.akira_duration, 0.14, _loudness_at(enemy.x, enemy.z) * 0.45)
 
@@ -1544,6 +1579,7 @@ func _apply_upgrade(upgrade: Upgrades.UpgradeDef) -> void:
 		int(_levels.get("ram", 0)) > 0,
 		int(_levels.get("mines", 0)) > 0,
 		int(_levels.get("grenades", 0)) > 0,
+		int(_levels.get("net", 0)) > 0,
 	)
 	_hud.set_loadout(_levels)
 	_set_phase(GamePhase.PLAYING)
@@ -1594,6 +1630,7 @@ func _update_car_visuals(dt: float) -> void:
 		_combat.turret_angle,
 		_clock,
 		dt,
+		_combat.net_aim_angle,
 	)
 
 

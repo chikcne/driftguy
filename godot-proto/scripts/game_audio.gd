@@ -155,6 +155,16 @@ func grenade_toss() -> void:
 	_play_sfx("grenade_toss", 0.22, randf_range(0.92, 1.1), "Master")
 
 
+func net_launch() -> void:
+	_play_sfx("net_launch", 0.28, randf_range(0.94, 1.08), "Master")
+
+
+func net_snare(loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("net_snare", 0.42 * loudness, randf_range(0.92, 1.08), "Impacts")
+
+
 func pickup(pitch_step: float) -> void:
 	var scale := (660.0 + pitch_step * 40.0) / 660.0
 	_play_sfx("pickup", 0.16, scale, "Master")
@@ -414,6 +424,20 @@ func _generate_all_streams() -> void:
 		[880.0, 0.024, 0.20, 0.20, 2],
 	])
 	_streams["ram_smash"] = _make_wav(ram_buf, false)
+
+	# 20. Net launch: snappy pneumatic thwip + taut cord unfurl whoosh
+	var nl_buf := _zero_buf(0.20)
+	_mix_sine_drop(nl_buf, 0.0, 0.08, 420.0, 140.0, 0.52)
+	_mix_sweep(nl_buf, 0.0, 0.17, 2600.0, 520.0, 0.48, false, rng)
+	_mix_notes_into(nl_buf, [[520.0, 0.01, 0.07, 0.22, 2]])
+	_streams["net_launch"] = _make_wav(nl_buf, false)
+
+	# 21. Net snare: weighted anchor thump + metallic cinch clink
+	var ns_buf := _zero_buf(0.24)
+	_mix_sine_drop(ns_buf, 0.0, 0.14, 190.0, 62.0, 0.62)
+	_mix_sweep(ns_buf, 0.0, 0.12, 1600.0, 320.0, 0.32, false, rng)
+	_mix_clatter(ns_buf, 0.01, 3, 0.09, 0.16, rng)
+	_streams["net_snare"] = _make_wav(ns_buf, false)
 
 
 static func _zero_buf(seconds: float) -> PackedFloat32Array:

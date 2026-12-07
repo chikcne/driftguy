@@ -44,6 +44,12 @@ const GRENADE_RADIUS := [0.0, 4.5, 4.5, 5.8, 5.8, 7.2]
 const GRENADE_DAMAGE := [0.0, 34.0, 34.0, 48.0, 48.0, 65.0]
 const GRENADE_FUSE := 1.5
 
+# Capture Net weapon tables (alternating radius & hold duration per tier)
+const NET_INTERVAL := 4.0
+const NET_SEARCH_RADIUS := 5.0
+const NET_RADIUS := [0.0, 3.2, 4.4, 4.4, 5.8, 5.8]
+const NET_DURATION := [0.0, 2.2, 2.2, 3.2, 3.2, 4.2]
+
 # Cross-upgrade / multi-weapon rare synergy tables
 const EXPLOSIVE_COUNT := [1, 2, 3]
 const PRESSURIZED_BONUS := [0.0, 0.20, 0.40]
@@ -178,6 +184,12 @@ class UpgradeDef:
 				if GRENADE_INTERVAL[next_level] < GRENADE_INTERVAL[next_level - 1]:
 					return "Faster rear toss: every %.1fs (%.1fm blast, %d dmg)" % [GRENADE_INTERVAL[next_level], GRENADE_RADIUS[next_level], int(GRENADE_DAMAGE[next_level])]
 				return "Bigger frag blast: %.1fm radius, %d damage (every %.1fs)" % [GRENADE_RADIUS[next_level], int(GRENADE_DAMAGE[next_level]), GRENADE_INTERVAL[next_level]]
+			"net":
+				if next_level == 1:
+					return "Fires a capture net every %.1fs at crowded raiders within %dm (%.1fm radius, %.1fs hold)" % [NET_INTERVAL, int(NET_SEARCH_RADIUS), NET_RADIUS[1], NET_DURATION[1]]
+				if NET_RADIUS[next_level] > NET_RADIUS[next_level - 1]:
+					return "Wider net: %.1fm radius (holds %.1fs, every %.1fs)" % [NET_RADIUS[next_level], NET_DURATION[next_level], NET_INTERVAL]
+				return "Longer net hold: %.1fs duration (%.1fm radius, every %.1fs)" % [NET_DURATION[next_level], NET_RADIUS[next_level], NET_INTERVAL]
 			"salvo":
 				var cnt: int = EXPLOSIVE_COUNT[next_level]
 				if next_level == 1:
@@ -225,6 +237,9 @@ class Stats:
 	var grenade_interval: float = 0.0
 	var grenade_radius: float = 0.0
 	var grenade_damage: float = 0.0
+	var net_interval: float = 0.0
+	var net_radius: float = 0.0
+	var net_duration: float = 0.0
 	var explosive_count: int = 1
 	var nitro_max_tanks: int = BASE_NITROUS_MAX_TANKS
 	var nitro_charge_scale: float = 1.0
@@ -263,6 +278,7 @@ static func all_upgrades() -> Array[UpgradeDef]:
 			UpgradeDef.new("ram", "Ram Plow", "weapon", "◢", 4, RARITY_COMMON, 1, [], ["weapon", "melee"]),
 			UpgradeDef.new("mines", "Road Mines", "weapon", "◉", 5, RARITY_COMMON, 1, [], ["weapon", "explosive"]),
 			UpgradeDef.new("grenades", "Frag Grenades", "weapon", "❂", 5, RARITY_COMMON, 1, [], ["weapon", "explosive"]),
+			UpgradeDef.new("net", "Capture Net", "weapon", "▦", 5, RARITY_COMMON, 1, [], ["weapon", "control"]),
 			UpgradeDef.new("salvo", "Cluster Chute", "weapon", "⇶", 2, RARITY_RARE, 1, ["mines", "grenades"], ["weapon", "explosive", "synergy"]),
 		]
 	return _all_cache
@@ -302,6 +318,7 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	var ram: int = int(levels.get("ram", 0))
 	var mines: int = int(levels.get("mines", 0))
 	var grenades: int = int(levels.get("grenades", 0))
+	var net: int = int(levels.get("net", 0))
 	var salvo: int = int(levels.get("salvo", 0))
 
 	var speed_mult: float = 1.0 + float(OVERDRIVE_SPEED[overdrive])
@@ -350,6 +367,9 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	s.grenade_interval = GRENADE_INTERVAL[grenades]
 	s.grenade_radius = GRENADE_RADIUS[grenades]
 	s.grenade_damage = GRENADE_DAMAGE[grenades]
+	s.net_interval = NET_INTERVAL if net > 0 else 0.0
+	s.net_radius = NET_RADIUS[net]
+	s.net_duration = NET_DURATION[net]
 	s.explosive_count = EXPLOSIVE_COUNT[salvo]
 	return s
 

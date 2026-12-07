@@ -20,6 +20,7 @@ const TOXIC_LINGER := 3.0
 const HIT_COOLDOWN := 0.45
 const BLINDED_SPEED_FACTOR := 0.72
 const BLINDED_LINGER := 0.25
+const NET_HOLD_DRAG := 14.0
 const DUST_INTERVAL := 0.3
 const DUST_VISIBLE_RANGE := 75.0
 const STIR_RATE := 1.6
@@ -305,6 +306,7 @@ class Enemy:
 	var slow_timer: float = 0.0
 	var ember_timer: float = 0.0
 	var toxic_timer: float = 0.0
+	var net_timer: float = 0.0
 	var flinch: float = 0.0
 	var dust_timer: float = 0.0
 	var flank: float = 0.0
@@ -494,6 +496,7 @@ class Spawner:
 			enemy.heading = angle + PI
 			EnemySystem.end_akira_slide(enemy)
 			enemy.akira_blend = 0.0
+			enemy.net_timer = 0.0
 			enemy.track_active.fill(0)
 
 		_update_waves(dt, time_s, desired, car, enemies, hp_scale)
@@ -903,6 +906,28 @@ func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
 		enemy.knock_z = (dz / dist) * knock
 
 
+func snare_area(x: float, z: float, radius: float, duration: float, initial_impact: bool = false) -> int:
+	if duration <= 0.0:
+		return 0
+	var caught := 0
+	for enemy in active:
+		var reach := radius + enemy.spec.radius
+		var dx := enemy.x - x
+		var dz := enemy.z - z
+		if dx * dx + dz * dz > reach * reach:
+			continue
+		var was_free := enemy.net_timer <= 0.0
+		enemy.net_timer = maxf(enemy.net_timer, duration)
+		end_akira_slide(enemy)
+		if initial_impact or was_free:
+			enemy.vx *= 0.25
+			enemy.vz *= 0.25
+			enemy.spin *= 0.25
+			enemy.flinch = maxf(enemy.flinch, 0.75)
+			caught += 1
+	return caught
+
+
 func _rebuild_grid(center_x: float, center_z: float) -> void:
 	if _grid_head.is_empty():
 		_grid_head.resize(GRID_SPAN * GRID_SPAN)
@@ -993,6 +1018,7 @@ func _begin_wreck(enemy: Enemy) -> void:
 	enemy.wreck_age = 0.0
 	enemy.fx_timer = 0.0
 	enemy.flinch = 1.0
+	enemy.net_timer = 0.0
 	end_akira_slide(enemy)
 	enemy.akira_blend = 0.0
 
@@ -1018,6 +1044,7 @@ func update_enemies(
 	var stir := minf(1.0, STIR_RATE * dt)
 	var knock_fade := exp(-KNOCK_FADE * dt)
 	var spin_fade := exp(-SPIN_FADE * dt)
+	var net_drag := exp(-NET_HOLD_DRAG * dt)
 
 	for enemy in active:
 		var spec := enemy.spec
@@ -1028,6 +1055,7 @@ func update_enemies(
 		enemy.slow_timer -= dt
 		enemy.ember_timer -= dt
 		enemy.toxic_timer -= dt
+		enemy.net_timer = maxf(0.0, enemy.net_timer - dt)
 		enemy.flinch = maxf(0.0, enemy.flinch - dt * 4.0)
 		enemy.bump_cooldown -= dt
 		enemy.wall_hit_cooldown -= dt
@@ -1057,7 +1085,13 @@ func update_enemies(
 		else:
 			enemy.blind = maxf(0.0, enemy.blind - BLIND_FADE * dt)
 
-		_steer(enemy, dt, car, stats, world, on_akira)
+		if enemy.net_timer > 0.0:
+			end_akira_slide(enemy)
+			enemy.vx *= net_drag
+			enemy.vz *= net_drag
+			enemy.spin *= net_drag
+		else:
+			_steer(enemy, dt, car, stats, world, on_akira)
 		enemy.x += enemy.vx * dt
 		enemy.z += enemy.vz * dt
 
@@ -1323,7 +1357,8 @@ func _draw_enemy(enemy: Enemy, time_s: float) -> void:
 	var loose := maxf(enemy.blind, enemy.reel) * spec.sway
 	var yaw := enemy.heading + sin(enemy.sway_phase + 1.3) * SWAY_FISHTAIL * loose
 	var slope := DesertTerrain.sample_slope(enemy.x, enemy.z, yaw, spec.half_length, spec.half_width)
-	var shake := enemy.flinch * 0.07 * sin(time_s * 55.0 + enemy.flank * 9.0)
+	var net_struggle := 0.035 * sin(time_s * 38.0 + enemy.flank * 13.0) if enemy.net_timer > 0.0 else 0.0
+	var shake := enemy.flinch * 0.07 * sin(time_s * 55.0 + enemy.flank * 9.0) + net_struggle
 	var lean := clampf((enemy.vx * cos(enemy.heading) - enemy.vz * sin(enemy.heading)) * 0.02, -0.3, 0.3)
 	var sway := sin(enemy.sway_phase) * (BIKE_SWAY_ROLL if is_bike else CAR_SWAY_ROLL) * loose
 	var akira := enemy.akira_blend if is_bike else 0.0
@@ -1998,8 +2033,8 @@ func _update_biker_pipe(
 	on_throw_pipe: Callable,
 ) -> void:
 	enemy.pipe_cooldown = maxf(0.0, enemy.pipe_cooldown - dt)
-	# Heavy smoke directly on the biker (or holding both bars during an Akira slide) prevents throwing
-	if enemy.blind >= BLIND_NO_THROW or enemy.akira_state == AKIRA_SLIDING:
+	# Heavy smoke directly on the biker (or holding both bars during an Akira slide, or snared in a net) prevents throwing
+	if enemy.blind >= BLIND_NO_THROW or enemy.akira_state == AKIRA_SLIDING or enemy.net_timer > 0.0:
 		enemy.pipe_state = PIPE_IDLE
 		enemy.pipe_timer = 0.0
 		return

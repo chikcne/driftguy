@@ -2,7 +2,8 @@ class_name Combat
 extends Node3D
 
 # GunSystem (spiral turret + bullets), Explosive weapons (proximity mines +
-# physics-bouncing rear grenades), and PickupSystem (scrap XP hexes + repair crates).
+# physics-bouncing rear grenades), Capture Net launcher, and PickupSystem
+# (scrap XP hexes + repair crates).
 
 const MAX_BULLETS := 400
 const BULLET_SPEED := 58.0
@@ -34,6 +35,17 @@ const GRENADE_WALL_BOUNCE := 0.65
 const GRENADE_KICK_COOLDOWN := 0.12
 const GRENADE_PLAYER_GRACE := 0.28
 const GRENADE_TRAIL_INTERVAL := 0.11
+
+const MAX_NETS := 32
+const NET_LAUNCH_HEIGHT := 1.45
+const NET_LAUNCH_FORWARD := 1.25
+const NET_FLIGHT_SPEED := 36.0
+const NET_MIN_FLIGHT := 0.12
+const NET_MAX_FLIGHT := 0.24
+const NET_LEAD_FACTOR := 0.45
+const NET_MAX_LEAD := 2.4
+const NET_CANOPY_HEIGHT := 1.85
+const NET_FADE_SECONDS := 0.32
 
 # Thrown ordnance (Mine.mode and Grenade.mode).
 #
@@ -120,6 +132,29 @@ class Grenade:
 	var trail_timer: float
 
 
+class Net:
+	extends RefCounted
+	var x: float
+	var y: float
+	var z: float
+	var start_x: float
+	var start_y: float
+	var start_z: float
+	var target_x: float
+	var target_z: float
+	var flight_time: float
+	var flight_duration: float
+	var arc_height: float
+	var yaw: float
+	var spin: float
+	var radius: float
+	var duration: float
+	var hold_timer: float
+	var max_hold: float
+	var age: float
+	var mode: int = MODE_AIR
+
+
 class Pickup:
 	extends RefCounted
 	var kind: String # "scrap" or "repair"
@@ -134,14 +169,17 @@ class Pickup:
 
 
 var turret_angle := 0.0
+var net_aim_angle := 0.0
 var _shot_angle := 0.0
 var _gun_cooldown := 0.0
 var _mine_cooldown := 0.0
 var _grenade_cooldown := 0.0
+var _net_cooldown := 0.0
 
 var _bullets: Array[Bullet] = []
 var _mines: Array[Mine] = []
 var _grenades: Array[Grenade] = []
+var _nets: Array[Net] = []
 var _contact := World.Contact.new()
 
 var _bullet_batch: SimMath.InstanceBatch
@@ -149,6 +187,7 @@ var _mine_batch: SimMath.InstanceBatch
 var _mine_beacon_batch: SimMath.InstanceBatch
 var _grenade_batch: SimMath.InstanceBatch
 var _grenade_spark_batch: SimMath.InstanceBatch
+var _net_batch: SimMath.InstanceBatch
 
 var _pickups: Array[Pickup] = []
 var _scrap_batch: SimMath.InstanceBatch
@@ -175,6 +214,7 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	_mine_beacon_batch = SimMath.InstanceBatch.new(self, Models.build_mine_beacon_model(), beacon_mat, MAX_MINES, true, false, "MineBeacons")
 	_grenade_batch = SimMath.InstanceBatch.new(self, Models.build_grenade_model(), shared_material, MAX_GRENADES, false, true, "Grenades")
 	_grenade_spark_batch = SimMath.InstanceBatch.new(self, Models.build_grenade_spark_model(), beacon_mat, MAX_GRENADES, true, false, "GrenadeSparks")
+	_net_batch = SimMath.InstanceBatch.new(self, Models.build_net_model(), shared_material, MAX_NETS, false, true, "CaptureNets")
 
 	var sil_shader: Shader = load("res://shaders/enemy_silhouette.gdshader")
 	var outline_shader: Shader = load("res://shaders/scrap_outline.gdshader")
@@ -268,11 +308,14 @@ func clear() -> void:
 	_bullets.clear()
 	_mines.clear()
 	_grenades.clear()
+	_nets.clear()
 	_gun_cooldown = 0.0
 	_mine_cooldown = 0.0
 	_grenade_cooldown = 0.0
+	_net_cooldown = 0.0
 	_shot_angle = 0.0
 	turret_angle = 0.0
+	net_aim_angle = 0.0
 	_pickups.clear()
 	render_all(0.0)
 
@@ -628,6 +671,188 @@ func _try_kick_grenade_by_circle(
 	return true
 
 
+func update_nets(
+	dt: float,
+	car: CarBody,
+	stats: Upgrades.Stats,
+	enemies: EnemySystem,
+	on_net_launch: Callable = Callable(),
+	on_net_land: Callable = Callable(),
+) -> void:
+	if stats.net_interval > 0.0 and stats.net_radius > 0.0:
+		_net_cooldown = maxf(0.0, _net_cooldown - dt)
+		if _net_cooldown <= 0.0:
+			var launched := _try_launch_net(car, stats, enemies)
+			if launched != null:
+				_net_cooldown = stats.net_interval
+				if on_net_launch.is_valid():
+					on_net_launch.call(launched.start_x, launched.start_z)
+	else:
+		_net_cooldown = 0.0
+
+	for i in range(_nets.size() - 1, -1, -1):
+		var n := _nets[i]
+		if n.mode == MODE_AIR:
+			n.flight_time += dt
+			var t := clampf(n.flight_time / maxf(0.01, n.flight_duration), 0.0, 1.0)
+			n.x = lerpf(n.start_x, n.target_x, t)
+			n.z = lerpf(n.start_z, n.target_z, t)
+			var end_y := DesertTerrain.ground_height(n.target_x, n.target_z)
+			n.y = lerpf(n.start_y, end_y, t) + 4.0 * n.arc_height * t * (1.0 - t)
+			n.yaw += n.spin * dt
+			if t >= 1.0:
+				n.mode = MODE_GROUND
+				n.x = n.target_x
+				n.z = n.target_z
+				n.y = end_y
+				n.age = 0.0
+				n.hold_timer = n.duration
+				n.max_hold = n.duration
+				var caught := enemies.snare_area(n.x, n.z, n.radius, n.hold_timer, true)
+				if on_net_land.is_valid():
+					on_net_land.call(n.x, n.z, n.radius, caught)
+		else:
+			n.age += dt
+			n.hold_timer -= dt
+			if n.hold_timer > 0.0:
+				enemies.snare_area(n.x, n.z, n.radius, n.hold_timer, false)
+			else:
+				_nets[i] = _nets[_nets.size() - 1]
+				_nets.pop_back()
+
+
+func _try_launch_net(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) -> Net:
+	var candidates: Array[EnemySystem.Enemy] = []
+	for enemy in enemies.active:
+		var reach := Upgrades.NET_SEARCH_RADIUS + enemy.spec.radius
+		var dx := enemy.x - car.x
+		var dz := enemy.z - car.z
+		if dx * dx + dz * dz <= reach * reach:
+			candidates.append(enemy)
+	if candidates.is_empty():
+		return null
+
+	var best: EnemySystem.Enemy = null
+	var best_total := -1
+	var best_fresh := -1
+	var best_dist_sq := INF
+	var net_r := stats.net_radius
+
+	for c in candidates:
+		var total := 0
+		var fresh := 0
+		for other in enemies.active:
+			var reach := net_r + other.spec.radius
+			var dx := other.x - c.x
+			var dz := other.z - c.z
+			if dx * dx + dz * dz <= reach * reach:
+				total += 1
+				if other.net_timer <= 0.35:
+					fresh += 1
+		var cdx := c.x - car.x
+		var cdz := c.z - car.z
+		var dist_sq := cdx * cdx + cdz * cdz
+		if (
+			total > best_total
+			or (total == best_total and fresh > best_fresh)
+			or (total == best_total and fresh == best_fresh and dist_sq < best_dist_sq)
+		):
+			best = c
+			best_total = total
+			best_fresh = fresh
+			best_dist_sq = dist_sq
+
+	if best == null:
+		return null
+
+	# Compute cluster centroid and average velocity of un-netted enemies in the group
+	var sum_x := 0.0
+	var sum_z := 0.0
+	var cluster_count := 0
+	var free_vx := 0.0
+	var free_vz := 0.0
+	var free_count := 0
+	for other in enemies.active:
+		var reach := net_r + other.spec.radius
+		var dx := other.x - best.x
+		var dz := other.z - best.z
+		if dx * dx + dz * dz <= reach * reach:
+			sum_x += other.x
+			sum_z += other.z
+			cluster_count += 1
+			if other.net_timer <= 0.0:
+				free_vx += other.vx
+				free_vz += other.vz
+				free_count += 1
+
+	var aim_x := best.x
+	var aim_z := best.z
+	if cluster_count > 1:
+		var cx := sum_x / float(cluster_count)
+		var cz := sum_z / float(cluster_count)
+		var centroid_count := 0
+		for other in enemies.active:
+			var reach := net_r + other.spec.radius
+			var dx := other.x - cx
+			var dz := other.z - cz
+			if dx * dx + dz * dz <= reach * reach:
+				centroid_count += 1
+		if centroid_count >= best_total:
+			aim_x = cx
+			aim_z = cz
+
+	var fx := sin(car.heading)
+	var fz := cos(car.heading)
+	var sx := car.x + fx * NET_LAUNCH_FORWARD
+	var sz := car.z + fz * NET_LAUNCH_FORWARD
+	var sy := DesertTerrain.ground_height(sx, sz) + NET_LAUNCH_HEIGHT
+
+	var to_x := aim_x - sx
+	var to_z := aim_z - sz
+	var dist := sqrt(to_x * to_x + to_z * to_z)
+	var flight_t := clampf(dist / NET_FLIGHT_SPEED, NET_MIN_FLIGHT, NET_MAX_FLIGHT)
+
+	var lead_x := 0.0
+	var lead_z := 0.0
+	if free_count > 0:
+		lead_x = (free_vx / float(free_count)) * flight_t * NET_LEAD_FACTOR
+		lead_z = (free_vz / float(free_count)) * flight_t * NET_LEAD_FACTOR
+		var lead_len := sqrt(lead_x * lead_x + lead_z * lead_z)
+		if lead_len > NET_MAX_LEAD:
+			lead_x *= NET_MAX_LEAD / lead_len
+			lead_z *= NET_MAX_LEAD / lead_len
+
+	var tx := aim_x + lead_x
+	var tz := aim_z + lead_z
+	net_aim_angle = atan2(tx - sx, tz - sz)
+
+	var n := Net.new()
+	n.start_x = sx
+	n.start_y = sy
+	n.start_z = sz
+	n.x = sx
+	n.y = sy
+	n.z = sz
+	n.target_x = tx
+	n.target_z = tz
+	n.flight_time = 0.0
+	n.flight_duration = flight_t
+	n.arc_height = clampf(dist * 0.25 + 1.5, 1.8, 3.4)
+	n.yaw = net_aim_angle
+	n.spin = 7.5 if randf() < 0.5 else -7.5
+	n.radius = stats.net_radius
+	n.duration = stats.net_duration
+	n.hold_timer = 0.0
+	n.max_hold = stats.net_duration
+	n.age = 0.0
+	n.mode = MODE_AIR
+
+	if _nets.size() >= MAX_NETS:
+		_nets.remove_at(0)
+	_nets.append(n)
+	return n
+
+
 func drop_pickup(kind: String, x: float, z: float, pieces: int, value_each: float) -> void:
 	for _i in pieces:
 		if _pickups.size() >= MAX_PICKUPS:
@@ -746,6 +971,26 @@ func render_all(time_s: float) -> void:
 		_grenade_spark_batch.tint(col)
 	_grenade_batch.commit()
 	_grenade_spark_batch.commit()
+
+	_net_batch.begin()
+	for n in _nets:
+		if n.mode == MODE_AIR:
+			var t := clampf(n.flight_time / maxf(0.01, n.flight_duration), 0.0, 1.0)
+			var open := 1.0 - (1.0 - t) * (1.0 - t)
+			var r := n.radius * lerpf(0.28, 1.0, open)
+			var h := maxf(0.4, lerpf(0.55, NET_CANOPY_HEIGHT * 0.9, sin(t * PI)))
+			_net_batch.push(n.x, n.y, n.z, n.yaw, 0.0, 0.0, r, h, r)
+		else:
+			var slope := DesertTerrain.sample_slope(n.x, n.z, n.yaw, n.radius * 0.65, n.radius * 0.65)
+			var settle := clampf(n.age / 0.14, 0.0, 1.0)
+			var pop := (1.0 - settle) * (1.0 - settle)
+			var fade := clampf(n.hold_timer / NET_FADE_SECONDS, 0.0, 1.0)
+			var fade_ease := fade * fade * (3.0 - 2.0 * fade)
+			var pulse := 1.0 + 0.025 * sin(time_s * 14.0 + n.yaw)
+			var r := n.radius * (1.0 + 0.07 * pop) * lerpf(0.84, 1.0, fade_ease) * pulse
+			var h := NET_CANOPY_HEIGHT * (1.0 + 0.25 * pop) * lerpf(0.08, 1.0, fade_ease)
+			_net_batch.push(n.x, slope.x, n.z, n.yaw, slope.y, slope.z, r, h, r)
+	_net_batch.commit()
 
 	_scrap_batch.begin()
 	_scrap_halo_batch.begin()

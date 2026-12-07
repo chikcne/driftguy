@@ -17,6 +17,7 @@ var fan: MeshInstance3D
 var plow: MeshInstance3D
 var mine_chute: MeshInstance3D
 var grenade_rack: MeshInstance3D
+var net_launcher: MeshInstance3D
 var steer_pivots: Array[Node3D] = []
 var wheels: Array[MeshInstance3D] = []
 var _flames: Array[Node3D] = []
@@ -113,6 +114,14 @@ func build(shared_material: StandardMaterial3D) -> void:
 	grenade_rack.visible = false
 	lean.add_child(grenade_rack)
 
+	net_launcher = MeshInstance3D.new()
+	net_launcher.name = "NetLauncher"
+	net_launcher.mesh = _build_net_launcher_mesh()
+	net_launcher.material_override = _material
+	net_launcher.position = Vector3(0.0, 0.92, -1.25) # sim z = +1.25 -> godot z = -1.25
+	net_launcher.visible = false
+	lean.add_child(net_launcher)
+
 	_build_exhaust_flames()
 
 
@@ -122,12 +131,14 @@ func sync_attachments(
 	has_plow: bool,
 	has_mines: bool = false,
 	has_grenades: bool = false,
+	has_net: bool = false,
 ) -> void:
 	gun.visible = has_gun
 	fan.visible = has_fan
 	plow.visible = has_plow
 	mine_chute.visible = has_mines
 	grenade_rack.visible = has_grenades
+	net_launcher.visible = has_net
 
 
 func update_visuals(
@@ -140,6 +151,7 @@ func update_visuals(
 	turret_angle: float,
 	clock: float,
 	dt: float,
+	net_aim_angle: float = 0.0,
 ) -> void:
 	position = Vector3(car.x, slope_height, -car.z)
 	rotation_order = EULER_ORDER_YXZ
@@ -162,6 +174,8 @@ func update_visuals(
 
 	if gun.visible:
 		gun.rotation.y = -(turret_angle - car.heading)
+	if net_launcher.visible:
+		net_launcher.rotation.y = -(net_aim_angle - car.heading)
 	if fan.visible:
 		fan.rotation.z += 26.0 * dt
 
@@ -287,6 +301,18 @@ func _build_grenade_rack_mesh() -> ArrayMesh:
 		.cylinder(0.24, 0.26, 0.65, 7, Vector3(0.68, 0.12, -0.15), Palette.CACTUS_DARK, Vector3(0.65, 0.0, 0.0)) \
 		.cylinder(0.24, 0.26, 0.65, 7, Vector3(-0.68, 0.12, -0.15), Palette.CACTUS_DARK, Vector3(0.65, 0.0, 0.0)) \
 		.box(Vector3(1.48, 0.12, 0.18), Vector3(0.0, -0.02, 0.0), Palette.METAL_DARK) \
+		.build()
+
+
+func _build_net_launcher_mesh() -> ArrayMesh:
+	var kit := ModelKit.new()
+	return kit \
+		.cylinder(0.46, 0.56, 0.16, 8, Vector3(0.0, 0.06, 0.0), Palette.METAL_DARK) \
+		.cylinder(0.38, 0.38, 0.26, 8, Vector3(0.0, 0.22, -0.04), Palette.TEAL) \
+		.cylinder(0.14, 0.16, 0.56, 6, Vector3(0.20, 0.34, 0.24), Palette.METAL_DARK, Vector3(0.95, 0.22, 0.0)) \
+		.cylinder(0.14, 0.16, 0.56, 6, Vector3(-0.20, 0.34, 0.24), Palette.METAL_DARK, Vector3(0.95, -0.22, 0.0)) \
+		.cylinder(0.16, 0.16, 0.10, 6, Vector3(0.26, 0.48, 0.44), Palette.RAIDER_YELLOW, Vector3(0.95, 0.22, 0.0)) \
+		.cylinder(0.16, 0.16, 0.10, 6, Vector3(-0.26, 0.48, 0.44), Palette.RAIDER_YELLOW, Vector3(0.95, -0.22, 0.0)) \
 		.build()
 
 
