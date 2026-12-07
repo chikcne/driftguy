@@ -114,9 +114,6 @@ const STICK_DEADZONE := 0.06
 const DRIFT_PAD_STEER_EXPO := 1.35
 const SECOND_THUMB_BRAKE_MIN := 0.38
 const SECOND_THUMB_BRAKE_RAMP := 0.28
-const RIGHT_PAD_BRAKE_FULL := 0.94
-const COAST_HAPTIC_MS := 8
-const COAST_HAPTIC_AMP := 0.35
 const BRAKE_HAPTIC_MS := 14
 const BRAKE_HAPTIC_AMP := 0.75
 const BRAKE_HAPTIC_COOLDOWN := 0.14
@@ -276,8 +273,6 @@ var _pick_guard := 0.0
 var _last_handbrake := false
 var _last_tail_drifting := false
 var _last_throttle := 0.0
-var _in_coast_zone := false
-var _coast_haptic_cd := 0.0
 var _left_in_brake_zone := false
 var _brake_haptic_cd := 0.0
 var _second_thumb_hold := 0.0
@@ -696,7 +691,6 @@ func _simulate(dt: float) -> void:
 	var key_dash := Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_C)
 
 	var drift_is_1d := _hud.get_drift_style() == GameHud.DRIFT_STYLE_THUMB_1D
-	_coast_haptic_cd = maxf(0.0, _coast_haptic_cd - dt)
 	_brake_haptic_cd = maxf(0.0, _brake_haptic_cd - dt)
 	if _haptic_echo_timer > 0.0:
 		_haptic_echo_timer -= dt
@@ -740,7 +734,6 @@ func _simulate(dt: float) -> void:
 
 	var manual_drive := pad_connected or key_left or key_right or key_throttle or key_brake
 	if manual_drive:
-		_in_coast_zone = false
 		_left_in_brake_zone = false
 		_second_thumb_hold = 0.0
 		var key_steer := (1.0 if key_right else 0.0) - (1.0 if key_left else 0.0)
@@ -748,7 +741,7 @@ func _simulate(dt: float) -> void:
 		if brake <= 0.0:
 			throttle = 1.0 if key_throttle else pad_throttle
 	else:
-		var touch_in := _sample_hybrid_touch_drive(dt, drift_is_1d)
+		var touch_in := _sample_touch_drive(dt, drift_is_1d)
 		steer = touch_in.x
 		throttle = touch_in.y
 		brake = maxf(brake, touch_in.z)
@@ -906,30 +899,15 @@ func _simulate(dt: float) -> void:
 		_set_phase(GamePhase.LEVELUP)
 
 
-func _sample_hybrid_touch_drive(dt: float, drift_is_1d: bool) -> Vector3:
-	# Hybrid Auto-Gas + Single Drift Pad:
+func _sample_touch_drive(dt: float, drift_is_1d: bool) -> Vector3:
+	# Auto-Gas + Pure Drift Pad + 2nd-Thumb Tap/Hold Trail-Brake:
 	# - Car auto-accelerates at 100% throttle by default.
-	# - 1st thumb (Drift Pad): X = steer & drift; Y pull-down = coast -> brake when solo.
-	# - 2nd thumb (Tap/Hold Brake): touching anywhere immediately applies progressive
-	#   trail-brake (38% on tap -> 100% held over 0.28s) and converts 1st thumb to pure drift.
+	# - 1st thumb (Drift Pad): pure X steering & drifting.
+	# - 2nd thumb (Brake): touching anywhere applies progressive trail-brake
+	#   (38% on tap -> 100% held over 0.28s) with a haptic tick on touchdown.
 	var pad := _hud.get_touch_layer()
 
-	# 1. Second thumb: simple Tap/Hold progressive trail-brake (no vertical drag needed)
-	var left_throttle := 1.0
-	var left_brake := 0.0
-	if pad.left_active:
-		_second_thumb_hold += dt
-		var ramp := clampf(_second_thumb_hold / SECOND_THUMB_BRAKE_RAMP, 0.0, 1.0)
-		left_throttle = 0.0
-		left_brake = lerpf(SECOND_THUMB_BRAKE_MIN, 1.0, ramp * ramp * (3.0 - 2.0 * ramp))
-	else:
-		_second_thumb_hold = 0.0
-
-	# 2. First thumb (Drift Pad): steering (X) + hybrid pull-down coast/brake ONLY when solo.
-	#    When a second thumb is down (pad.left_active), this pad becomes a pure drift pad.
 	var steer := 0.0
-	var right_throttle := 1.0
-	var right_brake := 0.0
 	if pad.right_active:
 		var sx := pad.right_axis_x if drift_is_1d else (pad.right_dir.x * pad.right_magnitude)
 		var abs_x := absf(sx)
@@ -937,37 +915,20 @@ func _sample_hybrid_touch_drive(dt: float, drift_is_1d: bool) -> Vector3:
 			var sx_norm := clampf((abs_x - DRIFT_STICK_DEADZONE) / (1.0 - DRIFT_STICK_DEADZONE), 0.0, 1.0)
 			steer = pow(sx_norm, DRIFT_PAD_STEER_EXPO) * signf(sx)
 
-		if not pad.left_active:
-			var right_pull := maxf(0.0, -pad.right_axis_y)
-			if right_pull > GameHud.RIGHT_PAD_BRAKE_THRESHOLD:
-				right_throttle = 0.0
-				var rb_norm := clampf(
-					(right_pull - GameHud.RIGHT_PAD_BRAKE_THRESHOLD) / (RIGHT_PAD_BRAKE_FULL - GameHud.RIGHT_PAD_BRAKE_THRESHOLD),
-					0.0,
-					1.0,
-				)
-				right_brake = pow(rb_norm, 1.15)
-			elif right_pull > GameHud.RIGHT_PAD_COAST_THRESHOLD:
-				var coast_t := clampf(
-					(right_pull - GameHud.RIGHT_PAD_COAST_THRESHOLD) / (GameHud.RIGHT_PAD_BRAKE_THRESHOLD - GameHud.RIGHT_PAD_COAST_THRESHOLD),
-					0.0,
-					1.0,
-				)
-				right_throttle = 1.0 - coast_t
-
-	# 3. Combine both pedals: either hand can coast or brake cleanly
-	var brake := maxf(left_brake, right_brake)
-	var throttle := 0.0 if brake > 0.0 else minf(left_throttle, right_throttle)
+	var throttle := 1.0
+	var brake := 0.0
+	if pad.left_active:
+		_second_thumb_hold += dt
+		var ramp := clampf(_second_thumb_hold / SECOND_THUMB_BRAKE_RAMP, 0.0, 1.0)
+		throttle = 0.0
+		brake = lerpf(SECOND_THUMB_BRAKE_MIN, 1.0, ramp * ramp * (3.0 - 2.0 * ramp))
+	else:
+		_second_thumb_hold = 0.0
 
 	var in_brake := brake > 0.0
-	var in_coast := throttle < 0.99 and not in_brake
 	if in_brake and not _left_in_brake_zone and _brake_haptic_cd <= 0.0:
 		_haptic(BRAKE_HAPTIC_MS, BRAKE_HAPTIC_AMP)
 		_brake_haptic_cd = BRAKE_HAPTIC_COOLDOWN
-	elif in_coast and not _in_coast_zone and not _left_in_brake_zone and _coast_haptic_cd <= 0.0:
-		_haptic(COAST_HAPTIC_MS, COAST_HAPTIC_AMP)
-		_coast_haptic_cd = BRAKE_HAPTIC_COOLDOWN
-	_in_coast_zone = in_coast
 	_left_in_brake_zone = in_brake
 
 	return Vector3(steer, throttle, brake)
