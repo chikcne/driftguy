@@ -340,6 +340,7 @@ class TwinStickTouchLayer:
 	const EDIT_GRID_STEP := 20.0
 	const BTN_GREY := Color(0.42, 0.42, 0.44, 0.78)
 	const BTN_BROWN := Color(0.55, 0.28, 0.14, 0.96)
+	const BTN_RED := Color(0.92, 0.30, 0.24, 0.96)
 	const BTN_BLUE := Color(0.11, 0.68, 0.98, 0.96)
 	const BTN_BLUE_BURN := Color(0.56, 0.90, 1.0, 1.0)
 	const DRIVE_STICK_RADIUS_MM := 14.45
@@ -354,12 +355,14 @@ class TwinStickTouchLayer:
 	const STICK_DEADZONE_MM := 1.7
 
 	const DEFAULT_PORTRAIT := {
-		"nitro": Vector2(0.24, 0.925),
-		"dash": Vector2(0.76, 0.925),
+		"nitro": Vector2(0.20, 0.925),
+		"brake": Vector2(0.50, 0.925),
+		"dash": Vector2(0.80, 0.925),
 	}
 	const DEFAULT_LANDSCAPE := {
-		"nitro": Vector2(0.72, 0.855),
-		"dash": Vector2(0.84, 0.855),
+		"nitro": Vector2(0.68, 0.855),
+		"brake": Vector2(0.80, 0.855),
+		"dash": Vector2(0.92, 0.855),
 	}
 
 	var edit_mode := false
@@ -382,6 +385,7 @@ class TwinStickTouchLayer:
 
 	var dash_held := false
 	var nitro_held := false
+	var brake_held := false
 
 	# Visual feedback
 	var _shown_throttle := 0.0
@@ -411,6 +415,7 @@ class TwinStickTouchLayer:
 	const OWNER_RIGHT_STICK := 2
 	const OWNER_NITRO := 3
 	const OWNER_DASH := 4
+	const OWNER_BRAKE := 5
 	var _finger_owner: Dictionary = {}
 
 	# Dedicated brake pad state (2nd thumb)
@@ -478,7 +483,7 @@ class TwinStickTouchLayer:
 
 	func save_layout() -> void:
 		var cfg := ConfigFile.new()
-		for k: String in ["nitro", "dash"]:
+		for k: String in ["nitro", "brake", "dash"]:
 			cfg.set_value("portrait", k, _layout_portrait[k])
 			cfg.set_value("landscape", k, _layout_landscape[k])
 		cfg.set_value("settings", "drift_style", drift_style)
@@ -492,7 +497,7 @@ class TwinStickTouchLayer:
 		var cfg := ConfigFile.new()
 		if cfg.load(LAYOUT_SAVE_PATH) != OK:
 			return
-		for k: String in ["nitro", "dash"]:
+		for k: String in ["nitro", "brake", "dash"]:
 			var vp_pos: Variant = cfg.get_value("portrait", k, DEFAULT_PORTRAIT[k])
 			if vp_pos is Vector2:
 				_layout_portrait[k] = Vector2(clampf(vp_pos.x, 0.06, 0.94), clampf(vp_pos.y, 0.14, 0.96))
@@ -553,7 +558,8 @@ class TwinStickTouchLayer:
 		if not show_action_buttons:
 			dash_held = false
 			nitro_held = false
-			if _edit_key == "nitro" or _edit_key == "dash":
+			brake_held = false
+			if _edit_key == "nitro" or _edit_key == "brake" or _edit_key == "dash":
 				_edit_finger = NO_FINGER
 				_edit_key = ""
 		if save_now:
@@ -583,7 +589,7 @@ class TwinStickTouchLayer:
 		if absf(t - _shown_throttle) > 0.02 or absf(b - _shown_brake) > 0.02:
 			_shown_throttle = t
 			_shown_brake = b
-			if _left_finger != NO_FINGER:
+			if _left_finger != NO_FINGER or brake_held:
 				queue_redraw()
 
 	func set_nitro_visual(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
@@ -668,6 +674,7 @@ class TwinStickTouchLayer:
 		_edit_key = ""
 		dash_held = false
 		nitro_held = false
+		brake_held = false
 		queue_redraw()
 
 	func _notification(what: int) -> void:
@@ -679,7 +686,7 @@ class TwinStickTouchLayer:
 			return ""
 		var best := ""
 		var best_dist := INF
-		for k: String in ["nitro", "dash"]:
+		for k: String in ["nitro", "brake", "dash"]:
 			var d := pos.distance_to(get_button_center(k))
 			if d <= BTN_RADIUS + extra_pad and d < best_dist:
 				best = k
@@ -725,10 +732,13 @@ class TwinStickTouchLayer:
 		# 1. Check the moveable action buttons first
 		var hit := _hit_button(pos)
 		if hit != "":
-			_finger_owner[idx] = OWNER_NITRO if hit == "nitro" else OWNER_DASH
 			if hit == "nitro":
+				_finger_owner[idx] = OWNER_NITRO
 				nitro_triggered.emit()
-			elif hit == "dash":
+			elif hit == "brake":
+				_finger_owner[idx] = OWNER_BRAKE
+			else:
+				_finger_owner[idx] = OWNER_DASH
 				dash_triggered.emit()
 			_recompute_buttons()
 			return
@@ -737,15 +747,10 @@ class TwinStickTouchLayer:
 		if pos.y < _top_ignore_y():
 			return
 
-		# 3. No left/right split for pads:
-		#    - 1st thumb anywhere -> Drift Pad (hybrid pull-down coast/brake while solo)
-		#    - 2nd thumb anywhere -> Dedicated Coast & Brake Pedal (1st thumb becomes pure drift pad)
+		# 3. Floating Drift Pad anywhere on the screen
 		if _right_finger == NO_FINGER:
 			_finger_owner[idx] = OWNER_RIGHT_STICK
 			_grab_right(idx, pos)
-		elif _left_finger == NO_FINGER:
-			_finger_owner[idx] = OWNER_LEFT_STICK
-			_grab_left(idx, pos)
 
 	func _handle_play_drag(idx: int, pos: Vector2) -> void:
 		var owner: int = _finger_owner.get(idx, OWNER_NONE)
@@ -759,15 +764,12 @@ class TwinStickTouchLayer:
 					if _right_finger == NO_FINGER:
 						_finger_owner[idx] = OWNER_RIGHT_STICK
 						_grab_right(idx, pos)
-					elif _left_finger == NO_FINGER:
-						_finger_owner[idx] = OWNER_LEFT_STICK
-						_grab_left(idx, pos)
 
 	func _handle_play_release(idx: int) -> void:
 		var owner: int = _finger_owner.get(idx, OWNER_NONE)
 		_finger_owner.erase(idx)
 		match owner:
-			OWNER_NITRO, OWNER_DASH:
+			OWNER_NITRO, OWNER_BRAKE, OWNER_DASH:
 				_recompute_buttons()
 			OWNER_LEFT_STICK:
 				if idx == _left_finger:
@@ -791,13 +793,17 @@ class TwinStickTouchLayer:
 	func _recompute_buttons() -> void:
 		var dsh := false
 		var ni := false
+		var brk := false
 		for owner: int in _finger_owner.values():
 			if owner == OWNER_DASH:
 				dsh = true
 			elif owner == OWNER_NITRO:
 				ni = true
+			elif owner == OWNER_BRAKE:
+				brk = true
 		dash_held = dsh
 		nitro_held = ni
+		brake_held = brk
 		queue_redraw()
 
 	func _units_per_mm() -> float:
@@ -909,9 +915,10 @@ class TwinStickTouchLayer:
 				else:
 					_draw_right_drift_stick()
 
-		# 2. Optional Minimal Transparent Action Buttons (NITRO, BACK DASH)
+		# 2. Moveable Minimal Transparent Action Buttons (NITRO, BRAKE, BACK DASH)
 		if show_action_buttons:
 			_draw_nitro_button(get_button_center("nitro"), edit_mode and _edit_key == "nitro")
+			_draw_brake_button(get_button_center("brake"), edit_mode and _edit_key == "brake")
 			_draw_dash_button(get_button_center("dash"), edit_mode and _edit_key == "dash")
 
 	func _draw_left_stick() -> void:
@@ -1113,6 +1120,27 @@ class TwinStickTouchLayer:
 			center + Vector2(1.5, -2.5),
 		])
 		draw_colored_polygon(bolt, icon_col)
+
+		if edit_mode:
+			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
+
+	func _draw_brake_button(center: Vector2, selected_edit: bool) -> void:
+		var icon_col := BTN_RED
+		var fill_frac := clampf(_shown_brake, 0.0, 1.0)
+
+		# Transparent interior; whisper-light crimson tint while held
+		if brake_held:
+			draw_circle(center, BTN_RADIUS, Color(icon_col.r, icon_col.g, icon_col.b, 0.14 + 0.08 * fill_frac))
+
+		# Circular outline matching Nitro & Back Dash + live pressure arc while held
+		draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, Color(icon_col.r, icon_col.g, icon_col.b, 0.55 if brake_held else 0.92), 3.8, true)
+		if brake_held and fill_frac > 0.01:
+			draw_arc(center, BTN_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * fill_frac, 48, icon_col, 4.8, true)
+
+		# Minimal geometric automotive brake symbol: ((O))
+		draw_arc(center, 10.5, 0.0, TAU, 28, icon_col, 3.4, true)
+		draw_arc(center, 17.5, -0.78, 0.78, 16, icon_col, 3.6, true)
+		draw_arc(center, 17.5, PI - 0.78, PI + 0.78, 16, icon_col, 3.6, true)
 
 		if edit_mode:
 			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
@@ -1814,9 +1842,9 @@ func _sync_drift_style_ui() -> void:
 	if _pause_drift_btn != null:
 		_pause_drift_btn.text = "Drift: 1D Thumb (Car)" if is_1d else "Drift: 2D Stick (Screen)"
 	if _title_drift_key_lbl != null:
-		_title_drift_key_lbl.text = "1ST THUMB (DRIFT PAD)" if is_1d else "1ST THUMB (DRIFT STICK)"
+		_title_drift_key_lbl.text = "DRIFT PAD" if is_1d else "DRIFT STICK"
 	if _title_drift_desc_lbl != null:
-		_title_drift_desc_lbl.text = "Slide left/right to steer & drift (auto-gas)" if is_1d else "Aim to steer & drift (auto-gas)"
+		_title_drift_desc_lbl.text = "Slide left/right anywhere to steer & drift" if is_1d else "Aim anywhere to steer & drift"
 
 
 func touch_reverse_dash() -> bool:
@@ -2862,9 +2890,9 @@ func _build_title_screen() -> void:
 	center.add_child(card_wrap)
 
 	var card := _make_control_card("AUTO-GAS DRIFT CONTROLS", [
-		["1ST THUMB (DRIFT PAD)", "Slide left/right to steer & drift (auto-gas)"],
-		["2ND THUMB (BRAKE)", "Tap = trail-brake drift · hold = full brake"],
-		["ACTION BUTTONS", "Tap Nitro or Back Dash (moveable in Layout)"],
+		["DRIFT PAD", "Slide left/right anywhere to steer & drift"],
+		["BRAKE BUTTON", "Tap = trail-brake drift · hold = full brake"],
+		["NITRO & DASH", "Moveable action buttons (edit in Layout)"],
 	])
 	card.custom_minimum_size = Vector2(440.0, 0.0)
 	card_wrap.add_child(card)

@@ -917,7 +917,7 @@ func _sample_touch_drive(dt: float, drift_is_1d: bool) -> Vector3:
 
 	var throttle := 1.0
 	var brake := 0.0
-	if pad.left_active:
+	if pad.brake_held:
 		_second_thumb_hold += dt
 		var ramp := clampf(_second_thumb_hold / SECOND_THUMB_BRAKE_RAMP, 0.0, 1.0)
 		throttle = 0.0
