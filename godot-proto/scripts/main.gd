@@ -357,6 +357,8 @@ func _ready() -> void:
 	_hud.resume_pressed.connect(func() -> void: _set_phase(GamePhase.PLAYING))
 	_hud.mute_pressed.connect(_toggle_mute)
 	_hud.upgrade_picked.connect(_apply_upgrade)
+	_hud.debug_upgrade_changed.connect(_apply_debug_upgrade)
+	_hud.debug_upgrades_reset.connect(_reset_debug_upgrades)
 	if OS.has_feature("mobile"):
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
 	get_viewport().size_changed.connect(_on_viewport_resized)
@@ -415,6 +417,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_hud.end_layout_edit()
 		return
 	var code: Key = event.keycode
+	if _hud.is_debug_open():
+		if code == KEY_ESCAPE or code == KEY_QUOTELEFT or code == KEY_F1:
+			_hud.close_debug_screen()
+		return
 	if code == KEY_M:
 		_toggle_mute()
 		return
@@ -425,8 +431,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		GamePhase.PLAYING:
 			if code == KEY_ESCAPE or code == KEY_P:
 				_set_phase(GamePhase.PAUSED)
+			elif code == KEY_QUOTELEFT or code == KEY_F1:
+				_set_phase(GamePhase.PAUSED)
+				_hud.open_debug_screen(_levels)
 		GamePhase.PAUSED:
-			if code == KEY_ESCAPE or code == KEY_P or code == KEY_ENTER or code == KEY_KP_ENTER:
+			if code == KEY_QUOTELEFT or code == KEY_F1:
+				_hud.open_debug_screen(_levels)
+			elif code == KEY_ESCAPE or code == KEY_P or code == KEY_ENTER or code == KEY_KP_ENTER:
 				_set_phase(GamePhase.PLAYING)
 		GamePhase.LEVELUP:
 			if code == KEY_A or code == KEY_LEFT or code == KEY_W or code == KEY_UP:
@@ -518,6 +529,10 @@ func _poll_gamepad_menus() -> void:
 		# The menus are hidden behind the editor. Start closes it, as Escape does.
 		if pause_edge:
 			_hud.end_layout_edit()
+		return
+	if _hud.is_debug_open():
+		if pause_edge:
+			_hud.close_debug_screen()
 		return
 
 	match _phase:
@@ -1573,6 +1588,12 @@ func _apply_upgrade(upgrade: Upgrades.UpgradeDef) -> void:
 	if Upgrades.HEAL_ON_PICK.has(upgrade.id):
 		_hp = minf(_stats.max_hp, _hp + float(Upgrades.HEAL_ON_PICK[upgrade.id]))
 	_invulnerable = LEVEL_UP_GRACE
+	_sync_car_attachments()
+	_hud.set_loadout(_levels)
+	_set_phase(GamePhase.PLAYING)
+
+
+func _sync_car_attachments() -> void:
 	_car_model.sync_attachments(
 		int(_levels.get("gun", 0)) > 0,
 		int(_levels.get("fan", 0)) > 0,
@@ -1581,8 +1602,58 @@ func _apply_upgrade(upgrade: Upgrades.UpgradeDef) -> void:
 		int(_levels.get("grenades", 0)) > 0,
 		int(_levels.get("net", 0)) > 0,
 	)
+
+
+func _sync_debug_hud() -> void:
+	_sync_car_attachments()
 	_hud.set_loadout(_levels)
-	_set_phase(GamePhase.PLAYING)
+	_hud.refresh_debug_upgrades(_levels)
+	var needed := Upgrades.scrap_needed(_level)
+	_hud.set_frame(
+		_hp,
+		_stats.max_hp,
+		_scrap / needed,
+		_level,
+		_time,
+		_kills,
+		_car.speed * 3.6,
+		_smoke_output,
+		Engine.get_frames_per_second(),
+	)
+	var nitro_burning := _nitro_state == NITRO_BURNING
+	var nitro_fill := _nitro_burn / NITROUS_SECONDS if nitro_burning else (1.0 if _nitro_tanks >= _stats.nitro_max_tanks else _nitro_harm / NITROUS_HARM_PER_TANK)
+	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, nitro_fill, nitro_burning)
+
+
+func _apply_debug_upgrade(upgrade: Upgrades.UpgradeDef, target_level: int) -> void:
+	if upgrade.id == "patch":
+		_hp = minf(_stats.max_hp, _hp + Upgrades.PATCH_HEAL)
+		_audio.pickup(4.0)
+		_sync_debug_hud()
+		return
+	var old_lv: int = int(_levels.get(upgrade.id, 0))
+	var clamped := clampi(target_level, 0, upgrade.max_level)
+	_levels[upgrade.id] = clamped
+	_stats = Upgrades.derive_stats(_levels)
+	Upgrades.apply_to_car(_car, _stats)
+	if upgrade.id == "armor":
+		if clamped > old_lv:
+			_hp = minf(_stats.max_hp, _hp + Upgrades.ARMOR_HP * float(clamped - old_lv))
+		else:
+			_hp = minf(_hp, _stats.max_hp)
+	_nitro_tanks = mini(_nitro_tanks, _stats.nitro_max_tanks)
+	_audio.pickup(4.0)
+	_sync_debug_hud()
+
+
+func _reset_debug_upgrades() -> void:
+	_levels = Upgrades.empty_levels()
+	_stats = Upgrades.derive_stats(_levels)
+	Upgrades.apply_to_car(_car, _stats)
+	_hp = minf(_hp, _stats.max_hp)
+	_nitro_tanks = mini(_nitro_tanks, _stats.nitro_max_tanks)
+	_audio.pickup(1.0)
+	_sync_debug_hud()
 
 
 func _die() -> void:

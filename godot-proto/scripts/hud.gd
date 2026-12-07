@@ -13,6 +13,8 @@ signal pause_pressed
 signal resume_pressed
 signal mute_pressed
 signal upgrade_picked(upgrade: Upgrades.UpgradeDef)
+signal debug_upgrade_changed(upgrade: Upgrades.UpgradeDef, target_level: int)
+signal debug_upgrades_reset
 
 const LAYOUT_SAVE_PATH := "user://button_layout_v2.cfg"
 const DRIFT_STYLE_THUMB_1D := "thumb_1d"
@@ -140,6 +142,10 @@ var _retry_btn: Button
 var _gameover_drift_grid: GridContainer
 var _stats_screen: Control
 var _stats_body: VBoxContainer
+var _debug_screen: ColorRect
+var _debug_body: VBoxContainer
+var _debug_rows: Dictionary = {}
+var _debug_levels: Dictionary = {}
 var _player_stats: PlayerStats
 
 var _choices: Array[Upgrades.UpgradeDef] = []
@@ -1741,6 +1747,7 @@ func setup() -> void:
 	_build_pause_screen()
 	_build_gameover_screen()
 	_build_stats_screen()
+	_build_debug_screen()
 	_root.add_child(_pause_btn)
 
 	get_viewport().size_changed.connect(_apply_responsive_layout)
@@ -2046,8 +2053,11 @@ func show_phase(phase: int) -> void:
 	_gameover_screen.visible = phase == GamePhase.GAMEOVER
 	if _stats_screen != null:
 		_stats_screen.visible = false
+	if _debug_screen != null and phase != GamePhase.PAUSED:
+		_debug_screen.visible = false
 	if _pause_btn != null:
-		_pause_btn.visible = phase == GamePhase.PLAYING or phase == GamePhase.PAUSED or phase == GamePhase.DYING
+		var debug_open := _debug_screen != null and _debug_screen.visible
+		_pause_btn.visible = (phase == GamePhase.PLAYING or phase == GamePhase.PAUSED or phase == GamePhase.DYING) and not debug_open
 		_set_pause_btn_resume(phase == GamePhase.PAUSED)
 	if phase != GamePhase.PLAYING:
 		touch_nitro_queued = false
@@ -2270,6 +2280,9 @@ func set_muted(is_muted: bool) -> void:
 
 
 func set_loadout(levels: Dictionary) -> void:
+	_debug_levels = levels.duplicate()
+	if _debug_screen != null and _debug_screen.visible:
+		refresh_debug_upgrades(_debug_levels)
 	if _loadout_flow == null:
 		return
 	for child in _loadout_flow.get_children():
@@ -3309,6 +3322,10 @@ func _build_pause_screen() -> void:
 	move_btn.pressed.connect(begin_layout_edit)
 	layout_row.add_child(move_btn)
 
+	var debug_btn := _make_pause_button("Debug Upgrades", Color("#213f47"), Palette.NITRO_CYAN)
+	debug_btn.pressed.connect(func() -> void: open_debug_screen(_debug_levels))
+	layout_row.add_child(debug_btn)
+
 	var row := HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", 10)
@@ -3442,6 +3459,294 @@ func _build_stats_screen() -> void:
 	var back := _make_cta_button("BACK")
 	back.pressed.connect(func() -> void: _stats_screen.visible = false)
 	btn_wrap.add_child(back)
+
+
+func _build_debug_screen() -> void:
+	_debug_screen = _make_screen_backdrop()
+	_debug_screen.color = Color(0.145, 0.098, 0.088, 0.96)
+	_debug_screen.visible = false
+	_root.add_child(_debug_screen)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 20)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	_debug_screen.add_child(margin)
+
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 10)
+	margin.add_child(outer)
+
+	var header := VBoxContainer.new()
+	header.add_theme_constant_override("separation", 2)
+	outer.add_child(header)
+
+	var h := Label.new()
+	h.text = "DEBUG · UPGRADES"
+	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h.add_theme_font_size_override("font_size", 26)
+	h.add_theme_color_override("font_color", Palette.NITRO_CYAN)
+	h.add_theme_color_override("font_shadow_color", Palette.INK)
+	h.add_theme_constant_override("shadow_offset_x", 2)
+	h.add_theme_constant_override("shadow_offset_y", 2)
+	header.add_child(h)
+
+	var sub := Label.new()
+	sub.text = "Add, remove, or max any upgrade at any time (bypasses level & prereq gates)"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 11)
+	sub.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.78))
+	header.add_child(sub)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	outer.add_child(scroll)
+
+	_debug_body = VBoxContainer.new()
+	_debug_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_debug_body.add_theme_constant_override("separation", 12)
+	scroll.add_child(_debug_body)
+
+	_debug_rows.clear()
+	var cat_order := ["weapon", "compound", "smoke", "car", "repair"]
+	var by_cat: Dictionary = {}
+	for cat in cat_order:
+		by_cat[cat] = []
+	for u in Upgrades.all_upgrades():
+		if by_cat.has(u.category):
+			by_cat[u.category].append(u)
+	by_cat["repair"].append(Upgrades.patch_upgrade())
+
+	for cat in cat_order:
+		var list: Array = by_cat[cat]
+		if list.is_empty():
+			continue
+		var accent: Color = Upgrades.CATEGORY_COLORS[cat]
+		var section := VBoxContainer.new()
+		section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		section.add_theme_constant_override("separation", 6)
+		_debug_body.add_child(section)
+
+		var cat_lbl := Label.new()
+		cat_lbl.text = String(Upgrades.CATEGORY_LABELS[cat])
+		cat_lbl.add_theme_font_size_override("font_size", 12)
+		cat_lbl.add_theme_color_override("font_color", accent)
+		section.add_child(cat_lbl)
+
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_theme_constant_override("h_separation", 8)
+		grid.add_theme_constant_override("v_separation", 6)
+		section.add_child(grid)
+
+		for u: Upgrades.UpgradeDef in list:
+			grid.add_child(_make_debug_upgrade_row(u, accent))
+
+	var btn_wrap := HBoxContainer.new()
+	btn_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_wrap.add_theme_constant_override("separation", 10)
+	outer.add_child(btn_wrap)
+
+	var reset_btn := _make_pill_button("RESET ALL", Color("#5a241d"), Palette.PAPER)
+	reset_btn.custom_minimum_size = Vector2(108.0, 38.0)
+	reset_btn.add_theme_font_size_override("font_size", 13)
+	reset_btn.pressed.connect(func() -> void: debug_upgrades_reset.emit())
+	btn_wrap.add_child(reset_btn)
+
+	var back_btn := _make_pill_button("BACK", Color("#3c2823"), Palette.PAPER)
+	back_btn.custom_minimum_size = Vector2(96.0, 38.0)
+	back_btn.add_theme_font_size_override("font_size", 13)
+	back_btn.pressed.connect(close_debug_screen)
+	btn_wrap.add_child(back_btn)
+
+	var resume_btn := _make_pill_button("RESUME", Palette.SCRAP, Palette.INK)
+	resume_btn.custom_minimum_size = Vector2(124.0, 38.0)
+	resume_btn.add_theme_font_size_override("font_size", 13)
+	resume_btn.pressed.connect(func() -> void:
+		close_debug_screen()
+		resume_pressed.emit()
+	)
+	btn_wrap.add_child(resume_btn)
+
+
+func _make_debug_upgrade_row(u: Upgrades.UpgradeDef, accent: Color) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.21, 0.145, 0.125, 0.94)
+	st.border_width_left = 4
+	st.border_color = Palette.SCRAP if u.rarity == Upgrades.RARITY_RARE else accent
+	st.set_corner_radius_all(7)
+	st.content_margin_left = 10
+	st.content_margin_right = 8
+	st.content_margin_top = 7
+	st.content_margin_bottom = 7
+	panel.add_theme_stylebox_override("panel", st)
+
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	panel.add_child(row)
+
+	var glyph := Label.new()
+	glyph.text = u.glyph
+	glyph.custom_minimum_size = Vector2(24.0, 0.0)
+	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	glyph.add_theme_font_size_override("font_size", 22)
+	glyph.add_theme_color_override("font_color", accent)
+	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(glyph)
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	info.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(info)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(top)
+
+	var nm := Label.new()
+	var rare_tag := " ★" if u.rarity == Upgrades.RARITY_RARE else ""
+	nm.text = u.name.to_upper() + rare_tag
+	nm.add_theme_font_size_override("font_size", 12)
+	nm.add_theme_color_override("font_color", Palette.SCRAP if u.rarity == Upgrades.RARITY_RARE else Palette.PAPER)
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(nm)
+
+	var pips := Label.new()
+	pips.add_theme_font_size_override("font_size", 11)
+	pips.add_theme_color_override("font_color", accent)
+	pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(pips)
+
+	var desc := Label.new()
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.add_theme_font_size_override("font_size", 10)
+	desc.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.78))
+	desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(desc)
+
+	var controls := HBoxContainer.new()
+	controls.alignment = BoxContainer.ALIGNMENT_END
+	controls.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	controls.add_theme_constant_override("separation", 4)
+	row.add_child(controls)
+
+	var is_patch := u.id == "patch"
+	var minus_btn: Button = null
+	var max_btn: Button = null
+
+	if not is_patch:
+		minus_btn = _make_pill_button("-", Color("#3c2823"), Palette.PAPER)
+		minus_btn.custom_minimum_size = Vector2(30.0, 32.0)
+		minus_btn.add_theme_font_size_override("font_size", 13)
+		minus_btn.pressed.connect(func() -> void:
+			var cur: int = int(_debug_levels.get(u.id, 0))
+			if cur > 0:
+				debug_upgrade_changed.emit(u, cur - 1)
+		)
+		controls.add_child(minus_btn)
+
+	var plus_label := "+%d" % int(Upgrades.PATCH_HEAL) if is_patch else "+1"
+	var plus_btn := _make_pill_button(plus_label, accent, Palette.INK)
+	plus_btn.custom_minimum_size = Vector2(44.0 if is_patch else 36.0, 32.0)
+	plus_btn.add_theme_font_size_override("font_size", 12)
+	plus_btn.pressed.connect(func() -> void:
+		if is_patch:
+			debug_upgrade_changed.emit(u, -1)
+		else:
+			var cur: int = int(_debug_levels.get(u.id, 0))
+			if cur < u.max_level:
+				debug_upgrade_changed.emit(u, cur + 1)
+	)
+	controls.add_child(plus_btn)
+
+	if not is_patch:
+		max_btn = _make_pill_button("MAX", Color("#4e2d20"), Palette.SCRAP)
+		max_btn.custom_minimum_size = Vector2(42.0, 32.0)
+		max_btn.add_theme_font_size_override("font_size", 10)
+		max_btn.pressed.connect(func() -> void:
+			var cur: int = int(_debug_levels.get(u.id, 0))
+			if cur < u.max_level:
+				debug_upgrade_changed.emit(u, u.max_level)
+		)
+		controls.add_child(max_btn)
+
+	_debug_rows[u.id] = {
+		"u": u,
+		"pips": pips,
+		"desc": desc,
+		"minus": minus_btn,
+		"plus": plus_btn,
+		"max_btn": max_btn,
+	}
+	return panel
+
+
+func is_debug_open() -> bool:
+	return _debug_screen != null and _debug_screen.visible
+
+
+func open_debug_screen(levels: Dictionary = {}) -> void:
+	if _debug_screen == null:
+		return
+	if not levels.is_empty():
+		_debug_levels = levels.duplicate()
+	refresh_debug_upgrades(_debug_levels)
+	_debug_screen.visible = true
+	if _pause_btn != null:
+		_pause_btn.visible = false
+
+
+func close_debug_screen() -> void:
+	if _debug_screen == null:
+		return
+	_debug_screen.visible = false
+	if _pause_btn != null:
+		_pause_btn.visible = _current_phase == GamePhase.PLAYING or _current_phase == GamePhase.PAUSED or _current_phase == GamePhase.DYING
+
+
+func refresh_debug_upgrades(levels: Dictionary) -> void:
+	_debug_levels = levels.duplicate()
+	for id: String in _debug_rows.keys():
+		var row: Dictionary = _debug_rows[id]
+		var u: Upgrades.UpgradeDef = row["u"]
+		var pips: Label = row["pips"]
+		var desc: Label = row["desc"]
+		var minus_btn: Button = row["minus"]
+		var plus_btn: Button = row["plus"]
+		var max_btn: Button = row["max_btn"]
+		if u.id == "patch":
+			pips.text = "INSTANT"
+			desc.text = u.describe(1)
+			continue
+		var lv: int = int(levels.get(u.id, 0))
+		var maxed := lv >= u.max_level
+		pips.text = "%s (%d/%d)" % ["●".repeat(lv) + "○".repeat(maxi(0, u.max_level - lv)), lv, u.max_level]
+		if maxed:
+			desc.text = "MAXED · %s" % u.describe(u.max_level)
+		else:
+			desc.text = "Next: %s" % u.describe(lv + 1)
+		if minus_btn != null:
+			minus_btn.disabled = lv <= 0
+			minus_btn.modulate.a = 0.35 if lv <= 0 else 1.0
+		plus_btn.disabled = maxed
+		plus_btn.modulate.a = 0.35 if maxed else 1.0
+		if max_btn != null:
+			max_btn.disabled = maxed
+			max_btn.modulate.a = 0.35 if maxed else 1.0
 
 
 func set_player_stats(stats: PlayerStats) -> void:
