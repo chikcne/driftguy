@@ -78,6 +78,8 @@ var _drift_size_label: Label
 var _drift_size_slider: HSlider
 var _pad_opacity_label: Label
 var _pad_opacity_slider: HSlider
+var _btn_opacity_label: Label
+var _btn_opacity_slider: HSlider
 var _edit_buttons_btn: Button
 
 # Scratch buffers for set_enemy_indicators(), reused every frame.
@@ -127,6 +129,7 @@ var _pause_drift_btn: Button
 var _pause_invert_btn: Button
 var _pause_drift_size_btn: Button
 var _pause_pad_opacity_btn: Button
+var _pause_btn_opacity_btn: Button
 var _pause_buttons_btn: Button
 var _pause_mute_btn: Button
 var _gameover_screen: Control
@@ -358,6 +361,9 @@ class TwinStickTouchLayer:
 	const PAD_OPACITY_MIN := 0.0
 	const PAD_OPACITY_MAX := 1.0
 	const PAD_OPACITY_DEFAULT := 0.30
+	const BTN_OPACITY_MIN := 0.0
+	const BTN_OPACITY_MAX := 1.0
+	const BTN_OPACITY_DEFAULT := 0.50
 	const STICK_DEADZONE_MM := 1.7
 
 	const DEFAULT_PORTRAIT := {
@@ -378,6 +384,7 @@ class TwinStickTouchLayer:
 	var stick_scale := STICK_SCALE_DEFAULT
 	var drift_scale := DRIFT_SCALE_DEFAULT
 	var pad_opacity := PAD_OPACITY_DEFAULT
+	var button_opacity := BTN_OPACITY_DEFAULT
 
 	# Live outputs
 	var left_active := false
@@ -476,6 +483,7 @@ class TwinStickTouchLayer:
 		stick_scale = STICK_SCALE_DEFAULT
 		drift_scale = DRIFT_SCALE_DEFAULT
 		pad_opacity = PAD_OPACITY_DEFAULT
+		button_opacity = BTN_OPACITY_DEFAULT
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -486,6 +494,7 @@ class TwinStickTouchLayer:
 		stick_scale = STICK_SCALE_DEFAULT
 		drift_scale = DRIFT_SCALE_DEFAULT
 		pad_opacity = PAD_OPACITY_DEFAULT
+		button_opacity = BTN_OPACITY_DEFAULT
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -500,6 +509,7 @@ class TwinStickTouchLayer:
 		cfg.set_value("settings", "stick_scale", stick_scale)
 		cfg.set_value("settings", "drift_scale", drift_scale)
 		cfg.set_value("settings", "pad_opacity", pad_opacity)
+		cfg.set_value("settings", "button_opacity", button_opacity)
 		cfg.set_value("settings", "show_action_buttons", show_action_buttons)
 		cfg.save(LAYOUT_SAVE_PATH)
 
@@ -529,6 +539,9 @@ class TwinStickTouchLayer:
 		var saved_opacity: Variant = cfg.get_value("settings", "pad_opacity", PAD_OPACITY_DEFAULT)
 		if saved_opacity is float or saved_opacity is int:
 			pad_opacity = clampf(float(saved_opacity), PAD_OPACITY_MIN, PAD_OPACITY_MAX)
+		var saved_btn_opacity: Variant = cfg.get_value("settings", "button_opacity", BTN_OPACITY_DEFAULT)
+		if saved_btn_opacity is float or saved_btn_opacity is int:
+			button_opacity = clampf(float(saved_btn_opacity), BTN_OPACITY_MIN, BTN_OPACITY_MAX)
 		var saved_btns: Variant = cfg.get_value("settings", "show_action_buttons", true)
 		if saved_btns is bool:
 			show_action_buttons = saved_btns
@@ -561,6 +574,15 @@ class TwinStickTouchLayer:
 		if absf(pad_opacity - next_opacity) < 0.001:
 			return
 		pad_opacity = next_opacity
+		if save_now:
+			save_layout()
+		queue_redraw()
+
+	func set_button_opacity(opacity_val: float, save_now: bool = true) -> void:
+		var next_opacity := clampf(opacity_val, BTN_OPACITY_MIN, BTN_OPACITY_MAX)
+		if absf(button_opacity - next_opacity) < 0.001:
+			return
+		button_opacity = next_opacity
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -989,6 +1011,9 @@ class TwinStickTouchLayer:
 	func _with_pad_alpha(col: Color) -> Color:
 		return Color(col.r, col.g, col.b, col.a * pad_opacity)
 
+	func _with_btn_alpha(col: Color) -> Color:
+		return Color(col.r, col.g, col.b, col.a * button_opacity)
+
 	func _draw_right_drift_preview(font: Font) -> void:
 		var r := _calc_right_radius()
 		var center := Vector2(size.x * 0.5, size.y * (0.62 if _is_landscape() else 0.58))
@@ -1119,100 +1144,106 @@ class TwinStickTouchLayer:
 		draw_arc(knob, 20.4, 0.0, TAU, 32, _with_pad_alpha(Palette.INK), 2.3, true)
 
 	func _draw_nitro_button(center: Vector2, selected_edit: bool) -> void:
-		var slots := maxi(1, _nitro_max_tanks)
-		var filled := clampi(_nitro_tanks, 0, slots)
-		var has_charge := filled > 0 or _nitro_burning
-		var blue_col := BTN_BLUE_BURN if _nitro_burning else BTN_BLUE
-		var icon_col := blue_col if has_charge else BTN_GREY
+		if button_opacity > 0.001:
+			var slots := maxi(1, _nitro_max_tanks)
+			var filled := clampi(_nitro_tanks, 0, slots)
+			var has_charge := filled > 0 or _nitro_burning
+			var blue_col := _with_btn_alpha(BTN_BLUE_BURN if _nitro_burning else BTN_BLUE)
+			var grey_col := _with_btn_alpha(BTN_GREY)
+			var icon_col := blue_col if has_charge else grey_col
 
-		# Transparent interior; whisper-light feedback tint only while pressed or burning
-		if nitro_held or _nitro_burning:
-			var tint_a := 0.16 if _nitro_burning else 0.12
-			draw_circle(center, BTN_RADIUS, Color(icon_col.r, icon_col.g, icon_col.b, tint_a))
+			# Transparent interior; whisper-light feedback tint only while pressed or burning
+			if nitro_held or _nitro_burning:
+				var tint_a := (0.16 if _nitro_burning else 0.12) * button_opacity
+				draw_circle(center, BTN_RADIUS, Color(icon_col.r, icon_col.g, icon_col.b, tint_a))
 
-		# Circular outline: always dynamically segmented by max_tanks, with partial fill progress on the next segment
-		var seg_step := TAU / float(slots)
-		var gap := 0.14 if slots == 1 else clampf(0.22 - float(slots) * 0.012, 0.08, 0.18)
-		var arc_span := maxf(0.08, seg_step - gap)
-		var pts_per_seg := maxi(10, int(round(56.0 / float(slots))))
-		for i in slots:
-			var a0 := -PI * 0.5 + float(i) * seg_step + gap * 0.5
-			var a1 := a0 + arc_span
-			if i < filled:
-				draw_arc(center, BTN_RADIUS, a0, a1, pts_per_seg, blue_col, 4.2 if (nitro_held or _nitro_burning) else 4.0, true)
-			else:
-				draw_arc(center, BTN_RADIUS, a0, a1, pts_per_seg, BTN_GREY, 3.2, true)
-				if i == filled and not _nitro_burning and _nitro_fill_frac > 0.01:
-					var fill_a1 := a0 + arc_span * _nitro_fill_frac
-					var fill_pts := maxi(4, int(ceil(float(pts_per_seg) * _nitro_fill_frac)))
-					draw_arc(center, BTN_RADIUS, a0, fill_a1, fill_pts, blue_col, 4.0, true)
+			# Circular outline: always dynamically segmented by max_tanks, with partial fill progress on the next segment
+			var seg_step := TAU / float(slots)
+			var gap := 0.14 if slots == 1 else clampf(0.22 - float(slots) * 0.012, 0.08, 0.18)
+			var arc_span := maxf(0.08, seg_step - gap)
+			var pts_per_seg := maxi(10, int(round(56.0 / float(slots))))
+			for i in slots:
+				var a0 := -PI * 0.5 + float(i) * seg_step + gap * 0.5
+				var a1 := a0 + arc_span
+				if i < filled:
+					draw_arc(center, BTN_RADIUS, a0, a1, pts_per_seg, blue_col, 4.2 if (nitro_held or _nitro_burning) else 4.0, true)
+				else:
+					draw_arc(center, BTN_RADIUS, a0, a1, pts_per_seg, grey_col, 3.2, true)
+					if i == filled and not _nitro_burning and _nitro_fill_frac > 0.01:
+						var fill_a1 := a0 + arc_span * _nitro_fill_frac
+						var fill_pts := maxi(4, int(ceil(float(pts_per_seg) * _nitro_fill_frac)))
+						draw_arc(center, BTN_RADIUS, a0, fill_a1, fill_pts, blue_col, 4.0, true)
 
-		# Minimal geometric lightning bolt vector icon
-		var bolt := PackedVector2Array([
-			center + Vector2(3.5, -18.5),
-			center + Vector2(-11.5, 2.0),
-			center + Vector2(-1.5, 2.0),
-			center + Vector2(-4.5, 18.5),
-			center + Vector2(11.5, -2.5),
-			center + Vector2(1.5, -2.5),
-		])
-		draw_colored_polygon(bolt, icon_col)
+			# Minimal geometric lightning bolt vector icon
+			var bolt := PackedVector2Array([
+				center + Vector2(3.5, -18.5),
+				center + Vector2(-11.5, 2.0),
+				center + Vector2(-1.5, 2.0),
+				center + Vector2(-4.5, 18.5),
+				center + Vector2(11.5, -2.5),
+				center + Vector2(1.5, -2.5),
+			])
+			draw_colored_polygon(bolt, icon_col)
 
 		if edit_mode:
 			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
 
 	func _draw_brake_button(center: Vector2, selected_edit: bool) -> void:
-		var icon_col := BTN_RED
-		var fill_frac := clampf(_shown_brake, 0.0, 1.0)
+		if button_opacity > 0.001:
+			var icon_col := _with_btn_alpha(BTN_RED)
+			var fill_frac := clampf(_shown_brake, 0.0, 1.0)
 
-		# Transparent interior; whisper-light crimson tint while held
-		if brake_held:
-			draw_circle(center, BTN_RADIUS, Color(icon_col.r, icon_col.g, icon_col.b, 0.14 + 0.08 * fill_frac))
+			# Transparent interior; whisper-light crimson tint while held
+			if brake_held:
+				draw_circle(center, BTN_RADIUS, Color(BTN_RED.r, BTN_RED.g, BTN_RED.b, (0.14 + 0.08 * fill_frac) * button_opacity))
 
-		# Circular outline matching Nitro & Back Dash + live pressure arc while held
-		draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, Color(icon_col.r, icon_col.g, icon_col.b, 0.55 if brake_held else 0.92), 3.8, true)
-		if brake_held and fill_frac > 0.01:
-			draw_arc(center, BTN_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * fill_frac, 48, icon_col, 4.8, true)
+			# Circular outline matching Nitro & Back Dash + live pressure arc while held
+			draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, Color(BTN_RED.r, BTN_RED.g, BTN_RED.b, (0.55 if brake_held else 0.92) * button_opacity), 3.8, true)
+			if brake_held and fill_frac > 0.01:
+				draw_arc(center, BTN_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * fill_frac, 48, icon_col, 4.8, true)
 
-		# Minimal geometric automotive brake symbol: ((O))
-		draw_arc(center, 10.5, 0.0, TAU, 28, icon_col, 3.4, true)
-		draw_arc(center, 17.5, -0.78, 0.78, 16, icon_col, 3.6, true)
-		draw_arc(center, 17.5, PI - 0.78, PI + 0.78, 16, icon_col, 3.6, true)
+			# Minimal geometric automotive brake symbol: ((O))
+			draw_arc(center, 10.5, 0.0, TAU, 28, icon_col, 3.4, true)
+			draw_arc(center, 17.5, -0.78, 0.78, 16, icon_col, 3.6, true)
+			draw_arc(center, 17.5, PI - 0.78, PI + 0.78, 16, icon_col, 3.6, true)
 
 		if edit_mode:
 			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
 
 	func _draw_dash_button(center: Vector2, selected_edit: bool) -> void:
-		var ready := not _dash_cooling and not _dash_active
-		var icon_col := BTN_BROWN if ready else BTN_GREY
+		if button_opacity > 0.001:
+			var ready := not _dash_cooling and not _dash_active
+			var brown_col := _with_btn_alpha(BTN_BROWN)
+			var grey_col := _with_btn_alpha(BTN_GREY)
+			var icon_col := brown_col if ready else grey_col
 
-		# Transparent interior; whisper-light tint only while actively held
-		if dash_held:
-			draw_circle(center, BTN_RADIUS, Color(icon_col.r, icon_col.g, icon_col.b, 0.12))
+			# Transparent interior; whisper-light tint only while actively held
+			if dash_held:
+				draw_circle(center, BTN_RADIUS, Color(icon_col.r, icon_col.g, icon_col.b, 0.12 * button_opacity))
 
-		# Circular outline: fully brown when ready; grey base + brown recharging arc while on cooldown
-		if ready:
-			draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, BTN_BROWN, 4.4 if dash_held else 3.8, true)
-		else:
-			draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, BTN_GREY, 3.4, true)
-			if _dash_cooling and _dash_cd_frac > 0.005:
-				draw_arc(center, BTN_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * _dash_cd_frac, 48, BTN_BROWN, 4.0, true)
+			# Circular outline: fully brown when ready; grey base + brown recharging arc while on cooldown
+			if ready:
+				draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, brown_col, 4.4 if dash_held else 3.8, true)
+			else:
+				draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, grey_col, 3.4, true)
+				if _dash_cooling and _dash_cd_frac > 0.005:
+					draw_arc(center, BTN_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * _dash_cd_frac, 48, brown_col, 4.0, true)
 
-		# Minimal geometric Back Dash icon: double downward chevrons + top launch bar
-		var stroke := 3.8
-		draw_line(center + Vector2(-10.0, -13.5), center + Vector2(10.0, -13.5), icon_col, 3.0, true)
-		var c1 := PackedVector2Array([
-			center + Vector2(-13.0, -5.0),
-			center + Vector2(0.0, 5.5),
-			center + Vector2(13.0, -5.0),
-		])
-		var c2 := PackedVector2Array([
-			center + Vector2(-13.0, 6.5),
-			center + Vector2(0.0, 17.0),
-			center + Vector2(13.0, 6.5),
-		])
-		draw_polyline(c1, icon_col, stroke, true)
-		draw_polyline(c2, icon_col, stroke, true)
+			# Minimal geometric Back Dash icon: double downward chevrons + top launch bar
+			var stroke := 3.8
+			draw_line(center + Vector2(-10.0, -13.5), center + Vector2(10.0, -13.5), icon_col, 3.0, true)
+			var c1 := PackedVector2Array([
+				center + Vector2(-13.0, -5.0),
+				center + Vector2(0.0, 5.5),
+				center + Vector2(13.0, -5.0),
+			])
+			var c2 := PackedVector2Array([
+				center + Vector2(-13.0, 6.5),
+				center + Vector2(0.0, 17.0),
+				center + Vector2(13.0, 6.5),
+			])
+			draw_polyline(c1, icon_col, stroke, true)
+			draw_polyline(c2, icon_col, stroke, true)
 
 		if edit_mode:
 			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
@@ -1687,6 +1718,7 @@ func setup() -> void:
 	_sync_drift_inverted_ui()
 	_sync_drift_scale_ui()
 	_sync_pad_opacity_ui()
+	_sync_button_opacity_ui()
 	_sync_action_buttons_ui()
 
 
@@ -1752,7 +1784,7 @@ func _apply_responsive_layout() -> void:
 	_layout_edit_bar.offset_left = side_safe
 	_layout_edit_bar.offset_right = -side_safe
 	_layout_edit_bar.offset_top = top_safe + 10.0
-	_layout_edit_bar.offset_bottom = top_safe + 194.0
+	_layout_edit_bar.offset_bottom = top_safe + 228.0
 
 	if _car_arcs != null:
 		_car_arcs.queue_redraw()
@@ -1901,6 +1933,36 @@ func _sync_pad_opacity_ui() -> void:
 		_pad_opacity_slider.set_value_no_signal(get_pad_opacity())
 	if _pause_pad_opacity_btn != null:
 		_pause_pad_opacity_btn.text = "Pad Opacity: %d%%" % pct
+
+
+func get_button_opacity() -> float:
+	return _touch_layer.button_opacity if _touch_layer != null else TwinStickTouchLayer.BTN_OPACITY_DEFAULT
+
+
+func set_button_opacity(opacity_val: float) -> void:
+	if _touch_layer != null:
+		_touch_layer.set_button_opacity(opacity_val, true)
+	_sync_button_opacity_ui()
+
+
+func cycle_button_opacity() -> void:
+	var cur := get_button_opacity()
+	var steps: Array[float] = [0.0, 0.25, 0.50, 0.75, 1.00]
+	for s in steps:
+		if s > cur + 0.04:
+			set_button_opacity(s)
+			return
+	set_button_opacity(steps[0])
+
+
+func _sync_button_opacity_ui() -> void:
+	var pct := int(round(get_button_opacity() * 100.0))
+	if _btn_opacity_label != null:
+		_btn_opacity_label.text = "BTN OPACITY: %d%%" % pct
+	if _btn_opacity_slider != null and absf(_btn_opacity_slider.value - get_button_opacity()) > 0.005:
+		_btn_opacity_slider.set_value_no_signal(get_button_opacity())
+	if _pause_btn_opacity_btn != null:
+		_pause_btn_opacity_btn.text = "Button Opacity: %d%%" % pct
 
 
 func _sync_drift_style_ui() -> void:
@@ -2924,6 +2986,36 @@ func _build_layout_edit_bar() -> void:
 	o_plus_btn.pressed.connect(func() -> void: set_pad_opacity(get_pad_opacity() + 0.10))
 	opacity_row.add_child(o_plus_btn)
 
+	var btn_opacity_row := HBoxContainer.new()
+	btn_opacity_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_opacity_row.add_theme_constant_override("separation", 8)
+	col.add_child(btn_opacity_row)
+
+	_btn_opacity_label = Label.new()
+	_btn_opacity_label.text = "BTN OPACITY: 50%"
+	_btn_opacity_label.custom_minimum_size = Vector2(118.0, 0.0)
+	_btn_opacity_label.add_theme_font_size_override("font_size", 11)
+	_btn_opacity_label.add_theme_color_override("font_color", Palette.CAR_STRIPE)
+	btn_opacity_row.add_child(_btn_opacity_label)
+
+	var bo_minus_btn := _make_pill_button("-", Color("#3c2823"), Palette.PAPER)
+	bo_minus_btn.pressed.connect(func() -> void: set_button_opacity(get_button_opacity() - 0.10))
+	btn_opacity_row.add_child(bo_minus_btn)
+
+	_btn_opacity_slider = HSlider.new()
+	_btn_opacity_slider.min_value = TwinStickTouchLayer.BTN_OPACITY_MIN
+	_btn_opacity_slider.max_value = TwinStickTouchLayer.BTN_OPACITY_MAX
+	_btn_opacity_slider.step = 0.05
+	_btn_opacity_slider.value = get_button_opacity()
+	_btn_opacity_slider.custom_minimum_size = Vector2(150.0, 22.0)
+	_btn_opacity_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_opacity_slider.value_changed.connect(func(v: float) -> void: set_button_opacity(v))
+	btn_opacity_row.add_child(_btn_opacity_slider)
+
+	var bo_plus_btn := _make_pill_button("+", Color("#3c2823"), Palette.PAPER)
+	bo_plus_btn.pressed.connect(func() -> void: set_button_opacity(get_button_opacity() + 0.10))
+	btn_opacity_row.add_child(bo_plus_btn)
+
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
@@ -2938,6 +3030,7 @@ func _build_layout_edit_bar() -> void:
 		_touch_layer.reset_current_layout(true)
 		_sync_drift_scale_ui()
 		_sync_pad_opacity_ui()
+		_sync_button_opacity_ui()
 	)
 	row.add_child(reset_btn)
 
@@ -3163,14 +3256,23 @@ func _build_pause_screen() -> void:
 	_pause_pad_opacity_btn.pressed.connect(cycle_pad_opacity)
 	tune_row.add_child(_pause_pad_opacity_btn)
 
+	var btn_row := HBoxContainer.new()
+	btn_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_row.add_theme_constant_override("separation", 10)
+	center.add_child(btn_row)
+
+	_pause_buttons_btn = _make_pause_button("Action Buttons: OFF", Color("#3c2823"), Palette.PAPER)
+	_pause_buttons_btn.pressed.connect(toggle_action_buttons)
+	btn_row.add_child(_pause_buttons_btn)
+
+	_pause_btn_opacity_btn = _make_pause_button("Button Opacity: 50%", Color("#3c2823"), Palette.PAPER)
+	_pause_btn_opacity_btn.pressed.connect(cycle_button_opacity)
+	btn_row.add_child(_pause_btn_opacity_btn)
+
 	var layout_row := HBoxContainer.new()
 	layout_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	layout_row.add_theme_constant_override("separation", 10)
 	center.add_child(layout_row)
-
-	_pause_buttons_btn = _make_pause_button("Action Buttons: OFF", Color("#3c2823"), Palette.PAPER)
-	_pause_buttons_btn.pressed.connect(toggle_action_buttons)
-	layout_row.add_child(_pause_buttons_btn)
 
 	var move_btn := _make_pause_button("Layout & Controls", Color("#4e2d20"), Palette.SCRAP)
 	move_btn.pressed.connect(begin_layout_edit)
