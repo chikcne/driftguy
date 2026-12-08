@@ -274,6 +274,7 @@ var _cb_grenade_toss: Callable
 var _cb_grenade_kick: Callable
 var _cb_net_launch: Callable
 var _cb_net_land: Callable
+var _cb_net_pop: Callable
 var _cb_throw_pipe: Callable
 var _cb_pipe_hit: Callable
 var _cb_akira: Callable
@@ -377,6 +378,7 @@ func _ready() -> void:
 	_cb_grenade_kick = Callable(self, "_on_grenade_kick")
 	_cb_net_launch = Callable(self, "_on_net_launch")
 	_cb_net_land = Callable(self, "_on_net_land")
+	_cb_net_pop = Callable(self, "_on_net_pop")
 	_cb_throw_pipe = Callable(_gibs, "throw_pipe")
 	_cb_pipe_hit = Callable(self, "_on_pipe_hit")
 	_cb_akira = Callable(self, "_on_enemy_akira")
@@ -827,7 +829,7 @@ func _simulate(dt: float) -> void:
 		_cb_grenade_kick,
 	)
 	Perf.mark("combat.explosives")
-	_combat.update_nets(dt, _car, _stats, _enemies, _cb_net_launch, _cb_net_land)
+	_combat.update_nets(dt, _car, _stats, _enemies, _cb_net_launch, _cb_net_land, _cb_net_pop)
 	Perf.mark("combat.nets")
 	_enemies.sweep_dead(_cb_wreck, _cb_kill)
 	_update_blasts(dt)
@@ -1399,6 +1401,16 @@ func _on_grenade_kick(gx: float, gy: float, gz: float, gvx: float, gvz: float) -
 
 func _on_net_launch(_nx: float, _nz: float) -> void:
 	_audio.net_launch()
+
+
+func _on_net_pop(px: float, py: float, pz: float) -> void:
+	_gibs.sparks(px, py, pz, 5, 14.0, 0.0, 0.0)
+	_smoke.emit(
+		SmokeSystem.PUFF_DUST,
+		px, py, pz,
+		0.0, 0.6, 0.0,
+		0.45, 1.35, 0.42, 0.5, 0.15,
+	)
 
 
 func _on_net_land(nx: float, nz: float, radius: float, caught: int) -> void:

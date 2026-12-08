@@ -317,6 +317,19 @@ static func build_grenade_spark_model() -> ArrayMesh:
 		.build()
 
 
+static func build_net_pellet_model() -> ArrayMesh:
+	# Compact rope-wrapped net canister/pellet with dark-iron end weights that pops open over targets.
+	var lengthwise := Vector3(HALF_PI, 0.0, 0.0)
+	return ModelKit.new() \
+		.cylinder(0.64, 0.64, 0.86, 8, Vector3.ZERO, Palette.ROPE, lengthwise) \
+		.cylinder(0.70, 0.70, 0.14, 8, Vector3(0.0, 0.0, 0.18), Palette.ROPE_DARK, lengthwise) \
+		.cylinder(0.70, 0.70, 0.14, 8, Vector3(0.0, 0.0, -0.18), Palette.ROPE_DARK, lengthwise) \
+		.cylinder(0.46, 0.54, 0.22, 6, Vector3(0.0, 0.0, 0.48), Palette.METAL_DARK, lengthwise) \
+		.cylinder(0.46, 0.54, 0.22, 6, Vector3(0.0, 0.0, -0.48), Palette.METAL_DARK, lengthwise) \
+		.cylinder(0.58, 0.58, 0.10, 8, Vector3.ZERO, Palette.ROPE_LIGHT, lengthwise) \
+		.build()
+
+
 static func build_net_cord_model() -> ArrayMesh:
 	# Unit 1x1x1 white rope segment tinted per-instance by Combat._net_cord_batch.
 	return ModelKit.new() \
