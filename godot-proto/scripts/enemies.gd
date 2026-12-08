@@ -908,6 +908,21 @@ func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
 		enemy.knock_z = (dz / dist) * knock
 
 
+func snare_enemy(enemy: Enemy, duration: float, initial_impact: bool = false) -> bool:
+	if duration <= 0.0 or enemy.life != LIFE_ACTIVE:
+		return false
+	var was_free := enemy.net_timer <= 0.0
+	enemy.net_timer = maxf(enemy.net_timer, duration)
+	end_akira_slide(enemy)
+	if initial_impact or was_free:
+		enemy.vx *= 0.25
+		enemy.vz *= 0.25
+		enemy.spin *= 0.25
+		enemy.flinch = maxf(enemy.flinch, 0.75)
+		return true
+	return false
+
+
 func snare_area(x: float, z: float, radius: float, duration: float, initial_impact: bool = false) -> int:
 	if duration <= 0.0:
 		return 0
@@ -918,14 +933,7 @@ func snare_area(x: float, z: float, radius: float, duration: float, initial_impa
 		var dz := enemy.z - z
 		if dx * dx + dz * dz > reach * reach:
 			continue
-		var was_free := enemy.net_timer <= 0.0
-		enemy.net_timer = maxf(enemy.net_timer, duration)
-		end_akira_slide(enemy)
-		if initial_impact or was_free:
-			enemy.vx *= 0.25
-			enemy.vz *= 0.25
-			enemy.spin *= 0.25
-			enemy.flinch = maxf(enemy.flinch, 0.75)
+		if snare_enemy(enemy, duration, initial_impact):
 			caught += 1
 	return caught
 

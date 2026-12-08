@@ -325,18 +325,18 @@ static func build_net_cord_model() -> ArrayMesh:
 
 
 static func build_net_weight_model() -> ArrayMesh:
-	# Weighted steel perimeter anchor with high-visibility yellow collar.
+	# Weighted dark-iron perimeter anchor with natural rope lashing collar.
 	return ModelKit.new() \
-		.cylinder(0.36, 0.42, 0.34, 6, Vector3(0.0, 0.0, 0.0), Palette.METAL_DARK) \
-		.cylinder(0.28, 0.30, 0.14, 6, Vector3(0.0, 0.20, 0.0), Palette.RAIDER_YELLOW) \
+		.cylinder(0.34, 0.40, 0.34, 6, Vector3(0.0, 0.0, 0.0), Palette.METAL_DARK) \
+		.cylinder(0.28, 0.30, 0.14, 6, Vector3(0.0, 0.20, 0.0), Palette.ROPE_LIGHT) \
 		.build()
 
 
 static func build_net_knot_model() -> ArrayMesh:
-	# Compact rope intersection joint (scaled slightly larger at the center hub).
+	# Compact braided rope knot at net intersections.
 	return ModelKit.new() \
-		.cylinder(0.22, 0.24, 0.16, 6, Vector3.ZERO, Palette.METAL_DARK) \
-		.cylinder(0.14, 0.16, 0.10, 6, Vector3(0.0, 0.09, 0.0), Palette.RAIDER_YELLOW) \
+		.cylinder(0.22, 0.24, 0.16, 6, Vector3.ZERO, Palette.ROPE_DARK) \
+		.cylinder(0.15, 0.17, 0.10, 6, Vector3(0.0, 0.09, 0.0), Palette.ROPE_LIGHT) \
 		.build()
 
 

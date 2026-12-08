@@ -308,11 +308,11 @@ func _build_net_launcher_mesh() -> ArrayMesh:
 	var kit := ModelKit.new()
 	return kit \
 		.cylinder(0.46, 0.56, 0.16, 8, Vector3(0.0, 0.06, 0.0), Palette.METAL_DARK) \
-		.cylinder(0.38, 0.38, 0.26, 8, Vector3(0.0, 0.22, -0.04), Palette.TEAL) \
+		.cylinder(0.38, 0.38, 0.26, 8, Vector3(0.0, 0.22, -0.04), Palette.ROPE) \
 		.cylinder(0.14, 0.16, 0.56, 6, Vector3(0.20, 0.34, 0.24), Palette.METAL_DARK, Vector3(0.95, 0.22, 0.0)) \
 		.cylinder(0.14, 0.16, 0.56, 6, Vector3(-0.20, 0.34, 0.24), Palette.METAL_DARK, Vector3(0.95, -0.22, 0.0)) \
-		.cylinder(0.16, 0.16, 0.10, 6, Vector3(0.26, 0.48, 0.44), Palette.RAIDER_YELLOW, Vector3(0.95, 0.22, 0.0)) \
-		.cylinder(0.16, 0.16, 0.10, 6, Vector3(-0.26, 0.48, 0.44), Palette.RAIDER_YELLOW, Vector3(0.95, -0.22, 0.0)) \
+		.cylinder(0.16, 0.16, 0.10, 6, Vector3(0.26, 0.48, 0.44), Palette.ROPE_LIGHT, Vector3(0.95, 0.22, 0.0)) \
+		.cylinder(0.16, 0.16, 0.10, 6, Vector3(-0.26, 0.48, 0.44), Palette.ROPE_LIGHT, Vector3(0.95, -0.22, 0.0)) \
 		.build()
 
 
