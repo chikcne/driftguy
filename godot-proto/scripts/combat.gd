@@ -42,16 +42,18 @@ const MAX_NET_CORD_INSTANCES := 4096
 const NET_CAR_CLEARANCE := 1.45
 const NET_LAUNCH_HEIGHT := 1.55
 const NET_LAUNCH_FORWARD := 1.25
-const NET_PELLET_SPEED := 32.0
-const NET_PELLET_MIN_TIME := 0.22
-const NET_PELLET_MAX_TIME := 0.44
-const NET_PELLET_GRAVITY := 32.0
-const NET_EXPAND_LEAD := 0.22
-const NET_GRAVITY := 64.0
+const NET_PELLET_SPEED := 26.0
+const NET_PELLET_MIN_TIME := 0.16
+const NET_PELLET_MAX_TIME := 0.28
+const NET_PELLET_GRAVITY := 34.0
+const NET_POP_FRAC := 0.45
+const NET_EXPAND_MIN_TIME := 0.38
+const NET_EXPAND_MAX_TIME := 0.48
+const NET_GRAVITY := 34.0
 const NET_LEAD_FACTOR := 0.50
 const NET_MAX_LEAD := 5.0
 const NET_SOLVER_ITERS := 3
-const NET_MAX_NODE_SPEED := 125.0
+const NET_MAX_NODE_SPEED := 95.0
 const NET_FADE_SECONDS := 0.32
 const NET_ROOF_CLEARANCE := 0.28
 const NET_OBB_PAD := 0.28
@@ -159,6 +161,9 @@ class Net:
 	var target_x: float
 	var target_y: float
 	var target_z: float
+	var pop_x: float
+	var pop_y: float
+	var pop_z: float
 	var pellet_vx: float
 	var pellet_vy: float
 	var pellet_vz: float
@@ -168,6 +173,8 @@ class Net:
 	var flight_time: float
 	var flight_duration: float
 	var expand_time: float
+	var expand_duration: float
+	var max_target_h: float
 	var radius: float
 	var live_radius: float
 	var duration: float
@@ -989,9 +996,9 @@ func update_nets(
 			n.pellet_roll = n.age * 11.0 + n.flutter_seed
 			if n.flight_time >= n.flight_duration:
 				var rem_dt := n.flight_time - n.flight_duration
-				n.x = n.target_x
-				n.y = n.target_y
-				n.z = n.target_z
+				n.x = n.pop_x
+				n.y = n.pop_y
+				n.z = n.pop_z
 				n.pellet_vy = vy
 				n.mode = NET_MODE_EXPAND
 				n.expand_time = 0.0
@@ -1010,9 +1017,9 @@ func update_nets(
 		if n.mode == NET_MODE_EXPAND:
 			n.expand_time += dt
 			if (
-				(n.live_radius >= n.radius * 0.72 and (veh_hits >= 2 or ground_hits >= 8))
-				or (n.expand_time >= 0.22 and (veh_hits >= 1 or ground_hits >= 6))
-				or n.expand_time >= 0.48
+				(n.expand_time >= n.expand_duration * 0.62 and n.live_radius >= n.radius * 0.78 and (veh_hits >= 2 or ground_hits >= 8))
+				or (n.expand_time >= n.expand_duration * 0.85 and (veh_hits >= 1 or ground_hits >= 6))
+				or n.expand_time >= n.expand_duration + 0.30
 			):
 				n.mode = NET_MODE_GROUND
 				n.hold_timer = n.duration
@@ -1069,7 +1076,7 @@ func _step_net_physics(n: Net, dt: float, enemies: EnemySystem) -> Vector2i:
 	var settled_damp := exp(-8.5 * sub_dt)
 	var airborne := n.mode == NET_MODE_EXPAND
 	var near_count := n.near_enemies.size()
-	var collide_vehicles := true
+	var collide_vehicles := n.mode == NET_MODE_GROUND or n.expand_time >= n.expand_duration * 0.35
 	var cord_count := _net_cord_a.size()
 	var vis_cord_count := _net_visible_cord_count
 	var node_count := _net_node_count
@@ -1322,8 +1329,9 @@ func _try_launch_net(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) 
 	var to_x := aim_x - sx
 	var to_z := aim_z - sz
 	var dist := sqrt(to_x * to_x + to_z * to_z)
-	var pellet_t := clampf(dist / NET_PELLET_SPEED, NET_PELLET_MIN_TIME, NET_PELLET_MAX_TIME)
-	var lead_t := pellet_t + NET_EXPAND_LEAD
+	var pellet_t := clampf((dist * NET_POP_FRAC) / NET_PELLET_SPEED, NET_PELLET_MIN_TIME, NET_PELLET_MAX_TIME)
+	var expand_t := clampf(NET_EXPAND_MIN_TIME + dist * 0.006, NET_EXPAND_MIN_TIME, NET_EXPAND_MAX_TIME)
+	var lead_t := pellet_t + expand_t
 
 	var lead_x := 0.0
 	var lead_z := 0.0
@@ -1354,14 +1362,22 @@ func _try_launch_net(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) 
 	var flight_dx := tx - sx
 	var flight_dz := tz - sz
 	var flight_dist := sqrt(flight_dx * flight_dx + flight_dz * flight_dz)
-	pellet_t = clampf(flight_dist / NET_PELLET_SPEED, NET_PELLET_MIN_TIME, NET_PELLET_MAX_TIME)
+	pellet_t = clampf((flight_dist * NET_POP_FRAC) / NET_PELLET_SPEED, NET_PELLET_MIN_TIME, NET_PELLET_MAX_TIME)
+	expand_t = clampf(NET_EXPAND_MIN_TIME + flight_dist * 0.006, NET_EXPAND_MIN_TIME, NET_EXPAND_MAX_TIME)
+	if max_target_h > 2.2:
+		expand_t = minf(NET_EXPAND_MAX_TIME + 0.06, expand_t + (max_target_h - 2.2) * 0.03)
 	net_aim_angle = atan2(flight_dx, flight_dz)
 
+	# Pop mid-arc (45% of the way to target) so the net visibly blossoms & glides onto the enemies.
 	var origin_y := sy + 0.35
-	var pop_y := DesertTerrain.ground_height(tx, tz) + maxf(3.8, max_target_h + 1.85)
-	var pvx := flight_dx / maxf(0.05, pellet_t)
-	var pvz := flight_dz / maxf(0.05, pellet_t)
-	var pvy := ((pop_y - origin_y) + 0.5 * NET_PELLET_GRAVITY * pellet_t * pellet_t) / maxf(0.05, pellet_t)
+	var px := lerpf(sx, tx, NET_POP_FRAC)
+	var pz := lerpf(sz, tz, NET_POP_FRAC)
+	var land_y := DesertTerrain.ground_height(tx, tz) + 0.35 + maxf(0.0, max_target_h - 2.6) * 0.35
+	var pop_ground := maxf(DesertTerrain.ground_height(px, pz), DesertTerrain.ground_height(tx, tz))
+	var py := maxf(origin_y + 1.15, pop_ground + maxf(3.25, max_target_h + 1.35))
+	var pvx := (px - sx) / maxf(0.05, pellet_t)
+	var pvz := (pz - sz) / maxf(0.05, pellet_t)
+	var pvy := ((py - origin_y) + 0.5 * NET_PELLET_GRAVITY * pellet_t * pellet_t) / maxf(0.05, pellet_t)
 
 	var n := Net.new()
 	n.start_x = sx
@@ -1371,8 +1387,11 @@ func _try_launch_net(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) 
 	n.y = origin_y
 	n.z = sz
 	n.target_x = tx
-	n.target_y = pop_y
+	n.target_y = land_y
 	n.target_z = tz
+	n.pop_x = px
+	n.pop_y = py
+	n.pop_z = pz
 	n.pellet_vx = pvx
 	n.pellet_vy = pvy
 	n.pellet_vz = pvz
@@ -1382,8 +1401,10 @@ func _try_launch_net(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) 
 	n.flight_time = 0.0
 	n.flight_duration = pellet_t
 	n.expand_time = 0.0
+	n.expand_duration = expand_t
+	n.max_target_h = max_target_h
 	n.radius = stats.net_radius
-	n.live_radius = 0.48
+	n.live_radius = 0.52
 	n.duration = stats.net_duration
 	n.hold_timer = 0.0
 	n.max_hold = stats.net_duration
@@ -1414,32 +1435,49 @@ func _deploy_net_from_pellet(n: Net) -> void:
 	n.hit_vz = PackedFloat32Array()
 	n.hit_vz.resize(node_count)
 
-	# Burst open cleanly above the target cluster so the weighted perimeter whips out wide
-	# and drops straight down over the enemies below.
+	# Compute exact drag-compensated glide velocity from the mid-air pop point to the target landing point
+	# so the blossoming canopy sails smoothly forward and drops dead-center over the enemies.
 	var k := _net_eff_drag
-	var bundle_r := 0.48
-	var exp_t := 0.16
-	var exp_drag := (1.0 - exp(-k * exp_t)) / k
-	var expand_rate := (n.radius - bundle_r) * 1.12 / maxf(0.10, exp_drag)
+	var expand_t := maxf(0.25, n.expand_duration)
+	var df := (1.0 - exp(-k * expand_t)) / k
+	var g_over_k := NET_GRAVITY / k
+	var base_vx := (n.target_x - n.x) / maxf(0.05, df)
+	var base_vz := (n.target_z - n.z) / maxf(0.05, df)
+	var base_vy := ((n.target_y - n.y) + g_over_k * expand_t) / maxf(0.05, df) - g_over_k
+	var base_vel := Vector3(base_vx, base_vy, base_vz)
 
-	var carry_vel := Vector3(n.pellet_vx * 0.10, -4.5, n.pellet_vz * 0.10)
+	# Unfurl gracefully over ~84% of the glide so the woven rope canopy clearly opens in mid-air.
+	var bundle_r := 0.52
+	var exp_t := expand_t * 0.84
+	var exp_drag := (1.0 - exp(-k * exp_t)) / k
+	var expand_rate := (n.radius - bundle_r) * 1.02 / maxf(0.14, exp_drag)
+
+	# Present the net face slightly banked into the arc with organic spin so the weave reads cleanly.
 	var pop_basis := Basis.from_euler(Vector3(
-		randf_range(-0.04, 0.04),
-		n.pellet_yaw + randf_range(-0.6, 0.6),
-		randf_range(-0.04, 0.04),
+		-0.14 + randf_range(-0.05, 0.05),
+		n.pellet_yaw + randf_range(-0.55, 0.55),
+		randf_range(-0.10, 0.10),
 	), EULER_ORDER_YXZ)
 	var spin_sign := 1.0 if randf() < 0.5 else -1.0
-	var omega := Vector3(0.0, spin_sign * randf_range(2.6, 4.2), 0.0)
+	var omega := Vector3(
+		randf_range(-0.12, 0.12),
+		spin_sign,
+		randf_range(-0.12, 0.12),
+	).normalized() * randf_range(2.2, 3.3)
 	var origin := Vector3(n.x, n.y, n.z)
 
 	for j in node_count:
 		var rest := _net_rest_xz[j]
+		var r_norm := minf(1.0, rest.length())
 		var dir3 := pop_basis * Vector3(rest.x, 0.0, rest.y)
 		var p := origin + dir3 * bundle_r
+		# Graceful parachute billow: interior webbing domes gently upward while heavy iron weights lead slightly down.
+		var billow_y := lerpf(0.95, -0.35, r_norm * r_norm)
+		p.y += lerpf(0.14, -0.04, r_norm)
 		var expand_v := dir3 * expand_rate
-		var spin_v := omega.cross(dir3 * (n.radius * 0.25))
-		var v := carry_vel + expand_v + spin_v
-		v += Vector3(SimMath.rand_signed(0.5), SimMath.rand_signed(0.8), SimMath.rand_signed(0.5))
+		var spin_v := omega.cross(dir3 * (n.radius * 0.24))
+		var v := base_vel + expand_v + spin_v + Vector3(0.0, billow_y, 0.0)
+		v += Vector3(SimMath.rand_signed(0.45), SimMath.rand_signed(0.55), SimMath.rand_signed(0.45))
 		n.pos[j] = p
 		n.prev_pos[j] = p
 		n.vel[j] = v
@@ -1584,7 +1622,15 @@ func render_all(time_s: float) -> void:
 		if scale_f <= 0.01:
 			continue
 
+		# Smoothly ramp rope/knot thickness as the net emerges from the pellet so the initial
+		# tightly-packed bundle looks crisp instead of clumping into a solid block.
+		var unfurl_scale := 1.0
+		if n.mode == NET_MODE_EXPAND and n.expand_time < 0.16:
+			unfurl_scale = lerpf(0.45, 1.0, SimMath.smoothstep_f(0.0, 0.16, n.expand_time))
+		var cord_scale := scale_f * unfurl_scale
+
 		# Build live vehicle OBB cache for cord-over-vehicle draping (skipping enemies destroyed since physics).
+		var drape_active := n.mode == NET_MODE_GROUND or n.expand_time >= n.expand_duration * 0.35
 		_net_near_ex.clear()
 		_net_near_ez.clear()
 		_net_near_efx.clear()
@@ -1594,32 +1640,33 @@ func render_all(time_s: float) -> void:
 		_net_near_top_y.clear()
 		_net_near_cr.clear()
 		var max_top_y := -INF
-		for e in n.near_enemies:
-			if e.life == EnemySystem.LIFE_GONE:
-				continue
-			var spec := e.spec
-			var gnd := DesertTerrain.ground_height(e.x, e.z)
-			var veh_h := 0.75 if (e.life == EnemySystem.LIFE_WRECK and spec.kind == "bike") else spec.height
-			var top_y := gnd + veh_h + NET_ROOF_CLEARANCE
-			var hl := spec.half_length + NET_OBB_PAD
-			var hw := spec.half_width + NET_OBB_PAD
-			_net_near_ex.append(e.x)
-			_net_near_ez.append(e.z)
-			_net_near_efx.append(sin(e.heading))
-			_net_near_efz.append(cos(e.heading))
-			_net_near_hl.append(hl)
-			_net_near_hw.append(hw)
-			_net_near_top_y.append(top_y)
-			_net_near_cr.append(sqrt(hl * hl + hw * hw))
-			if top_y > max_top_y:
-				max_top_y = top_y
+		if drape_active:
+			for e in n.near_enemies:
+				if e.life == EnemySystem.LIFE_GONE:
+					continue
+				var spec := e.spec
+				var gnd := DesertTerrain.ground_height(e.x, e.z)
+				var veh_h := 0.75 if (e.life == EnemySystem.LIFE_WRECK and spec.kind == "bike") else spec.height
+				var top_y := gnd + veh_h + NET_ROOF_CLEARANCE
+				var hl := spec.half_length + NET_OBB_PAD
+				var hw := spec.half_width + NET_OBB_PAD
+				_net_near_ex.append(e.x)
+				_net_near_ez.append(e.z)
+				_net_near_efx.append(sin(e.heading))
+				_net_near_efz.append(cos(e.heading))
+				_net_near_hl.append(hl)
+				_net_near_hw.append(hw)
+				_net_near_top_y.append(top_y)
+				_net_near_cr.append(sqrt(hl * hl + hw * hw))
+				if top_y > max_top_y:
+					max_top_y = top_y
 		var veh_count := _net_near_ex.size()
 
 		for c in vis_cord_count:
 			var p0 := n.pos[_net_cord_a[c]]
 			var p1 := n.pos[_net_cord_b[c]]
 			var kind := _net_cord_kind[c]
-			var thick := (0.24 if kind == 0 else (0.165 if kind == 1 else 0.15)) * scale_f
+			var thick := (0.24 if kind == 0 else (0.165 if kind == 1 else 0.15)) * cord_scale
 			var col := Palette.ROPE_DARK if kind == 0 else (Palette.ROPE if kind == 1 else Palette.ROPE_LIGHT)
 			if veh_count == 0 or (p0.y >= max_top_y and p1.y >= max_top_y):
 				_push_net_cord_seg(p0, p1, thick, col)
@@ -1629,7 +1676,7 @@ func render_all(time_s: float) -> void:
 		for k in interior_count:
 			var j := _net_interior_idx[k]
 			var p := n.pos[j]
-			var k_sc := (1.15 if j == _net_center_idx else 0.85) * scale_f
+			var k_sc := (1.15 if j == _net_center_idx else 0.85) * cord_scale
 			_net_knot_batch.push(p.x, p.y, p.z, 0.0, 0.0, 0.0, k_sc, k_sc, k_sc)
 
 		for i in weight_count:
@@ -1640,7 +1687,7 @@ func render_all(time_s: float) -> void:
 			var wyaw := atan2(spoke.x, spoke.z)
 			var wh := sqrt(spoke.x * spoke.x + spoke.z * spoke.z)
 			var wpitch := -atan2(spoke.y, maxf(0.01, wh)) * 0.45
-			var w_sc := 1.25 * scale_f
+			var w_sc := 1.25 * lerpf(0.75, 1.0, unfurl_scale) * scale_f
 			_net_weight_batch.push(p_out.x, p_out.y, p_out.z, wyaw, wpitch, 0.0, w_sc, w_sc, w_sc)
 
 	_net_pellet_batch.commit()
