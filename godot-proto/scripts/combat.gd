@@ -58,6 +58,17 @@ const NET_FADE_SECONDS := 0.32
 const NET_ROOF_CLEARANCE := 0.28
 const NET_OBB_PAD := 0.28
 
+const FLAME_MOUNT_REAR := 1.32
+const FLAME_MOUNT_HEIGHT := 1.42
+const FLAME_NOZZLE_OFFSET := 1.12
+const FLAME_TURN_RATE := 9.0
+const FLAME_FIRE_ALIGN := 0.65
+const FLAME_PUFFS_PER_SECOND := 38.0
+const FLAME_SPARK_INTERVAL := 0.13
+const FLAME_OIL_IGNITE_STEPS := 5
+const FLAME_OIL_IGNITE_RADIUS := 2.7
+const FLAME_BURN_LINGER := 2.2
+
 # Capture Net lifecycle (Net.mode):
 #
 #   PELLET --reaches pop point above enemies--> EXPAND --touches roofs/ground--> GROUND
@@ -208,11 +219,16 @@ class Pickup:
 
 var turret_angle := 0.0
 var net_aim_angle := 0.0
+var flame_aim_angle := 0.0
+var flame_firing := 0.0
 var _shot_angle := 0.0
 var _gun_cooldown := 0.0
 var _mine_cooldown := 0.0
 var _grenade_cooldown := 0.0
 var _net_cooldown := 0.0
+var _flame_puff_acc := 0.0
+var _flame_spark_timer := 0.0
+var _flame_target: EnemySystem.Enemy = null
 
 var _bullets: Array[Bullet] = []
 var _mines: Array[Mine] = []
@@ -395,9 +411,14 @@ func clear() -> void:
 	_mine_cooldown = 0.0
 	_grenade_cooldown = 0.0
 	_net_cooldown = 0.0
+	_flame_puff_acc = 0.0
+	_flame_spark_timer = 0.0
+	_flame_target = null
 	_shot_angle = 0.0
 	turret_angle = 0.0
 	net_aim_angle = 0.0
+	flame_aim_angle = 0.0
+	flame_firing = 0.0
 	_pickups.clear()
 	render_all(0.0)
 
@@ -451,6 +472,149 @@ func update_gun(
 		if spent:
 			_bullets[i] = _bullets[_bullets.size() - 1]
 			_bullets.pop_back()
+
+
+func update_flamethrower(
+	dt: float,
+	car: CarBody,
+	stats: Upgrades.Stats,
+	enemies: EnemySystem,
+	smoke: SmokeSystem,
+	gibs: GibSystem,
+	on_oil_ignite: Callable = Callable(),
+) -> void:
+	if stats.flame_dps <= 0.0:
+		flame_firing = 0.0
+		flame_aim_angle = car.heading + PI
+		_flame_target = null
+		_flame_puff_acc = 0.0
+		return
+
+	var cfx := sin(car.heading)
+	var cfz := cos(car.heading)
+	var mx := car.x - cfx * FLAME_MOUNT_REAR
+	var mz := car.z - cfz * FLAME_MOUNT_REAR
+	var max_range := stats.flame_range
+
+	# Pick target: prioritize closest active enemy in range (with small hysteresis),
+	# otherwise target the nearest unlit oil slick within flame reach to ignite slick lines.
+	var best_enemy: EnemySystem.Enemy = null
+	var best_score := INF
+	for enemy in enemies.active:
+		var dx := enemy.x - mx
+		var dz := enemy.z - mz
+		var reach := max_range + enemy.spec.radius
+		var dist_sq := dx * dx + dz * dz
+		if dist_sq > reach * reach:
+			continue
+		var score := sqrt(dist_sq) - (2.0 if enemy == _flame_target else 0.0)
+		if score < best_score:
+			best_score = score
+			best_enemy = enemy
+	_flame_target = best_enemy
+
+	var has_target := false
+	var desired_angle := car.heading + PI
+	if best_enemy != null:
+		has_target = true
+		var tx := best_enemy.x + best_enemy.vx * 0.14
+		var tz := best_enemy.z + best_enemy.vz * 0.14
+		desired_angle = atan2(tx - mx, tz - mz)
+	elif smoke != null:
+		var oil_hit := smoke.find_nearest_oil(mx, mz, max_range + 1.5)
+		if oil_hit.z >= 0.0:
+			has_target = true
+			desired_angle = atan2(oil_hit.x - mx, oil_hit.y - mz)
+
+	var angle_err := SimMath.wrap_angle(desired_angle - flame_aim_angle)
+	var max_turn := FLAME_TURN_RATE * dt
+	flame_aim_angle = SimMath.wrap_angle(flame_aim_angle + clampf(angle_err, -max_turn, max_turn))
+
+	var aligned := absf(SimMath.wrap_angle(desired_angle - flame_aim_angle)) <= FLAME_FIRE_ALIGN
+	var firing := has_target and aligned
+	flame_firing = SimMath.damp(flame_firing, 1.0 if firing else 0.0, 14.0 if firing else 9.0, dt)
+
+	if not firing:
+		_flame_puff_acc = 0.0
+		return
+
+	var aim_x := sin(flame_aim_angle)
+	var aim_z := cos(flame_aim_angle)
+	var nx := mx + aim_x * FLAME_NOZZLE_OFFSET
+	var nz := mz + aim_z * FLAME_NOZZLE_OFFSET
+	var ny := DesertTerrain.ground_height(nx, nz) + FLAME_MOUNT_HEIGHT
+
+	# Stream fiery puffs along the flame cone
+	if smoke != null:
+		_flame_puff_acc += FLAME_PUFFS_PER_SECOND * dt
+		var jet_spd := max_range * 2.15
+		while _flame_puff_acc >= 1.0:
+			_flame_puff_acc -= 1.0
+			var spread := SimMath.rand_signed(stats.flame_arc * 0.45)
+			var dir := flame_aim_angle + spread
+			var dx := sin(dir)
+			var dz := cos(dir)
+			var spd := jet_spd * randf_range(0.84, 1.15)
+			smoke.emit(
+				SmokeSystem.PUFF_FIRE,
+				nx + dx * randf_range(0.0, 0.7),
+				ny + SimMath.rand_signed(0.12),
+				nz + dz * randf_range(0.0, 0.7),
+				car.vx * 0.45 + dx * spd,
+				randf_range(-0.6, 1.1),
+				car.vz * 0.45 + dz * spd,
+				randf_range(0.35, 0.58),
+				2.35,
+				randf_range(0.28, 0.46),
+				0.9,
+				2.6,
+			)
+
+		# Ignite any oil slick along the flame stream
+		var total_ignited := 0
+		var ignite_x := nx
+		var ignite_z := nz
+		for s_idx in FLAME_OIL_IGNITE_STEPS:
+			var frac := float(s_idx + 1) / float(FLAME_OIL_IGNITE_STEPS)
+			var dist_s := lerpf(2.0, max_range, frac)
+			var sx := mx + aim_x * dist_s
+			var sz := mz + aim_z * dist_s
+			var lit := smoke.ignite_oil_at(sx, sz, FLAME_OIL_IGNITE_RADIUS)
+			if lit > 0:
+				if total_ignited == 0:
+					ignite_x = sx
+					ignite_z = sz
+				total_ignited += lit
+		if total_ignited > 0 and on_oil_ignite.is_valid():
+			on_oil_ignite.call(ignite_x, ignite_z)
+
+	# Occasional glowing ember sparks flying out of the burner
+	if gibs != null:
+		_flame_spark_timer -= dt
+		if _flame_spark_timer <= 0.0:
+			_flame_spark_timer = FLAME_SPARK_INTERVAL
+			gibs.sparks(nx, ny, nz, 2, 14.0, car.vx * 0.5 + aim_x * 16.0, car.vz * 0.5 + aim_z * 16.0)
+
+	# Roast & ignite all enemies inside the flame cone
+	for enemy in enemies.active:
+		var dx := enemy.x - mx
+		var dz := enemy.z - mz
+		var reach := max_range + enemy.spec.radius
+		var dist_sq := dx * dx + dz * dz
+		if dist_sq > reach * reach:
+			continue
+		var dist := sqrt(dist_sq)
+		var in_cone := dist < 2.2
+		if not in_cone:
+			var bearing := atan2(dx, dz)
+			var half_cone := stats.flame_arc + atan2(enemy.spec.radius, maxf(1.0, dist))
+			in_cone = absf(SimMath.wrap_angle(bearing - flame_aim_angle)) <= half_cone
+		if not in_cone:
+			continue
+		var falloff := lerpf(1.0, 0.72, clampf(dist / maxf(1.0, max_range), 0.0, 1.0))
+		enemies.hurt(enemy, stats.flame_dps * falloff * dt)
+		enemies.ignite_enemy(enemy, FLAME_BURN_LINGER * stats.compound_linger_scale)
+		enemy.flinch = maxf(enemy.flinch, 0.55)
 
 
 func update_explosives(

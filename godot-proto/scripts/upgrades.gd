@@ -24,6 +24,9 @@ const ASH_SLOW := [0.0, 0.35, 0.45, 0.55]
 const EMBER_DAMAGE := [0.0, 30.0, 50.0, 75.0]
 const EMBER_RADIUS := [0.0, 6.0, 7.5, 9.0]
 const TOXIC_DPS := [0.0, 5.0, 9.0, 14.0]
+const OIL_SLIP := [0.0, 0.80, 0.89, 0.96]
+const OIL_SPIN_TORQUE := [0.0, 7.0, 10.5, 14.5]
+const OIL_LIFE_MULT := [1.0, 1.35, 1.65, 2.0]
 const GUN_BARRELS := [0, 1, 2, 2, 3, 4]
 const GUN_FIRE_RATE := [0.0, 6.0, 6.0, 8.0, 8.0, 10.0]
 const GUN_DAMAGE := [0.0, 7.0, 7.0, 10.0, 10.0, 13.0]
@@ -50,6 +53,14 @@ const NET_MIN_RANGE := 2.0
 const NET_MAX_RANGE := 15.0
 const NET_RADIUS := [0.0, 6.4, 8.8, 8.8, 11.6, 11.6]
 const NET_DURATION := [0.0, 2.2, 2.2, 3.2, 3.2, 4.2]
+
+# Flamethrower weapon tables (late-game unlock after 8 acquired upgrades)
+const FLAME_MIN_UPGRADES := 8
+const FLAME_DPS := [0.0, 28.0, 38.0, 50.0, 64.0, 82.0]
+const FLAME_RANGE := [0.0, 12.5, 14.0, 15.5, 17.0, 19.0]
+const FLAME_ARC := [0.0, 0.42, 0.46, 0.50, 0.54, 0.58]
+const FLAME_BURN_DPS := [0.0, 9.0, 13.0, 18.0, 24.0, 30.0]
+const BURNING_OIL_BASE_DPS := 24.0
 
 # Cross-upgrade / multi-weapon rare synergy tables
 const EXPLOSIVE_COUNT := [1, 2, 3]
@@ -95,6 +106,7 @@ class UpgradeDef:
 	var max_level: int # 9999 for infinite (patch)
 	var rarity: String
 	var min_level: int
+	var min_upgrades: int
 	var requires_any: Array[String]
 	var tags: Array[String]
 
@@ -108,6 +120,7 @@ class UpgradeDef:
 		p_min_level: int = 1,
 		p_requires_any: Array[String] = [],
 		p_tags: Array[String] = [],
+		p_min_upgrades: int = 0,
 	) -> void:
 		id = p_id
 		name = p_name
@@ -116,11 +129,14 @@ class UpgradeDef:
 		max_level = p_max
 		rarity = p_rarity
 		min_level = p_min_level
+		min_upgrades = p_min_upgrades
 		requires_any = p_requires_any
 		tags = p_tags
 
 	func is_unlocked(levels: Dictionary, player_level: int = 1) -> bool:
 		if player_level < min_level:
+			return false
+		if min_upgrades > 0 and Upgrades.total_upgrades_acquired(levels) < min_upgrades:
 			return false
 		if requires_any.is_empty():
 			return true
@@ -132,7 +148,10 @@ class UpgradeDef:
 	func roll_weight(levels: Dictionary) -> float:
 		var base_w: float = float(RARITY_WEIGHTS.get(rarity, 1.0))
 		var owned_mult := 1.3 if int(levels.get(id, 0)) > 0 else 1.0
-		return base_w * owned_mult
+		var synergy_mult := 1.0
+		if id == "flamethrower" and int(levels.get("oil", 0)) > 0:
+			synergy_mult = 1.4
+		return base_w * owned_mult * synergy_mult
 
 	func describe(next_level: int) -> String:
 		match id:
@@ -161,6 +180,11 @@ class UpgradeDef:
 			"ash": return "Grey smoke slows raiders by %d%%" % int(round(float(ASH_SLOW[next_level]) * 100.0))
 			"ember": return "Raiders killed in red smoke combust for %d damage" % int(EMBER_DAMAGE[next_level])
 			"toxic": return "Green smoke corrodes for %d damage per second after exposure" % int(TOXIC_DPS[next_level])
+			"oil":
+				var grip_pct: int = int(round(float(OIL_SLIP[next_level]) * 100.0))
+				if next_level == 1:
+					return "Alternates black smoke that settles into slick oil: raiders lose %d%% grip & spin out (no damage)" % grip_pct
+				return "Slicker oil lines: raiders lose %d%% grip, spin out harder, slicks last longer" % grip_pct
 			"catalyst":
 				var p_pct: int = int(round((float(CATALYST_POWER[next_level]) - 1.0) * 100.0))
 				var l_pct: int = int(round((float(CATALYST_LINGER[next_level]) - 1.0) * 100.0))
@@ -191,6 +215,10 @@ class UpgradeDef:
 				if NET_RADIUS[next_level] > NET_RADIUS[next_level - 1]:
 					return "Wider net: %.1fm radius (holds %.1fs, every %.1fs)" % [NET_RADIUS[next_level], NET_DURATION[next_level], NET_INTERVAL]
 				return "Longer net hold: %.1fs duration (%.1fm radius, every %.1fs)" % [NET_DURATION[next_level], NET_RADIUS[next_level], NET_INTERVAL]
+			"flamethrower":
+				if next_level == 1:
+					return "Auto-aiming flamethrower (%d DPS, %dm range) — ignites oil slicks into burning fire lines" % [int(FLAME_DPS[1]), int(round(FLAME_RANGE[1]))]
+				return "Hotter jet: %d DPS, %dm range, %d burn DPS — fiercer burning oil lines" % [int(FLAME_DPS[next_level]), int(round(FLAME_RANGE[next_level])), int(FLAME_BURN_DPS[next_level])]
 			"salvo":
 				var cnt: int = EXPLOSIVE_COUNT[next_level]
 				if next_level == 1:
@@ -223,6 +251,9 @@ class Stats:
 	var ember_damage: float = 0.0
 	var ember_radius: float = 0.0
 	var toxic_dps: float = 0.0
+	var oil_slip: float = 0.0
+	var oil_spin_torque: float = 0.0
+	var oil_life_mult: float = 1.0
 	var compound_linger_scale: float = 1.0
 	var gun_barrels: int = 0
 	var gun_fire_rate: float = 0.0
@@ -241,6 +272,11 @@ class Stats:
 	var net_interval: float = 0.0
 	var net_radius: float = 0.0
 	var net_duration: float = 0.0
+	var flame_dps: float = 0.0
+	var flame_range: float = 0.0
+	var flame_arc: float = 0.0
+	var flame_burn_dps: float = 0.0
+	var burning_oil_dps: float = 0.0
 	var explosive_count: int = 1
 	var nitro_max_tanks: int = BASE_NITROUS_MAX_TANKS
 	var nitro_charge_scale: float = 1.0
@@ -272,7 +308,8 @@ static func all_upgrades() -> Array[UpgradeDef]:
 			UpgradeDef.new("ash", "Ash Compound", "compound", "●", 3, RARITY_COMMON, 1, [], ["compound"]),
 			UpgradeDef.new("ember", "Ember Compound", "compound", "✹", 3, RARITY_COMMON, 1, [], ["compound"]),
 			UpgradeDef.new("toxic", "Toxic Compound", "compound", "☣", 3, RARITY_COMMON, 1, [], ["compound"]),
-			UpgradeDef.new("catalyst", "Volatile Catalyst", "compound", "✦", 2, RARITY_RARE, 1, ["ash", "ember", "toxic"], ["compound", "synergy"]),
+			UpgradeDef.new("oil", "Oil Slick", "compound", "◆", 3, RARITY_COMMON, 1, [], ["compound", "oil"]),
+			UpgradeDef.new("catalyst", "Volatile Catalyst", "compound", "✦", 2, RARITY_RARE, 1, ["ash", "ember", "toxic", "oil"], ["compound", "synergy"]),
 
 			# Weapons
 			UpgradeDef.new("gun", "Spiral Gun", "weapon", "✺", 5, RARITY_COMMON, 1, [], ["weapon", "ballistic"]),
@@ -280,6 +317,7 @@ static func all_upgrades() -> Array[UpgradeDef]:
 			UpgradeDef.new("mines", "Road Mines", "weapon", "◉", 5, RARITY_COMMON, 1, [], ["weapon", "explosive"]),
 			UpgradeDef.new("grenades", "Frag Grenades", "weapon", "❂", 5, RARITY_COMMON, 1, [], ["weapon", "explosive"]),
 			UpgradeDef.new("net", "Capture Net", "weapon", "▦", 5, RARITY_COMMON, 1, [], ["weapon", "control"]),
+			UpgradeDef.new("flamethrower", "Flamethrower", "weapon", "✶", 5, RARITY_COMMON, 1, [], ["weapon", "fire"], FLAME_MIN_UPGRADES),
 			UpgradeDef.new("salvo", "Cluster Chute", "weapon", "⇶", 2, RARITY_RARE, 1, ["mines", "grenades"], ["weapon", "explosive", "synergy"]),
 		]
 	return _all_cache
@@ -289,6 +327,15 @@ static func patch_upgrade() -> UpgradeDef:
 	if _patch_cache == null:
 		_patch_cache = UpgradeDef.new("patch", "Field Repair", "repair", "✚", 9999)
 	return _patch_cache
+
+
+static func total_upgrades_acquired(levels: Dictionary) -> int:
+	var total := 0
+	for k in levels.keys():
+		if k == "patch":
+			continue
+		total += int(levels[k])
+	return total
 
 
 static func empty_levels() -> Dictionary:
@@ -314,12 +361,14 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	var ash: int = int(levels.get("ash", 0))
 	var ember: int = int(levels.get("ember", 0))
 	var toxic: int = int(levels.get("toxic", 0))
+	var oil: int = int(levels.get("oil", 0))
 	var catalyst: int = int(levels.get("catalyst", 0))
 	var gun: int = int(levels.get("gun", 0))
 	var ram: int = int(levels.get("ram", 0))
 	var mines: int = int(levels.get("mines", 0))
 	var grenades: int = int(levels.get("grenades", 0))
 	var net: int = int(levels.get("net", 0))
+	var flamethrower: int = int(levels.get("flamethrower", 0))
 	var salvo: int = int(levels.get("salvo", 0))
 
 	var speed_mult: float = 1.0 + float(OVERDRIVE_SPEED[overdrive])
@@ -351,6 +400,9 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	s.ember_damage = EMBER_DAMAGE[ember] * comp_power
 	s.ember_radius = EMBER_RADIUS[ember] * (1.0 + (comp_power - 1.0) * 0.5) if ember > 0 else 0.0
 	s.toxic_dps = TOXIC_DPS[toxic] * comp_power
+	s.oil_slip = minf(0.97, OIL_SLIP[oil] * (1.0 + (comp_power - 1.0) * 0.25)) if oil > 0 else 0.0
+	s.oil_spin_torque = OIL_SPIN_TORQUE[oil] * comp_power
+	s.oil_life_mult = OIL_LIFE_MULT[oil] * CATALYST_LINGER[catalyst]
 	s.compound_linger_scale = CATALYST_LINGER[catalyst]
 
 	s.gun_barrels = GUN_BARRELS[gun]
@@ -371,6 +423,11 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	s.net_interval = NET_INTERVAL if net > 0 else 0.0
 	s.net_radius = NET_RADIUS[net]
 	s.net_duration = NET_DURATION[net]
+	s.flame_dps = FLAME_DPS[flamethrower]
+	s.flame_range = FLAME_RANGE[flamethrower]
+	s.flame_arc = FLAME_ARC[flamethrower]
+	s.flame_burn_dps = FLAME_BURN_DPS[flamethrower]
+	s.burning_oil_dps = (BURNING_OIL_BASE_DPS + FLAME_DPS[flamethrower] * 0.65 + float(oil) * 8.0) * comp_power if flamethrower > 0 else 0.0
 	s.explosive_count = EXPLOSIVE_COUNT[salvo]
 	return s
 

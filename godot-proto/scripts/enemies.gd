@@ -17,6 +17,17 @@ const KIND_SHARE_THRESHOLD := 0.25
 const ASH_LINGER := 0.5
 const EMBER_LINGER := 1.2
 const TOXIC_LINGER := 3.0
+const OIL_THRESHOLD := 0.14
+const OIL_LINGER := 1.15
+const OIL_SLIP_RISE := 8.5
+const OIL_SLIP_FADE := 2.4
+const OIL_MAX_SPIN := 5.6
+const OIL_ACCEL_LOSS := 0.58
+const OIL_SIDE_KICK := 11.5
+const OIL_NO_AKIRA := 0.25
+const OIL_SLIDE_ABORT := 0.35
+const BURN_LINGER := 2.0
+const BURN_FX_INTERVAL := 0.16
 const HIT_COOLDOWN := 0.45
 const BLINDED_SPEED_FACTOR := 0.72
 const BLINDED_LINGER := 0.25
@@ -308,6 +319,11 @@ class Enemy:
 	var slow_timer: float = 0.0
 	var ember_timer: float = 0.0
 	var toxic_timer: float = 0.0
+	var oil_timer: float = 0.0
+	var oil_slip: float = 0.0
+	var oil_spin_dir: float = 1.0
+	var burn_timer: float = 0.0
+	var burn_fx_timer: float = 0.0
 	var net_timer: float = 0.0
 	var flinch: float = 0.0
 	var dust_timer: float = 0.0
@@ -499,6 +515,9 @@ class Spawner:
 			EnemySystem.end_akira_slide(enemy)
 			enemy.akira_blend = 0.0
 			enemy.net_timer = 0.0
+			enemy.oil_timer = 0.0
+			enemy.oil_slip = 0.0
+			enemy.burn_timer = 0.0
 			enemy.track_active.fill(0)
 
 		_update_waves(dt, time_s, desired, car, enemies, hp_scale)
@@ -923,6 +942,12 @@ func snare_enemy(enemy: Enemy, duration: float, initial_impact: bool = false) ->
 	return false
 
 
+func ignite_enemy(enemy: Enemy, duration: float) -> void:
+	if duration <= 0.0 or enemy.life != LIFE_ACTIVE:
+		return
+	enemy.burn_timer = maxf(enemy.burn_timer, duration)
+
+
 func snare_area(x: float, z: float, radius: float, duration: float, initial_impact: bool = false) -> int:
 	if duration <= 0.0:
 		return 0
@@ -1005,9 +1030,9 @@ func sweep_dead(on_wreck: Callable, on_kill: Callable) -> void:
 		active[i] = active[active.size() - 1]
 		active.pop_back()
 		_grid_valid = false
-		# Only a raider that dies blinded by smoke loses control and skids out
-		# as a wreck; a clear-sighted one blows up where it stands.
-		if enemy.blind_timer <= 0.0:
+		# Only a raider that dies blinded by smoke (or spinning out on oil) loses
+		# control and skids out as a wreck; a clear-sighted one blows up on the spot.
+		if enemy.blind_timer <= 0.0 and enemy.oil_slip < 0.4:
 			enemy.life = LIFE_GONE
 			on_kill.call(enemy)
 			continue
@@ -1019,7 +1044,7 @@ func sweep_dead(on_wreck: Callable, on_kill: Callable) -> void:
 
 func _begin_wreck(enemy: Enemy) -> void:
 	var spec := enemy.spec
-	var swing := enemy.spin + sin(enemy.sway_phase) * maxf(enemy.blind, enemy.reel)
+	var swing := enemy.spin + sin(enemy.sway_phase) * maxf(enemy.blind, maxf(enemy.reel, enemy.oil_slip))
 	if absf(swing) > 0.2:
 		enemy.wreck_side = signf(swing)
 	else:
@@ -1065,12 +1090,15 @@ func update_enemies(
 		enemy.slow_timer -= dt
 		enemy.ember_timer -= dt
 		enemy.toxic_timer -= dt
+		enemy.oil_timer = maxf(0.0, enemy.oil_timer - dt)
+		enemy.burn_timer = maxf(0.0, enemy.burn_timer - dt)
 		enemy.net_timer = maxf(0.0, enemy.net_timer - dt)
 		enemy.flinch = maxf(0.0, enemy.flinch - dt * 4.0)
 		enemy.bump_cooldown -= dt
 		enemy.wall_hit_cooldown -= dt
 		enemy.reel = maxf(0.0, enemy.reel - REEL_FADE * dt)
-		enemy.spin *= spin_fade
+		var eff_spin_fade := exp(-SPIN_FADE * (1.0 - 0.72 * enemy.oil_slip) * dt) if enemy.oil_slip > 0.01 else spin_fade
+		enemy.spin *= eff_spin_fade
 		enemy.heading += enemy.spin * dt
 		enemy.sway_phase += enemy.sway_rate * dt
 		enemy.akira_cooldown = maxf(0.0, enemy.akira_cooldown - dt)
@@ -1088,6 +1116,54 @@ func update_enemies(
 				enemy.ember_timer = EMBER_LINGER * stats.compound_linger_scale
 			if cloud.by_kind[SmokeSystem.PUFF_TOXIC] > share:
 				enemy.toxic_timer = TOXIC_LINGER * stats.compound_linger_scale
+		if cloud.oil + cloud.burning_oil > OIL_THRESHOLD:
+			if enemy.oil_timer <= 0.0:
+				var cur_side := enemy.vx * cos(enemy.heading) - enemy.vz * sin(enemy.heading)
+				if absf(enemy.spin) > 0.4:
+					enemy.oil_spin_dir = signf(enemy.spin)
+				elif absf(cur_side) > 0.8:
+					enemy.oil_spin_dir = signf(cur_side)
+				else:
+					enemy.oil_spin_dir = -1.0 if randf() < 0.5 else 1.0
+			enemy.oil_timer = OIL_LINGER * stats.compound_linger_scale
+			if enemy.burn_timer > 0.0 and cloud.oil > OIL_THRESHOLD:
+				smoke.ignite_oil_at(enemy.x, enemy.z, spec.radius + 1.4)
+		if enemy.oil_timer > 0.0:
+			enemy.oil_slip = minf(1.0, enemy.oil_slip + OIL_SLIP_RISE * dt)
+		else:
+			enemy.oil_slip = maxf(0.0, enemy.oil_slip - OIL_SLIP_FADE * dt)
+		if enemy.oil_slip > 0.05 and enemy.net_timer <= 0.0:
+			var cur_spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
+			if cur_spd > 3.5:
+				var torque := maxf(stats.oil_spin_torque, 7.0) * enemy.oil_slip * clampf(cur_spd / 14.0, 0.35, 1.35) * (0.45 + 0.55 * spec.sway)
+				var max_s := OIL_MAX_SPIN * (0.45 + 0.55 * spec.sway)
+				enemy.spin = clampf(enemy.spin + enemy.oil_spin_dir * torque * dt, -max_s, max_s)
+		if cloud.burning_oil > OIL_THRESHOLD and stats.burning_oil_dps > 0.0:
+			var burn_density := clampf(cloud.burning_oil / 1.1, 0.6, 1.5)
+			hurt(enemy, stats.burning_oil_dps * burn_density * dt)
+			enemy.burn_timer = maxf(enemy.burn_timer, BURN_LINGER * stats.compound_linger_scale)
+			enemy.flinch = maxf(enemy.flinch, 0.7)
+		if enemy.burn_timer > 0.0:
+			hurt(enemy, maxf(stats.flame_burn_dps, 8.0) * dt)
+			enemy.burn_fx_timer -= dt
+			if enemy.burn_fx_timer <= 0.0:
+				enemy.burn_fx_timer = BURN_FX_INTERVAL * randf_range(0.75, 1.3)
+				if absf(enemy.x - car.x) < DUST_VISIBLE_RANGE and absf(enemy.z - car.z) < DUST_VISIBLE_RANGE:
+					var gnd_b := DesertTerrain.ground_height(enemy.x, enemy.z)
+					smoke.emit(
+						SmokeSystem.PUFF_FIRE,
+						enemy.x + SimMath.rand_signed(spec.half_width * 0.7),
+						gnd_b + 0.75 + spec.radius * 0.25,
+						enemy.z + SimMath.rand_signed(spec.half_width * 0.7),
+						enemy.vx * 0.35 + SimMath.rand_signed(1.0),
+						randf_range(2.0, 3.8),
+						enemy.vz * 0.35 + SimMath.rand_signed(1.0),
+						0.32 + spec.radius * 0.14,
+						1.05,
+						randf_range(0.22, 0.38),
+						0.85,
+						2.0,
+					)
 		if enemy.toxic_timer > 0.0:
 			hurt(enemy, stats.toxic_dps * dt)
 		if enemy.blind_timer > 0.0:
@@ -1364,7 +1440,7 @@ func render_all(time_s: float) -> void:
 func _draw_enemy(enemy: Enemy, time_s: float) -> void:
 	var spec := enemy.spec
 	var is_bike := spec.kind == "bike"
-	var loose := maxf(enemy.blind, enemy.reel) * spec.sway
+	var loose := maxf(maxf(enemy.blind, enemy.reel), enemy.oil_slip * 0.9) * spec.sway
 	var yaw := enemy.heading + sin(enemy.sway_phase + 1.3) * SWAY_FISHTAIL * loose
 	var slope := DesertTerrain.sample_slope(enemy.x, enemy.z, yaw, spec.half_length, spec.half_width)
 	var net_struggle := 0.035 * sin(time_s * 38.0 + enemy.flank * 13.0) if enemy.net_timer > 0.0 else 0.0
@@ -1683,7 +1759,7 @@ func _steer_bike(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, w
 
 	# Stylish Akira slide trigger: whip broadside on sharp reversals, dodges, or post-pass peel-outs
 	# Only trigger when not actively weaving around an obstacle
-	if enemy.akira_cooldown <= 0.0 and enemy.avoid_timer <= 0.0 and enemy.blind < BLIND_NO_AKIRA and enemy.reel < REEL_NO_AKIRA and enemy.pipe_state != PIPE_WINDUP and distance < AKIRA_VISIBLE_RANGE:
+	if enemy.akira_cooldown <= 0.0 and enemy.avoid_timer <= 0.0 and enemy.blind < BLIND_NO_AKIRA and enemy.reel < REEL_NO_AKIRA and enemy.oil_slip < OIL_NO_AKIRA and enemy.pipe_state != PIPE_WINDUP and distance < AKIRA_VISIBLE_RANGE:
 		var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
 		if spd >= AKIRA_MIN_SPEED:
 			var vel_angle := atan2(enemy.vx, enemy.vz)
@@ -1728,7 +1804,7 @@ static func end_akira_slide(enemy: Enemy) -> void:
 
 func _step_akira_slide(enemy: Enemy, dt: float, stats: Upgrades.Stats) -> void:
 	var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
-	if enemy.blind >= BLIND_SLIDE_ABORT or enemy.reel >= REEL_SLIDE_ABORT or spd < AKIRA_ABORT_SPEED:
+	if enemy.blind >= BLIND_SLIDE_ABORT or enemy.reel >= REEL_SLIDE_ABORT or enemy.oil_slip >= OIL_SLIDE_ABORT or spd < AKIRA_ABORT_SPEED:
 		end_akira_slide(enemy)
 		return
 
@@ -1839,9 +1915,11 @@ func _update_enemy_tracks(enemy: Enemy, car: CarBody, tracks: SkidTracks, track_
 		heavy = true
 		intensity = lerpf(0.75, 1.3, enemy.akira_blend) * clampf(spd / 12.0, 0.5, 1.0)
 	else:
-		drifting = spd > 5.0 and side_slip > ENEMY_TRACK_SLIP_SPEED and slip_ratio > ENEMY_TRACK_SLIP_RATIO
-		heavy = drifting and (side_slip > ENEMY_TRACK_HEAVY_SLIP or enemy.blind > BLIND_NO_AKIRA or enemy.reel > REEL_NO_AKIRA)
+		drifting = (spd > 5.0 and side_slip > ENEMY_TRACK_SLIP_SPEED and slip_ratio > ENEMY_TRACK_SLIP_RATIO) or (enemy.oil_slip > 0.25 and spd > 4.0)
+		heavy = drifting and (side_slip > ENEMY_TRACK_HEAVY_SLIP or enemy.blind > BLIND_NO_AKIRA or enemy.reel > REEL_NO_AKIRA or enemy.oil_slip > 0.25)
 		intensity = clampf((side_slip - ENEMY_TRACK_SLIP_SPEED) / 8.0, 0.28, 1.0)
+		if enemy.oil_slip > 0.25:
+			intensity = maxf(intensity, 0.55 + 0.45 * enemy.oil_slip)
 
 	if not drifting:
 		_stop_enemy_tracks(enemy)
@@ -1997,7 +2075,7 @@ func _drive_toward(
 	var desired := base_desired + sin(enemy.sway_phase) * SWAY_ANGLE * loose
 	var err := SimMath.wrap_angle(desired - enemy.heading)
 	var turn_boost := 1.25 if is_avoiding and sight > SIGHT_SHARP else 1.0
-	var turn := spec.turn * turn_boost * dt * (1.0 - REEL_STEER_LOSS * enemy.reel)
+	var turn := spec.turn * turn_boost * dt * (1.0 - REEL_STEER_LOSS * enemy.reel) * (1.0 - 0.55 * enemy.oil_slip)
 	enemy.heading += clampf(err, -turn, turn)
 
 	var fx := sin(enemy.heading)
@@ -2009,9 +2087,12 @@ func _drive_toward(
 		cap *= 1.0 - stats.ash_slow
 	if absf(err) > 1.2:
 		cap *= 0.65
-	var forward := move_toward(enemy.vx * fx + enemy.vz * fz, cap, spec.accel * dt)
-	var grip := spec.grip * (1.0 - SWAY_GRIP_LOSS * loose)
-	var side_slip := (enemy.vx * fz - enemy.vz * fx + cos(enemy.sway_phase) * SWAY_KICK * loose * dt) * exp(-grip * dt)
+	var eff_accel := spec.accel * (1.0 - OIL_ACCEL_LOSS * enemy.oil_slip)
+	var forward := move_toward(enemy.vx * fx + enemy.vz * fz, cap, eff_accel * dt)
+	var oil_grip_loss := maxf(stats.oil_slip, 0.8) * enemy.oil_slip
+	var grip := spec.grip * (1.0 - SWAY_GRIP_LOSS * loose) * (1.0 - oil_grip_loss)
+	var oil_kick := enemy.oil_spin_dir * OIL_SIDE_KICK * enemy.oil_slip * (0.4 + 0.6 * spec.sway) * dt
+	var side_slip := (enemy.vx * fz - enemy.vz * fx + cos(enemy.sway_phase) * SWAY_KICK * loose * dt + oil_kick) * exp(-grip * dt)
 	enemy.vx = fx * forward + fz * side_slip
 	enemy.vz = fz * forward - fx * side_slip
 
@@ -2109,7 +2190,7 @@ func _release_biker_pipe(
 
 	# Check whether drift smoke obscures line of sight between biker and player
 	var obscuration := smoke.obscuration_along_ray(enemy.x, enemy.z, car.x, car.z)
-	var obscured := obscuration >= PIPE_SMOKE_LOS_THRESHOLD or enemy.blind >= BLIND_WILD_THROW
+	var obscured := obscuration >= PIPE_SMOKE_LOS_THRESHOLD or enemy.blind >= BLIND_WILD_THROW or enemy.oil_slip >= 0.35
 
 	var pvx := 0.0
 	var pvy := 0.0

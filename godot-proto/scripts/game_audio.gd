@@ -14,6 +14,7 @@ const SCREECH_GAP := 0.12
 const CRUNCH_GAP := 0.06
 const RAM_SMASH_GAP := 0.06
 const SHOT_GAP := 0.05
+const OIL_IGNITE_GAP := 0.28
 const SFX_POOL_SIZE := 18
 
 var muted := false
@@ -21,9 +22,11 @@ var muted := false
 var _engine_player: AudioStreamPlayer
 var _skid_player: AudioStreamPlayer
 var _nitro_player: AudioStreamPlayer
+var _flame_player: AudioStreamPlayer
 var _engine_filter: AudioEffectLowPassFilter
 var _skid_filter: AudioEffectBandPassFilter
 var _nitro_filter: AudioEffectBandPassFilter
+var _flame_filter: AudioEffectBandPassFilter
 
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_cursor := 0
@@ -36,6 +39,7 @@ var _last_screech := -1.0
 var _last_crunch := -1.0
 var _last_ram_smash := -1.0
 var _last_blast := -1.0
+var _last_oil_ignite := -1.0
 
 var _engine_freq := 42.0
 var _engine_cutoff := 500.0
@@ -44,6 +48,8 @@ var _skid_gain := 0.0
 var _skid_cutoff := 700.0
 var _nitro_gain := 0.0
 var _nitro_cutoff := 1400.0
+var _flame_gain := 0.0
+var _flame_cutoff := 560.0
 
 
 func setup() -> void:
@@ -94,6 +100,25 @@ func drive(dt: float, speed_fraction: float, throttle: float, slide: float, boos
 
 	_nitro_player.volume_db = _gain_to_db(_nitro_gain)
 	_nitro_filter.cutoff_hz = _nitro_cutoff
+
+
+func flame(dt: float, intensity: float, active: bool) -> void:
+	if _flame_player == null:
+		return
+	var level := clampf(intensity, 0.0, 1.0) if active else 0.0
+	var target_gain := level * 0.24
+	var target_cut := lerpf(460.0, 880.0, level)
+	_flame_gain = SimMath.damp(_flame_gain, target_gain, 16.0, dt)
+	_flame_cutoff = SimMath.damp(_flame_cutoff, target_cut, 12.0, dt)
+	_flame_player.volume_db = _gain_to_db(_flame_gain)
+	_flame_filter.cutoff_hz = _flame_cutoff
+
+
+func oil_ignite(loudness: float) -> void:
+	if loudness <= 0.03 or _clock - _last_oil_ignite < OIL_IGNITE_GAP:
+		return
+	_last_oil_ignite = _clock
+	_play_sfx("oil_ignite", 0.56 * loudness, randf_range(0.90, 1.12), "Impacts")
 
 
 func thud(strength: float) -> void:
@@ -246,6 +271,12 @@ func _setup_buses() -> void:
 	_nitro_filter.resonance = 0.6
 	AudioServer.add_bus_effect(nitro_idx, _nitro_filter)
 
+	var flame_idx := _ensure_bus("Flame")
+	_flame_filter = AudioEffectBandPassFilter.new()
+	_flame_filter.cutoff_hz = 560.0
+	_flame_filter.resonance = 0.75
+	AudioServer.add_bus_effect(flame_idx, _flame_filter)
+
 	var imp_idx := _ensure_bus("Impacts")
 	var comp := AudioEffectCompressor.new()
 	comp.threshold = -16.0
@@ -279,6 +310,14 @@ func _setup_players() -> void:
 	_nitro_player.volume_db = -80.0
 	add_child(_nitro_player)
 	_nitro_player.play(0.7)
+
+	_flame_player = AudioStreamPlayer.new()
+	_flame_player.name = "FlameLoop"
+	_flame_player.stream = _streams["noise_loop"]
+	_flame_player.bus = "Flame"
+	_flame_player.volume_db = -80.0
+	add_child(_flame_player)
+	_flame_player.play(1.3)
 
 	for i in SFX_POOL_SIZE:
 		var p := AudioStreamPlayer.new()
@@ -438,6 +477,13 @@ func _generate_all_streams() -> void:
 	_mix_sweep(ns_buf, 0.0, 0.12, 1600.0, 320.0, 0.32, false, rng)
 	_mix_clatter(ns_buf, 0.01, 3, 0.09, 0.16, rng)
 	_streams["net_snare"] = _make_wav(ns_buf, false)
+
+	# 22. Oil ignite: fiery low-mid fwoosh + warm crackle bloom
+	var oi_buf := _zero_buf(0.42)
+	_mix_sine_drop(oi_buf, 0.0, 0.22, 180.0, 48.0, 0.65)
+	_mix_sweep(oi_buf, 0.0, 0.18, 320.0, 2600.0, 0.55, true, rng)
+	_mix_sweep(oi_buf, 0.06, 0.34, 1800.0, 280.0, 0.45, false, rng)
+	_streams["oil_ignite"] = _make_wav(oi_buf, false)
 
 
 static func _zero_buf(seconds: float) -> PackedFloat32Array:

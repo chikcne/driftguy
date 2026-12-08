@@ -275,6 +275,7 @@ var _cb_grenade_kick: Callable
 var _cb_net_launch: Callable
 var _cb_net_land: Callable
 var _cb_net_pop: Callable
+var _cb_oil_ignite: Callable
 var _cb_throw_pipe: Callable
 var _cb_pipe_hit: Callable
 var _cb_akira: Callable
@@ -379,6 +380,7 @@ func _ready() -> void:
 	_cb_net_launch = Callable(self, "_on_net_launch")
 	_cb_net_land = Callable(self, "_on_net_land")
 	_cb_net_pop = Callable(self, "_on_net_pop")
+	_cb_oil_ignite = Callable(self, "_on_oil_ignite")
 	_cb_throw_pipe = Callable(_gibs, "throw_pipe")
 	_cb_pipe_hit = Callable(self, "_on_pipe_hit")
 	_cb_akira = Callable(self, "_on_enemy_akira")
@@ -484,6 +486,7 @@ func _process(delta: float) -> void:
 		_nitro_level,
 		driving,
 	)
+	_audio.flame(dt, _combat.flame_firing, driving)
 	_hud.set_rush(_nitro_view if driving else 0.0)
 	if _prewarm_frames > 0:
 		_prewarm_frames -= 1
@@ -644,7 +647,7 @@ func _reset_run() -> void:
 	_remember_wheels()
 
 	_car_model.visible = true
-	_car_model.sync_attachments(false, false, false, false, false, false)
+	_car_model.sync_attachments(false, false, false, false, false, false, false)
 	_hud.set_loadout(_levels)
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, 0.0, false)
 	_hud.set_reverse_dash(0.0, REVERSE_DASH_COOLDOWN, false)
@@ -831,6 +834,8 @@ func _simulate(dt: float) -> void:
 	Perf.mark("combat.explosives")
 	_combat.update_nets(dt, _car, _stats, _enemies, _cb_net_launch, _cb_net_land, _cb_net_pop)
 	Perf.mark("combat.nets")
+	_combat.update_flamethrower(dt, _car, _stats, _enemies, _smoke, _gibs, _cb_oil_ignite)
+	Perf.mark("combat.flame")
 	_enemies.sweep_dead(_cb_wreck, _cb_kill)
 	_update_blasts(dt)
 	_gather_nitrous()
@@ -1231,16 +1236,23 @@ func _remember_wheels() -> void:
 
 
 func _pick_smoke_kind() -> int:
-	var owned: Array[int] = []
-	if _levels["ash"] > 0:
-		owned.append(SmokeSystem.PUFF_ASH)
-	if _levels["ember"] > 0:
-		owned.append(SmokeSystem.PUFF_EMBER)
-	if _levels["toxic"] > 0:
-		owned.append(SmokeSystem.PUFF_TOXIC)
-	if owned.is_empty():
+	var damaging: Array[int] = []
+	if int(_levels.get("ash", 0)) > 0:
+		damaging.append(SmokeSystem.PUFF_ASH)
+	if int(_levels.get("ember", 0)) > 0:
+		damaging.append(SmokeSystem.PUFF_EMBER)
+	if int(_levels.get("toxic", 0)) > 0:
+		damaging.append(SmokeSystem.PUFF_TOXIC)
+	var band := int(floor(_time / COMPOUND_BAND_SECONDS))
+	if int(_levels.get("oil", 0)) > 0:
+		if (band & 1) == 1:
+			return SmokeSystem.PUFF_OIL
+		if damaging.is_empty():
+			return SmokeSystem.PUFF_WHITE
+		return damaging[(band >> 1) % damaging.size()]
+	if damaging.is_empty():
 		return SmokeSystem.PUFF_WHITE
-	return owned[int(floor(_time / COMPOUND_BAND_SECONDS)) % owned.size()]
+	return damaging[band % damaging.size()]
 
 
 func _emit_tyre_smoke(dt: float) -> void:
@@ -1249,6 +1261,8 @@ func _emit_tyre_smoke(dt: float) -> void:
 	_smoke_output = SimMath.damp(_smoke_output, minf(1.5, _car.slide_intensity() + 0.7 * _car.burnout * _car.burnout) / 1.2, 8.0, dt)
 	var fx := sin(_car.heading)
 	var fz := cos(_car.heading)
+	var smoke_kind := _pick_smoke_kind()
+	var is_oil := smoke_kind == SmokeSystem.PUFF_OIL
 
 	for w in 4:
 		var spot := _wheel_pos(w)
@@ -1278,17 +1292,31 @@ func _emit_tyre_smoke(dt: float) -> void:
 				var sz := lerpf(from_z, spot.y, t)
 				var fling := SMOKE_FLING + _car.burnout * 5.0 + minf(4.0, slip_spd * 0.3)
 				var spill := (-1.0 if w % 2 == 0 else 1.0) * randf_range(0.2, 1.4)
-				_smoke.emit(
-					_pick_smoke_kind(),
-					sx, DesertTerrain.ground_height(sx, sz) + 0.35, sz,
-					_car.vx * SMOKE_CARRY - fx * fling + fz * spill + SimMath.rand_signed(0.6),
-					randf_range(1.0, 2.6),
-					_car.vz * SMOKE_CARRY - fz * fling - fx * spill + SimMath.rand_signed(0.6),
-					randf_range(0.7, 1.0) * size_scale,
-					SMOKE_GROWTH * _stats.smoke_spread * size_scale * randf_range(0.85, 1.15),
-					SMOKE_LIFE_SECONDS * _stats.smoke_life * life_scale * randf_range(0.8, 1.2),
-					0.9 * puff_density, 1.0,
-				)
+				if is_oil:
+					var oil_scale := maxf(0.48, size_scale)
+					_smoke.emit(
+						SmokeSystem.PUFF_OIL,
+						sx, DesertTerrain.ground_height(sx, sz) + 0.32, sz,
+						_car.vx * 0.24 - fx * (fling * 0.45) + fz * (spill * 0.55) + SimMath.rand_signed(0.35),
+						randf_range(0.35, 1.05),
+						_car.vz * 0.24 - fz * (fling * 0.45) - fx * (spill * 0.55) + SimMath.rand_signed(0.35),
+						randf_range(0.75, 1.05) * oil_scale,
+						SMOKE_GROWTH * 0.72 * _stats.smoke_spread * oil_scale * randf_range(0.85, 1.15),
+						SMOKE_LIFE_SECONDS * _stats.smoke_life * _stats.oil_life_mult * life_scale * randf_range(0.85, 1.15),
+						0.95 * puff_density, 0.0,
+					)
+				else:
+					_smoke.emit(
+						smoke_kind,
+						sx, DesertTerrain.ground_height(sx, sz) + 0.35, sz,
+						_car.vx * SMOKE_CARRY - fx * fling + fz * spill + SimMath.rand_signed(0.6),
+						randf_range(1.0, 2.6),
+						_car.vz * SMOKE_CARRY - fz * fling - fx * spill + SimMath.rand_signed(0.6),
+						randf_range(0.7, 1.0) * size_scale,
+						SMOKE_GROWTH * _stats.smoke_spread * size_scale * randf_range(0.85, 1.15),
+						SMOKE_LIFE_SECONDS * _stats.smoke_life * life_scale * randf_range(0.8, 1.2),
+						0.9 * puff_density, 1.0,
+					)
 		_prev_wheel[w * 2] = spot.x
 		_prev_wheel[w * 2 + 1] = spot.y
 
@@ -1401,6 +1429,12 @@ func _on_grenade_kick(gx: float, gy: float, gz: float, gvx: float, gvz: float) -
 
 func _on_net_launch(_nx: float, _nz: float) -> void:
 	_audio.net_launch()
+
+
+func _on_oil_ignite(ix: float, iz: float) -> void:
+	var gnd := DesertTerrain.ground_height(ix, iz)
+	_gibs.sparks(ix, gnd + 0.45, iz, 6, 13.0, 0.0, 0.0)
+	_audio.oil_ignite(_loudness_at(ix, iz))
 
 
 func _on_net_pop(px: float, py: float, pz: float) -> void:
@@ -1613,6 +1647,7 @@ func _sync_car_attachments() -> void:
 		int(_levels.get("mines", 0)) > 0,
 		int(_levels.get("grenades", 0)) > 0,
 		int(_levels.get("net", 0)) > 0,
+		int(_levels.get("flamethrower", 0)) > 0,
 	)
 
 
@@ -1714,6 +1749,9 @@ func _update_car_visuals(dt: float) -> void:
 		_clock,
 		dt,
 		_combat.net_aim_angle,
+		_combat.flame_aim_angle,
+		_combat.flame_firing,
+		_stats.flame_range,
 	)
 
 

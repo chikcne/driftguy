@@ -18,9 +18,11 @@ var plow: MeshInstance3D
 var mine_chute: MeshInstance3D
 var grenade_rack: MeshInstance3D
 var net_launcher: MeshInstance3D
+var flamethrower: Node3D
 var steer_pivots: Array[Node3D] = []
 var wheels: Array[MeshInstance3D] = []
 var _flames: Array[Node3D] = []
+var _flame_jet: Node3D
 var _prewarm_flames := false
 var _material: StandardMaterial3D
 
@@ -122,6 +124,19 @@ func build(shared_material: StandardMaterial3D) -> void:
 	net_launcher.visible = false
 	lean.add_child(net_launcher)
 
+	flamethrower = Node3D.new()
+	flamethrower.name = "Flamethrower"
+	flamethrower.position = Vector3(0.0, 1.06, 1.32) # sim z = -1.32 -> godot z = +1.32
+	flamethrower.visible = false
+	lean.add_child(flamethrower)
+
+	var flame_turret := MeshInstance3D.new()
+	flame_turret.name = "FlamethrowerBody"
+	flame_turret.mesh = _build_flamethrower_mesh()
+	flame_turret.material_override = _material
+	flamethrower.add_child(flame_turret)
+
+	_build_flamethrower_jet()
 	_build_exhaust_flames()
 
 
@@ -132,6 +147,7 @@ func sync_attachments(
 	has_mines: bool = false,
 	has_grenades: bool = false,
 	has_net: bool = false,
+	has_flamethrower: bool = false,
 ) -> void:
 	gun.visible = has_gun
 	fan.visible = has_fan
@@ -139,6 +155,7 @@ func sync_attachments(
 	mine_chute.visible = has_mines
 	grenade_rack.visible = has_grenades
 	net_launcher.visible = has_net
+	flamethrower.visible = has_flamethrower
 
 
 func update_visuals(
@@ -152,6 +169,9 @@ func update_visuals(
 	clock: float,
 	dt: float,
 	net_aim_angle: float = 0.0,
+	flame_aim_angle: float = 0.0,
+	flame_firing: float = 0.0,
+	flame_range: float = 12.0,
 ) -> void:
 	position = Vector3(car.x, slope_height, -car.z)
 	rotation_order = EULER_ORDER_YXZ
@@ -176,6 +196,18 @@ func update_visuals(
 		gun.rotation.y = -(turret_angle - car.heading)
 	if net_launcher.visible:
 		net_launcher.rotation.y = -(net_aim_angle - car.heading)
+	if flamethrower.visible:
+		flamethrower.rotation.y = -(flame_aim_angle - car.heading)
+		if _flame_jet != null:
+			var jet_lit := flame_firing > 0.03
+			_flame_jet.visible = jet_lit
+			if jet_lit:
+				var f_flicker := 0.86 + 0.14 * sin(clock * 63.0) + 0.08 * sin(clock * 149.0)
+				var j_len := clampf(flame_range * 0.42, 3.5, 7.5) * flame_firing * f_flicker
+				var j_wid := (0.95 + 0.25 * flame_firing) * (0.9 + 0.1 * sin(clock * 89.0))
+				_flame_jet.scale = Vector3(j_wid, j_wid, j_len)
+	elif _flame_jet != null and not _prewarm_flames:
+		_flame_jet.visible = false
 	if fan.visible:
 		fan.rotation.z += 26.0 * dt
 
@@ -202,6 +234,10 @@ func set_prewarm_flames(active: bool) -> void:
 		_flames[0].scale = Vector3(0.001, 0.001, 0.001)
 	elif not active and not _flames.is_empty():
 		_flames[0].visible = false
+	if _flame_jet != null:
+		_flame_jet.visible = active
+		if active:
+			_flame_jet.scale = Vector3(0.001, 0.001, 0.001)
 
 
 func _build_body_mesh() -> ArrayMesh:
@@ -314,6 +350,62 @@ func _build_net_launcher_mesh() -> ArrayMesh:
 		.cylinder(0.16, 0.16, 0.10, 6, Vector3(0.26, 0.48, 0.44), Palette.ROPE_LIGHT, Vector3(0.95, 0.22, 0.0)) \
 		.cylinder(0.16, 0.16, 0.10, 6, Vector3(-0.26, 0.48, 0.44), Palette.ROPE_LIGHT, Vector3(0.95, -0.22, 0.0)) \
 		.build()
+
+
+func _build_flamethrower_mesh() -> ArrayMesh:
+	var kit := ModelKit.new()
+	return kit \
+		.cylinder(0.48, 0.58, 0.20, 8, Vector3(0.0, 0.10, 0.0), Palette.METAL_DARK) \
+		.box(Vector3(0.38, 0.28, 0.52), Vector3(0.0, 0.32, 0.02), Palette.METAL) \
+		.cylinder(0.28, 0.28, 0.58, 8, Vector3(0.24, 0.34, -0.26), Palette.CAR_STRIPE, Vector3(HALF_PI, 0.0, 0.0)) \
+		.cylinder(0.28, 0.28, 0.58, 8, Vector3(-0.24, 0.34, -0.26), Palette.CAR_STRIPE, Vector3(HALF_PI, 0.0, 0.0)) \
+		.cylinder(0.16, 0.18, 0.92, 8, Vector3(0.0, 0.36, 0.58), Palette.METAL_DARK, Vector3(HALF_PI, 0.0, 0.0)) \
+		.cylinder(0.24, 0.18, 0.22, 8, Vector3(0.0, 0.36, 1.04), Palette.CAR_STRIPE_ALT, Vector3(HALF_PI, 0.0, 0.0)) \
+		.build()
+
+
+func _build_flamethrower_jet() -> void:
+	var outer_mat := StandardMaterial3D.new()
+	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	outer_mat.albedo_color = Color(1.0, 0.42, 0.08, 0.72)
+	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	outer_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var core_mat := StandardMaterial3D.new()
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.albedo_color = Color(1.0, 0.92, 0.52, 0.92)
+	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	core_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.14
+	cone.bottom_radius = 0.85
+	cone.height = 1.0
+	cone.radial_segments = 8
+	cone.rings = 1
+
+	_flame_jet = Node3D.new()
+	_flame_jet.name = "FlameJet"
+	_flame_jet.position = Vector3(0.0, 0.36, -1.12) # sim z = +1.12 -> godot z = -1.12 (nozzle tip)
+	_flame_jet.visible = false
+	flamethrower.add_child(_flame_jet)
+
+	var outer := MeshInstance3D.new()
+	outer.mesh = cone
+	outer.material_override = outer_mat
+	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	outer.rotation.x = -HALF_PI
+	outer.position.z = -0.5
+	_flame_jet.add_child(outer)
+
+	var core := MeshInstance3D.new()
+	core.mesh = cone
+	core.material_override = core_mat
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	core.rotation.x = -HALF_PI
+	core.position.z = -0.32
+	core.scale = Vector3(0.55, 0.64, 0.55)
+	_flame_jet.add_child(core)
 
 
 func _build_exhaust_flames() -> void:
