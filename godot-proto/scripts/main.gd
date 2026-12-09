@@ -76,8 +76,11 @@ const TRAIN_CAR_SCRAP_VALUE := 1.25
 const TRAIN_KILL_SCRAP_PIECES := 12
 const TRAIN_KILL_SCRAP_VALUE := 5.0
 # A depot's hoard is worth this many levels at the level it is found, and
-# never less than the minimum (in XP).
+# never less than the minimum (in XP). Each depot met in a run holds more
+# than the one before: another DEPOT_HOARD_LEVELS_STEP levels' worth, and
+# from the second depot on an extra row of scrap.
 const DEPOT_HOARD_LEVELS := 2.0
+const DEPOT_HOARD_LEVELS_STEP := 1.0
 const DEPOT_HOARD_MIN_XP := 90.0
 const EMBER_GIB_POWER := 1.9
 const RIDER_THROW_CARRY := 0.7
@@ -205,6 +208,7 @@ var _world: World
 var _rails: Rails
 var _train: TrainSystem
 var _train_hit := TrainSystem.Hit.new()
+var _depots_met := 0 # depots that have streamed in this run
 var _smoke: SmokeSystem
 var _enemies: EnemySystem
 var _combat: Combat
@@ -679,6 +683,7 @@ func _reset_run() -> void:
 	_enemies.clear()
 	_spawner.reset()
 	_train.clear()
+	_depots_met = 0
 	_combat.clear()
 	_effects.clear()
 	_gibs.clear()
@@ -1793,13 +1798,16 @@ func _on_spawn_cache(positions: PackedVector2Array) -> void:
 # A train depot streamed in for the first time this run: lay out its scrap
 # hoard. The HUD does not point at it; depots are found by following the line.
 func _on_spawn_depot(depot: Vector3) -> void:
+	var rows: Array = Rails.HOARD_ROWS if _depots_met == 0 else Rails.HOARD_ROWS + [Rails.HOARD_EXTRA_ROW]
+	var levels := DEPOT_HOARD_LEVELS + DEPOT_HOARD_LEVELS_STEP * float(_depots_met)
+	_depots_met += 1
 	var spots := PackedVector2Array()
-	for n: float in Rails.HOARD_ROWS:
+	for n: float in rows:
 		var t := Rails.HOARD_T_MIN
 		while t <= Rails.HOARD_T_MAX + 0.01:
 			spots.append(Rails.depot_point(depot, n, t))
 			t += Rails.HOARD_T_STEP
-	var hoard_xp := maxf(DEPOT_HOARD_MIN_XP, Upgrades.scrap_needed(_level) * DEPOT_HOARD_LEVELS)
+	var hoard_xp := maxf(DEPOT_HOARD_MIN_XP, Upgrades.scrap_needed(_level) * DEPOT_HOARD_LEVELS) * levels / DEPOT_HOARD_LEVELS
 	var each := hoard_xp / Combat.SCRAP_XP_MULTIPLIER / float(spots.size())
 	for spot in spots:
 		_combat.place_pickup("scrap", spot.x, spot.y, each, false)

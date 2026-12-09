@@ -486,7 +486,9 @@ func _drive(dt: float, car: CarBody) -> void:
 	speed = move_toward(speed, target, (ACCEL if target > speed else BRAKE) * dt)
 	_head_s += _dir * speed * dt
 
-	var off_the_end := absf(_head_s) > Rails.ARM_LENGTH - 20.0
+	# Lines are laid far ahead of the player, so this only catches a train
+	# that has run a very long way off on its own.
+	var off_the_end := _head_s > Rails.s_max(_line) - 20.0 or _head_s < Rails.s_min(_line) + 20.0
 	if off_the_end or (dist > DESPAWN_DISTANCE and (_leaving or ahead < 0.0)):
 		_remove_train()
 		_next_train = randf_range(NEXT_TRAIN_MIN, NEXT_TRAIN_MAX)
