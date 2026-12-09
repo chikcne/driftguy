@@ -402,6 +402,7 @@ func _ready() -> void:
 	_hud.upgrade_picked.connect(_apply_upgrade)
 	_hud.debug_upgrade_changed.connect(_apply_debug_upgrade)
 	_hud.debug_upgrades_reset.connect(_reset_debug_upgrades)
+	_hud.debug_time_advanced.connect(_advance_debug_time)
 	if OS.has_feature("mobile"):
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
 	get_viewport().size_changed.connect(_on_viewport_resized)
@@ -1887,6 +1888,7 @@ func _sync_debug_hud() -> void:
 	_sync_car_attachments()
 	_hud.set_loadout(_levels)
 	_hud.refresh_debug_upgrades(_levels)
+	_hud.refresh_debug_time(_time)
 	var needed := Upgrades.scrap_needed(_level)
 	_hud.set_frame(
 		_hp,
@@ -1902,6 +1904,15 @@ func _sync_debug_hud() -> void:
 	var nitro_burning := _nitro_state == NITRO_BURNING
 	var nitro_fill := _nitro_burn / NITROUS_SECONDS if nitro_burning else (1.0 if _nitro_tanks >= _stats.nitro_max_tanks else _nitro_harm / NITROUS_HARM_PER_TANK)
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, nitro_fill, nitro_burning)
+
+
+func _advance_debug_time(delta_seconds: float) -> void:
+	if delta_seconds <= 0.0:
+		return
+	_time += delta_seconds
+	_spawner.sync_to_time(_time)
+	_audio.pickup(4.0)
+	_sync_debug_hud()
 
 
 func _apply_debug_upgrade(upgrade: Upgrades.UpgradeDef, target_level: int) -> void:

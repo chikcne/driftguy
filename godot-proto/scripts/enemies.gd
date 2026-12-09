@@ -510,6 +510,14 @@ class Spawner:
 		_next_boss = BOSS_FIRST_TIME
 		_debuted.clear()
 
+	func sync_to_time(time_s: float) -> void:
+		while _next_war_party < time_s:
+			_next_war_party += WAR_PARTY_INTERVAL
+		while _next_boss < time_s:
+			_next_boss += BOSS_INTERVAL
+		if _wave_state == WAVE_WAITING:
+			_wave_timer = minf(_wave_timer, WAVE_FIRST_DELAY)
+
 	func damage_scale(time_s: float) -> float:
 		return 1.0 + time_s / DAMAGE_GROWTH_SECONDS
 

@@ -15,6 +15,7 @@ signal mute_pressed
 signal upgrade_picked(upgrade: Upgrades.UpgradeDef)
 signal debug_upgrade_changed(upgrade: Upgrades.UpgradeDef, target_level: int)
 signal debug_upgrades_reset
+signal debug_time_advanced(delta_seconds: float)
 
 const LAYOUT_SAVE_PATH := "user://button_layout_v2.cfg"
 const DRIFT_STYLE_THUMB_1D := "thumb_1d"
@@ -146,6 +147,9 @@ var _debug_screen: ColorRect
 var _debug_body: VBoxContainer
 var _debug_rows: Dictionary = {}
 var _debug_levels: Dictionary = {}
+var _debug_time_s := 0.0
+var _debug_time_value: Label
+var _debug_time_desc: Label
 var _player_stats: PlayerStats
 
 var _choices: Array[Upgrades.UpgradeDef] = []
@@ -2213,10 +2217,13 @@ func set_frame(
 	smoke: float,
 	_fps: float,
 ) -> void:
+	_debug_time_s = maxf(0.0, seconds)
 	var whole_seconds := int(floor(seconds))
 	if whole_seconds != _shown_seconds:
 		_shown_seconds = whole_seconds
 		_timer_label.text = _format_time(seconds)
+		if _debug_screen != null and _debug_screen.visible:
+			refresh_debug_time(_debug_time_s)
 	if kills != _shown_kills:
 		_shown_kills = kills
 		_kills_label.text = str(kills)
@@ -3334,7 +3341,7 @@ func _build_pause_screen() -> void:
 	move_btn.pressed.connect(begin_layout_edit)
 	layout_row.add_child(move_btn)
 
-	var debug_btn := _make_pause_button("Debug Upgrades", Color("#213f47"), Palette.NITRO_CYAN)
+	var debug_btn := _make_pause_button("Debug Menu", Color("#213f47"), Palette.NITRO_CYAN)
 	debug_btn.pressed.connect(func() -> void: open_debug_screen(_debug_levels))
 	layout_row.add_child(debug_btn)
 
@@ -3496,7 +3503,7 @@ func _build_debug_screen() -> void:
 	outer.add_child(header)
 
 	var h := Label.new()
-	h.text = "DEBUG · UPGRADES"
+	h.text = "DEBUG"
 	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.add_theme_font_size_override("font_size", 26)
 	h.add_theme_color_override("font_color", Palette.NITRO_CYAN)
@@ -3506,7 +3513,7 @@ func _build_debug_screen() -> void:
 	header.add_child(h)
 
 	var sub := Label.new()
-	sub.text = "Add, remove, or max any upgrade at any time (bypasses level & prereq gates)"
+	sub.text = "Advance run duration or adjust upgrades at any time (bypasses level & prereq gates)"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 11)
 	sub.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.78))
@@ -3523,6 +3530,19 @@ func _build_debug_screen() -> void:
 	_debug_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_debug_body.add_theme_constant_override("separation", 12)
 	scroll.add_child(_debug_body)
+
+	var time_section := VBoxContainer.new()
+	time_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	time_section.add_theme_constant_override("separation", 6)
+	_debug_body.add_child(time_section)
+
+	var time_lbl := Label.new()
+	time_lbl.text = "RUN DURATION"
+	time_lbl.add_theme_font_size_override("font_size", 12)
+	time_lbl.add_theme_color_override("font_color", Palette.NITRO_CYAN)
+	time_section.add_child(time_lbl)
+
+	time_section.add_child(_make_debug_time_row())
 
 	_debug_rows.clear()
 	var cat_order := ["weapon", "compound", "smoke", "car", "repair"]
@@ -3585,6 +3605,93 @@ func _build_debug_screen() -> void:
 		resume_pressed.emit()
 	)
 	btn_wrap.add_child(resume_btn)
+
+
+func _make_debug_time_row() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.21, 0.145, 0.125, 0.94)
+	st.border_width_left = 4
+	st.border_color = Palette.NITRO_CYAN
+	st.set_corner_radius_all(7)
+	st.content_margin_left = 10
+	st.content_margin_right = 8
+	st.content_margin_top = 8
+	st.content_margin_bottom = 8
+	panel.add_theme_stylebox_override("panel", st)
+
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	panel.add_child(row)
+
+	var glyph := Label.new()
+	glyph.text = "⏱"
+	glyph.custom_minimum_size = Vector2(24.0, 0.0)
+	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	glyph.add_theme_font_size_override("font_size", 20)
+	glyph.add_theme_color_override("font_color", Palette.NITRO_CYAN)
+	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(glyph)
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	info.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(info)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(top)
+
+	var nm := Label.new()
+	nm.text = "FAST-FORWARD CLOCK"
+	nm.add_theme_font_size_override("font_size", 12)
+	nm.add_theme_color_override("font_color", Palette.PAPER)
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(nm)
+
+	_debug_time_value = Label.new()
+	_debug_time_value.text = "00:00"
+	_debug_time_value.add_theme_font_size_override("font_size", 12)
+	_debug_time_value.add_theme_color_override("font_color", Palette.NITRO_CYAN)
+	_debug_time_value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(_debug_time_value)
+
+	_debug_time_desc = Label.new()
+	_debug_time_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_debug_time_desc.add_theme_font_size_override("font_size", 10)
+	_debug_time_desc.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.78))
+	_debug_time_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(_debug_time_desc)
+
+	var controls := HBoxContainer.new()
+	controls.alignment = BoxContainer.ALIGNMENT_END
+	controls.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	controls.add_theme_constant_override("separation", 5)
+	row.add_child(controls)
+
+	var steps := [
+		["+30s", 30.0],
+		["+1m", 60.0],
+		["+3m", 180.0],
+		["+5m", 300.0],
+	]
+	for step in steps:
+		var lbl: String = step[0]
+		var delta_s: float = step[1]
+		var btn := _make_pill_button(lbl, Palette.NITRO_CYAN, Palette.INK)
+		btn.custom_minimum_size = Vector2(46.0, 32.0)
+		btn.add_theme_font_size_override("font_size", 11)
+		btn.pressed.connect(func() -> void: debug_time_advanced.emit(delta_s))
+		controls.add_child(btn)
+
+	return panel
 
 
 func _make_debug_upgrade_row(u: Upgrades.UpgradeDef, accent: Color) -> PanelContainer:
@@ -3717,6 +3824,7 @@ func open_debug_screen(levels: Dictionary = {}) -> void:
 	if not levels.is_empty():
 		_debug_levels = levels.duplicate()
 	refresh_debug_upgrades(_debug_levels)
+	refresh_debug_time(_debug_time_s)
 	_debug_screen.visible = true
 	if _pause_btn != null:
 		_pause_btn.visible = false
@@ -3728,6 +3836,32 @@ func close_debug_screen() -> void:
 	_debug_screen.visible = false
 	if _pause_btn != null:
 		_pause_btn.visible = _current_phase == GamePhase.PLAYING or _current_phase == GamePhase.PAUSED or _current_phase == GamePhase.DYING
+
+
+func refresh_debug_time(seconds: float) -> void:
+	_debug_time_s = maxf(0.0, seconds)
+	if _debug_time_value == null or _debug_time_desc == null:
+		return
+	_debug_time_value.text = _format_time(_debug_time_s)
+	var unlocked: PackedStringArray = []
+	var next_name := ""
+	var next_s := INF
+	for entry in EnemySystem.Spawner.SPAWN_TABLE:
+		var kind: String = String(entry[0]).capitalize()
+		var unlock_s: float = float(entry[1])
+		if _debug_time_s >= unlock_s:
+			unlocked.append(kind)
+		elif unlock_s < next_s:
+			next_s = unlock_s
+			next_name = kind
+	if _debug_time_s < EnemySystem.Spawner.BOSS_FIRST_TIME and EnemySystem.Spawner.BOSS_FIRST_TIME < next_s:
+		next_s = EnemySystem.Spawner.BOSS_FIRST_TIME
+		next_name = "Boss"
+	var hp_scale := 1.0 + _debug_time_s / EnemySystem.Spawner.HP_GROWTH_SECONDS
+	var dmg_scale := 1.0 + _debug_time_s / EnemySystem.Spawner.DAMAGE_GROWTH_SECONDS
+	var unlocked_txt := ", ".join(unlocked)
+	var next_txt := "Next: %s (%s)" % [next_name, _format_time(next_s)] if not next_name.is_empty() else "All enemies unlocked"
+	_debug_time_desc.text = "Unlocked: %s · %s · HP ×%.2f · DMG ×%.2f" % [unlocked_txt, next_txt, hp_scale, dmg_scale]
 
 
 func refresh_debug_upgrades(levels: Dictionary) -> void:
