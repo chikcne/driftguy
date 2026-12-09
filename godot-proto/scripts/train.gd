@@ -4,6 +4,7 @@ extends Node3D
 # The War Train: a petrol-burning boss that runs along the railway (Rails).
 #
 #   NONE --timer spent while the player is near a line--> ACTIVE
+#        (it comes up from behind, running the way the player is heading)
 #   ACTIVE --engagement over and out of sight--> NONE
 #   ACTIVE --locomotive's weak point destroyed--> DYING --cars blown in turn--> NONE
 #
@@ -27,11 +28,13 @@ const ROLE_MOLOTOV := 1
 const ROLE_WRENCH := 2
 
 # Scheduling
-const FIRST_TRAIN_MIN := 40.0
-const FIRST_TRAIN_MAX := 60.0
-const NEXT_TRAIN_MIN := 75.0
-const NEXT_TRAIN_MAX := 115.0
+const FIRST_TRAIN_MIN := 15.0
+const FIRST_TRAIN_MAX := 30.0
+const NEXT_TRAIN_MIN := 60.0
+const NEXT_TRAIN_MAX := 95.0
 const TRIGGER_RANGE := 240.0 # the timer only runs this close to a line
+const TRIGGER_PROBE := 0.4 # seconds between checks for a line nearby
+const HEADING_MIN_SPEED := 3.0 # slower than this along the line, the car's facing decides
 const SPAWN_DISTANCE := 300.0
 const DESPAWN_DISTANCE := 340.0
 
@@ -236,8 +239,15 @@ var cars: Array[TrainCar] = []
 var speed := 0.0
 
 var _line := 0
-var _dir := 1.0
-var _head_x := 0.0
+var _dir := 1.0 # +1 runs the way the line's s increases
+var _head_s := 0.0 # track position of the front of the train
+var _probe := 0.0
+var _near_line := false
+# Box around the whole train, for quick rejection.
+var _min_x := 0.0
+var _max_x := 0.0
+var _min_z := 0.0
+var _max_z := 0.0
 var _length := 0.0
 var _leaving := false
 var _engaged := 0.0
@@ -310,6 +320,8 @@ func clear() -> void:
 	_molotovs.clear()
 	_fires.clear()
 	_trains_sent = 0
+	_probe = 0.0
+	_near_line = false
 	_next_train = randf_range(FIRST_TRAIN_MIN, FIRST_TRAIN_MAX)
 	render(0.0)
 
@@ -338,7 +350,11 @@ func update(
 	_update_fires(dt, car, smoke)
 	match state:
 		ST_NONE:
-			if Rails.track_distance(car.x, car.z) < TRIGGER_RANGE:
+			_probe -= dt
+			if _probe <= 0.0:
+				_probe = TRIGGER_PROBE
+				_near_line = Rails.locate(car.x, car.z, TRIGGER_RANGE).z < TRIGGER_RANGE
+			if _near_line:
 				_next_train -= dt
 				if _next_train <= 0.0:
 					_spawn_train(car)
@@ -353,7 +369,7 @@ func update(
 			_exhaust(dt, car, smoke)
 		ST_DYING:
 			speed = maxf(0.0, speed - BRAKE * 2.0 * dt)
-			_head_x = Rails.advance(_line, _head_x, _dir * speed * dt)
+			_head_s += _dir * speed * dt
 			_place_cars()
 			_exhaust(dt, car, smoke)
 			_death_timer -= dt
@@ -363,13 +379,19 @@ func update(
 
 
 func _spawn_train(car: CarBody) -> void:
-	_line = Rails.nearest_line(car.x, car.z)
-	# Come up from behind the way the player is heading when they are moving
-	# along the line, otherwise from either end.
-	_dir = 1.0 if randf() < 0.5 else -1.0
-	if absf(car.vx) > 8.0:
-		_dir = signf(car.vx) if randf() < 0.65 else -signf(car.vx)
-	_head_x = Rails.advance(_line, car.x, -_dir * SPAWN_DISTANCE)
+	var found := Rails.locate(car.x, car.z, TRIGGER_RANGE)
+	if found.z >= TRIGGER_RANGE:
+		_near_line = false
+		return
+	_line = int(found.x)
+	# The train always runs the way the player is heading along the line, so
+	# it comes up from behind and stays with them all the way to a depot.
+	var h := Rails.heading(_line, found.y)
+	var along := car.vx * sin(h) + car.vz * cos(h)
+	if absf(along) < HEADING_MIN_SPEED:
+		along = cos(car.heading - h)
+	_dir = 1.0 if along >= 0.0 else -1.0
+	_head_s = found.y - _dir * SPAWN_DISTANCE
 	speed = APPROACH_SPEED
 	_leaving = false
 	_engaged = 0.0
@@ -462,9 +484,10 @@ func _drive(dt: float, car: CarBody) -> void:
 		if _engaged > ENGAGE_SECONDS or ahead < -(_length * 0.5 + PASSED_DISTANCE):
 			_leaving = true
 	speed = move_toward(speed, target, (ACCEL if target > speed else BRAKE) * dt)
-	_head_x = Rails.advance(_line, _head_x, _dir * speed * dt)
+	_head_s += _dir * speed * dt
 
-	if dist > DESPAWN_DISTANCE and (_leaving or ahead < 0.0):
+	var off_the_end := absf(_head_s) > Rails.ARM_LENGTH - 20.0
+	if off_the_end or (dist > DESPAWN_DISTANCE and (_leaving or ahead < 0.0)):
 		_remove_train()
 		_next_train = randf_range(NEXT_TRAIN_MIN, NEXT_TRAIN_MAX)
 		return
@@ -478,14 +501,20 @@ func _drive(dt: float, car: CarBody) -> void:
 
 
 func _place_cars() -> void:
-	var x := _head_x
-	var travelled := 0.0
+	_min_x = INF
+	_max_x = -INF
+	_min_z = INF
+	_max_z = -INF
 	for c in cars:
-		x = Rails.advance(_line, x, -_dir * (c.offset - travelled))
-		travelled = c.offset
-		c.x = x
-		c.z = Rails.line_z(_line, x)
-		c.heading = Rails.line_heading(_line, x, _dir)
+		var s := _head_s - _dir * c.offset
+		var at := Rails.point(_line, s)
+		c.x = at.x
+		c.z = at.y
+		c.heading = Rails.heading(_line, s) + (0.0 if _dir > 0.0 else PI)
+		_min_x = minf(_min_x, c.x)
+		_max_x = maxf(_max_x, c.x)
+		_min_z = minf(_min_z, c.z)
+		_max_z = maxf(_max_z, c.z)
 		var fx := sin(c.heading)
 		var fz := cos(c.heading)
 		var reach := c.half * 0.7
@@ -862,12 +891,9 @@ func collide_car(car: CarBody, radius: float, ram_scale: float, out: Hit) -> Hit
 func _shove_enemies(enemies: EnemySystem) -> void:
 	if enemies.active.is_empty():
 		return
-	var first := cars[0]
-	var last := cars[cars.size() - 1]
-	var min_x := minf(first.x, last.x) - 12.0
-	var max_x := maxf(first.x, last.x) + 12.0
+	var pad := 12.0
 	for e in enemies.active:
-		if e.x < min_x or e.x > max_x:
+		if e.x < _min_x - pad or e.x > _max_x + pad or e.z < _min_z - pad or e.z > _max_z + pad:
 			continue
 		for c in cars:
 			if not _box_contact(c, e.x, e.z, e.spec.radius):
@@ -903,15 +929,10 @@ func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
 func absorb_bullets(bullets: Array) -> void:
 	if state != ST_ACTIVE or bullets.is_empty():
 		return
-	var first := cars[0]
-	var last := cars[cars.size() - 1]
-	var min_x := minf(first.x, last.x) - 10.0
-	var max_x := maxf(first.x, last.x) + 10.0
-	var min_z := minf(first.z, last.z) - 40.0
-	var max_z := maxf(first.z, last.z) + 40.0
+	var pad := 10.0
 	for i in range(bullets.size() - 1, -1, -1):
 		var b: Combat.Bullet = bullets[i]
-		if b.x < min_x or b.x > max_x or b.z < min_z or b.z > max_z:
+		if b.x < _min_x - pad or b.x > _max_x + pad or b.z < _min_z - pad or b.z > _max_z + pad:
 			continue
 		for c in cars:
 			if not _box_contact(c, b.x, b.z, 0.35):

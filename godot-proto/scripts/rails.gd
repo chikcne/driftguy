@@ -1,24 +1,35 @@
 class_name Rails
 extends Node3D
 
-# Railway network: endless east-west lines that meander across the desert, and
-# the train depots that sit on them. The layout is a pure function of position
-# (the static half of this file), so the world generator, the train and the
-# renderer all agree on it without sharing state. The node half draws the
-# track and the depot buildings near the player.
+# Railway network: a few long lines laid out afresh for each run, and the
+# train depots that sit on them. Each line comes in from one cardinal
+# direction and leaves toward another, either straight through or round a
+# long bend, wandering as it goes. None passes close to the spawn point: the
+# player comes across one after driving a little way out.
+#
+# The layout is static state (generate()), so the world generator, the train
+# and the renderer all read the same lines. The node half of this file draws
+# the track and the depot buildings near the player.
 #
 # A depot is only ever found by following a line: nothing on the HUD points at
-# one. Lines are LINE_SPACING apart and each carries one depot per DEPOT_PERIOD
-# of its length.
+# one. Depots lie a long way along a line, in both directions from where it
+# passes the spawn point.
 
-const LINE_SPACING := 560.0
-# Line 0 passes this far north of the spawn point, close enough to be seen
-# from the start.
-const LINE_ORIGIN_Z := 46.0
-const WAVE_A1 := 60.0
-const WAVE_L1 := 240.0
-const WAVE_A2 := 22.0
+const LINE_COUNT := 3
+const POINT_STEP := 8.0 # metres of track between stored points
+const ARM_LENGTH := 20000.0 # each line runs this far either side of its middle
+const TURN_HALF := 380.0 # a bend is spread over this much track either side of the middle
+# Wander, as a swing of the heading in radians and the track length it repeats over.
+const WAVE_A1 := 0.24
+const WAVE_L1 := 260.0
+const WAVE_A2 := 0.16
 const WAVE_L2 := 97.0
+# How far from the spawn point a line passes.
+const APPROACH_MIN := 260.0
+const APPROACH_MAX := 420.0
+const APPROACH_TRIES := 16
+const CELL := 64.0
+const ID_STRIDE := 100000
 
 const HALF_GAUGE := 1.0
 const RAIL_TOP := 0.34 # rail head above the ground
@@ -27,12 +38,16 @@ const RAIL_TOP := 0.34 # rail head above the ground
 const TRACK_CLEARANCE := 5.0
 const TRACK_DECOR_CLEARANCE := 2.8
 
-const DEPOT_PERIOD := 1400.0
-const DEPOT_SPAWN_CLEAR := 380.0 # no depot this close to the spawn point
+# The first depot each way is this much track from the line's middle; the
+# rest follow at about DEPOT_PERIOD.
+const DEPOT_FIRST_MIN := 2600.0
+const DEPOT_FIRST_MAX := 3600.0
+const DEPOT_PERIOD := 4200.0
+const DEPOT_JITTER := 800.0
 const DEPOT_CLEAR_RADIUS := 36.0
 
 # Depot layout in the depot's own frame: n metres to the right of the track
-# (lines run east, so negative n is north, the far side from the camera), t
+# (a depot's frame is turned so that negative n is never the side nearer the camera), t
 # metres along it. The tall shed stands north of the line so it never hides
 # the hoard in front of it. Colliders are (n, t, radius).
 const DEPOT_COLLIDERS := [
@@ -59,120 +74,186 @@ const HOARD_T_MAX := 10.0
 const HOARD_T_STEP := 2.5
 const HOARD_REPAIR := Vector2(-7.0, 14.0)
 
-const SECTION := 48.0
-const SECTION_RADIUS := 5
+const SECTION_POINTS := 6 # stored points per drawn section (48 m)
+const SECTION_CELLS := 5 # sections are drawn within this many cells of the player
 const SAMPLE_STEP := 2.0
 const SLEEPER_SPACING := 1.5
 const BALLAST_HALF := 2.3
 const SLEEPER_HALF := 1.7
-const DRAW_RANGE := 330.0 # lines and depots further than this are not drawn
+const DRAW_RANGE := 330.0 # depots further than this are not drawn
 
-static var _line_cache: Dictionary = {} # int -> Vector3(base z, phase 1, phase 2)
+# Each line as points POINT_STEP apart; index _mid is the line's middle (s = 0).
+static var _xs: Array[PackedFloat64Array] = []
+static var _zs: Array[PackedFloat64Array] = []
+static var _hs: Array[PackedFloat64Array] = [] # heading at each point, unwrapped
+static var _mid := 0
+static var _cells: Dictionary = {} # Vector2i -> PackedInt32Array of line * ID_STRIDE + point
+static var _depot_list: Array[Vector3] = [] # (x, z, heading)
 
 var _material: StandardMaterial3D
 var _sections: Dictionary = {} # Vector2i(line, section) -> MeshInstance3D
-var _depots: Dictionary = {} # Vector2i(line, bucket) -> Array[MeshInstance3D]
+var _depot_nodes: Dictionary = {} # depot index -> Array[MeshInstance3D]
 var _depot_meshes: Dictionary = {} # String -> ArrayMesh
 var _fresh := true
-var _pending := false # sections still waiting for their turn to be built
-var _last_section := Vector2i(999999, 999999)
+var _queue: Array[Vector2i] = [] # sections waiting for their turn to be built
+var _last_cell := Vector2i(999999, 999999)
 var _verts := PackedVector3Array()
 var _normals := PackedVector3Array()
 var _colors := PackedColorArray()
 
 
-static func _line(k: int) -> Vector3:
-	var cached: Variant = _line_cache.get(k)
-	if cached != null:
-		return cached
-	var p1 := SimMath.hash2(k, 911) * TAU
-	var p2 := SimMath.hash2(k, 1777) * TAU
-	var line := Vector3(float(k) * LINE_SPACING + LINE_ORIGIN_Z - WAVE_A1 * sin(p1) - WAVE_A2 * sin(p2), p1, p2)
-	_line_cache[k] = line
-	return line
+# Lays out a new set of lines and depots. Call before the world streams in.
+static func generate() -> void:
+	_xs.clear()
+	_zs.clear()
+	_hs.clear()
+	_cells.clear()
+	_depot_list.clear()
+	var arm := int(ARM_LENGTH / POINT_STEP)
+	_mid = arm
+	var count := arm * 2 + 1
+	var first_bearing := randf() * TAU
+	for k in LINE_COUNT:
+		# Cardinals: 0 north (+z), 1 east, 2 south, 3 west. The line arrives
+		# from one, so it is heading away from it, and leaves toward another.
+		var from_card := randi() % 4
+		var to_card := (from_card + 1 + randi() % 3) % 4
+		var h_in := float(from_card) * PI * 0.5 + PI
+		var turn := SimMath.wrap_angle(float(to_card) * PI * 0.5 - h_in)
+		var p1 := randf() * TAU
+		var p2 := randf() * TAU
+		var xs := PackedFloat64Array()
+		var zs := PackedFloat64Array()
+		var hs := PackedFloat64Array()
+		xs.resize(count)
+		zs.resize(count)
+		hs.resize(count)
+		for i in count:
+			var s := float(i - arm) * POINT_STEP
+			hs[i] = h_in + turn * SimMath.smoothstep_f(-TURN_HALF, TURN_HALF, s) + WAVE_A1 * sin(s / WAVE_L1 + p1) + WAVE_A2 * sin(s / WAVE_L2 + p2)
+		xs[arm] = 0.0
+		zs[arm] = 0.0
+		for i in range(arm + 1, count):
+			var h := (hs[i - 1] + hs[i]) * 0.5
+			xs[i] = xs[i - 1] + sin(h) * POINT_STEP
+			zs[i] = zs[i - 1] + cos(h) * POINT_STEP
+		for i in range(arm - 1, -1, -1):
+			var h := (hs[i + 1] + hs[i]) * 0.5
+			xs[i] = xs[i + 1] - sin(h) * POINT_STEP
+			zs[i] = zs[i + 1] - cos(h) * POINT_STEP
+
+		# Put the middle somewhere out from the spawn point, on a bearing of the
+		# line's own, such that no part of it comes closer than APPROACH_MIN.
+		var best_off := Vector2.ZERO
+		var best_gap := -1.0
+		var near := int(2400.0 / POINT_STEP)
+		for _try in APPROACH_TRIES:
+			var bearing := first_bearing + float(k) * TAU / float(LINE_COUNT) + SimMath.rand_signed(0.7)
+			var dist := randf_range(APPROACH_MIN, APPROACH_MAX)
+			var off := Vector2(sin(bearing) * dist, cos(bearing) * dist)
+			var gap := INF
+			for i in range(arm - near, arm + near + 1, 2):
+				var dx := xs[i] + off.x
+				var dz := zs[i] + off.y
+				gap = minf(gap, dx * dx + dz * dz)
+			if gap > best_gap:
+				best_gap = gap
+				best_off = off
+			if gap >= APPROACH_MIN * APPROACH_MIN:
+				break
+		for i in count:
+			xs[i] += best_off.x
+			zs[i] += best_off.y
+			var key := Vector2i(int(floor(xs[i] / CELL)), int(floor(zs[i] / CELL)))
+			var ids: PackedInt32Array = _cells.get(key, PackedInt32Array())
+			ids.append(k * ID_STRIDE + i)
+			_cells[key] = ids
+		_xs.append(xs)
+		_zs.append(zs)
+		_hs.append(hs)
+
+		for way: float in [-1.0, 1.0]:
+			var s := way * randf_range(DEPOT_FIRST_MIN, DEPOT_FIRST_MAX)
+			while absf(s) < ARM_LENGTH - 400.0:
+				var at := point(k, s)
+				var h := heading(k, s)
+				# Turn the depot's frame so its shed side (left) is never the
+				# side nearer the camera, which looks north.
+				if sin(h) < 0.0:
+					h += PI
+				_depot_list.append(Vector3(at.x, at.y, SimMath.wrap_angle(h)))
+				s += way * (DEPOT_PERIOD + SimMath.rand_signed(DEPOT_JITTER))
 
 
-static func line_z(k: int, x: float) -> float:
-	var line := _line(k)
-	return line.x + WAVE_A1 * sin(x / WAVE_L1 + line.y) + WAVE_A2 * sin(x / WAVE_L2 + line.z)
+static func line_count() -> int:
+	return _xs.size()
 
 
-# dz/dx of the line.
-static func line_slope(k: int, x: float) -> float:
-	var line := _line(k)
-	return (WAVE_A1 / WAVE_L1) * cos(x / WAVE_L1 + line.y) + (WAVE_A2 / WAVE_L2) * cos(x / WAVE_L2 + line.z)
+# Position on line k at s metres of track from its middle.
+static func point(k: int, s: float) -> Vector2:
+	var xs := _xs[k]
+	var f := clampf(s / POINT_STEP + float(_mid), 0.0, float(xs.size() - 1) - 0.001)
+	var i := int(f)
+	var t := f - float(i)
+	return Vector2(lerpf(xs[i], xs[i + 1], t), lerpf(_zs[k][i], _zs[k][i + 1], t))
 
 
-# Heading (sin = +x, cos = +z) of travel along the line; dir is +1 toward +x.
-static func line_heading(k: int, x: float, dir: float) -> float:
-	return atan2(dir, dir * line_slope(k, x))
+# Heading (sin = +x, cos = +z) of line k at s, facing the way s increases.
+static func heading(k: int, s: float) -> float:
+	var hs := _hs[k]
+	var f := clampf(s / POINT_STEP + float(_mid), 0.0, float(hs.size() - 1) - 0.001)
+	var i := int(f)
+	return lerpf(hs[i], hs[i + 1], f - float(i))
 
 
-# The x reached by travelling `dist` metres of track from x (negative = toward -x).
-static func advance(k: int, x: float, dist: float) -> float:
-	var left := absf(dist)
-	var sgn := 1.0 if dist >= 0.0 else -1.0
-	while left > 0.0:
-		var step := minf(left, 4.0)
-		var s := line_slope(k, x)
-		x += sgn * step / sqrt(1.0 + s * s)
-		left -= step
-	return x
-
-
-static func nearest_line(x: float, z: float) -> int:
-	var k0 := int(round((z - LINE_ORIGIN_Z) / LINE_SPACING))
-	var best := k0
-	var best_d := INF
-	for k in range(k0 - 1, k0 + 2):
-		var d := absf(z - line_z(k, x))
-		if d < best_d:
-			best_d = d
-			best = k
+# Nearest piece of track within `reach` of a point, as (line, s, distance).
+# The distance is INF when there is none.
+static func locate(x: float, z: float, reach: float) -> Vector3:
+	var best := Vector3(0.0, 0.0, INF)
+	var best_sq := reach * reach
+	var pad := reach + POINT_STEP
+	var x0 := int(floor((x - pad) / CELL))
+	var x1 := int(floor((x + pad) / CELL))
+	var z0 := int(floor((z - pad) / CELL))
+	var z1 := int(floor((z + pad) / CELL))
+	for cz in range(z0, z1 + 1):
+		for cx in range(x0, x1 + 1):
+			var found: Variant = _cells.get(Vector2i(cx, cz))
+			if found == null:
+				continue
+			var ids: PackedInt32Array = found
+			for id in ids:
+				var k := id / ID_STRIDE
+				var i := id % ID_STRIDE
+				var xs := _xs[k]
+				if i >= xs.size() - 1:
+					continue
+				var zs := _zs[k]
+				var ax := xs[i]
+				var az := zs[i]
+				var bx := xs[i + 1] - ax
+				var bz := zs[i + 1] - az
+				var t := clampf(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz), 0.0, 1.0)
+				var dx := x - ax - bx * t
+				var dz := z - az - bz * t
+				var d_sq := dx * dx + dz * dz
+				if d_sq < best_sq:
+					best_sq = d_sq
+					best = Vector3(float(k), (float(i - _mid) + t) * POINT_STEP, sqrt(d_sq))
 	return best
 
 
-# Distance from a point to the nearest line's centreline.
-static func track_distance(x: float, z: float) -> float:
-	var k := nearest_line(x, z)
-	var s := line_slope(k, x)
-	return absf(z - line_z(k, x)) / sqrt(1.0 + s * s)
-
-
 static func near_track(x: float, z: float, pad: float) -> bool:
-	# The slope never exceeds about 0.5, so the perpendicular distance is at
-	# least 0.89 of the distance in z: most points are rejected on that alone.
-	var k0 := int(round((z - LINE_ORIGIN_Z) / LINE_SPACING))
-	for k in range(k0 - 1, k0 + 2):
-		var dz := absf(z - line_z(k, x))
-		if dz * 0.88 >= pad:
-			continue
-		var s := line_slope(k, x)
-		if dz / sqrt(1.0 + s * s) < pad:
-			return true
-	return false
-
-
-# Depot of line k in bucket b as (x, z, heading), or null if that stretch has none.
-static func depot_at(k: int, b: int) -> Variant:
-	var x := (float(b) + 0.2 + 0.6 * SimMath.hash2(k * 131 + 17, b)) * DEPOT_PERIOD
-	var z := line_z(k, x)
-	if x * x + z * z < DEPOT_SPAWN_CLEAR * DEPOT_SPAWN_CLEAR:
-		return null
-	return Vector3(x, z, line_heading(k, x, 1.0))
+	return locate(x, z, pad).z < pad
 
 
 # The depot whose grounds reach within `pad` of the point, or null.
 static func depot_near(x: float, z: float, pad: float) -> Variant:
-	var k := nearest_line(x, z)
-	var depot: Variant = depot_at(k, int(floor(x / DEPOT_PERIOD)))
-	if depot == null:
-		return null
-	var d: Vector3 = depot
 	var reach := DEPOT_CLEAR_RADIUS + pad
-	if (d.x - x) * (d.x - x) + (d.y - z) * (d.y - z) >= reach * reach:
-		return null
-	return depot
+	for d in _depot_list:
+		if absf(d.x - x) < reach and absf(d.y - z) < reach and (d.x - x) * (d.x - x) + (d.y - z) * (d.y - z) < reach * reach:
+			return d
+	return null
 
 
 static func near_depot(x: float, z: float, pad: float) -> bool:
@@ -193,65 +274,69 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	_depot_meshes = _build_depot_meshes()
 
 
+# Clears what was drawn. The layout itself is replaced by generate().
 func reset() -> void:
 	for node: MeshInstance3D in _sections.values():
 		node.queue_free()
 	_sections.clear()
-	for nodes: Array in _depots.values():
+	for nodes: Array in _depot_nodes.values():
 		for node: MeshInstance3D in nodes:
 			node.queue_free()
-	_depots.clear()
+	_depot_nodes.clear()
+	_queue.clear()
 	_fresh = true
-	_last_section = Vector2i(999999, 999999)
+	_last_cell = Vector2i(999999, 999999)
 
 
 # Keeps the track sections and depots around the focus built. After the first
 # call of a run it builds at most one section per frame.
 func update_around(x: float, z: float) -> void:
-	var here := Vector2i(int(floor(x / SECTION)), int(floor(z / SECTION)))
-	if here == _last_section and not _fresh and not _pending:
-		return
-	_last_section = here
-	var centre := int(floor(x / SECTION))
-	var k0 := nearest_line(x, z)
-	var wanted: Dictionary = {}
-	var wanted_depots: Dictionary = {}
-	var built := false
-	_pending = false
-	for k in range(k0 - 1, k0 + 2):
-		if absf(line_z(k, x) - z) > DRAW_RANGE:
+	var here := Vector2i(int(floor(x / CELL)), int(floor(z / CELL)))
+	if here != _last_cell:
+		_last_cell = here
+		_refresh_wanted(here, x, z)
+	while not _queue.is_empty():
+		var key: Vector2i = _queue.pop_back()
+		if _sections.has(key):
 			continue
-		for i in range(centre - SECTION_RADIUS, centre + SECTION_RADIUS + 1):
-			var key := Vector2i(k, i)
-			wanted[key] = true
-			if _sections.has(key):
-				continue
-			if built and not _fresh:
-				_pending = true
-				continue
-			var node := _build_section(k, i)
-			add_child(node)
-			_sections[key] = node
-			built = true
-		for b in [int(floor((x - DRAW_RANGE) / DEPOT_PERIOD)), int(floor((x + DRAW_RANGE) / DEPOT_PERIOD))]:
-			var depot: Variant = depot_at(k, b)
-			if depot == null or absf((depot as Vector3).x - x) > DRAW_RANGE:
-				continue
-			var dkey := Vector2i(k, b)
-			wanted_depots[dkey] = true
-			if not _depots.has(dkey):
-				_depots[dkey] = _build_depot(depot)
+		var node := _build_section(key.x, key.y)
+		add_child(node)
+		_sections[key] = node
+		if not _fresh:
+			break
 	_fresh = false
 
+
+func _refresh_wanted(here: Vector2i, x: float, z: float) -> void:
+	var wanted: Dictionary = {}
+	_queue.clear()
+	for cz in range(here.y - SECTION_CELLS, here.y + SECTION_CELLS + 1):
+		for cx in range(here.x - SECTION_CELLS, here.x + SECTION_CELLS + 1):
+			var found: Variant = _cells.get(Vector2i(cx, cz))
+			if found == null:
+				continue
+			var ids: PackedInt32Array = found
+			for id in ids:
+				var key := Vector2i(id / ID_STRIDE, (id % ID_STRIDE) / SECTION_POINTS)
+				if wanted.has(key):
+					continue
+				wanted[key] = true
+				if not _sections.has(key):
+					_queue.append(key)
 	for key: Vector2i in _sections.keys():
 		if not wanted.has(key):
 			(_sections[key] as MeshInstance3D).queue_free()
 			_sections.erase(key)
-	for dkey: Vector2i in _depots.keys():
-		if not wanted_depots.has(dkey):
-			for node: MeshInstance3D in _depots[dkey]:
+
+	for index in _depot_list.size():
+		var d := _depot_list[index]
+		var close := absf(d.x - x) < DRAW_RANGE and absf(d.y - z) < DRAW_RANGE
+		if close and not _depot_nodes.has(index):
+			_depot_nodes[index] = _build_depot(d)
+		elif not close and _depot_nodes.has(index):
+			for node: MeshInstance3D in _depot_nodes[index]:
 				node.queue_free()
-			_depots.erase(dkey)
+			_depot_nodes.erase(index)
 
 
 func _build_depot(depot: Vector3) -> Array:
@@ -290,21 +375,24 @@ func _build_section(k: int, index: int) -> MeshInstance3D:
 	var rail_top := Color("#9a9ca3")
 	var rail_side := Palette.RUST_DARK
 
-	var x0 := float(index) * SECTION
-	var steps := int(round(SECTION / SAMPLE_STEP))
+	var first := index * SECTION_POINTS
+	var last := mini(first + SECTION_POINTS, _xs[k].size() - 1)
+	var s0 := float(first - _mid) * POINT_STEP
+	var length := float(last - first) * POINT_STEP
+	var steps := int(round(length / SAMPLE_STEP))
 	# Cross-sections: centre and unit right-hand normal at each sample.
 	var cx := PackedFloat64Array()
 	var cz := PackedFloat64Array()
 	var nx := PackedFloat64Array()
 	var nz := PackedFloat64Array()
 	for i in steps + 1:
-		var x := x0 + float(i) * SAMPLE_STEP
-		var s := line_slope(k, x)
-		var inv := 1.0 / sqrt(1.0 + s * s)
-		cx.append(x)
-		cz.append(line_z(k, x))
-		nx.append(s * inv)
-		nz.append(-inv)
+		var s := s0 + float(i) * SAMPLE_STEP
+		var at := point(k, s)
+		var h := heading(k, s)
+		cx.append(at.x)
+		cz.append(at.y)
+		nx.append(cos(h))
+		nz.append(-sin(h))
 
 	for i in steps:
 		var j := i + 1
@@ -333,16 +421,17 @@ func _build_section(k: int, index: int) -> MeshInstance3D:
 			_quad(a_in, b_in, b_in - drop, a_in - drop, rail_side, -out_dir)
 
 	# Sleepers.
-	var count := int(floor(SECTION / SLEEPER_SPACING))
+	var count := int(floor(length / SLEEPER_SPACING))
 	for i in count:
-		var x := x0 + (float(i) + 0.5) * SLEEPER_SPACING
-		var z := line_z(k, x)
-		var s := line_slope(k, x)
-		var inv := 1.0 / sqrt(1.0 + s * s)
-		var tx := inv * 0.3
-		var tz := s * inv * 0.3
-		var sx := s * inv * SLEEPER_HALF
-		var sz := -inv * SLEEPER_HALF
+		var s := s0 + (float(i) + 0.5) * SLEEPER_SPACING
+		var at := point(k, s)
+		var h := heading(k, s)
+		var x := at.x
+		var z := at.y
+		var tx := sin(h) * 0.3
+		var tz := cos(h) * 0.3
+		var sx := cos(h) * SLEEPER_HALF
+		var sz := -sin(h) * SLEEPER_HALF
 		var top := 0.22
 		var a := _at(x - sx - tx, z - sz - tz, top)
 		var b := _at(x + sx - tx, z + sz - tz, top)

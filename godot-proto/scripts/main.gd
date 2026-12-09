@@ -688,6 +688,8 @@ func _reset_run() -> void:
 	_enemy_tracks.set_time(0.0)
 	_enemy_tracks.clear_tracks()
 	_smoke.clear()
+	# The railway is laid out afresh each run, before the world that builds around it.
+	Rails.generate()
 	_world.reset_world()
 	_world.update_around(0.0, 0.0)
 	_rails.reset()
