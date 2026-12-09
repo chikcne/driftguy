@@ -231,6 +231,19 @@ func train_chuff(strength: float, loudness: float) -> void:
 	_play_sfx("train_chuff", (0.22 + strength * 0.2) * loudness, randf_range(0.92, 1.06), "Impacts")
 
 
+# Engine brake: `loudness` should fall off gently, it carries a long way.
+func train_brake(strength: float, loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("train_brake", (0.4 + strength * 0.35) * loudness, randf_range(0.94, 1.04), "Impacts")
+
+
+func train_rev(strength: float, loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("train_rev", (0.4 + strength * 0.35) * loudness, randf_range(0.95, 1.05), "Impacts")
+
+
 func train_shot(loudness: float) -> void:
 	if loudness <= 0.03 or _clock - _last_train_shot < TRAIN_SHOT_GAP:
 		return
@@ -531,6 +544,37 @@ func _generate_all_streams() -> void:
 	_mix_sine_drop(ts_buf, 0.0, 0.09, 250.0, 70.0, 0.7)
 	_mix_sweep(ts_buf, 0.0, 0.1, 3000.0, 520.0, 0.5, true, rng)
 	_streams["train_shot"] = _make_wav(ts_buf, false)
+
+	# 26. War Train engine brake: a slowing machine-gun bark of exhaust pops
+	# over a squeal of iron
+	var tb_buf := _zero_buf(1.25)
+	var tb_at := 0.0
+	while tb_at < 1.1:
+		var tb_u := tb_at / 1.1
+		_mix_sine_drop(tb_buf, tb_at, 0.05, lerpf(210.0, 120.0, tb_u), 55.0, 0.95 * (1.0 - 0.5 * tb_u))
+		_mix_sweep(tb_buf, tb_at, 0.03, 1800.0, 500.0, 0.35 * (1.0 - 0.5 * tb_u), true, rng)
+		tb_at += lerpf(0.03, 0.062, tb_u)
+	var tb_squeal := _synth_screech(1.2, 2300.0, 1250.0, rng)
+	for i in tb_squeal.size():
+		var u := float(i) / float(tb_squeal.size())
+		tb_buf[i] += tb_squeal[i] * 0.22 * sin(PI * u)
+	_streams["train_brake"] = _make_wav(tb_buf, false)
+
+	# 27. War Train throttle: a big petrol engine winding up, rough with
+	# harmonics, over a rush of exhaust
+	var tr_buf := _zero_buf(1.6)
+	var tr_phase := 0.0
+	for i in tr_buf.size():
+		var u := float(i) / float(tr_buf.size())
+		var freq := lerpf(38.0, 118.0, u * u * (3.0 - 2.0 * u))
+		tr_phase += freq / float(SAMPLE_RATE)
+		var saw := fmod(tr_phase, 1.0) * 2.0 - 1.0
+		var growl := saw * 0.6 + sin(TAU * tr_phase * 0.5) * 0.5 + sin(TAU * tr_phase * 3.0) * 0.2
+		# Uneven firing, so it lopes rather than hums.
+		growl *= 0.7 + 0.3 * sin(TAU * tr_phase * 0.25)
+		tr_buf[i] = growl * 0.85 * minf(1.0, u * 12.0) * minf(1.0, (1.0 - u) * 4.0)
+	_mix_sweep(tr_buf, 0.0, 1.5, 300.0, 1700.0, 0.3, true, rng)
+	_streams["train_rev"] = _make_wav(tr_buf, false)
 
 
 static func _zero_buf(seconds: float) -> PackedFloat32Array:

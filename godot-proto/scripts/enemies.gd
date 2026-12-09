@@ -144,6 +144,15 @@ const PIPE_RANGE_MAX := 15.5
 const PIPE_PASS_OFFSET := 4.0
 const PIPE_THROW_SPEED := 34.0
 const PIPE_DAMAGE := 3.5
+# Molotov bikes ("firebike") ride like bikers but lob a molotov from further
+# out, less often. Its fire burns for MOLOTOV_BIKE_DAMAGE a second.
+const MOLOTOV_BIKE_RANGE_MIN := 6.0
+const MOLOTOV_BIKE_RANGE_MAX := 24.0
+const MOLOTOV_BIKE_COOLDOWN_SECONDS := 3.4
+const MOLOTOV_BIKE_DAMAGE := 5.0
+const MOLOTOV_BIKE_LEAD_SPEED := 22.0 # for guessing the flight time when leading the car
+const MOLOTOV_BIKE_SPREAD := 1.6 # metres off the mark with a clear view
+const MOLOTOV_BIKE_BLIND_SPREAD := 9.0 # and thrown through smoke
 const PIPE_SMOKE_LOS_THRESHOLD := 0.25
 const PIPE_CLEAR_SPREAD := 0.04
 const PIPE_OBSCURED_SPREAD := 0.68
@@ -235,6 +244,8 @@ const GRID_SLACK := 2.0
 class EnemySpec:
 	extends RefCounted
 	var kind: String
+	var id: String # key in `specs`, the spawn table and the model batches; the kind unless it is a variant
+	var molotov := false # a bike that lobs molotovs instead of pipes
 	var radius: float
 	var hp: float
 	var speed: float
@@ -267,6 +278,7 @@ class EnemySpec:
 		p_ram_arc: float = 14.0, p_height: float = 1.8,
 	) -> void:
 		kind = p_kind
+		id = p_kind
 		radius = p_radius
 		hp = p_hp
 		speed = p_speed
@@ -441,6 +453,7 @@ class Spawner:
 		["bike", 0.0, 3.0, 0.0],
 		["buggy", 35.0, 3.0, INTRO_RAMP_SECONDS],
 		["truck", 130.0, 1.1, INTRO_RAMP_SECONDS],
+		["firebike", 200.0, 1.2, INTRO_RAMP_SECONDS],
 		["interceptor", 260.0, 1.3, INTRO_RAMP_SECONDS],
 	]
 
@@ -722,7 +735,7 @@ class Spawner:
 	func _count_active_kind(enemies: EnemySystem, kind: String) -> int:
 		var count := 0
 		for enemy in enemies.active:
-			if enemy.spec.kind == kind:
+			if enemy.spec.id == kind:
 				count += 1
 		return count
 
@@ -784,6 +797,7 @@ var _riders: SimMath.InstanceBatch
 var _legs: SimMath.InstanceBatch
 var _arms: SimMath.InstanceBatch
 var _pipes: SimMath.InstanceBatch
+var _bottles: SimMath.InstanceBatch
 var _sample := SmokeSystem.SmokeSample.new()
 var _contact := World.Contact.new()
 var _avoid := World.AvoidanceResult.new()
@@ -804,6 +818,7 @@ var _sep_x := PackedFloat64Array()
 var _sep_z := PackedFloat64Array()
 var _sep_r := PackedFloat64Array()
 var _sep_m := PackedFloat64Array()
+var _on_throw_molotov: Callable # this frame's update_enemies(on_throw_molotov)
 
 
 func setup(base_material: StandardMaterial3D) -> void:
@@ -816,6 +831,11 @@ func setup(base_material: StandardMaterial3D) -> void:
 		"interceptor": EnemySpec.new("interceptor", 1.7, 60.0, 24.5, 15.0, 1.9, 2.2, 14.0, 4.0, 2.2, 1.0, 0.9, 0.75, 1.35, 4.0, 20.0, 0.0, 0.0, 14.0, 0.0, 0.0, 16.0, 1.35),
 		"rig": EnemySpec.new("rig", 3.6, 900.0, 15.4, 6.0, 0.85, 1.8, 30.0, 45.0, 5.4, 1.5, 4.0, 0.25, 2.0, 1.1, 40.0, 10.0, 0.0, 22.0, 4.0, 0.0, 30.0, 3.95),
 	}
+	# A variant of the bike: everything that asks for kind "bike" treats it as one.
+	var firebike := EnemySpec.new("bike", 0.95, 14.0, 22.5, 15.0, 2.6, 3.6, MOLOTOV_BIKE_DAMAGE, 2.0, 0.9, 0.4, 0.22, 1.0, 0.9, 4.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 11.0, 1.75)
+	firebike.id = "firebike"
+	firebike.molotov = true
+	specs["firebike"] = firebike
 
 	# Duplicate base material: write stencil=1 on visible enemy fragments so the
 	# occluded silhouette next_pass never self-occludes or stacks alpha layers.
@@ -860,6 +880,7 @@ func setup(base_material: StandardMaterial3D) -> void:
 	_legs = SimMath.InstanceBatch.new(self, rider_models["leg"], enemy_mat, MAX_ENEMIES * 2, false, true, "EnemyRiderLegs")
 	_arms = SimMath.InstanceBatch.new(self, rider_models["arm"], enemy_mat, MAX_ENEMIES * 2, false, true, "EnemyRiderArms")
 	_pipes = SimMath.InstanceBatch.new(self, rider_models["pipe"], enemy_mat, MAX_ENEMIES, false, true, "EnemyRiderPipes")
+	_bottles = SimMath.InstanceBatch.new(self, rider_models["bottle"], enemy_mat, MAX_ENEMIES, false, true, "EnemyRiderBottles")
 
 
 func clear() -> void:
@@ -1075,7 +1096,9 @@ func update_enemies(
 	tracks: SkidTracks = null,
 	track_time: float = 0.0,
 	on_akira: Callable = Callable(),
+	on_throw_molotov: Callable = Callable(), # TrainSystem.lob_molotov
 ) -> void:
+	_on_throw_molotov = on_throw_molotov
 	_frame += 1
 	var stir := minf(1.0, STIR_RATE * dt)
 	var knock_fade := exp(-KNOCK_FADE * dt)
@@ -1402,6 +1425,7 @@ func render_all(time_s: float) -> void:
 	_legs.begin()
 	_arms.begin()
 	_pipes.begin()
+	_bottles.begin()
 	var cull := SimMath.view_active
 	var view_cx := SimMath.view_cx
 	var view_cz := SimMath.view_cz
@@ -1436,6 +1460,7 @@ func render_all(time_s: float) -> void:
 	_legs.commit()
 	_arms.commit()
 	_pipes.commit()
+	_bottles.commit()
 
 
 func _draw_enemy(enemy: Enemy, time_s: float) -> void:
@@ -1453,7 +1478,7 @@ func _draw_enemy(enemy: Enemy, time_s: float) -> void:
 	var effective_lean := lerpf(lean, akira_roll, akira)
 	var roll := slope.z + effective_lean + sway + shake
 	var bike_lift := 0.08 * akira
-	(_batches[spec.kind] as SimMath.InstanceBatch).push(
+	(_batches[spec.id] as SimMath.InstanceBatch).push(
 		enemy.x, slope.x + bike_lift, enemy.z, yaw, slope.y, roll, 1.0 + shake, 1.0 - shake, 1.0 + shake
 	)
 	if not is_bike:
@@ -1563,7 +1588,7 @@ func _draw_enemy(enemy: Enemy, time_s: float) -> void:
 		)
 
 		if is_throw_arm and has_pipe_in_hand:
-			_pipes.push_under(arm_xform, 0.0, 0.0, 0.72, pipe_yaw, pipe_pitch, 0.0, 1.0, 1.0, 1.0)
+			(_bottles if spec.molotov else _pipes).push_under(arm_xform, 0.0, 0.0, 0.72, pipe_yaw, pipe_pitch, 0.0, 1.0, 1.0, 1.0)
 
 
 static func _wreck_flash_custom(wreck_age: float) -> Color:
@@ -1585,7 +1610,7 @@ func _draw_wreck(enemy: Enemy, time_s: float) -> void:
 	var lift := spec.half_width * absf(sin(enemy.tilt))
 	var custom := _wreck_flash_custom(enemy.wreck_age)
 	var pop := 1.0 + WRECK_FLASH_SCALE_POP * custom.r
-	var batch := _wreck_batches[spec.kind] as SimMath.InstanceBatch
+	var batch := _wreck_batches[spec.id] as SimMath.InstanceBatch
 	batch.push(
 		enemy.x, slope.x + lift, enemy.z, enemy.heading, slope.y, slope.z + enemy.tilt + shake,
 		(1.0 + shake) * pop, (1.0 - shake) * pop, (1.0 + shake) * pop,
@@ -2146,7 +2171,9 @@ func _update_biker_pipe(
 				enemy.pipe_side = signf(side_dot)
 			if enemy.pipe_cooldown > 0.0 or enemy.ai_state == AI_RECOVER:
 				return
-			if dist >= PIPE_RANGE_MIN and dist <= PIPE_RANGE_MAX and enemy.ai_state == AI_CHARGE:
+			var range_min := MOLOTOV_BIKE_RANGE_MIN if enemy.spec.molotov else PIPE_RANGE_MIN
+			var range_max := MOLOTOV_BIKE_RANGE_MAX if enemy.spec.molotov else PIPE_RANGE_MAX
+			if dist >= range_min and dist <= range_max and enemy.ai_state == AI_CHARGE:
 				enemy.pipe_side = signf(side_dot) if absf(side_dot) > 0.1 else -enemy.ai_side
 				enemy.pipe_state = PIPE_WINDUP
 				enemy.pipe_timer = PIPE_WINDUP_SECONDS
@@ -2157,7 +2184,7 @@ func _update_biker_pipe(
 				_release_biker_pipe(enemy, car, smoke, damage_scale, on_throw_pipe)
 				enemy.pipe_state = PIPE_FOLLOW
 				enemy.pipe_timer = PIPE_FOLLOW_SECONDS
-				enemy.pipe_cooldown = PIPE_COOLDOWN_SECONDS
+				enemy.pipe_cooldown = MOLOTOV_BIKE_COOLDOWN_SECONDS if enemy.spec.molotov else PIPE_COOLDOWN_SECONDS
 				# Peel away after hurling the pipe during the drive-by pass
 				_enter_ai(enemy, AI_RECOVER)
 
@@ -2174,6 +2201,9 @@ func _release_biker_pipe(
 	damage_scale: float,
 	on_throw_pipe: Callable,
 ) -> void:
+	if enemy.spec.molotov:
+		_release_biker_molotov(enemy, car, smoke, damage_scale)
+		return
 	if not on_throw_pipe.is_valid():
 		return
 	var bfx := sin(enemy.heading)
@@ -2226,6 +2256,36 @@ func _release_biker_pipe(
 		pvy = (target_y - hy) / flight_t + 0.5 * GibSystem.GRAVITY * flight_t + SimMath.rand_signed(1.6)
 
 	on_throw_pipe.call(hx, hy, hz, pvx, pvy, pvz, throw_yaw, enemy.spec.damage * damage_scale, enemy)
+
+
+# A molotov biker lets go: at where the car will be with a clear view, and
+# somewhere around it when smoke is in the way.
+func _release_biker_molotov(enemy: Enemy, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:
+	if not _on_throw_molotov.is_valid():
+		return
+	var bfx := sin(enemy.heading)
+	var bfz := cos(enemy.heading)
+	var hx := enemy.x + bfz * (enemy.pipe_side * 0.55) + bfx * 0.35
+	var hz := enemy.z - bfx * (enemy.pipe_side * 0.55) + bfz * 0.35
+	var hy := DesertTerrain.ground_height(hx, hz) + 1.75
+	var dx := car.x - hx
+	var dz := car.z - hz
+	var obscured := (
+		smoke.obscuration_along_ray(enemy.x, enemy.z, car.x, car.z) >= PIPE_SMOKE_LOS_THRESHOLD
+		or enemy.blind >= BLIND_WILD_THROW
+		or enemy.oil_slip >= 0.35
+	)
+	var aim_x := car.x
+	var aim_z := car.z
+	var spread := MOLOTOV_BIKE_BLIND_SPREAD
+	if not obscured:
+		var lead := clampf(sqrt(dx * dx + dz * dz) / MOLOTOV_BIKE_LEAD_SPEED, 0.55, 1.4) * 0.85
+		aim_x += car.vx * lead
+		aim_z += car.vz * lead
+		spread = MOLOTOV_BIKE_SPREAD
+	aim_x += SimMath.rand_signed(spread)
+	aim_z += SimMath.rand_signed(spread)
+	_on_throw_molotov.call(hx, hy, hz, aim_x, aim_z, enemy.spec.damage * damage_scale)
 
 
 static func face_vuln(face: int) -> float:

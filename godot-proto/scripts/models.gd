@@ -46,7 +46,14 @@ static func build_rider_models() -> Dictionary:
 		.cylinder(0.17, 0.17, 0.10, 7, Vector3(0.0, 0.0, -0.06), Palette.METAL_DARK, Vector3(HALF_PI, 0.0, 0.0))
 	var pipe := kit.build()
 
-	return { "body": body, "leg": leg, "arm": arm, "pipe": pipe }
+	# Molotov held by a molotov biker: bottle, neck and a lit rag (same origin as the pipe)
+	kit \
+		.cylinder(0.17, 0.2, 0.42, 6, Vector3(0.0, 0.0, 0.2), Color(0.35, 0.75, 0.6), Vector3(HALF_PI, 0.0, 0.0)) \
+		.cylinder(0.09, 0.14, 0.2, 6, Vector3(0.0, 0.0, 0.5), Color(0.35, 0.75, 0.6), Vector3(HALF_PI, 0.0, 0.0)) \
+		.blob(0.2, Vector3(0.0, 0.0, 0.74), Color(1.0, 0.72, 0.2), Vector3(1.0, 1.0, 1.3), 0.25, 3)
+	var bottle := kit.build()
+
+	return { "body": body, "leg": leg, "arm": arm, "pipe": pipe, "bottle": bottle }
 
 
 static func build_enemy_models() -> Dictionary:
@@ -63,6 +70,24 @@ static func build_enemy_models() -> Dictionary:
 		.box(Vector3(0.06, 1.5, 0.06), Vector3(0.0, 1.5, -0.85), Palette.METAL_DARK) \
 		.box(Vector3(0.04, 0.34, 0.6), Vector3(0.0, 2.05, -1.15), Palette.RAIDER_RED)
 	var bike := kit.build()
+
+	# Molotov bike: the same machine in scorched yellow, a crate of bottles
+	# over the back wheel, fuel cans slung either side and a flame pennant.
+	kit \
+		.cylinder(0.72, 0.72, 0.2, 8, Vector3(0.0, 0.36, 0.85), Palette.RUBBER, WHEEL_AXIS) \
+		.cylinder(0.72, 0.72, 0.24, 8, Vector3(0.0, 0.36, -0.8), Palette.RUBBER, WHEEL_AXIS) \
+		.box(Vector3(0.26, 0.34, 1.5), Vector3(0.0, 0.62, 0.0), Palette.RAIDER_YELLOW) \
+		.box(Vector3(0.34, 0.24, 0.5), Vector3(0.0, 0.82, 0.2), Palette.RAIDER_BLACK) \
+		.box(Vector3(0.8, 0.07, 0.07), Vector3(0.0, 1.02, 0.62), Palette.METAL_DARK) \
+		.box(Vector3(0.1, 0.5, 0.1), Vector3(0.0, 0.78, 0.74), Palette.METAL_DARK, Vector3(0.4, 0.0, 0.0)) \
+		.box(Vector3(0.5, 0.3, 0.44), Vector3(0.0, 0.98, -0.72), Palette.RUST_DARK) \
+		.box(Vector3(0.18, 0.44, 0.4), Vector3(0.3, 0.6, -0.5), Palette.RAIDER_RED) \
+		.box(Vector3(0.18, 0.44, 0.4), Vector3(-0.3, 0.6, -0.5), Palette.RAIDER_RED) \
+		.box(Vector3(0.06, 1.5, 0.06), Vector3(0.0, 1.5, -0.85), Palette.METAL_DARK) \
+		.box(Vector3(0.04, 0.34, 0.6), Vector3(0.0, 2.05, -1.15), Color(1.0, 0.6, 0.12))
+	for bottle_x: float in [-0.14, 0.0, 0.14]:
+		kit.cylinder(0.06, 0.06, 0.2, 5, Vector3(bottle_x, 1.22, -0.72), Color(0.35, 0.75, 0.6))
+	var firebike := kit.build()
 
 	# Buggy
 	_wheel_pair(kit, 0.95, 1.05, 0.9, 0.36)
@@ -145,6 +170,7 @@ static func build_enemy_models() -> Dictionary:
 
 	return {
 		"bike": bike,
+		"firebike": firebike,
 		"buggy": buggy,
 		"truck": truck,
 		"interceptor": interceptor,

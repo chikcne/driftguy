@@ -43,17 +43,25 @@ const SPAWN_DISTANCE := 300.0
 const DESPAWN_DISTANCE := 340.0
 
 # Driving
-const APPROACH_SPEED := 36.0
-const CRUISE_SPEED := 20.0
-const MIN_SPEED := 9.0
-const MAX_SPEED := 31.0
-const LEAVE_SPEED := 42.0
-const ACCEL := 9.0
-const BRAKE := 14.0
+# The train runs the player down at CHASE_SPEED, brakes hard as it draws
+# level, then holds the player's pace, up to MAX_SPEED. It can run backward
+# as readily as forward, so stopping or doubling back does not shake it.
+const CHASE_SPEED := 58.0
+const MAX_SPEED := 48.0
+const REVERSE_SPEED := 34.0
+const LEAVE_SPEED := 52.0
+const ACCEL := 24.0
+const BRAKE := 32.0
+# The engine roars when it has this much speed to gain and howls on its
+# engine brake when it has this much to shed, repeating while that lasts.
+const REV_SOUND_GAP := 9.0
+const BRAKE_SOUND_GAP := 7.0
+const REV_SOUND_SECONDS := 1.5
+const BRAKE_SOUND_SECONDS := 1.15
 const ENGAGE_RANGE := 75.0
 const ENGAGE_SECONDS := 55.0
 const PACE_GAIN := 0.5
-const PASSED_DISTANCE := 200.0
+const PACE_REACH := 160.0 # along the track: the train counts as engaged this near the car
 const CAR_GAP := 1.3
 
 # Hull
@@ -276,6 +284,8 @@ var _death_timer := 0.0
 var _death_index := 0
 var _exhaust_acc := 0.0
 var _chuff := 0.0
+var _rev_wait := 0.0
+var _brake_wait := 0.0
 var _threat: EnemySystem.Threat = null
 var _bar_spec: EnemySystem.EnemySpec
 var _crew_bar_spec: EnemySystem.EnemySpec
@@ -391,7 +401,7 @@ func update(
 			_shove_enemies(enemies)
 			_exhaust(dt, car, smoke)
 		ST_DYING:
-			speed = maxf(0.0, speed - BRAKE * 2.0 * dt)
+			speed = move_toward(speed, 0.0, BRAKE * dt)
 			_head_s += _dir * speed * dt
 			_place_cars()
 			_exhaust(dt, car, smoke)
@@ -415,7 +425,9 @@ func _spawn_train(car: CarBody) -> void:
 		along = cos(car.heading - h)
 	_dir = 1.0 if along >= 0.0 else -1.0
 	_head_s = found.y - _dir * SPAWN_DISTANCE
-	speed = APPROACH_SPEED
+	speed = CHASE_SPEED
+	_rev_wait = 0.0
+	_brake_wait = 0.0
 	_leaving = false
 	_engaged = 0.0
 	_seen_player = false
@@ -487,7 +499,7 @@ func _update_threat(car: CarBody) -> void:
 	var dist := sqrt(dx * dx + dz * dz)
 	_threat.bearing = atan2(dx, dz)
 	_threat.distance = dist
-	_threat.countdown = maxf(0.0, (dist - 40.0) / maxf(8.0, speed))
+	_threat.countdown = maxf(0.0, (dist - 40.0) / maxf(8.0, absf(speed)))
 	if dist < 70.0 or _leaving:
 		threats.clear()
 		_threat = null
@@ -505,19 +517,37 @@ func _drive(dt: float, car: CarBody) -> void:
 
 	var target := LEAVE_SPEED
 	if not _leaving:
-		if lateral < ENGAGE_RANGE and absf(ahead) < 160.0:
-			_seen_player = true
-			_engaged += dt
+		if lateral < ENGAGE_RANGE:
+			# The car's own pace along the line, plus whatever closes the gap:
+			# flat out while it is far ahead, easing to its pace alongside, and
+			# backward when it has dropped behind or turned round.
 			var pace := car.vx * fx + car.vz * fz
-			target = clampf(pace + ahead * PACE_GAIN, MIN_SPEED, MAX_SPEED)
+			var top := MAX_SPEED if absf(ahead) < 30.0 else CHASE_SPEED
+			target = clampf(pace + ahead * PACE_GAIN, -REVERSE_SPEED, top)
+			if absf(ahead) < PACE_REACH:
+				_seen_player = true
+				_engaged += dt
 		elif ahead > 0.0:
-			target = APPROACH_SPEED
+			target = CHASE_SPEED
 		else:
-			target = CRUISE_SPEED
-		if _engaged > ENGAGE_SECONDS or ahead < -(_length * 0.5 + PASSED_DISTANCE):
+			target = -REVERSE_SPEED
+		if _engaged > ENGAGE_SECONDS:
 			_leaving = true
-	speed = move_toward(speed, target, (ACCEL if target > speed else BRAKE) * dt)
+	# Speeding up is anything that takes it further from a standstill.
+	var gaining := absf(target) > absf(speed) and target * speed >= 0.0
+	var gap := absf(target - speed)
+	speed = move_toward(speed, target, (ACCEL if gaining else BRAKE) * dt)
 	_head_s += _dir * speed * dt
+
+	_rev_wait -= dt
+	_brake_wait -= dt
+	if on_sound.is_valid():
+		if gaining and gap > REV_SOUND_GAP and _rev_wait <= 0.0:
+			_rev_wait = REV_SOUND_SECONDS
+			on_sound.call("rev", cars[0].x, cars[0].z, SimMath.saturate(gap / 30.0))
+		elif not gaining and gap > BRAKE_SOUND_GAP and _brake_wait <= 0.0:
+			_brake_wait = BRAKE_SOUND_SECONDS
+			on_sound.call("brake", cars[0].x, cars[0].z, SimMath.saturate(gap / 30.0))
 
 	# Lines are laid far ahead of the player, so this only catches a train
 	# that has run a very long way off on its own.
@@ -528,11 +558,11 @@ func _drive(dt: float, car: CarBody) -> void:
 		return
 
 	# Wheel-beat: faster with speed, heard from main by distance.
-	_chuff -= dt * (1.5 + speed * 0.22)
+	_chuff -= dt * (1.5 + absf(speed) * 0.22)
 	if _chuff <= 0.0:
 		_chuff += 1.0
 		if on_sound.is_valid():
-			on_sound.call("chuff", cars[0].x, cars[0].z, SimMath.saturate(speed / MAX_SPEED))
+			on_sound.call("chuff", cars[0].x, cars[0].z, SimMath.saturate(absf(speed) / MAX_SPEED))
 
 
 func _place_cars() -> void:
@@ -726,6 +756,29 @@ func _throw_molotov(m: Crew, car: CarBody, damage_scale: float) -> void:
 		on_sound.call("throw", m.x, m.z, 1.0)
 
 
+# Lobs a molotov from a point at a spot on the ground. The train's own
+# throwers use _throw_molotov; this is for anyone else (molotov bikers).
+func lob_molotov(x: float, y: float, z: float, aim_x: float, aim_z: float, damage: float) -> void:
+	if _molotovs.size() >= MAX_MOLOTOVS:
+		return
+	var dx := aim_x - x
+	var dz := aim_z - z
+	var flight := clampf(sqrt(dx * dx + dz * dz) / MOLOTOV_SPEED, 0.55, 1.4)
+	var b := Molotov.new()
+	b.x = x
+	b.y = y
+	b.z = z
+	b.vx = dx / flight
+	b.vz = dz / flight
+	b.vy = (DesertTerrain.ground_height(aim_x, aim_z) - y) / flight + 0.5 * MOLOTOV_GRAVITY * flight
+	b.spin = randf() * TAU
+	b.trail = 0.0
+	b.damage = damage
+	_molotovs.append(b)
+	if on_sound.is_valid():
+		on_sound.call("throw", x, z, 1.0)
+
+
 func _throw_wrench(m: Crew, car: CarBody, car_y: float, damage_scale: float) -> void:
 	m.cooldown = WRENCH_COOLDOWN * randf_range(0.85, 1.25) * (1.5 if m.blind else 1.0)
 	if not on_throw_wrench.is_valid():
@@ -863,7 +916,7 @@ func _exhaust(dt: float, car: CarBody, smoke: SmokeSystem) -> void:
 	var dz := loco.z - car.z
 	if dx * dx + dz * dz > EXHAUST_RANGE * EXHAUST_RANGE:
 		return
-	_exhaust_acc += (5.0 + speed * 0.35) * dt
+	_exhaust_acc += (5.0 + absf(speed) * 0.35) * dt
 	var fx := sin(loco.heading)
 	var fz := cos(loco.heading)
 	while _exhaust_acc >= 1.0:
@@ -974,7 +1027,7 @@ func _shove_enemies(enemies: EnemySystem) -> void:
 			e.z += _c_nz * _c_pen
 			e.knock_x = _c_nx * ENEMY_SHOVE
 			e.knock_z = _c_nz * ENEMY_SHOVE
-			if speed > 5.0 and e.hit_cooldown <= 0.0:
+			if absf(speed) > 5.0 and e.hit_cooldown <= 0.0:
 				e.hit_cooldown = EnemySystem.HIT_COOLDOWN
 				e.flinch = 1.0
 				enemies.hurt(e, ENEMY_CRUSH)

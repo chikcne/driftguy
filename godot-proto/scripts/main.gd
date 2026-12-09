@@ -309,6 +309,7 @@ var _cb_oil_ignite: Callable
 var _cb_throw_pipe: Callable
 var _cb_pipe_hit: Callable
 var _cb_akira: Callable
+var _cb_throw_molotov: Callable
 
 
 func _ready() -> void:
@@ -424,6 +425,7 @@ func _ready() -> void:
 	_cb_throw_pipe = Callable(_gibs, "throw_pipe")
 	_cb_pipe_hit = Callable(self, "_on_pipe_hit")
 	_cb_akira = Callable(self, "_on_enemy_akira")
+	_cb_throw_molotov = Callable(_train, "lob_molotov")
 	_world.on_spawn_cache = Callable(self, "_on_spawn_cache")
 	_world.on_spawn_depot = Callable(self, "_on_spawn_depot")
 	_train.on_player_hit = Callable(self, "_on_train_player_hit")
@@ -872,6 +874,7 @@ func _simulate(dt: float) -> void:
 		_enemy_tracks,
 		_track_time,
 		_cb_akira,
+		_cb_throw_molotov,
 	)
 	Perf.mark("enemies.update")
 	_train.update(dt, _car, _smoke, _gibs, _enemies, _spawner.damage_scale(_time), _stats.smoke_damage)
@@ -1259,6 +1262,11 @@ func _on_train_sound(sound: String, x: float, z: float, strength: float) -> void
 			_audio.train_horn()
 		"chuff":
 			_audio.train_chuff(strength, _loudness_at(x, z))
+		"brake":
+			# Squared distance fade undone: these two carry much further.
+			_audio.train_brake(strength, sqrt(_loudness_at(x, z)))
+		"rev":
+			_audio.train_rev(strength, sqrt(_loudness_at(x, z)))
 		"shot":
 			_audio.train_shot(_loudness_at(x, z))
 		"throw":
