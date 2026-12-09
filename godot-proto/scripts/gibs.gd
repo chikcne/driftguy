@@ -427,7 +427,7 @@ func throw_pipe(
 	yaw: float,
 	damage: float,
 	source_enemy: Variant = null,
-) -> void:
+) -> Gib:
 	var g := _take("pipe")
 	g.mode = MODE_AIR
 	g.x = x
@@ -454,6 +454,27 @@ func throw_pipe(
 	g.hostile = true
 	g.damage = damage
 	g.source_enemy = source_enemy
+	return g
+
+
+# A wrench flung from the War Train: flies and hits like a thrown pipe, but is
+# a short, flat, rusty bar.
+func throw_wrench(
+	x: float,
+	y: float,
+	z: float,
+	vx: float,
+	vy: float,
+	vz: float,
+	yaw: float,
+	damage: float,
+	source_enemy: Variant = null,
+) -> void:
+	var g := throw_pipe(x, y, z, vx, vy, vz, yaw, damage, source_enemy)
+	g.sx = 0.42
+	g.sy = 0.14
+	g.sz = 0.85
+	g.color = Palette.RUST_LIGHT
 
 
 func sparks(x: float, y: float, z: float, count: int, spd: float, vx: float, vz: float) -> void:

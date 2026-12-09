@@ -191,6 +191,8 @@ class ChunkData:
 
 
 var on_spawn_cache: Callable
+# Called once per run for each train depot as it streams in: (Vector3(x, z, heading)).
+var on_spawn_depot: Callable
 
 var _props: Dictionary = {} # String -> Props.PropDef
 var _prop_meshes: Dictionary = {} # String -> MultiMeshInstance3D
@@ -700,6 +702,8 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 	var origin_x := float(cx) * DesertTerrain.CHUNK_SIZE
 	var origin_z := float(cz) * DesertTerrain.CHUNK_SIZE
 
+	_place_depot(chunk, origin_x, origin_z)
+
 	var has_outpost := false
 	var outpost_x := 0.0
 	var outpost_z := 0.0
@@ -708,7 +712,9 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 		outpost_x = origin_x + lerpf(18.0, 46.0, rng.next())
 		outpost_z = origin_z + lerpf(18.0, 46.0, rng.next())
 		outpost_facing = rng.next() * TAU
-		has_outpost = _place_outpost(chunk, outpost_x, outpost_z, outpost_facing, rng)
+		# An outpost is laid out as a ring; one cut by the railway is left out whole.
+		if not Rails.near_track(outpost_x, outpost_z, OUTPOST_CLEAR_RADIUS + Rails.TRACK_CLEARANCE) and not Rails.near_depot(outpost_x, outpost_z, OUTPOST_CLEAR_RADIUS):
+			has_outpost = _place_outpost(chunk, outpost_x, outpost_z, outpost_facing, rng)
 	if not has_outpost:
 		_place_drift_gate(chunk, origin_x, origin_z)
 
@@ -739,11 +745,45 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 	_place_chunk_scraps(chunk, origin_x, origin_z, has_outpost, outpost_x, outpost_z, outpost_facing, features, rng)
 
 	for _i in 16:
-		_place(chunk, "pebble", origin_x + rng.next() * DesertTerrain.CHUNK_SIZE, origin_z + rng.next() * DesertTerrain.CHUNK_SIZE, rng.next() * TAU, rng)
+		_place_decor(chunk, "pebble", origin_x + rng.next() * DesertTerrain.CHUNK_SIZE, origin_z + rng.next() * DesertTerrain.CHUNK_SIZE, rng.next() * TAU, rng)
 	for _i in 9:
-		_place(chunk, "shrub", origin_x + rng.next() * DesertTerrain.CHUNK_SIZE, origin_z + rng.next() * DesertTerrain.CHUNK_SIZE, rng.next() * TAU, rng)
+		_place_decor(chunk, "shrub", origin_x + rng.next() * DesertTerrain.CHUNK_SIZE, origin_z + rng.next() * DesertTerrain.CHUNK_SIZE, rng.next() * TAU, rng)
 
 	return chunk
+
+
+# Pebbles and shrubs have no collider, so _fits() never sees them; this keeps
+# them off the railway and out of depot yards.
+func _place_decor(chunk: ChunkData, prop_name: String, x: float, z: float, yaw: float, rng: SimMath.SeededRng) -> void:
+	if Rails.near_track(x, z, Rails.TRACK_DECOR_CLEARANCE) or Rails.near_depot(x, z, -8.0):
+		return
+	_place(chunk, prop_name, x, z, yaw, rng)
+
+
+# Adds the colliders of any train depot that reaches into this chunk (the
+# buildings themselves are drawn by Rails), and announces a depot whose centre
+# is here the first time it streams in.
+func _place_depot(chunk: ChunkData, origin_x: float, origin_z: float) -> void:
+	var mid_x := origin_x + DesertTerrain.CHUNK_SIZE * 0.5
+	var mid_z := origin_z + DesertTerrain.CHUNK_SIZE * 0.5
+	var found: Variant = Rails.depot_near(mid_x, mid_z, DesertTerrain.CHUNK_SIZE * 0.75)
+	if found == null:
+		return
+	var depot: Vector3 = found
+	var owner := chunk.prop_count
+	chunk.prop_count += 1
+	for local: Vector3 in Rails.DEPOT_COLLIDERS:
+		var at := Rails.depot_point(depot, local.x, local.y)
+		if at.x < origin_x or at.x >= origin_x + DesertTerrain.CHUNK_SIZE or at.y < origin_z or at.y >= origin_z + DesertTerrain.CHUNK_SIZE:
+			continue
+		chunk.colliders.append(Collider.new(at.x, at.y, local.z, true, owner))
+	if depot.x < origin_x or depot.x >= origin_x + DesertTerrain.CHUNK_SIZE or depot.y < origin_z or depot.y >= origin_z + DesertTerrain.CHUNK_SIZE:
+		return
+	var depot_id := "depot:%d:%d" % [int(round(depot.x)), int(round(depot.y))]
+	if not _spawned_caches.has(depot_id):
+		_spawned_caches[depot_id] = true
+		if on_spawn_depot.is_valid():
+			on_spawn_depot.call(depot)
 
 
 # Returns the first live gate the move (x0,z0)->(x1,z1) crosses, or null.
@@ -1264,6 +1304,8 @@ func _emit_scrap_group(chunk: ChunkData, positions: PackedVector2Array) -> void:
 
 func _fits(chunk: ChunkData, x: float, z: float, footprint: float) -> bool:
 	if sqrt(x * x + z * z) < SPAWN_CLEARING:
+		return false
+	if Rails.near_track(x, z, footprint + Rails.TRACK_CLEARANCE) or Rails.near_depot(x, z, footprint):
 		return false
 	for other in chunk.colliders:
 		var d := sqrt((other.x - x) * (other.x - x) + (other.z - z) * (other.z - z))

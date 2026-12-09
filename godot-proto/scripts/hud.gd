@@ -240,6 +240,12 @@ class EnemyHealthBarsLayer:
 						bar_w = 56.0
 						bar_h = 7.0
 						style = STYLE_BOSS
+					"train":
+						# A War Train weak point (TrainSystem.health_bars).
+						height_offset = 6.2
+						bar_w = 48.0
+						bar_h = 6.0
+						style = STYLE_BOSS
 
 				var world_pos := Vector3(enemy.x, DesertTerrain.ground_height(enemy.x, enemy.z) + height_offset, -enemy.z)
 				var cam_local := inv_cam * world_pos
@@ -2568,12 +2574,13 @@ func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING, 
 
 		if threat.kind != m.shown_kind:
 			m.shown_kind = threat.kind
-			var is_boss := threat.kind == "boss"
+			var is_train := threat.kind == "train"
+			var is_boss := threat.kind == "boss" or is_train
 			var col := Palette.CAR_STRIPE if is_boss else Palette.SCRAP
 			m.arrow.is_boss = is_boss
 			m.arrow.arrow_color = col
 			m.arrow.queue_redraw()
-			m.name_label.text = "WAR RIG" if is_boss else "WAR PARTY"
+			m.name_label.text = "WAR TRAIN" if is_train else ("WAR RIG" if is_boss else "WAR PARTY")
 			m.name_label.add_theme_color_override("font_color", col)
 			m.tag_style.border_color = col
 

@@ -61,6 +61,24 @@ const CRATE_OFFSCREEN_STEP := 5.0
 const CRATE_DISTANCE_LIMIT := 260.0
 const BLAST_CHAIN_DELAY := 0.09
 const BOSS_BLAST_RADIUS := 11.0
+# War Train. Ramming a weak point costs the player nothing; the rest of the
+# hull hurts like a wall, from a lower speed because it is moving too.
+const TRAIN_HULL_MIN_SPEED := 7.0
+const TRAIN_HULL_DAMAGE_BASE := 4.0
+const TRAIN_HULL_DAMAGE_PER_SPEED := 0.9
+const TRAIN_HULL_DAMAGE_MAX := 28.0
+const TRAIN_PLOW_RAM_SCALE := 1.5
+const TRAIN_DASH_RAM_SCALE := 1.4
+const TRAIN_CAR_BLAST_RADIUS := 6.5
+const TRAIN_CAR_BLAST_DAMAGE := 40.0
+const TRAIN_CAR_SCRAP_PIECES := 8
+const TRAIN_CAR_SCRAP_VALUE := 1.25
+const TRAIN_KILL_SCRAP_PIECES := 12
+const TRAIN_KILL_SCRAP_VALUE := 5.0
+# A depot's hoard is worth this many levels at the level it is found, and
+# never less than the minimum (in XP).
+const DEPOT_HOARD_LEVELS := 2.0
+const DEPOT_HOARD_MIN_XP := 90.0
 const EMBER_GIB_POWER := 1.9
 const RIDER_THROW_CARRY := 0.7
 const RIDER_THROW_SIDE := 4.0
@@ -184,6 +202,9 @@ class PendingBlast:
 var _car := CarBody.new()
 var _spawner := EnemySystem.Spawner.new()
 var _world: World
+var _rails: Rails
+var _train: TrainSystem
+var _train_hit := TrainSystem.Hit.new()
 var _smoke: SmokeSystem
 var _enemies: EnemySystem
 var _combat: Combat
@@ -311,6 +332,11 @@ func _ready() -> void:
 	add_child(_world)
 	_world.setup(shared_mat)
 
+	_rails = Rails.new()
+	_rails.name = "Rails"
+	add_child(_rails)
+	_rails.setup(shared_mat)
+
 	_tracks = SkidTracks.new()
 	_tracks.name = "SkidTracks"
 	add_child(_tracks)
@@ -330,6 +356,11 @@ func _ready() -> void:
 	_enemies.name = "EnemySystem"
 	add_child(_enemies)
 	_enemies.setup(shared_mat)
+
+	_train = TrainSystem.new()
+	_train.name = "TrainSystem"
+	add_child(_train)
+	_train.setup(shared_mat)
 
 	_combat = Combat.new()
 	_combat.name = "Combat"
@@ -390,6 +421,12 @@ func _ready() -> void:
 	_cb_pipe_hit = Callable(self, "_on_pipe_hit")
 	_cb_akira = Callable(self, "_on_enemy_akira")
 	_world.on_spawn_cache = Callable(self, "_on_spawn_cache")
+	_world.on_spawn_depot = Callable(self, "_on_spawn_depot")
+	_train.on_player_hit = Callable(self, "_on_train_player_hit")
+	_train.on_sound = Callable(self, "_on_train_sound")
+	_train.on_car_destroyed = Callable(self, "_on_train_car_destroyed")
+	_train.on_train_destroyed = Callable(self, "_on_train_destroyed")
+	_train.on_throw_wrench = Callable(_gibs, "throw_wrench")
 	_spawner.on_threat = Callable(self, "_on_threat")
 
 	_reset_run()
@@ -641,6 +678,7 @@ func _reset_run() -> void:
 	_car.reset()
 	_enemies.clear()
 	_spawner.reset()
+	_train.clear()
 	_combat.clear()
 	_effects.clear()
 	_gibs.clear()
@@ -652,6 +690,8 @@ func _reset_run() -> void:
 	_smoke.clear()
 	_world.reset_world()
 	_world.update_around(0.0, 0.0)
+	_rails.reset()
+	_rails.update_around(0.0, 0.0)
 	_remember_wheels()
 
 	_car_model.visible = true
@@ -676,6 +716,7 @@ func _idle(dt: float) -> void:
 	_update_car_visuals(dt)
 	_update_camera(dt)
 	_enemies.render_all(_clock)
+	_train.render(_clock)
 	_combat.render_all(_clock)
 
 
@@ -788,6 +829,7 @@ func _simulate(dt: float) -> void:
 	_car.step(dt, throttle, brake, steer, _last_handbrake, boost, tail_drift, tail_drift_1d, handbrake_amount)
 	Perf.mark("input+car")
 	_collide_car_with_world()
+	_collide_car_with_train()
 	if _dashing():
 		var moved_x := _car.x - prev_x
 		var moved_z := _car.z - prev_z
@@ -797,6 +839,7 @@ func _simulate(dt: float) -> void:
 	_check_drift_gates(dt, prev_x, prev_z)
 	_player_stats.tick(dt, _car, Vector2(_car.x - prev_x, _car.z - prev_z).length(), _last_tail_drifting, boost > 0.01)
 	_world.update_around(_car.x, _car.z)
+	_rails.update_around(_car.x, _car.z)
 	Perf.mark("world.collide+chunks")
 
 	_emit_tyre_smoke(dt)
@@ -823,10 +866,13 @@ func _simulate(dt: float) -> void:
 		_cb_akira,
 	)
 	Perf.mark("enemies.update")
+	_train.update(dt, _car, _smoke, _gibs, _enemies, _spawner.damage_scale(_time))
+	Perf.mark("train.update")
 	_world.step_world(dt, _car.x, _car.z)
 	_process_wreck_events()
 	Perf.mark("world.step")
 	_combat.update_gun(dt, _car, _stats, _enemies, _cb_shot)
+	_train.absorb_bullets(_combat._bullets)
 	Perf.mark("combat.gun")
 	_combat.update_explosives(
 		dt,
@@ -862,6 +908,7 @@ func _simulate(dt: float) -> void:
 	_update_camera(dt)
 	Perf.mark("car_visuals+camera")
 	_enemies.render_all(_clock)
+	_train.render(_clock)
 	Perf.mark("enemies.render")
 	_combat.render_all(_clock)
 	Perf.mark("combat.render")
@@ -881,8 +928,11 @@ func _simulate(dt: float) -> void:
 		_smoke_output,
 		Engine.get_frames_per_second(),
 	)
-	_hud.set_enemy_indicators(_enemies.active, _spawner.threats, _combat.get_pickups(), _car, _camera)
-	_hud.set_enemy_health_bars(_enemies.active, _camera, _world.get_loose_bodies())
+	# The War Train adds its warning marker and its weak points' health bars.
+	var threats: Array = _spawner.threats if _train.threats.is_empty() else _spawner.threats + _train.threats
+	var bar_owners: Array = _enemies.active if _train.health_bars.is_empty() else _enemies.active + _train.health_bars
+	_hud.set_enemy_indicators(_enemies.active, threats, _combat.get_pickups(), _car, _camera)
+	_hud.set_enemy_health_bars(bar_owners, _camera, _world.get_loose_bodies())
 	var arcs_drifting := _last_tail_drifting or _last_handbrake or absf(_car.rear_slip_speed) > ARCS_REAR_SLIP_SPEED
 	_hud.update_car_arcs(
 		dt,
@@ -894,7 +944,7 @@ func _simulate(dt: float) -> void:
 	)
 	_hud.update_xp_popups(dt, Vector3(_car.x, DesertTerrain.ground_height(_car.x, _car.z) + 0.85, -_car.z), _camera)
 	Perf.mark("hud.frame+indicators")
-	_hud.set_threats(_spawner.threats, _cam_foreshortening, _cam_yaw)
+	_hud.set_threats(threats, _cam_foreshortening, _cam_yaw)
 	# The gauge shows the burn draining, else a full bank, else the next tank charging.
 	var nitro_burning := _nitro_state == NITRO_BURNING
 	var nitro_fill := 0.0
@@ -1143,6 +1193,100 @@ func _collide_car_with_world() -> void:
 			_gibs.sparks(hx, hy, hz, 4 + int(round(strength * 8.0)), 14.0, _car.vx * 0.35, _car.vz * 0.35)
 			_audio.crunch(0.35 + strength * 0.5, 0.95)
 			_haptic(180)
+
+
+func _collide_car_with_train() -> void:
+	var ram_scale := 1.0
+	if _stats.ram_plow_mass > 1.0:
+		ram_scale *= TRAIN_PLOW_RAM_SCALE
+	if _car.has_dash_momentum():
+		ram_scale *= TRAIN_DASH_RAM_SCALE
+	var hit := _train.collide_car(_car, CAR_RADIUS, ram_scale, _train_hit)
+	if not hit.hit:
+		return
+	var y := DesertTerrain.ground_height(hit.x, hit.z) + 0.9
+	var strength := SimMath.saturate(hit.impact / 25.0)
+	if hit.weak:
+		# A weak point: the train takes the damage, the player takes none.
+		if hit.impact > TrainSystem.WEAK_MIN_IMPACT:
+			_gibs.sparks(hit.x, y, hit.z, 10 + int(round(strength * 10.0)), 20.0, _car.vx * 0.4, _car.vz * 0.4)
+			_effects.spawn_ring(hit.x, hit.z, lerpf(2.4, 4.2, strength))
+			_shake = maxf(_shake, 0.2 + strength * 0.3)
+			_audio.ram_smash(strength, 1.0)
+			_haptic(int(round(lerpf(float(PLOW_HAPTIC_MIN_MS), float(PLOW_HAPTIC_MAX_MS), strength))), PLOW_HAPTIC_MAX_AMP)
+		return
+	if _dashing() and hit.impact > 8.0:
+		_end_reverse_dash()
+	if hit.impact > 5.0:
+		_shake = maxf(_shake, strength)
+		_audio.thud(hit.impact / 25.0)
+		_haptic(100)
+	if hit.impact <= TRAIN_HULL_MIN_SPEED:
+		return
+	var damage := minf(TRAIN_HULL_DAMAGE_BASE + (hit.impact - TRAIN_HULL_MIN_SPEED) * TRAIN_HULL_DAMAGE_PER_SPEED, TRAIN_HULL_DAMAGE_MAX)
+	if _damage_player(damage):
+		_shake = maxf(_shake, 0.3 + strength * 0.45)
+		_gibs.sparks(hit.x, y, hit.z, 5 + int(round(strength * 8.0)), 14.0, _car.vx * 0.35, _car.vz * 0.35)
+		_audio.crunch(0.4 + strength * 0.5, 0.95)
+		_haptic(180)
+
+
+func _on_train_player_hit(damage: float, kind: String, x: float, z: float) -> void:
+	if not _damage_player(damage):
+		return
+	if kind == "fire":
+		_shake = maxf(_shake, 0.2)
+		_audio.oil_ignite(1.0)
+		_haptic(90)
+		return
+	_shake = maxf(_shake, 0.22)
+	_gibs.sparks(x, DesertTerrain.ground_height(x, z) + 1.0, z, 5, 12.0, _car.vx * 0.4, _car.vz * 0.4)
+	_audio.crunch(0.4, 1.0)
+	_haptic(110)
+
+
+func _on_train_sound(sound: String, x: float, z: float, strength: float) -> void:
+	match sound:
+		"horn":
+			_audio.train_horn()
+		"chuff":
+			_audio.train_chuff(strength, _loudness_at(x, z))
+		"shot":
+			_audio.train_shot(_loudness_at(x, z))
+		"throw":
+			_audio.train_throw(strength, _loudness_at(x, z))
+		"molotov":
+			_gibs.sparks(x, DesertTerrain.ground_height(x, z) + 0.4, z, 6, 11.0, 0.0, 0.0)
+			_effects.spawn_ring(x, z, TrainSystem.FIRE_RADIUS)
+			_audio.oil_ignite(_loudness_at(x, z))
+
+
+# A car's weak point gave out: it blows, its crew are thrown clear, and the
+# blast catches any raiders beside it.
+func _on_train_car_destroyed(car: TrainSystem.TrainCar, is_loco: bool) -> void:
+	_kills += 1
+	var fx := sin(car.heading)
+	var fz := cos(car.heading)
+	var carry := _train.speed * RIDER_THROW_CARRY
+	for member in car.crew:
+		var side := 1.0 if randf() < 0.5 else -1.0
+		_gibs.throw_rider(
+			member.x, member.z, member.aim,
+			fx * carry + fz * side * RIDER_THROW_SIDE,
+			randf_range(7.0, 11.0),
+			fz * carry - fx * side * RIDER_THROW_SIDE,
+		)
+	_gibs.burst("truck", car.x, car.z, car.heading, fx * _train.speed, fz * _train.speed, 0.0, 0.0, 1.4, true)
+	_fireball(car.x, car.z, BOSS_BLAST_RADIUS if is_loco else TRAIN_CAR_BLAST_RADIUS)
+	_enemies.hurt_area(car.x, car.z, TRAIN_CAR_BLAST_RADIUS + 2.0, TRAIN_CAR_BLAST_DAMAGE)
+	_combat.drop_pickup("scrap", car.x, car.z, TRAIN_CAR_SCRAP_PIECES, TRAIN_CAR_SCRAP_VALUE)
+
+
+func _on_train_destroyed(x: float, z: float) -> void:
+	_fireball(x, z, BOSS_BLAST_RADIUS)
+	_combat.drop_pickup("scrap", x, z, TRAIN_KILL_SCRAP_PIECES, TRAIN_KILL_SCRAP_VALUE)
+	_combat.drop_pickup("repair", x, z, 2, Combat.REPAIR_DROP_VALUE)
+	_haptic(300)
 
 
 func _plough_through_plants() -> void:
@@ -1570,6 +1714,7 @@ func _detonate(x: float, z: float, radius: float, damage: float) -> void:
 	_fireball(x, z, radius)
 	if damage > 0.0:
 		_enemies.hurt_area(x, z, radius, damage)
+		_train.hurt_area(x, z, radius, damage)
 
 
 func _fireball(x: float, z: float, radius: float) -> void:
@@ -1641,6 +1786,23 @@ func _check_drift_gates(_dt: float, prev_x: float, prev_z: float) -> void:
 func _on_spawn_cache(positions: PackedVector2Array) -> void:
 	for pos in positions:
 		_combat.place_pickup("scrap", pos.x, pos.y, 1.0, true)
+
+
+# A train depot streamed in for the first time this run: lay out its scrap
+# hoard. The HUD does not point at it; depots are found by following the line.
+func _on_spawn_depot(depot: Vector3) -> void:
+	var spots := PackedVector2Array()
+	for n: float in Rails.HOARD_ROWS:
+		var t := Rails.HOARD_T_MIN
+		while t <= Rails.HOARD_T_MAX + 0.01:
+			spots.append(Rails.depot_point(depot, n, t))
+			t += Rails.HOARD_T_STEP
+	var hoard_xp := maxf(DEPOT_HOARD_MIN_XP, Upgrades.scrap_needed(_level) * DEPOT_HOARD_LEVELS)
+	var each := hoard_xp / Combat.SCRAP_XP_MULTIPLIER / float(spots.size())
+	for spot in spots:
+		_combat.place_pickup("scrap", spot.x, spot.y, each, false)
+	var crate := Rails.depot_point(depot, Rails.HOARD_REPAIR.x, Rails.HOARD_REPAIR.y)
+	_combat.place_pickup("repair", crate.x, crate.y, Combat.REPAIR_CRATE_VALUE, false)
 
 
 func _collect(kind: String, value: float) -> void:

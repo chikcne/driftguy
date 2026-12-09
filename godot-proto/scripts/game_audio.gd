@@ -15,6 +15,7 @@ const CRUNCH_GAP := 0.06
 const RAM_SMASH_GAP := 0.06
 const SHOT_GAP := 0.05
 const OIL_IGNITE_GAP := 0.28
+const TRAIN_SHOT_GAP := 0.05
 const SFX_POOL_SIZE := 18
 
 var muted := false
@@ -40,6 +41,7 @@ var _last_crunch := -1.0
 var _last_ram_smash := -1.0
 var _last_blast := -1.0
 var _last_oil_ignite := -1.0
+var _last_train_shot := -1.0
 
 var _engine_freq := 42.0
 var _engine_cutoff := 500.0
@@ -217,6 +219,29 @@ func level_up() -> void:
 
 func defeat() -> void:
 	_play_sfx("defeat", 0.32, 1.0, "Master")
+
+
+func train_horn() -> void:
+	_play_sfx("train_horn", 0.5, 1.0, "Master")
+
+
+func train_chuff(strength: float, loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("train_chuff", (0.22 + strength * 0.2) * loudness, randf_range(0.92, 1.06), "Impacts")
+
+
+func train_shot(loudness: float) -> void:
+	if loudness <= 0.03 or _clock - _last_train_shot < TRAIN_SHOT_GAP:
+		return
+	_last_train_shot = _clock
+	_play_sfx("train_shot", 0.3 * loudness, randf_range(0.9, 1.08), "Impacts")
+
+
+func train_throw(strength: float, loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("grenade_toss", 0.2 * strength * loudness, randf_range(0.8, 0.95), "Master")
 
 
 func warning(heavy: bool) -> void:
@@ -484,6 +509,28 @@ func _generate_all_streams() -> void:
 	_mix_sweep(oi_buf, 0.0, 0.18, 320.0, 2600.0, 0.55, true, rng)
 	_mix_sweep(oi_buf, 0.06, 0.34, 1800.0, 280.0, 0.45, false, rng)
 	_streams["oil_ignite"] = _make_wav(oi_buf, false)
+
+
+	# 23. War Train horn: one short and one long blast of a sour two-note chord
+	_streams["train_horn"] = _make_wav(_synth_notes([
+		[155.0, 0.0, 0.34, 0.5, 1],
+		[185.0, 0.0, 0.34, 0.42, 1],
+		[155.0, 0.44, 1.5, 0.55, 1],
+		[185.0, 0.44, 1.5, 0.46, 1],
+		[233.0, 0.44, 1.5, 0.22, 3],
+	]), false)
+
+	# 24. War Train wheel-beat: a dull piston thump with a hiss of exhaust
+	var tc_buf := _zero_buf(0.16)
+	_mix_sine_drop(tc_buf, 0.0, 0.12, 95.0, 46.0, 0.7)
+	_mix_sweep(tc_buf, 0.0, 0.14, 1100.0, 240.0, 0.4, false, rng)
+	_streams["train_chuff"] = _make_wav(tc_buf, false)
+
+	# 25. War Train turret shot: heavier and duller than the player's gun
+	var ts_buf := _zero_buf(0.14)
+	_mix_sine_drop(ts_buf, 0.0, 0.09, 250.0, 70.0, 0.7)
+	_mix_sweep(ts_buf, 0.0, 0.1, 3000.0, 520.0, 0.5, true, rng)
+	_streams["train_shot"] = _make_wav(ts_buf, false)
 
 
 static func _zero_buf(seconds: float) -> PackedFloat32Array:
