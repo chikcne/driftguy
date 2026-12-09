@@ -19,12 +19,14 @@ const MINE_TRIGGER_RADIUS := 1.45
 const MINE_GRAVITY := 28.0
 const MINE_GROUND_DRAG := 9.0
 
-const MAX_GRENADES := 96
+const MAX_GRENADES := 192
 const GRENADE_DROP_REAR := 2.25
 const GRENADE_LAUNCH_HEIGHT := 1.15
 const GRENADE_CLEARANCE := 0.36
 const GRENADE_PHYS_RADIUS := 0.42
 const GRENADE_COLLIDE_RADIUS := 0.55
+const CLUSTER_PARENT_SCALE := 1.15
+const CLUSTER_BOMBLET_SCALE := 0.62
 const GRENADE_GRAVITY := 30.0
 const GRENADE_AIR_DRAG := 0.25
 const GRENADE_BOUNCE := 0.54
@@ -159,6 +161,11 @@ class Grenade:
 	var damage: float
 	var kick_cooldown: float
 	var trail_timer: float
+	var is_submunition: bool = false
+	var scale: float = 1.0
+	var cluster_count: int = 0
+	var cluster_radius: float = 0.0
+	var cluster_damage: float = 0.0
 
 
 class Net:
@@ -739,9 +746,11 @@ func _update_grenades(
 
 	var air_drag := exp(-GRENADE_AIR_DRAG * dt)
 	var ground_drag := exp(-GRENADE_SLIDE_FRICTION * dt)
+	var pending_clusters: Array[Grenade] = []
 
 	for i in range(_grenades.size() - 1, -1, -1):
 		var g := _grenades[i]
+		var clearance := GRENADE_CLEARANCE * g.scale
 		g.age += dt
 		g.fuse -= dt
 		g.kick_cooldown = maxf(0.0, g.kick_cooldown - dt)
@@ -757,7 +766,7 @@ func _update_grenades(
 			g.pitch += g.spin_pitch * dt
 			g.roll += g.spin_roll * dt
 
-			var fl := DesertTerrain.ground_height(g.x, g.z) + GRENADE_CLEARANCE
+			var fl := DesertTerrain.ground_height(g.x, g.z) + clearance
 			if g.y <= fl and g.vy <= 0.0:
 				g.y = fl
 				var impact := -g.vy
@@ -781,13 +790,13 @@ func _update_grenades(
 			var spd := sqrt(g.vx * g.vx + g.vz * g.vz)
 			if spd > 0.2:
 				g.yaw += SimMath.wrap_angle(atan2(g.vx, g.vz) - g.yaw) * minf(1.0, 8.0 * dt)
-				g.pitch += (spd / GRENADE_CLEARANCE) * dt
+				g.pitch += (spd / clearance) * dt
 			else:
 				g.spin_yaw *= exp(-4.0 * dt)
 				g.yaw += g.spin_yaw * dt
-			g.y = DesertTerrain.ground_height(g.x, g.z) + GRENADE_CLEARANCE
+			g.y = DesertTerrain.ground_height(g.x, g.z) + clearance
 
-		if world != null and world.resolve(g, GRENADE_PHYS_RADIUS, _contact).hit:
+		if world != null and world.resolve(g, GRENADE_PHYS_RADIUS * g.scale, _contact).hit:
 			var into := g.vx * _contact.nx + g.vz * _contact.nz
 			if into < 0.0:
 				g.vx -= (1.0 + GRENADE_WALL_BOUNCE) * into * _contact.nx
@@ -800,8 +809,9 @@ func _update_grenades(
 		if g.kick_cooldown <= 0.0:
 			var gnd := DesertTerrain.ground_height(g.x, g.z)
 			if g.y <= gnd + 2.3:
+				var collide_r := GRENADE_COLLIDE_RADIUS * g.scale
 				var kicked := false
-				var kicker := enemies.first_within(g.x, g.z, GRENADE_COLLIDE_RADIUS)
+				var kicker := enemies.first_within(g.x, g.z, collide_r)
 				if kicker != null:
 					kicked = _try_kick_grenade_by_circle(g, kicker.x, kicker.z, kicker.vx, kicker.vz, kicker.spec.radius, on_grenade_kick)
 				if not kicked:
@@ -816,9 +826,9 @@ func _update_grenades(
 				g.trail_timer = GRENADE_TRAIL_INTERVAL
 				smoke.emit(
 					SmokeSystem.PUFF_FIRE if g.fuse < 0.55 else SmokeSystem.PUFF_SOOT,
-					g.x, g.y + 0.2, g.z,
+					g.x, g.y + 0.2 * g.scale, g.z,
 					g.vx * 0.12, 1.2, g.vz * 0.12,
-					0.24, 0.85, 0.35, 0.7, 1.4,
+					0.24 * g.scale, 0.85 * g.scale, 0.35, 0.7, 1.4,
 				)
 
 		if g.fuse <= 0.0:
@@ -826,6 +836,11 @@ func _update_grenades(
 			_grenades.pop_back()
 			if on_explode.is_valid():
 				on_explode.call(g.x, g.z, g.radius, g.damage)
+			if not g.is_submunition and g.cluster_count > 0:
+				pending_clusters.append(g)
+
+	for parent in pending_clusters:
+		_spawn_cluster_bomblets(parent)
 
 
 func _spawn_grenades(car: CarBody, stats: Upgrades.Stats) -> void:
@@ -863,7 +878,52 @@ func _spawn_grenades(car: CarBody, stats: Upgrades.Stats) -> void:
 		g.damage = stats.grenade_damage
 		g.kick_cooldown = 0.0
 		g.trail_timer = randf() * GRENADE_TRAIL_INTERVAL
+		g.is_submunition = false
+		g.cluster_count = stats.cluster_count
+		g.cluster_radius = stats.cluster_radius
+		g.cluster_damage = stats.cluster_damage
+		g.scale = CLUSTER_PARENT_SCALE if stats.cluster_count > 0 else 1.0
 		_grenades.append(g)
+
+
+func _spawn_cluster_bomblets(parent: Grenade) -> void:
+	var count := parent.cluster_count
+	var base_angle := randf() * TAU
+	var gnd := DesertTerrain.ground_height(parent.x, parent.z)
+	var launch_y := maxf(parent.y, gnd + 0.55)
+	for k in count:
+		if _grenades.size() >= MAX_GRENADES:
+			break
+		var angle := base_angle + (float(k) / float(count)) * TAU + SimMath.rand_signed(0.28)
+		var out_spd := randf_range(6.8, 10.8)
+		var b := Grenade.new()
+		b.x = parent.x + sin(angle) * 0.45
+		b.z = parent.z + cos(angle) * 0.45
+		b.y = launch_y
+		b.vx = parent.vx * 0.18 + sin(angle) * out_spd
+		b.vz = parent.vz * 0.18 + cos(angle) * out_spd
+		b.vy = randf_range(7.2, 10.6)
+		b.yaw = angle
+		b.pitch = randf() * TAU
+		b.roll = randf() * TAU
+		b.spin_yaw = SimMath.rand_signed(18.0)
+		b.spin_pitch = randf_range(12.0, 20.0) * (-1.0 if randf() < 0.5 else 1.0)
+		b.spin_roll = SimMath.rand_signed(18.0)
+		b.mode = MODE_AIR
+		var fuse := randf_range(Upgrades.CLUSTER_FUSE_MIN, Upgrades.CLUSTER_FUSE_MAX)
+		b.fuse = fuse
+		b.max_fuse = fuse
+		b.age = 0.0
+		b.radius = parent.cluster_radius
+		b.damage = parent.cluster_damage
+		b.kick_cooldown = 0.14
+		b.trail_timer = randf() * GRENADE_TRAIL_INTERVAL
+		b.is_submunition = true
+		b.scale = CLUSTER_BOMBLET_SCALE
+		b.cluster_count = 0
+		b.cluster_radius = 0.0
+		b.cluster_damage = 0.0
+		_grenades.append(b)
 
 
 func _try_kick_grenade_by_enemies(g: Grenade, list: Array[EnemySystem.Enemy], on_kick: Callable) -> bool:
@@ -882,7 +942,7 @@ func _try_kick_grenade_by_circle(
 	c_radius: float,
 	on_kick: Callable,
 ) -> bool:
-	var reach := c_radius + GRENADE_COLLIDE_RADIUS
+	var reach := c_radius + GRENADE_COLLIDE_RADIUS * g.scale
 	var dx := g.x - cx
 	var dz := g.z - cz
 	var dist_sq := dx * dx + dz * dz
@@ -1757,12 +1817,14 @@ func render_all(time_s: float) -> void:
 	_grenade_batch.begin()
 	_grenade_spark_batch.begin()
 	for g in _grenades:
-		_grenade_batch.push(g.x, g.y, g.z, g.yaw, g.pitch, g.roll, 1.0, 1.0, 1.0)
+		var gs := g.scale
+		_grenade_batch.push(g.x, g.y, g.z, g.yaw, g.pitch, g.roll, gs, gs, gs)
 		var urgency := 1.0 - clampf(g.fuse / maxf(0.01, g.max_fuse), 0.0, 1.0)
 		var flash := 0.5 + 0.5 * sin(time_s * lerpf(10.0, 34.0, urgency) * PI)
-		var sc := 0.7 + 0.8 * flash
+		var sc := (0.7 + 0.8 * flash) * gs
 		_grenade_spark_batch.push(g.x, g.y, g.z, g.yaw, g.pitch, g.roll, sc, sc, sc)
-		var col := Color(1.0, 0.42, 0.12).lerp(Color(1.0, 0.96, 0.65), flash)
+		var base_col := Color(1.0, 0.28, 0.08) if g.is_submunition else Color(1.0, 0.42, 0.12)
+		var col := base_col.lerp(Color(1.0, 0.96, 0.65), flash)
 		_grenade_spark_batch.tint(col)
 	_grenade_batch.commit()
 	_grenade_spark_batch.commit()

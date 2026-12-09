@@ -48,6 +48,14 @@ const GRENADE_RADIUS := [0.0, 4.5, 4.5, 5.8, 5.8, 7.2]
 const GRENADE_DAMAGE := [0.0, 34.0, 34.0, 48.0, 48.0, 65.0]
 const GRENADE_FUSE := 1.5
 
+# Cluster Bombs evolution (unlocks after upgrading Frag Grenades 4 times)
+const CLUSTER_MIN_GRENADE_LEVEL := 4
+const CLUSTER_COUNT := [0, 4, 4, 5, 5, 6]
+const CLUSTER_RADIUS := [0.0, 3.0, 3.6, 3.6, 4.3, 4.8]
+const CLUSTER_DAMAGE := [0.0, 22.0, 30.0, 34.0, 44.0, 54.0]
+const CLUSTER_FUSE_MIN := 0.72
+const CLUSTER_FUSE_MAX := 0.96
+
 # Capture Net weapon tables (alternating radius & hold duration per tier)
 const NET_INTERVAL := 4.0
 const NET_MIN_RANGE := 2.0
@@ -109,6 +117,7 @@ class UpgradeDef:
 	var min_level: int
 	var min_upgrades: int
 	var requires_any: Array[String]
+	var requires_level: int
 	var tags: Array[String]
 
 	func _init(
@@ -122,6 +131,7 @@ class UpgradeDef:
 		p_requires_any: Array[String] = [],
 		p_tags: Array[String] = [],
 		p_min_upgrades: int = 0,
+		p_requires_level: int = 1,
 	) -> void:
 		id = p_id
 		name = p_name
@@ -132,6 +142,7 @@ class UpgradeDef:
 		min_level = p_min_level
 		min_upgrades = p_min_upgrades
 		requires_any = p_requires_any
+		requires_level = p_requires_level
 		tags = p_tags
 
 	func is_unlocked(levels: Dictionary, player_level: int = 1) -> bool:
@@ -142,7 +153,7 @@ class UpgradeDef:
 		if requires_any.is_empty():
 			return true
 		for req_id in requires_any:
-			if int(levels.get(req_id, 0)) > 0:
+			if int(levels.get(req_id, 0)) >= requires_level:
 				return true
 		return false
 
@@ -152,6 +163,8 @@ class UpgradeDef:
 		var synergy_mult := 1.0
 		if id == "flamethrower" and int(levels.get("oil", 0)) > 0:
 			synergy_mult = 1.4
+		elif id == "cluster_bombs" and int(levels.get("cluster_bombs", 0)) == 0:
+			synergy_mult = 1.6
 		return base_w * owned_mult * synergy_mult
 
 	func describe(next_level: int) -> String:
@@ -210,6 +223,12 @@ class UpgradeDef:
 				if GRENADE_INTERVAL[next_level] < GRENADE_INTERVAL[next_level - 1]:
 					return "Faster rear toss: every %.1fs (%.1fm blast, %d dmg)" % [GRENADE_INTERVAL[next_level], GRENADE_RADIUS[next_level], int(GRENADE_DAMAGE[next_level])]
 				return "Bigger frag blast: %.1fm radius, %d damage (every %.1fs)" % [GRENADE_RADIUS[next_level], int(GRENADE_DAMAGE[next_level]), GRENADE_INTERVAL[next_level]]
+			"cluster_bombs":
+				if next_level == 1:
+					return "Upgrades Frag Grenades into cluster bombs: each blast splits into %d mini-grenades (%.1fm blast, %d dmg)" % [CLUSTER_COUNT[1], CLUSTER_RADIUS[1], int(CLUSTER_DAMAGE[1])]
+				if CLUSTER_COUNT[next_level] > CLUSTER_COUNT[next_level - 1]:
+					return "More bomblets: splits into %d mini-grenades per blast (%.1fm blast, %d dmg)" % [CLUSTER_COUNT[next_level], CLUSTER_RADIUS[next_level], int(CLUSTER_DAMAGE[next_level])]
+				return "Bigger cluster blasts: %d mini-grenades, %.1fm radius, %d dmg each" % [CLUSTER_COUNT[next_level], CLUSTER_RADIUS[next_level], int(CLUSTER_DAMAGE[next_level])]
 			"net":
 				if next_level == 1:
 					return "Fires a capture net every %.1fs at crowded raiders %d–%dm away (%.1fm radius, %.1fs hold)" % [NET_INTERVAL, int(NET_MIN_RANGE), int(NET_MAX_RANGE), NET_RADIUS[1], NET_DURATION[1]]
@@ -271,6 +290,9 @@ class Stats:
 	var grenade_interval: float = 0.0
 	var grenade_radius: float = 0.0
 	var grenade_damage: float = 0.0
+	var cluster_count: int = 0
+	var cluster_radius: float = 0.0
+	var cluster_damage: float = 0.0
 	var net_interval: float = 0.0
 	var net_radius: float = 0.0
 	var net_duration: float = 0.0
@@ -317,6 +339,7 @@ static func all_upgrades() -> Array[UpgradeDef]:
 			UpgradeDef.new("ram", "Ram Plow", "weapon", "◢", 4, RARITY_COMMON, 1, [], ["weapon", "melee"]),
 			UpgradeDef.new("mines", "Road Mines", "weapon", "◉", 5, RARITY_COMMON, 1, [], ["weapon", "explosive"]),
 			UpgradeDef.new("grenades", "Frag Grenades", "weapon", "❂", 5, RARITY_COMMON, 1, [], ["weapon", "explosive"]),
+			UpgradeDef.new("cluster_bombs", "Cluster Bombs", "weapon", "✳", 5, RARITY_COMMON, 1, ["grenades"], ["weapon", "explosive"], 0, CLUSTER_MIN_GRENADE_LEVEL),
 			UpgradeDef.new("net", "Capture Net", "weapon", "▦", 5, RARITY_COMMON, 1, [], ["weapon", "control"]),
 			UpgradeDef.new("oil", "Oil Slick", "weapon", "◆", 3, RARITY_COMMON, 1, [], ["weapon", "control", "oil"]),
 			UpgradeDef.new("flamethrower", "Flamethrower", "weapon", "✶", 5, RARITY_COMMON, 1, [], ["weapon", "fire"], FLAME_MIN_UPGRADES),
@@ -369,6 +392,7 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	var ram: int = int(levels.get("ram", 0))
 	var mines: int = int(levels.get("mines", 0))
 	var grenades: int = int(levels.get("grenades", 0))
+	var cluster_bombs: int = int(levels.get("cluster_bombs", 0))
 	var net: int = int(levels.get("net", 0))
 	var flamethrower: int = int(levels.get("flamethrower", 0))
 	var salvo: int = int(levels.get("salvo", 0))
@@ -423,6 +447,10 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	s.grenade_interval = GRENADE_INTERVAL[grenades]
 	s.grenade_radius = GRENADE_RADIUS[grenades]
 	s.grenade_damage = GRENADE_DAMAGE[grenades]
+	if grenades > 0 and cluster_bombs > 0:
+		s.cluster_count = CLUSTER_COUNT[cluster_bombs]
+		s.cluster_radius = CLUSTER_RADIUS[cluster_bombs]
+		s.cluster_damage = CLUSTER_DAMAGE[cluster_bombs]
 	s.net_interval = NET_INTERVAL if net > 0 else 0.0
 	s.net_radius = NET_RADIUS[net]
 	s.net_duration = NET_DURATION[net]

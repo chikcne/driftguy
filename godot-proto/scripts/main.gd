@@ -1712,6 +1712,8 @@ func _apply_debug_upgrade(upgrade: Upgrades.UpgradeDef, target_level: int) -> vo
 	var old_lv: int = int(_levels.get(upgrade.id, 0))
 	var clamped := clampi(target_level, 0, upgrade.max_level)
 	_levels[upgrade.id] = clamped
+	if upgrade.id == "cluster_bombs" and clamped > 0 and int(_levels.get("grenades", 0)) < Upgrades.CLUSTER_MIN_GRENADE_LEVEL:
+		_levels["grenades"] = Upgrades.CLUSTER_MIN_GRENADE_LEVEL
 	_stats = Upgrades.derive_stats(_levels)
 	Upgrades.apply_to_car(_car, _stats)
 	if upgrade.id == "armor":
