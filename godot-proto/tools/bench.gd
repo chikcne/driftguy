@@ -44,6 +44,20 @@ const BLAST_WINDOW := 60
 const GPU_PROBE_FRAMES := 300
 const GPU_PROBE_SETTLE := 30
 
+# Where the run has got to (_stage). _frame counts the game frames played.
+#
+#   START --first frame: the run is set up--> WARMUP
+#   WARMUP --WARMUP_FRAMES frames played; the last one arms Perf--> MEASURE
+#   MEASURE --_frames frames recorded and the report printed--> quit, or PROBE if gpuprobe was asked for
+#   PROBE --GPU_PROBE_SETTLE frames, then the frozen scene is timed--> quit
+#
+# The scripted keys and the blasts=N bursts are functions of the frame count
+# alone, whatever the stage.
+const STAGE_START := 0
+const STAGE_WARMUP := 1
+const STAGE_MEASURE := 2
+const STAGE_PROBE := 3
+
 var _main: Node
 var _frames := 3000
 var _seed := 1234
@@ -55,8 +69,9 @@ var _blast_frames := PackedFloat64Array() # frame ms in the BLAST_WINDOW after e
 var _blast_peak := 0.0
 var _blasts_fired := 0
 var _blast_acc: Dictionary = {} # section -> microseconds over the post-burst frames
+var _stage := STAGE_START
 var _probe_size := Vector2i.ZERO
-var _probe_frame := -1 # counts frozen frames once probing starts
+var _probe_frame := 0 # frozen frames drawn so far in PROBE
 var _probe_start := 0
 var _carry_usec := 0 # game work done inside this script, owed to the next frame
 var _frame := 0
@@ -182,10 +197,11 @@ func _key(code: Key, down: bool) -> void:
 
 
 func _process(_delta: float) -> bool:
-	if _probe_frame >= 0:
+	if _stage == STAGE_PROBE:
 		return _probe_step()
-	if _frame == 0:
+	if _stage == STAGE_START:
 		_setup_run()
+		_stage = STAGE_WARMUP
 	_frame += 1
 
 	# Keep the run alive and out of menus so every frame is a gameplay frame.
@@ -206,12 +222,14 @@ func _process(_delta: float) -> bool:
 	_key(KEY_E, t > 0.2 and t < 0.3)
 	Input.flush_buffered_events()
 
-	var measured := _frame - WARMUP_FRAMES
-	if measured == 0:
-		Perf.acc.clear()
-		Perf.peak.clear()
-		Perf.enabled = true
-	elif measured > 0:
+	var measured := _frame - WARMUP_FRAMES # frames recorded, counting this one
+	if _stage == STAGE_WARMUP:
+		if measured == 0:
+			Perf.acc.clear()
+			Perf.peak.clear()
+			Perf.enabled = true
+			_stage = STAGE_MEASURE
+	else:
 		var in_blast_window := _blast_count > 0 and measured > BLAST_OFFSET and (measured - BLAST_OFFSET - 1) % BLAST_INTERVAL < BLAST_WINDOW
 		if in_blast_window:
 			for section: String in Perf._frame:
@@ -247,7 +265,7 @@ func _process(_delta: float) -> bool:
 			for key: Key in [KEY_W, KEY_A, KEY_D, KEY_SPACE, KEY_E]:
 				_key(key, false)
 			_main.process_mode = Node.PROCESS_MODE_DISABLED
-			_probe_frame = 0
+			_stage = STAGE_PROBE
 			return false
 		return true
 	return false

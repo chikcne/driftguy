@@ -41,9 +41,18 @@ const TRAIL_SECONDS := 1.4
 const TRAIL_SMOKE_CAP := 1200
 const HALF_TURN := PI
 
+# Where a piece is in its flight (Gib.mode).
+#
+#   THROWN --strikes the player's car, or touches the ground--> AIR
+#   AIR --lands too softly to bounce again--> GROUND --slides or rolls to a stop--> REST
+#
+# THROWN is a pipe or wrench on its way to the player: it flies exactly as AIR
+# does, and is the only mode that can hurt the car. Everything else starts in
+# AIR. Whatever the mode, a piece is gone when its life runs out.
 const MODE_AIR := 0
 const MODE_GROUND := 1
 const MODE_REST := 2
+const MODE_THROWN := 3
 
 const TRAIL_NONE := 0
 const TRAIL_SOOT := 1
@@ -97,7 +106,7 @@ class Gib:
 	var life: float = 0.0
 	var trail: int = TRAIL_NONE
 	var trail_timer: float = 0.0
-	var hostile: bool = false
+	# For a THROWN piece: what it does to the car, and who threw it.
 	var damage: float = 0.0
 	var source_enemy: Variant = null
 	# Set by _take(): the batch this shape draws into and whether it is tinted.
@@ -430,7 +439,7 @@ func throw_pipe(
 	source_enemy: Variant = null,
 ) -> Gib:
 	var g := _take("pipe")
-	g.mode = MODE_AIR
+	g.mode = MODE_THROWN
 	g.x = x
 	g.y = y
 	g.z = z
@@ -452,7 +461,6 @@ func throw_pipe(
 	g.age = 0.0
 	g.life = randf_range(4.0, 5.5)
 	g.trail = TRAIL_NONE
-	g.hostile = true
 	g.damage = damage
 	g.source_enemy = source_enemy
 	return g
@@ -535,12 +543,13 @@ func update_gibs(dt: float, smoke: SmokeSystem, car: CarBody = null, on_pipe_hit
 			_live -= 1
 			continue
 		var mode := g.mode
-		if mode == MODE_AIR:
+		if mode == MODE_AIR or mode == MODE_THROWN:
 			var prev_x := g.x
 			var prev_y := g.y
 			var prev_z := g.z
 			_fly(g, dt, smoke)
-			if g.hostile and car != null:
+			# Still THROWN after the step: it has not touched the ground.
+			if g.mode == MODE_THROWN and car != null:
 				_check_pipe_hit_car(g, prev_x, prev_y, prev_z, car, on_pipe_hit)
 		elif mode == MODE_GROUND:
 			_settle(g, dt)
@@ -557,7 +566,7 @@ func update_gibs(dt: float, smoke: SmokeSystem, car: CarBody = null, on_pipe_hit
 			else:
 				batch.push(g.x, g.y, g.z, g.yaw, g.pitch, g.roll, g.sx, g.sy, g.sz)
 		else:
-			var sink := 0.0 if g.mode == MODE_AIR else g.clearance * (1.0 - fade)
+			var sink := 0.0 if g.mode == MODE_AIR or g.mode == MODE_THROWN else g.clearance * (1.0 - fade)
 			batch.push(g.x, g.y - sink, g.z, g.yaw, g.pitch, g.roll, g.sx * fade, g.sy * fade, g.sz * fade)
 		if g.tinted:
 			batch.tint(g.color)
@@ -603,7 +612,7 @@ func _check_pipe_hit_car(g: Gib, prev_x: float, prev_y: float, prev_z: float, ca
 		return
 
 	# Pipe struck the player vehicle: ricochet it off with debris physics
-	g.hostile = false
+	g.mode = MODE_AIR
 	g.x = hx
 	g.y = hy
 	g.z = hz
@@ -648,7 +657,6 @@ func _take(shape: String) -> Gib:
 	g.shape = shape
 	g.batch = _batches[shape]
 	g.tinted = _tinted_shapes[shape]
-	g.hostile = false
 	g.damage = 0.0
 	g.source_enemy = null
 	return g
@@ -664,7 +672,6 @@ func _take_part(piece: Part) -> Gib:
 	g.shape = piece.shape
 	g.batch = piece.batch
 	g.tinted = piece.tinted
-	g.hostile = false
 	g.damage = 0.0
 	g.source_enemy = null
 	return g
@@ -711,7 +718,8 @@ func _fly(g: Gib, dt: float, smoke: SmokeSystem) -> void:
 	var fl := DesertTerrain.ground_height(g.x, g.z) + g.clearance
 	if g.y > fl or g.vy > 0.0:
 		return
-	g.hostile = false
+	# Touched down: a THROWN piece is spent, and from here on is plain debris.
+	g.mode = MODE_AIR
 	g.y = fl
 	var impact := -g.vy
 	var spd := sqrt(g.vx * g.vx + g.vz * g.vz)
@@ -813,7 +821,7 @@ func _draw(
 	if g.mode == MODE_REST and fade >= 1.0:
 		batch.push_transform(g.rest_xform)
 	else:
-		var sink := 0.0 if g.mode == MODE_AIR else g.clearance * (1.0 - fade)
+		var sink := 0.0 if g.mode == MODE_AIR or g.mode == MODE_THROWN else g.clearance * (1.0 - fade)
 		batch.push(g.x, g.y - sink, g.z, g.yaw, g.pitch, g.roll, g.sx * fade, g.sy * fade, g.sz * fade)
 	if g.tinted:
 		batch.tint(g.color)

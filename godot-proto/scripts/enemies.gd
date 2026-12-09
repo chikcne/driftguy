@@ -77,6 +77,23 @@ const PIPE_WINDUP := 1
 const PIPE_FOLLOW := 2
 const PIPE_REDRAW_SECONDS := 0.45
 
+# Which side a raider is passing an obstacle on (Enemy.avoid_state, with
+# avoid_timer counting the commitment down and avoid_side holding the side).
+#
+#   FREE --obstacle seen ahead, or a wall struck--> COMMITTED --avoid_timer spent--> FREE
+#
+# Every commitment goes through _commit_avoid() and every tick through
+# _tick_avoid(). While COMMITTED the raider is steered round obstacles on
+# avoid_side (a fresh sighting may pick the other side, a wall contact keeps
+# the one it has) and a biker will not start an Akira slide. avoid_side is
+# only meaningful while COMMITTED: a clear-sighted raider zeroes it once
+# FREE, a smoke-blinded one leaves the old side behind, and an Akira slide
+# reads it as its preferred side either way.
+const AVOID_FREE := 0
+const AVOID_COMMITTED := 1
+const AVOID_SIGHT_SECONDS := 0.65 # commitment from seeing an obstacle ahead
+const AVOID_CONTACT_SECONDS := 0.75 # commitment from scraping along one
+
 # Biker Akira slide (Enemy.akira_state, with akira_timer counting it down).
 #
 #   OFF --sharp turn at speed, cooldown spent, path clear--> SLIDING --timer spent--> OFF
@@ -358,6 +375,7 @@ class Enemy:
 	var ai_state: int = AI_SETUP
 	var ai_timer: float = 0.0
 	var ai_side: float = 1.0
+	var avoid_state: int = AVOID_FREE
 	var avoid_side: float = 0.0
 	var avoid_timer: float = 0.0
 	var pipe_state: int = PIPE_IDLE
@@ -1239,9 +1257,9 @@ func update_enemies(
 			# Commit to sliding around the obstacle tangent so enemies never stall nose-first on walls
 			var cross := _contact.nx * fz - _contact.nz * fx
 			var slide_side := -1.0 if cross >= 0.0 else 1.0
-			if enemy.avoid_timer <= 0.0:
+			if enemy.avoid_state == AVOID_FREE:
 				enemy.avoid_side = slide_side
-			enemy.avoid_timer = maxf(enemy.avoid_timer, 0.75)
+			_commit_avoid(enemy, maxf(enemy.avoid_timer, AVOID_CONTACT_SECONDS))
 			var tx := -_contact.nz * enemy.avoid_side
 			var tz := _contact.nx * enemy.avoid_side
 			enemy.vx += tx * 1.6
@@ -1793,7 +1811,7 @@ func _steer_bike(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, w
 
 	# Stylish Akira slide trigger: whip broadside on sharp reversals, dodges, or post-pass peel-outs
 	# Only trigger when not actively weaving around an obstacle
-	if enemy.akira_cooldown <= 0.0 and enemy.avoid_timer <= 0.0 and enemy.blind < BLIND_NO_AKIRA and enemy.reel < REEL_NO_AKIRA and enemy.oil_slip < OIL_NO_AKIRA and enemy.pipe_state != PIPE_WINDUP and distance < AKIRA_VISIBLE_RANGE:
+	if enemy.akira_cooldown <= 0.0 and enemy.avoid_state == AVOID_FREE and enemy.blind < BLIND_NO_AKIRA and enemy.reel < REEL_NO_AKIRA and enemy.oil_slip < OIL_NO_AKIRA and enemy.pipe_state != PIPE_WINDUP and distance < AKIRA_VISIBLE_RANGE:
 		var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
 		if spd >= AKIRA_MIN_SPEED:
 			var vel_angle := atan2(enemy.vx, enemy.vz)
@@ -2073,7 +2091,7 @@ func _drive_toward(
 		var cur_spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
 		var look_cap := target_dist + 1.0 if charging_target else 999.0
 		if not enemy.avoid_cached or ((enemy.avoid_phase + _frame) & 1) == 0:
-			var prev_side := enemy.avoid_side if enemy.avoid_timer > 0.0 else 0.0
+			var prev_side := enemy.avoid_side if enemy.avoid_state == AVOID_COMMITTED else 0.0
 			world.steer_around_obstacles(
 				enemy.x,
 				enemy.z,
@@ -2097,13 +2115,13 @@ func _drive_toward(
 			base_desired = SimMath.wrap_angle(base_desired + enemy.avoid_delta * sight)
 			avoid_speed = lerpf(1.0, enemy.avoid_speed, sight)
 			enemy.avoid_side = enemy.avoid_bias
-			enemy.avoid_timer = 0.65
+			_commit_avoid(enemy, AVOID_SIGHT_SECONDS)
 		else:
-			enemy.avoid_timer = maxf(0.0, enemy.avoid_timer - dt)
-			if enemy.avoid_timer <= 0.0:
+			_tick_avoid(enemy, dt)
+			if enemy.avoid_state == AVOID_FREE:
 				enemy.avoid_side = 0.0
 	else:
-		enemy.avoid_timer = maxf(0.0, enemy.avoid_timer - dt)
+		_tick_avoid(enemy, dt)
 		enemy.avoid_cached = false
 
 	var desired := base_desired + sin(enemy.sway_phase) * SWAY_ANGLE * loose
@@ -2147,6 +2165,17 @@ func _dist_to_player_obb(px: float, pz: float, car: CarBody, stats: Upgrades.Sta
 	var df := local_f - clamped_f
 	var dr := local_r - clamped_r
 	return sqrt(df * df + dr * dr)
+
+
+static func _commit_avoid(enemy: Enemy, seconds: float) -> void:
+	enemy.avoid_state = AVOID_COMMITTED
+	enemy.avoid_timer = seconds
+
+
+static func _tick_avoid(enemy: Enemy, dt: float) -> void:
+	enemy.avoid_timer = maxf(0.0, enemy.avoid_timer - dt)
+	if enemy.avoid_timer <= 0.0:
+		enemy.avoid_state = AVOID_FREE
 
 
 func _update_biker_pipe(

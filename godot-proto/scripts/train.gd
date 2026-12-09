@@ -3,10 +3,17 @@ extends Node3D
 
 # The War Train: a petrol-burning boss that runs along the railway (Rails).
 #
-#   NONE --timer spent while the player is near a line--> ACTIVE
+#   NONE --timer spent while the player is near a line--> HUNTING
 #        (it comes up from behind, running the way the player is heading)
-#   ACTIVE --engagement over and out of sight--> NONE
-#   ACTIVE --locomotive's weak point destroyed--> DYING --cars blown in turn--> NONE
+#   HUNTING --ENGAGE_SECONDS spent near the player--> LEAVING (it runs off down the line)
+#   HUNTING --left DESPAWN_DISTANCE behind by a player who has turned back--> NONE
+#   LEAVING --DESPAWN_DISTANCE from the player--> NONE
+#   HUNTING, LEAVING --locomotive's weak point destroyed--> DYING --cars blown in turn--> NONE
+#   HUNTING, LEAVING --ran off the end of the laid track--> NONE
+#
+# The crew fight and the weak points can be hurt in both HUNTING and LEAVING
+# (_running()); only a HUNTING train paces the player, shells them and shows
+# on the HUD as an approaching threat.
 #
 # It looks like a steam locomotive but burns petrol. Its crew ride on top:
 # turret gunners, molotov throwers and wrench throwers. They aim by sight, so
@@ -29,12 +36,43 @@ extends Node3D
 # destroyed loses its crew. Destroying the locomotive's band kills the train.
 
 const ST_NONE := 0
-const ST_ACTIVE := 1
-const ST_DYING := 2
+const ST_HUNTING := 1
+const ST_LEAVING := 2
+const ST_DYING := 3
 
 const ROLE_GUN := 0
 const ROLE_MOLOTOV := 1
 const ROLE_WRENCH := 2
+
+# A crew post (Crew.state).
+#
+#   FIGHTING --smoke drains its health--> DOWN (thrown off; the post stands empty)
+#   DOWN --CREW_REPLACE_SECONDS--> CLIMBING (a replacement hauls itself up)
+#   CLIMBING --CREW_CLIMB_SECONDS--> FIGHTING
+#   CLIMBING --smoke drains its health--> DOWN
+#
+# Crew.timer counts down through DOWN and CLIMBING. A car losing its weak
+# point leaves its crew in whatever state they were in; nothing looks at the
+# crew of a wrecked car again except to throw clear the ones not DOWN.
+const CREW_FIGHTING := 0
+const CREW_DOWN := 1
+const CREW_CLIMBING := 2
+
+# An artillery shell (Shell.state), by the seconds left before it lands.
+#
+#   AIMED --ARTILLERY_WHISTLE_SECONDS left--> WHISTLING --ARTILLERY_FALL_SECONDS left--> FALLING
+#   FALLING --lands--> removed
+#
+# The ground target is shown throughout; the shell itself is drawn only
+# while FALLING.
+const SHELL_AIMED := 0
+const SHELL_WHISTLING := 1
+const SHELL_FALLING := 2
+
+# What collide_car() found (Hit.kind).
+const HIT_NONE := 0
+const HIT_HULL := 1 # the player is hurt as by a wall
+const HIT_WEAK := 2 # struck a live weak point: the player takes no damage
 
 # Scheduling
 const FIRST_TRAIN_MIN := 15.0
@@ -199,8 +237,8 @@ class Crew:
 	var anim := 0.0 # 1 just after firing or throwing, fading to 0
 	var hp := 1.0
 	var max_hp := 1.0
-	var down := 0.0 # seconds until a replacement arrives; above 0 the post is empty
-	var climb := 0.0 # seconds left of the replacement climbing up
+	var state := CREW_FIGHTING
+	var timer := 0.0 # seconds left of DOWN or CLIMBING
 	var bar: EnemySystem.Enemy # for the HUD health bars
 
 
@@ -259,20 +297,19 @@ class Fire:
 	var damage: float
 
 
-# What collide_car() found, for main to turn into damage, sparks and sound.
 class Shell:
 	extends RefCounted
 	var x: float # where it lands
 	var z: float
 	var left: float # seconds until it does
 	var damage: float
-	var whistled := false
+	var state := SHELL_AIMED
 
 
+# What collide_car() found, for main to turn into damage, sparks and sound.
 class Hit:
 	extends RefCounted
-	var hit := false
-	var weak := false # struck a live weak point: the player takes no damage
+	var kind := HIT_NONE
 	var impact := 0.0 # closing speed along the contact normal
 	var x := 0.0
 	var z := 0.0
@@ -306,9 +343,7 @@ var _max_x := 0.0
 var _min_z := 0.0
 var _max_z := 0.0
 var _length := 0.0
-var _leaving := false
-var _engaged := 0.0
-var _seen_player := false
+var _engaged := 0.0 # seconds a HUNTING train has spent near the player
 var _next_train := 50.0
 var _trains_sent := 0
 var _death_timer := 0.0
@@ -430,6 +465,11 @@ func _remove_train() -> void:
 	speed = 0.0
 
 
+# On the rails with its engine intact.
+func _running() -> bool:
+	return state == ST_HUNTING or state == ST_LEAVING
+
+
 # --- simulation ------------------------------------------------------------
 
 func update(
@@ -455,9 +495,9 @@ func update(
 				_next_train -= dt
 				if _next_train <= 0.0 or _force_train:
 					_spawn_train(car)
-		ST_ACTIVE:
+		ST_HUNTING, ST_LEAVING:
 			_drive(dt, car)
-			if state != ST_ACTIVE:
+			if state == ST_NONE:
 				return
 			_place_cars()
 			_update_threat(car)
@@ -495,9 +535,7 @@ func _spawn_train(car: CarBody) -> void:
 	_artillery_wait = ARTILLERY_FIRST_DELAY
 	_rev_wait = 0.0
 	_brake_wait = 0.0
-	_leaving = false
 	_engaged = 0.0
-	_seen_player = false
 	_exhaust_acc = 0.0
 	_chuff = 0.0
 
@@ -544,7 +582,7 @@ func _spawn_train(car: CarBody) -> void:
 		for m in c.crew:
 			health_bars.append(m.bar)
 	_length = back - CAR_GAP
-	state = ST_ACTIVE
+	state = ST_HUNTING
 	_place_cars()
 
 	_threat = EnemySystem.Threat.new()
@@ -567,7 +605,7 @@ func _update_threat(car: CarBody) -> void:
 	_threat.bearing = atan2(dx, dz)
 	_threat.distance = dist
 	_threat.countdown = maxf(0.0, (dist - 40.0) / maxf(8.0, absf(speed)))
-	if dist < 70.0 or _leaving:
+	if dist < 70.0 or state == ST_LEAVING:
 		threats.clear()
 		_threat = null
 
@@ -583,7 +621,7 @@ func _drive(dt: float, car: CarBody) -> void:
 	var dist := sqrt(dx * dx + dz * dz)
 
 	var target := LEAVE_SPEED
-	if not _leaving:
+	if state == ST_HUNTING:
 		if lateral < ENGAGE_RANGE:
 			# The car's own pace along the line, plus whatever closes the gap:
 			# flat out while it is far ahead, easing to its pace alongside, and
@@ -592,14 +630,13 @@ func _drive(dt: float, car: CarBody) -> void:
 			var top := MAX_SPEED if absf(ahead) < 30.0 else CHASE_SPEED
 			target = clampf(pace + ahead * PACE_GAIN, -REVERSE_SPEED, top)
 			if absf(ahead) < PACE_REACH:
-				_seen_player = true
 				_engaged += dt
 		elif ahead > 0.0:
 			target = CHASE_SPEED
 		else:
 			target = -REVERSE_SPEED
 		if _engaged > ENGAGE_SECONDS:
-			_leaving = true
+			state = ST_LEAVING
 	# Speeding up is anything that takes it further from a standstill.
 	var gaining := absf(target) > absf(speed) and target * speed >= 0.0
 	var gap := absf(target - speed)
@@ -619,7 +656,7 @@ func _drive(dt: float, car: CarBody) -> void:
 	# Lines are laid far ahead of the player, so this only catches a train
 	# that has run a very long way off on its own.
 	var off_the_end := _head_s > Rails.s_max(_line) - 20.0 or _head_s < Rails.s_min(_line) + 20.0
-	if off_the_end or (dist > DESPAWN_DISTANCE and (_leaving or ahead < 0.0)):
+	if off_the_end or (dist > DESPAWN_DISTANCE and (state == ST_LEAVING or ahead < 0.0)):
 		_remove_train()
 		_next_train = randf_range(NEXT_TRAIN_MIN, NEXT_TRAIN_MAX)
 		return
@@ -674,12 +711,15 @@ func _update_crew(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: flo
 			_burn_wreck(c, dt, smoke)
 			continue
 		for m in c.crew:
-			if m.down > 0.0:
-				m.down -= dt
-				if m.down <= 0.0:
+			if m.state == CREW_DOWN:
+				m.timer -= dt
+				if m.timer <= 0.0:
 					_replace_crew(m)
 				continue
-			m.climb = maxf(0.0, m.climb - dt)
+			if m.state == CREW_CLIMBING:
+				m.timer = maxf(0.0, m.timer - dt)
+				if m.timer <= 0.0:
+					m.state = CREW_FIGHTING
 			m.anim = maxf(0.0, m.anim - dt * 3.0)
 			var dx := car.x - m.x
 			var dz := car.z - m.z
@@ -710,7 +750,7 @@ func _update_crew(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: flo
 				m.aim = SimMath.damp_angle(m.aim, c.heading, 2.0, dt)
 			m.cooldown -= dt
 			# A crew member that has not seen the car for a while stops wasting shots.
-			if m.seen_age > 6.0 or m.climb > 0.0:
+			if m.seen_age > 6.0 or m.state == CREW_CLIMBING:
 				m.burst_left = 0
 				continue
 			match m.role:
@@ -741,7 +781,7 @@ func send_now() -> void:
 # where the car is going, with some scatter, and smoke does nothing to it.
 func _update_artillery(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:
 	_artillery_wait -= dt
-	if _artillery_wait > 0.0 or _leaving or _shells.size() >= MAX_SHELLS:
+	if _artillery_wait > 0.0 or state == ST_LEAVING or _shells.size() >= MAX_SHELLS:
 		return
 	var nearest := INF
 	for c in cars:
@@ -780,10 +820,12 @@ func _update_shells(dt: float) -> void:
 	for i in range(_shells.size() - 1, -1, -1):
 		var shell := _shells[i]
 		shell.left -= dt
-		if not shell.whistled and shell.left <= ARTILLERY_WHISTLE_SECONDS:
-			shell.whistled = true
+		if shell.state == SHELL_AIMED and shell.left <= ARTILLERY_WHISTLE_SECONDS:
+			shell.state = SHELL_WHISTLING
 			if on_sound.is_valid():
 				on_sound.call("whistle", shell.x, shell.z, 1.0)
+		if shell.state == SHELL_WHISTLING and shell.left < ARTILLERY_FALL_SECONDS:
+			shell.state = SHELL_FALLING
 		if shell.left <= 0.0:
 			_shells.remove_at(i)
 			if on_shell_landed.is_valid():
@@ -793,7 +835,8 @@ func _update_shells(dt: float) -> void:
 func _kill_crew(m: Crew, c: TrainCar) -> void:
 	m.hp = 0.0
 	m.bar.hp = 0.0
-	m.down = CREW_REPLACE_SECONDS
+	m.state = CREW_DOWN
+	m.timer = CREW_REPLACE_SECONDS
 	m.burst_left = 0
 	m.choking = false
 	if on_crew_killed.is_valid():
@@ -802,10 +845,10 @@ func _kill_crew(m: Crew, c: TrainCar) -> void:
 
 # A fresh crew member takes over an empty post, with no idea where the car is.
 func _replace_crew(m: Crew) -> void:
-	m.down = 0.0
 	m.hp = m.max_hp
 	m.bar.hp = m.hp
-	m.climb = CREW_CLIMB_SECONDS
+	m.state = CREW_CLIMBING
+	m.timer = CREW_CLIMB_SECONDS
 	m.cooldown = randf_range(0.6, 1.4)
 	m.sight_timer = randf() * SIGHT_INTERVAL
 	m.blind = false
@@ -1107,8 +1150,7 @@ func _box_contact(c: TrainCar, px: float, pz: float, radius: float) -> bool:
 # Pushes the player's car out of the train and bounces it. ram_scale multiplies
 # the damage a weak point takes (ram plow, dash).
 func collide_car(car: CarBody, radius: float, ram_scale: float, out: Hit) -> Hit:
-	out.hit = false
-	out.weak = false
+	out.kind = HIT_NONE
 	out.impact = 0.0
 	if state == ST_NONE:
 		return out
@@ -1121,14 +1163,13 @@ func collide_car(car: CarBody, radius: float, ram_scale: float, out: Hit) -> Hit
 		if into >= 0.0:
 			continue
 		var impact := -into
-		var weak := c.alive and state == ST_ACTIVE and _c_side and absf(_c_lf - c.weak_f) < WEAK_HALF
+		var weak := c.alive and _running() and _c_side and absf(_c_lf - c.weak_f) < WEAK_HALF
 		var bounce := WEAK_BOUNCE if weak else HULL_BOUNCE
 		car.vx -= (1.0 + bounce) * into * _c_nx
 		car.vz -= (1.0 + bounce) * into * _c_nz
 		car.yaw_rate *= 0.7
 		if impact > out.impact:
-			out.hit = true
-			out.weak = weak
+			out.kind = HIT_WEAK if weak else HIT_HULL
 			out.impact = impact
 			out.nx = _c_nx
 			out.nz = _c_nz
@@ -1163,7 +1204,7 @@ func _shove_enemies(enemies: EnemySystem) -> void:
 
 # Explosions (mines, grenades, ember blasts) damage any weak point they reach.
 func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
-	if state != ST_ACTIVE or damage <= 0.0:
+	if not _running() or damage <= 0.0:
 		return
 	var reach := radius + HALF_WIDTH
 	for c in cars:
@@ -1173,13 +1214,13 @@ func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
 		var dz := c.bar.z - z
 		if dx * dx + dz * dz < reach * reach:
 			_hurt_weak(c, damage)
-			if state != ST_ACTIVE:
+			if not _running():
 				return
 
 
 # The player's bullets stop at the train; the ones that land on a weak band hurt it.
 func absorb_bullets(bullets: Array) -> void:
-	if state != ST_ACTIVE or bullets.is_empty():
+	if not _running() or bullets.is_empty():
 		return
 	var pad := 10.0
 	for i in range(bullets.size() - 1, -1, -1):
@@ -1194,7 +1235,7 @@ func absorb_bullets(bullets: Array) -> void:
 			bullets[i] = bullets[bullets.size() - 1]
 			bullets.pop_back()
 			break
-		if state != ST_ACTIVE:
+		if not _running():
 			return
 
 
@@ -1277,13 +1318,13 @@ func render(time_s: float) -> void:
 		for m in c.crew:
 			if m.role == ROLE_GUN:
 				# The turret stays put; only its gunner comes and goes.
-				if m.down > 0.0 or m.climb > 0.0:
-					_empty_turret_batch.push(m.x, m.y, m.z, m.aim, 0.0, 0.0, 1.0, 1.0, 1.0)
-				else:
+				if m.state == CREW_FIGHTING:
 					_turret_batch.push(m.x, m.y, m.z, m.aim, -0.12 * m.anim, 0.0, 1.0, 1.0, 1.0)
-			elif m.down <= 0.0:
+				else:
+					_empty_turret_batch.push(m.x, m.y, m.z, m.aim, 0.0, 0.0, 1.0, 1.0, 1.0)
+			elif m.state != CREW_DOWN:
 				var cough := 0.35 if m.choking else 0.0
-				var rise := m.climb / CREW_CLIMB_SECONDS
+				var rise := m.timer / CREW_CLIMB_SECONDS if m.state == CREW_CLIMBING else 0.0
 				_crew_batch.push(m.x, m.y - rise * rise * CREW_CLIMB_DROP, m.z, m.aim, 0.5 * m.anim + cough + 0.5 * rise, 0.0, 1.3, 1.3, 1.3)
 				_crew_batch.tint(Color(1.0, 0.72, 0.45) if m.role == ROLE_MOLOTOV else Color.WHITE)
 	for batch: SimMath.InstanceBatch in _car_batches.values():
@@ -1325,7 +1366,7 @@ func render(time_s: float) -> void:
 		closing_ring.position = at
 		closing_ring.scale = Vector3(closing, 0.6, closing)
 		_target_mats[i * 2 + 1].albedo_color = Color(1.0, 0.85, 0.3, lerpf(0.95, 0.35, u))
-		if shell.left < ARTILLERY_FALL_SECONDS:
+		if shell.state == SHELL_FALLING:
 			_shell_batch.push(shell.x, ground + ARTILLERY_FALL_HEIGHT * shell.left / ARTILLERY_FALL_SECONDS, shell.z, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
 	_shell_batch.commit()
 

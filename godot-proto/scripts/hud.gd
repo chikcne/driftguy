@@ -23,7 +23,11 @@ const DRIFT_STYLE_THUMB_1D := "thumb_1d"
 const DRIFT_STYLE_STICK_2D := "stick_2d"
 const DRIFT_PAD_GRIP_ZONE := 0.48
 
-# What the reverse-dash widgets show, worked out once in set_reverse_dash().
+# What the reverse-dash widgets show: main.gd's dash state, as the HUD draws
+# it. set_reverse_dash() hands it to both widgets, which keep it in _dash_show.
+#
+#   READY --dash--> ACTIVE --dash ends--> COOLING --cooldown spent--> READY
+#   ACTIVE --the player dies--> READY
 const DASH_SHOW_READY := 0
 const DASH_SHOW_ACTIVE := 1
 const DASH_SHOW_COOLING := 2
@@ -42,9 +46,23 @@ var touch_reverse_dash_queued := false
 var _root: Control
 var _current_phase := GamePhase.TITLE # Mirror of main.gd's phase; picks the screen
 var _is_landscape := true
-# Modal layout editor over the phase's screen. While it is up show_phase() only
-# records the phase; closing it shows whichever phase is current by then.
-var _editing_layout := false
+
+# The modal screen laid over the phase's own screen (_overlay). At most one is
+# up, and _set_overlay() is the only place that changes it.
+#
+#   NONE --Move Controls, on the title or pause screen--> LAYOUT_EDIT --DONE, Esc or Start--> NONE
+#   NONE --stats button, on the title or game over screen--> STATS --BACK, or any phase change--> NONE
+#   NONE --Debug Menu on the pause screen, or ` / F1--> DEBUG --BACK, Esc, ` / F1, Start, or leaving PAUSED--> NONE
+#
+# LAYOUT_EDIT hides the phase's screen and shows the bare playing HUD: while
+# it is up show_phase() only records the phase, and closing it shows whichever
+# phase is current by then. STATS and DEBUG sit on top of the phase's screen;
+# neither can be opened over the editor, and both give way to it.
+const OVERLAY_NONE := 0
+const OVERLAY_LAYOUT_EDIT := 1
+const OVERLAY_STATS := 2
+const OVERLAY_DEBUG := 3
+var _overlay := OVERLAY_NONE
 
 # Overlays
 var _hit_rect: ColorRect
@@ -67,7 +85,6 @@ var _timer_label: Label
 var _kills_label: Label
 var _pause_btn: Button
 var _pause_icon: Control
-var _pause_btn_resume := false
 var _loadout_flow: HFlowContainer
 var _pause_loadout_card: PanelContainer
 var _enemy_health_bars: EnemyHealthBarsLayer
@@ -109,7 +126,7 @@ var _shown_kmh := -1
 var _shown_hp := -1
 var _shown_max_hp := -1
 var _shown_nitro_state := -1
-var _shown_dash_state := -999
+var _shown_dash_show := -1
 var _rush_tinted := false
 var _prewarm_shaders := false
 var _threats_layer: Control
@@ -272,7 +289,7 @@ class EnemyHealthBarsLayer:
 				_push_bar(proj.x, proj.y, bar_w, bar_h, clampf(enemy.hp / enemy.max_hp, 0.0, 1.0), clampf(enemy.flinch, 0.0, 1.0), style)
 
 			for body: LooseSystem.LooseBody in loose_bodies:
-				if body.dead or body.max_hp <= 0.0 or body.hp <= 0.0 or body.hp >= body.max_hp:
+				if body.state == LooseSystem.BODY_DEAD or body.max_hp <= 0.0 or body.hp <= 0.0 or body.hp >= body.max_hp:
 					continue
 				var world_pos := Vector3(body.x, body.y + 1.85, -body.z)
 				var cam_local := inv_cam * world_pos
@@ -402,7 +419,6 @@ class TwinStickTouchLayer:
 	const BTN_RED := Color(0.92, 0.30, 0.24, 0.96)
 	const BTN_BLUE := Color(0.11, 0.68, 0.98, 0.96)
 	const BTN_BLUE_BURN := Color(0.56, 0.90, 1.0, 1.0)
-	const DRIVE_STICK_RADIUS_MM := 14.45
 	const STICK_SCALE_MIN := 0.70
 	const STICK_SCALE_MAX := 1.60
 	const STICK_SCALE_DEFAULT := 1.0
@@ -440,12 +456,10 @@ class TwinStickTouchLayer:
 	var button_opacity := BTN_OPACITY_DEFAULT
 
 	# Live outputs
-	var left_active := false
-	var left_dir := Vector2.ZERO
-	var left_magnitude := 0.0
-	var left_axis := Vector2.ZERO # y: 0 coast .. -1 full brake
-
-	var right_active := false
+	# The drift pad is held exactly while a finger owns it (_right_finger).
+	var right_active: bool:
+		get:
+			return _right_finger != NO_FINGER
 	var right_dir := Vector2.ZERO
 	var right_magnitude := 0.0
 	var right_axis_x := 0.0
@@ -462,8 +476,7 @@ class TwinStickTouchLayer:
 	var _nitro_fill_frac := 0.0
 	var _nitro_burning := false
 	var _dash_cd_frac := 0.0
-	var _dash_cooling := false
-	var _dash_active := false
+	var _dash_show := DASH_SHOW_READY
 
 	# Separate persisted normalized layouts for portrait and landscape
 	var _layout_portrait: Dictionary = {}
@@ -471,28 +484,21 @@ class TwinStickTouchLayer:
 
 	# What each finger on the glass is doing (_finger_owner: finger index -> OWNER_*).
 	#
-	#   NONE --pressed on a button--> NITRO / DASH --lifted--> NONE
-	#   NONE --pressed, or dragged, onto a free half of the screen--> LEFT_STICK / RIGHT_STICK --lifted--> NONE
+	#   NONE --pressed on a button--> NITRO / BRAKE / DASH --lifted--> NONE
+	#   NONE --pressed, or dragged, off the buttons while the drift pad is free--> RIGHT_STICK --lifted--> NONE
 	#
 	# A finger keeps its job until it lifts. One that lands on the top HUD strip,
-	# or on a half whose stick is already taken, stays NONE (it has no entry) and
-	# can still pick up a free stick by dragging onto it.
+	# or anywhere else while another finger has the drift pad, stays NONE (it
+	# has no entry) and can still pick the pad up by dragging once it is free.
 	const OWNER_NONE := 0
-	const OWNER_LEFT_STICK := 1
-	const OWNER_RIGHT_STICK := 2
-	const OWNER_NITRO := 3
-	const OWNER_DASH := 4
-	const OWNER_BRAKE := 5
+	const OWNER_RIGHT_STICK := 1
+	const OWNER_NITRO := 2
+	const OWNER_DASH := 3
+	const OWNER_BRAKE := 4
 	var _finger_owner: Dictionary = {}
 
-	# Dedicated brake pad state (2nd thumb)
-	var _left_finger := NO_FINGER
-	var _left_origin := Vector2.ZERO
-	var _left_knob := Vector2.ZERO
-	var _left_radius := 96.0
-	var _left_deadzone := 11.0
-
-	# Main drift pad state (1st thumb)
+	# The floating drift pad. _right_finger is the finger that owns it
+	# (the one whose _finger_owner entry is RIGHT_STICK), or NO_FINGER.
 	var _right_finger := NO_FINGER
 	var _right_origin := Vector2.ZERO
 	var _right_knob := Vector2.ZERO
@@ -604,8 +610,6 @@ class TwinStickTouchLayer:
 		if absf(stick_scale - next_scale) < 0.001:
 			return
 		stick_scale = next_scale
-		_left_radius = _calc_left_radius()
-		_left_deadzone = minf(STICK_DEADZONE_MM * _units_per_mm(), _left_radius * 0.18)
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -671,7 +675,6 @@ class TwinStickTouchLayer:
 		if _right_finger != NO_FINGER:
 			_finger_owner.erase(_right_finger)
 			_right_finger = NO_FINGER
-		right_active = false
 		right_dir = Vector2.ZERO
 		right_magnitude = 0.0
 		right_axis_x = 0.0
@@ -686,7 +689,7 @@ class TwinStickTouchLayer:
 		if absf(t - _shown_throttle) > 0.02 or absf(b - _shown_brake) > 0.02:
 			_shown_throttle = t
 			_shown_brake = b
-			if _left_finger != NO_FINGER or brake_held:
+			if brake_held:
 				queue_redraw()
 
 	func set_nitro_visual(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
@@ -700,12 +703,9 @@ class TwinStickTouchLayer:
 			queue_redraw()
 
 	func set_dash_visual(dash_show: int, cooldown: float, max_cooldown: float) -> void:
-		var cooling := dash_show == DASH_SHOW_COOLING
-		var dashing := dash_show == DASH_SHOW_ACTIVE
-		var frac := 1.0 - clampf(cooldown / maxf(0.01, max_cooldown), 0.0, 1.0) if cooling else 0.0
-		if cooling != _dash_cooling or dashing != _dash_active or absf(frac - _dash_cd_frac) > 0.005:
-			_dash_cooling = cooling
-			_dash_active = dashing
+		var frac := 1.0 - clampf(cooldown / maxf(0.01, max_cooldown), 0.0, 1.0) if dash_show == DASH_SHOW_COOLING else 0.0
+		if dash_show != _dash_show or absf(frac - _dash_cd_frac) > 0.005:
+			_dash_show = dash_show
 			_dash_cd_frac = frac
 			queue_redraw()
 
@@ -755,14 +755,7 @@ class TwinStickTouchLayer:
 
 	func release_all() -> void:
 		_finger_owner.clear()
-		_left_finger = NO_FINGER
-		left_active = false
-		left_dir = Vector2.ZERO
-		left_magnitude = 0.0
-		left_axis = Vector2.ZERO
-		_left_knob = Vector2.ZERO
 		_right_finger = NO_FINGER
-		right_active = false
 		right_dir = Vector2.ZERO
 		right_magnitude = 0.0
 		right_axis_x = 0.0
@@ -852,8 +845,6 @@ class TwinStickTouchLayer:
 	func _handle_play_drag(idx: int, pos: Vector2) -> void:
 		var owner: int = _finger_owner.get(idx, OWNER_NONE)
 		match owner:
-			OWNER_LEFT_STICK:
-				_follow_left(pos)
 			OWNER_RIGHT_STICK:
 				_follow_right(pos)
 			OWNER_NONE:
@@ -868,24 +859,13 @@ class TwinStickTouchLayer:
 		match owner:
 			OWNER_NITRO, OWNER_BRAKE, OWNER_DASH:
 				_recompute_buttons()
-			OWNER_LEFT_STICK:
-				if idx == _left_finger:
-					_left_finger = NO_FINGER
-					left_active = false
-					left_dir = Vector2.ZERO
-					left_magnitude = 0.0
-					left_axis = Vector2.ZERO
-					_left_knob = Vector2.ZERO
-					queue_redraw()
 			OWNER_RIGHT_STICK:
-				if idx == _right_finger:
-					_right_finger = NO_FINGER
-					right_active = false
-					right_dir = Vector2.ZERO
-					right_magnitude = 0.0
-					right_axis_x = 0.0
-					_right_knob = Vector2.ZERO
-					queue_redraw()
+				_right_finger = NO_FINGER
+				right_dir = Vector2.ZERO
+				right_magnitude = 0.0
+				right_axis_x = 0.0
+				_right_knob = Vector2.ZERO
+				queue_redraw()
 
 	func _recompute_buttons() -> void:
 		var dsh := false
@@ -911,38 +891,6 @@ class TwinStickTouchLayer:
 			return maxf(1.0, short_side) / FALLBACK_SHORT_MM
 		return float(dpi) / MM_PER_INCH / ppu
 
-	func _calc_left_radius() -> float:
-		var short_side := minf(size.x, size.y)
-		if short_side < 10.0:
-			short_side = 590.0
-		var upm := _units_per_mm()
-		var base_r := clampf(DRIVE_STICK_RADIUS_MM * upm, short_side * 0.1105, short_side * 0.187)
-		return clampf(base_r * stick_scale, short_side * 0.08, short_side * 0.32)
-
-	func _calc_left_knob_radius() -> float:
-		return clampf(20.4 * lerpf(1.0, stick_scale, 0.45), 16.0, 28.0)
-
-	func _grab_left(finger: int, at: Vector2) -> void:
-		var upm := _units_per_mm()
-		_left_radius = _calc_left_radius()
-		_left_deadzone = minf(STICK_DEADZONE_MM * upm, _left_radius * 0.18)
-		_left_finger = finger
-		left_active = true
-		_left_origin = at
-		_left_knob = Vector2.ZERO
-		left_dir = Vector2.ZERO
-		left_magnitude = 0.0
-		left_axis = Vector2.ZERO
-		queue_redraw()
-
-	func _follow_left(_pos: Vector2) -> void:
-		# Dedicated 2nd-thumb Tap/Hold Brake Pad: no vertical drag required.
-		_left_knob = Vector2.ZERO
-		left_magnitude = 1.0
-		left_dir = Vector2.ZERO
-		left_axis = Vector2(0.0, -1.0)
-		queue_redraw()
-
 	func _calc_right_radius() -> float:
 		var short_side := minf(size.x, size.y)
 		if short_side < 10.0:
@@ -960,7 +908,6 @@ class TwinStickTouchLayer:
 		var dz_frac := 0.14 if drift_style == "thumb_1d" else 0.18
 		_right_deadzone = minf(STICK_DEADZONE_MM * upm, _right_radius * dz_frac)
 		_right_finger = finger
-		right_active = true
 		_right_origin = at
 		_right_knob = Vector2.ZERO
 		right_dir = Vector2.ZERO
@@ -999,37 +946,21 @@ class TwinStickTouchLayer:
 	func _draw() -> void:
 		var font := ThemeDB.fallback_font
 
-		# 1. Floating Left Drive Stick + Floating Right Drift Control (1D Thumb Slider or 2D Stick)
+		# 1. Floating Right Drift Control (1D Thumb Slider or 2D Stick)
 		if edit_mode:
 			_draw_edit_grid()
 			_draw_right_drift_preview(font)
-		else:
-			if _left_finger != NO_FINGER:
-				_draw_left_stick()
-			if _right_finger != NO_FINGER:
-				if drift_style == "thumb_1d":
-					_draw_right_thumb_slider()
-				else:
-					_draw_right_drift_stick()
+		elif _right_finger != NO_FINGER:
+			if drift_style == "thumb_1d":
+				_draw_right_thumb_slider()
+			else:
+				_draw_right_drift_stick()
 
 		# 2. Moveable Minimal Transparent Action Buttons (NITRO, BRAKE, BACK DASH)
 		if show_action_buttons:
 			_draw_nitro_button(get_button_center("nitro"), edit_mode and _edit_key == "nitro")
 			_draw_brake_button(get_button_center("brake"), edit_mode and _edit_key == "brake")
 			_draw_dash_button(get_button_center("dash"), edit_mode and _edit_key == "dash")
-
-	func _draw_left_stick() -> void:
-		# Dedicated 2nd-thumb Tap/Hold Trail-Brake Pad
-		var o := _left_origin
-		var pad_r := clampf(_left_radius * 0.48, 28.0, 48.0)
-		var brake_col := Color(0.92, 0.32, 0.24, 0.95)
-		var fill_frac := clampf(_shown_brake, 0.35, 1.0)
-		draw_circle(o, pad_r, Color(0.28, 0.10, 0.09, 0.34))
-		draw_circle(o, pad_r * fill_frac, Color(brake_col.r, brake_col.g, brake_col.b, 0.36 + 0.34 * fill_frac))
-		draw_arc(o, pad_r, 0.0, TAU, 36, Color(brake_col.r, brake_col.g, brake_col.b, 0.55), 2.5, true)
-		draw_arc(o, pad_r, -PI * 0.5, -PI * 0.5 + TAU * fill_frac, 36, brake_col, 4.5, true)
-		draw_circle(o, 14.0, brake_col)
-		draw_arc(o, 14.0, 0.0, TAU, 24, Palette.INK, 2.2, true)
 
 	func _draw_edit_grid() -> void:
 		var side := _side_safe()
@@ -1265,7 +1196,7 @@ class TwinStickTouchLayer:
 
 	func _draw_dash_button(center: Vector2, selected_edit: bool) -> void:
 		if button_opacity > 0.001:
-			var ready := not _dash_cooling and not _dash_active
+			var ready := _dash_show == DASH_SHOW_READY
 			var brown_col := _with_btn_alpha(BTN_BROWN)
 			var grey_col := _with_btn_alpha(BTN_GREY)
 			var icon_col := brown_col if ready else grey_col
@@ -1279,7 +1210,7 @@ class TwinStickTouchLayer:
 				draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, brown_col, 4.4 if dash_held else 3.8, true)
 			else:
 				draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, grey_col, 3.4, true)
-				if _dash_cooling and _dash_cd_frac > 0.005:
+				if _dash_show == DASH_SHOW_COOLING and _dash_cd_frac > 0.005:
 					draw_arc(center, BTN_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * _dash_cd_frac, 48, brown_col, 4.0, true)
 
 			# Minimal geometric Back Dash icon: double downward chevrons + top launch bar
@@ -1347,8 +1278,7 @@ class CarHugArcsLayer:
 	var _nitro_pop := 0.0
 
 	var _dash_cd_frac := 1.0
-	var _dash_cooling := false
-	var _dash_active := false
+	var _dash_show := DASH_SHOW_READY
 	var _dash_pop := 0.0
 	var _anim_clock := 0.0
 
@@ -1446,18 +1376,14 @@ class CarHugArcsLayer:
 			queue_redraw()
 
 	func set_dash(dash_show: int, cooldown: float, max_cooldown: float) -> void:
-		var cooling := dash_show == DASH_SHOW_COOLING
-		var dashing := dash_show == DASH_SHOW_ACTIVE
-		var frac := 1.0 - clampf(cooldown / maxf(0.01, max_cooldown), 0.0, 1.0) if cooling else 1.0
-		var changed := (
-			cooling != _dash_cooling
-			or dashing != _dash_active
-			or absf(frac - _dash_cd_frac) > 0.005
-		)
-		if (_dash_cooling and not cooling and not dashing) or (dashing and not _dash_active):
+		var frac := 1.0 - clampf(cooldown / maxf(0.01, max_cooldown), 0.0, 1.0) if dash_show == DASH_SHOW_COOLING else 1.0
+		var changed := dash_show != _dash_show or absf(frac - _dash_cd_frac) > 0.005
+		# The arc pops as a dash starts and as the cooldown finishes.
+		var recharged := _dash_show == DASH_SHOW_COOLING and dash_show == DASH_SHOW_READY
+		var started := dash_show == DASH_SHOW_ACTIVE and _dash_show != DASH_SHOW_ACTIVE
+		if recharged or started:
 			_dash_pop = 1.0
-		_dash_cooling = cooling
-		_dash_active = dashing
+		_dash_show = dash_show
 		_dash_cd_frac = frac
 		if changed and _on_screen:
 			queue_redraw()
@@ -1487,7 +1413,7 @@ class CarHugArcsLayer:
 		if _dash_pop > 0.0:
 			_dash_pop = maxf(0.0, _dash_pop - delta * 2.6)
 			dirty = true
-		if _nitro_burning or _dash_active:
+		if _nitro_burning or _dash_show == DASH_SHOW_ACTIVE:
 			_anim_clock += delta
 			dirty = true
 		if dirty and _on_screen:
@@ -1585,7 +1511,7 @@ class CarHugArcsLayer:
 		# === RIGHT VISOR ARC: REVERSE DASH ===
 		var right_bot := arc_span * 0.5
 		var right_top := -arc_span * 0.5
-		var dash_ready := not _dash_cooling and not _dash_active
+		var dash_ready := _dash_show == DASH_SHOW_READY
 		var right_alpha := (0.46 + _dash_pop * 0.50) if dash_ready else 0.90
 
 		draw_arc(c, radius, right_top, right_bot, 24, Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * right_alpha), halo_w, true)
@@ -1593,7 +1519,7 @@ class CarHugArcsLayer:
 		_draw_visor_tick(c, radius, right_bot, 5.5, right_alpha)
 		_draw_visor_tick(c, radius, right_top, 5.5, right_alpha)
 
-		if _dash_active:
+		if _dash_show == DASH_SHOW_ACTIVE:
 			var pulse := 0.72 + 0.28 * sin(_anim_clock * 24.0)
 			draw_arc(c, radius, right_top, right_bot, 24, Color(Palette.PAPER.r, Palette.PAPER.g, Palette.PAPER.b, pulse * 0.92), fill_w + 0.8, true)
 		elif _dash_cd_frac > 0.01:
@@ -2036,7 +1962,7 @@ func touch_reverse_dash() -> bool:
 
 
 func is_editing_layout() -> bool:
-	return _editing_layout
+	return _overlay == OVERLAY_LAYOUT_EDIT
 
 
 func set_drive_feedback(throttle_level: float, brake_level: float) -> void:
@@ -2060,20 +1986,17 @@ func consume_touch_reverse_dash() -> bool:
 
 func show_phase(phase: int) -> void:
 	_current_phase = phase
-	if _editing_layout:
+	if _overlay == OVERLAY_LAYOUT_EDIT:
 		return
 	_title_screen.visible = phase == GamePhase.TITLE
 	_hud_layer.visible = phase != GamePhase.TITLE
 	_levelup_screen.visible = phase == GamePhase.LEVELUP
 	_pause_screen.visible = phase == GamePhase.PAUSED
 	_gameover_screen.visible = phase == GamePhase.GAMEOVER
-	if _stats_screen != null:
-		_stats_screen.visible = false
-	if _debug_screen != null and phase != GamePhase.PAUSED:
-		_debug_screen.visible = false
+	if _overlay == OVERLAY_STATS or (_overlay == OVERLAY_DEBUG and phase != GamePhase.PAUSED):
+		_set_overlay(OVERLAY_NONE)
 	if _pause_btn != null:
-		var debug_open := _debug_screen != null and _debug_screen.visible
-		_pause_btn.visible = (phase == GamePhase.PLAYING or phase == GamePhase.PAUSED or phase == GamePhase.DYING) and not debug_open
+		_refresh_pause_btn()
 		_set_pause_btn_resume(phase == GamePhase.PAUSED)
 	if phase != GamePhase.PLAYING:
 		touch_nitro_queued = false
@@ -2087,8 +2010,43 @@ func show_phase(phase: int) -> void:
 			_car_arcs.clear_anchor()
 
 
+# The one place the overlay changes: shows and hides what each one owns.
+func _set_overlay(next: int) -> void:
+	if next == _overlay:
+		return
+	var was_editing := _overlay == OVERLAY_LAYOUT_EDIT
+	var editing := next == OVERLAY_LAYOUT_EDIT
+	_overlay = next
+	_stats_screen.visible = next == OVERLAY_STATS
+	_debug_screen.visible = next == OVERLAY_DEBUG
+	if editing:
+		# The editor works on the bare playing HUD, whatever the phase.
+		_title_screen.visible = false
+		_pause_screen.visible = false
+		_levelup_screen.visible = false
+		_gameover_screen.visible = false
+		_hud_layer.visible = true
+	if editing != was_editing:
+		_enemy_health_bars.visible = not editing
+		if _car_arcs != null:
+			_car_arcs.visible = not editing
+		_layout_edit_bar.visible = editing
+		_touch_layer.set_edit_mode(editing)
+	_refresh_pause_btn()
+
+
+# The pause button shows in the phases that can be paused or resumed, unless
+# an overlay is up.
+func _refresh_pause_btn() -> void:
+	if _pause_btn == null:
+		return
+	var pausable := _current_phase == GamePhase.PLAYING or _current_phase == GamePhase.PAUSED or _current_phase == GamePhase.DYING
+	_pause_btn.visible = pausable and _overlay == OVERLAY_NONE
+
+
+# Styles the pause button as RESUME (a play triangle, drawn by
+# _draw_pause_icon while the phase is PAUSED) or as PAUSE.
 func _set_pause_btn_resume(resume: bool) -> void:
-	_pause_btn_resume = resume
 	# Dark outline over the bright arena; paper outline over the dark pause backdrop.
 	var base := Palette.PAPER if resume else Color(0.168, 0.114, 0.102, 1.0)
 	var col := Color(base, 0.80 if resume else 0.55)
@@ -2112,7 +2070,7 @@ func _set_pause_btn_resume(resume: bool) -> void:
 
 
 func _draw_pause_icon() -> void:
-	if not _pause_btn_resume:
+	if _current_phase != GamePhase.PAUSED:
 		return
 	var sz := _pause_icon.size
 	var c := sz * 0.5
@@ -2129,35 +2087,14 @@ func _draw_pause_icon() -> void:
 
 
 func begin_layout_edit() -> void:
-	if _editing_layout:
-		return
-	_editing_layout = true
-	_title_screen.visible = false
-	_pause_screen.visible = false
-	_levelup_screen.visible = false
-	_gameover_screen.visible = false
-	_hud_layer.visible = true
-	_enemy_health_bars.visible = false
-	if _car_arcs != null:
-		_car_arcs.visible = false
-	if _pause_btn != null:
-		_pause_btn.visible = false
-	_layout_edit_bar.visible = true
-	_touch_layer.set_edit_mode(true)
+	_set_overlay(OVERLAY_LAYOUT_EDIT)
 
 
 func end_layout_edit() -> void:
-	if not _editing_layout:
+	if _overlay != OVERLAY_LAYOUT_EDIT:
 		return
-	_editing_layout = false
 	_touch_layer.save_layout()
-	_touch_layer.set_edit_mode(false)
-	_enemy_health_bars.visible = true
-	if _car_arcs != null:
-		_car_arcs.visible = true
-	if _pause_btn != null:
-		_pause_btn.visible = true
-	_layout_edit_bar.visible = false
+	_set_overlay(OVERLAY_NONE)
 	show_phase(_current_phase)
 
 
@@ -2223,7 +2160,7 @@ func set_frame(
 	if whole_seconds != _shown_seconds:
 		_shown_seconds = whole_seconds
 		_timer_label.text = _format_time(seconds)
-		if _debug_screen != null and _debug_screen.visible:
+		if _overlay == OVERLAY_DEBUG:
 			refresh_debug_time(_debug_time_s)
 	if kills != _shown_kills:
 		_shown_kills = kills
@@ -2247,15 +2184,12 @@ func set_nitro(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
 		_car_arcs.set_nitro(tanks, max_tanks, fill, burning)
 
 
-func set_reverse_dash(cooldown: float, max_cooldown: float, dashing: bool) -> void:
-	# The one place the dash widgets' state is worked out; both widgets take it from here.
-	var dash_show := DASH_SHOW_ACTIVE if dashing else (DASH_SHOW_COOLING if cooldown > 0.0 else DASH_SHOW_READY)
-	var cooling := dash_show == DASH_SHOW_COOLING
-	# Redraw key: the state, refined to the cooldown's frame count while cooling.
-	var state := -2 if dashing else (-1 if not cooling else int(ceil(cooldown * 60.0)))
-	if state == _shown_dash_state and not cooling:
+func set_reverse_dash(dash_show: int, cooldown: float, max_cooldown: float) -> void:
+	# The widgets need telling when the state changes, and on every frame of
+	# COOLING, whose arc follows the cooldown.
+	if dash_show == _shown_dash_show and dash_show != DASH_SHOW_COOLING:
 		return
-	_shown_dash_state = state
+	_shown_dash_show = dash_show
 	_touch_layer.set_dash_visual(dash_show, cooldown, max_cooldown)
 	if _car_arcs != null:
 		_car_arcs.set_dash(dash_show, cooldown, max_cooldown)
@@ -2300,7 +2234,7 @@ func set_muted(is_muted: bool) -> void:
 
 func set_loadout(levels: Dictionary) -> void:
 	_debug_levels = levels.duplicate()
-	if _debug_screen != null and _debug_screen.visible:
+	if _overlay == OVERLAY_DEBUG:
 		refresh_debug_upgrades(_debug_levels)
 	if _loadout_flow == null:
 		return
@@ -3477,7 +3411,7 @@ func _build_stats_screen() -> void:
 	btn_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
 	outer.add_child(btn_wrap)
 	var back := _make_cta_button("BACK")
-	back.pressed.connect(func() -> void: _stats_screen.visible = false)
+	back.pressed.connect(close_stats_screen)
 	btn_wrap.add_child(back)
 
 
@@ -3869,27 +3803,22 @@ func _make_debug_upgrade_row(u: Upgrades.UpgradeDef, accent: Color) -> PanelCont
 
 
 func is_debug_open() -> bool:
-	return _debug_screen != null and _debug_screen.visible
+	return _overlay == OVERLAY_DEBUG
 
 
 func open_debug_screen(levels: Dictionary = {}) -> void:
-	if _debug_screen == null:
+	if _debug_screen == null or _overlay == OVERLAY_LAYOUT_EDIT:
 		return
 	if not levels.is_empty():
 		_debug_levels = levels.duplicate()
 	refresh_debug_upgrades(_debug_levels)
 	refresh_debug_time(_debug_time_s)
-	_debug_screen.visible = true
-	if _pause_btn != null:
-		_pause_btn.visible = false
+	_set_overlay(OVERLAY_DEBUG)
 
 
 func close_debug_screen() -> void:
-	if _debug_screen == null:
-		return
-	_debug_screen.visible = false
-	if _pause_btn != null:
-		_pause_btn.visible = _current_phase == GamePhase.PLAYING or _current_phase == GamePhase.PAUSED or _current_phase == GamePhase.DYING
+	if _overlay == OVERLAY_DEBUG:
+		_set_overlay(OVERLAY_NONE)
 
 
 func refresh_debug_time(seconds: float) -> void:
@@ -3953,8 +3882,13 @@ func set_player_stats(stats: PlayerStats) -> void:
 	_player_stats = stats
 
 
+func close_stats_screen() -> void:
+	if _overlay == OVERLAY_STATS:
+		_set_overlay(OVERLAY_NONE)
+
+
 func open_stats_screen() -> void:
-	if _player_stats == null or _stats_screen == null:
+	if _player_stats == null or _stats_screen == null or _overlay == OVERLAY_LAYOUT_EDIT:
 		return
 	for child in _stats_body.get_children():
 		child.queue_free()
@@ -3969,7 +3903,7 @@ func open_stats_screen() -> void:
 		for def in section[1]:
 			_add_stats_row(grid, def[1], _stat_text(_player_stats.all_time[def[0]], def[3]), false)
 		_stats_body.add_child(card)
-	_stats_screen.visible = true
+	_set_overlay(OVERLAY_STATS)
 
 
 func _stat_text(v: float, fmt: String) -> String:

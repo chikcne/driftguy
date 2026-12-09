@@ -712,7 +712,7 @@ func _reset_run() -> void:
 	_car_model.sync_attachments(false, false, false, false, false, false, false, false)
 	_hud.set_loadout(_levels)
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, 0.0, false)
-	_hud.set_reverse_dash(0.0, REVERSE_DASH_COOLDOWN, false)
+	_hud.set_reverse_dash(GameHud.DASH_SHOW_READY, 0.0, REVERSE_DASH_COOLDOWN)
 	_hud.clear_enemy_health_bars()
 	_hud.clear_xp_popups()
 	_hud.reset_car_arcs(Vector3(_car.x, DesertTerrain.ground_height(_car.x, _car.z) + 0.85, -_car.z), _camera)
@@ -970,7 +970,7 @@ func _simulate(dt: float) -> void:
 	else:
 		nitro_fill = _nitro_harm / NITROUS_HARM_PER_TANK
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, nitro_fill, nitro_burning)
-	_hud.set_reverse_dash(_reverse_dash_cooldown, REVERSE_DASH_COOLDOWN, _dashing())
+	_hud.set_reverse_dash(_dash_show(), _reverse_dash_cooldown, REVERSE_DASH_COOLDOWN)
 	Perf.mark("hud.threats+nitro")
 
 	if _hp <= 0.0:
@@ -1034,6 +1034,16 @@ func _sample_touch_handbrake(drift_is_1d: bool) -> float:
 
 func _dashing() -> bool:
 	return _dash_state == DASH_ACTIVE
+
+
+# The dash state as the HUD's dash widgets show it.
+func _dash_show() -> int:
+	match _dash_state:
+		DASH_ACTIVE:
+			return GameHud.DASH_SHOW_ACTIVE
+		DASH_COOLDOWN:
+			return GameHud.DASH_SHOW_COOLING
+	return GameHud.DASH_SHOW_READY
 
 
 # Ticks the dash ability once per simulated frame, before the car steps.
@@ -1217,11 +1227,11 @@ func _collide_car_with_train() -> void:
 	if _car.has_dash_momentum():
 		ram_scale *= TRAIN_DASH_RAM_SCALE
 	var hit := _train.collide_car(_car, CAR_RADIUS, ram_scale, _train_hit)
-	if not hit.hit:
+	if hit.kind == TrainSystem.HIT_NONE:
 		return
 	var y := DesertTerrain.ground_height(hit.x, hit.z) + 0.9
 	var strength := SimMath.saturate(hit.impact / 25.0)
-	if hit.weak:
+	if hit.kind == TrainSystem.HIT_WEAK:
 		# A weak point: the train takes the damage, the player takes none.
 		if hit.impact > TrainSystem.WEAK_MIN_IMPACT:
 			_gibs.sparks(hit.x, y, hit.z, 10 + int(round(strength * 10.0)), 20.0, _car.vx * 0.4, _car.vz * 0.4)
@@ -1325,7 +1335,7 @@ func _on_train_car_destroyed(car: TrainSystem.TrainCar, is_loco: bool) -> void:
 	var fz := cos(car.heading)
 	var carry := _train.speed * RIDER_THROW_CARRY
 	for member in car.crew:
-		if member.down > 0.0:
+		if member.state == TrainSystem.CREW_DOWN:
 			continue
 		var side := 1.0 if randf() < 0.5 else -1.0
 		_gibs.throw_rider(

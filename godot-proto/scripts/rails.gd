@@ -37,6 +37,7 @@ const APPROACH_MIN := 260.0
 const APPROACH_MAX := 420.0
 const APPROACH_TRIES := 16
 const CELL := 64.0
+const NO_CELL := Vector2i(999999, 999999) # no update_around() yet this run
 # Points are numbered from 0 at a line's middle, negative one way. A cell
 # entry is line * ID_STRIDE + point number + ID_BIAS.
 const ID_STRIDE := 1000000
@@ -108,9 +109,10 @@ var _material: StandardMaterial3D
 var _sections: Dictionary = {} # Vector2i(line, section) -> MeshInstance3D
 var _depot_nodes: Dictionary = {} # depot index -> Array[MeshInstance3D]
 var _depot_meshes: Dictionary = {} # String -> ArrayMesh
-var _fresh := true
 var _queue: Array[Vector2i] = [] # sections waiting for their turn to be built
-var _last_cell := Vector2i(999999, 999999)
+# The cell the focus was in at the last update_around(); NO_CELL until the
+# first one of a run, which is what makes that call build everything at once.
+var _last_cell := NO_CELL
 var _verts := PackedVector3Array()
 var _normals := PackedVector3Array()
 var _colors := PackedColorArray()
@@ -348,14 +350,14 @@ func reset() -> void:
 			node.queue_free()
 	_depot_nodes.clear()
 	_queue.clear()
-	_fresh = true
-	_last_cell = Vector2i(999999, 999999)
+	_last_cell = NO_CELL
 
 
 # Keeps the track sections and depots around the focus built. After the first
 # call of a run it builds at most one section per frame.
 func update_around(x: float, z: float) -> void:
 	var here := Vector2i(int(floor(x / CELL)), int(floor(z / CELL)))
+	var first_of_run := _last_cell == NO_CELL
 	if here != _last_cell:
 		_last_cell = here
 		ensure_around(x, z)
@@ -367,9 +369,8 @@ func update_around(x: float, z: float) -> void:
 		var node := _build_section(key.x, key.y)
 		add_child(node)
 		_sections[key] = node
-		if not _fresh:
+		if not first_of_run:
 			break
-	_fresh = false
 
 
 func _refresh_wanted(here: Vector2i, x: float, z: float) -> void:

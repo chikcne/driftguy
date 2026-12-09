@@ -35,6 +35,17 @@ const WRECK_OBSTACLE_MIN_SPEED := 4.0
 const WRECK_OBSTACLE_DAMAGE_PER_IMPULSE := 1.8
 const WRECK_FLINCH_DECAY := 5.0
 
+# A loose body's life (LooseBody.state).
+#
+#   AWAKE --grounded and almost still for SLEEP_SECONDS--> ASLEEP --shoved--> AWAKE
+#   AWAKE --a wreck's hp is knocked to zero--> DEAD
+#
+# Only AWAKE bodies are integrated. DEAD marks a broken-up wreck for removal:
+# shove() and step() prune it before they return, so it never lasts a frame.
+const BODY_AWAKE := 0
+const BODY_ASLEEP := 1
+const BODY_DEAD := 2
+
 # Broadphase grid for shove(): every mover used to test all bodies each frame.
 # Rebuilt once per step() around the focus; bodies outside the span are clamped
 # into the border cells so they are still found.
@@ -99,13 +110,12 @@ class LooseBody:
 	var reach: float = 1.0
 	var girth: float = 0.5
 	var points: PackedFloat32Array = PackedFloat32Array()
-	var calm: float = 0.0
-	var asleep: bool = false
+	var state: int = BODY_AWAKE
+	var calm: float = 0.0 # seconds an AWAKE body has been still enough to sleep
 	var max_hp: float = 0.0
 	var hp: float = 0.0
 	var flinch: float = 0.0
 	var drops_given: int = 0
-	var dead: bool = false
 
 
 var bodies: Array[LooseBody] = []
@@ -280,10 +290,10 @@ func shove(
 	var any_dead := false
 	for index in _near:
 		var body := bodies[index]
-		if body.dead:
+		if body.state == BODY_DEAD:
 			continue
 		_shove_body(body, mover, mx, mz, radius, mass, ceiling, out, plow_mass, plow_wedge, plow_lift, plow_extend, heading)
-		if body.dead:
+		if body.state == BODY_DEAD:
 			any_dead = true
 	if any_dead:
 		_prune_dead()
@@ -376,7 +386,7 @@ func _shove_body(
 		var depth := limit - sqrt(dist_sq)
 		body.x += nx * depth
 		body.z += nz * depth
-		body.asleep = false
+		body.state = BODY_AWAKE
 		body.calm = 0.0
 		out.hit = true
 		dirty = true
@@ -421,7 +431,7 @@ func _shove_body(
 
 
 func _damage_wreck(body: LooseBody, damage: float) -> void:
-	if body.dead or body.max_hp <= 0.0 or damage <= 0.0:
+	if body.state == BODY_DEAD or body.max_hp <= 0.0 or damage <= 0.0:
 		return
 	body.hp = maxf(0.0, body.hp - damage)
 	body.flinch = 1.0
@@ -431,7 +441,7 @@ func _damage_wreck(body: LooseBody, damage: float) -> void:
 	body.drops_given = maxi(body.drops_given, target_drops)
 	var destroyed := body.hp <= 0.0
 	if destroyed:
-		body.dead = true
+		body.state = BODY_DEAD
 		dirty = true
 	var ev := WreckHitEvent.new()
 	ev.x = body.x
@@ -449,7 +459,7 @@ func _damage_wreck(body: LooseBody, damage: float) -> void:
 func _prune_dead() -> void:
 	var removed := false
 	for i in range(bodies.size() - 1, -1, -1):
-		if bodies[i].dead:
+		if bodies[i].state == BODY_DEAD:
 			bodies.remove_at(i)
 			removed = true
 	if removed:
@@ -460,7 +470,7 @@ func _prune_dead() -> void:
 func step(dt: float, focus_x: float, focus_z: float, resolve_fn: Callable = Callable()) -> void:
 	for i in range(bodies.size() - 1, -1, -1):
 		var body := bodies[i]
-		if body.dead or absf(body.x - focus_x) > DESPAWN_DISTANCE or absf(body.z - focus_z) > DESPAWN_DISTANCE:
+		if body.state == BODY_DEAD or absf(body.x - focus_x) > DESPAWN_DISTANCE or absf(body.z - focus_z) > DESPAWN_DISTANCE:
 			bodies.remove_at(i)
 			dirty = true
 		elif body.flinch > 0.0:
@@ -475,14 +485,14 @@ func step(dt: float, focus_x: float, focus_z: float, resolve_fn: Callable = Call
 			continue
 		steps += 1
 		for body in bodies:
-			if not body.dead and not body.asleep:
+			if body.state == BODY_AWAKE:
 				_integrate(body, STEP, resolve_fn)
-				if body.dead:
+				if body.state == BODY_DEAD:
 					any_dead = true
 				dirty = true
 	if any_dead:
 		for i in range(bodies.size() - 1, -1, -1):
-			if bodies[i].dead:
+			if bodies[i].state == BODY_DEAD:
 				bodies.remove_at(i)
 				dirty = true
 	_grid_ox = int(floor(focus_x / GRID_CELL)) - GRID_HALF
@@ -585,8 +595,9 @@ func _integrate(body: LooseBody, dt: float, resolve_fn: Callable) -> void:
 	var spin_sq := body.wx * body.wx + body.wy * body.wy + body.wz * body.wz
 	if grounded and speed_sq < SLEEP_SPEED_SQ and spin_sq < SLEEP_SPIN_SQ:
 		body.calm += dt
-		if body.calm > SLEEP_SECONDS:
-			body.asleep = true
+		# A wreck broken on this very step stays DEAD.
+		if body.calm > SLEEP_SECONDS and body.state == BODY_AWAKE:
+			body.state = BODY_ASLEEP
 			body.vx = 0.0
 			body.vy = 0.0
 			body.vz = 0.0
