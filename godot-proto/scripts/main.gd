@@ -42,6 +42,8 @@ const SMOKE_MIN_SIZE_SCALE := 0.12 # Puff radius/growth multiplier at near-zero 
 const SMOKE_MIN_DENSITY_SCALE := 0.35
 const SMOKE_MIN_LIFE_SCALE := 0.55
 const SMOKE_OVERHEAT_GROWTH := 0.35 # Extra puff size per unit of smoke above 1.0
+const OIL_LEAK_REAR := 2.20
+const OIL_LEAK_STEP := 1.15
 const DUST_PER_METRE := 0.3
 const HIT_INVULNERABILITY := 0.5
 const LEVEL_UP_GRACE := 0.6
@@ -224,6 +226,9 @@ var _cam_yaw := 0.0
 var _cam_foreshortening := 0.8
 var _is_landscape := true
 var _dust_acc := 0.0
+var _oil_leak_acc := 0.0
+var _prev_oil_pos := Vector2.ZERO
+var _has_prev_oil_pos := false
 var _death_timer := 0.0
 var _smoke_output := 0.0
 var _next_crate := 65.0
@@ -627,6 +632,9 @@ func _reset_run() -> void:
 	_reverse_dash_distance = 0.0
 	_reverse_dash_time = 0.0
 	_dust_acc = 0.0
+	_oil_leak_acc = 0.0
+	_prev_oil_pos = Vector2.ZERO
+	_has_prev_oil_pos = false
 	_smoke_output = 0.0
 	_smoke_acc.fill(0.0)
 
@@ -647,7 +655,7 @@ func _reset_run() -> void:
 	_remember_wheels()
 
 	_car_model.visible = true
-	_car_model.sync_attachments(false, false, false, false, false, false, false)
+	_car_model.sync_attachments(false, false, false, false, false, false, false, false)
 	_hud.set_loadout(_levels)
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, 0.0, false)
 	_hud.set_reverse_dash(0.0, REVERSE_DASH_COOLDOWN, false)
@@ -792,6 +800,7 @@ func _simulate(dt: float) -> void:
 	Perf.mark("world.collide+chunks")
 
 	_emit_tyre_smoke(dt)
+	_emit_oil_leak(dt)
 	_emit_exhaust_flames(dt)
 	Perf.mark("emit_smoke")
 	_spawner.update(dt, _time, _car, _enemies)
@@ -1236,23 +1245,16 @@ func _remember_wheels() -> void:
 
 
 func _pick_smoke_kind() -> int:
-	var damaging: Array[int] = []
+	var owned: Array[int] = []
 	if int(_levels.get("ash", 0)) > 0:
-		damaging.append(SmokeSystem.PUFF_ASH)
+		owned.append(SmokeSystem.PUFF_ASH)
 	if int(_levels.get("ember", 0)) > 0:
-		damaging.append(SmokeSystem.PUFF_EMBER)
+		owned.append(SmokeSystem.PUFF_EMBER)
 	if int(_levels.get("toxic", 0)) > 0:
-		damaging.append(SmokeSystem.PUFF_TOXIC)
-	var band := int(floor(_time / COMPOUND_BAND_SECONDS))
-	if int(_levels.get("oil", 0)) > 0:
-		if (band & 1) == 1:
-			return SmokeSystem.PUFF_OIL
-		if damaging.is_empty():
-			return SmokeSystem.PUFF_WHITE
-		return damaging[(band >> 1) % damaging.size()]
-	if damaging.is_empty():
+		owned.append(SmokeSystem.PUFF_TOXIC)
+	if owned.is_empty():
 		return SmokeSystem.PUFF_WHITE
-	return damaging[band % damaging.size()]
+	return owned[int(floor(_time / COMPOUND_BAND_SECONDS)) % owned.size()]
 
 
 func _emit_tyre_smoke(dt: float) -> void:
@@ -1262,7 +1264,6 @@ func _emit_tyre_smoke(dt: float) -> void:
 	var fx := sin(_car.heading)
 	var fz := cos(_car.heading)
 	var smoke_kind := _pick_smoke_kind()
-	var is_oil := smoke_kind == SmokeSystem.PUFF_OIL
 
 	for w in 4:
 		var spot := _wheel_pos(w)
@@ -1292,31 +1293,17 @@ func _emit_tyre_smoke(dt: float) -> void:
 				var sz := lerpf(from_z, spot.y, t)
 				var fling := SMOKE_FLING + _car.burnout * 5.0 + minf(4.0, slip_spd * 0.3)
 				var spill := (-1.0 if w % 2 == 0 else 1.0) * randf_range(0.2, 1.4)
-				if is_oil:
-					var oil_scale := maxf(0.48, size_scale)
-					_smoke.emit(
-						SmokeSystem.PUFF_OIL,
-						sx, DesertTerrain.ground_height(sx, sz) + 0.32, sz,
-						_car.vx * 0.24 - fx * (fling * 0.45) + fz * (spill * 0.55) + SimMath.rand_signed(0.35),
-						randf_range(0.35, 1.05),
-						_car.vz * 0.24 - fz * (fling * 0.45) - fx * (spill * 0.55) + SimMath.rand_signed(0.35),
-						randf_range(0.75, 1.05) * oil_scale,
-						SMOKE_GROWTH * 0.72 * _stats.smoke_spread * oil_scale * randf_range(0.85, 1.15),
-						SMOKE_LIFE_SECONDS * _stats.smoke_life * _stats.oil_life_mult * life_scale * randf_range(0.85, 1.15),
-						0.95 * puff_density, 0.0,
-					)
-				else:
-					_smoke.emit(
-						smoke_kind,
-						sx, DesertTerrain.ground_height(sx, sz) + 0.35, sz,
-						_car.vx * SMOKE_CARRY - fx * fling + fz * spill + SimMath.rand_signed(0.6),
-						randf_range(1.0, 2.6),
-						_car.vz * SMOKE_CARRY - fz * fling - fx * spill + SimMath.rand_signed(0.6),
-						randf_range(0.7, 1.0) * size_scale,
-						SMOKE_GROWTH * _stats.smoke_spread * size_scale * randf_range(0.85, 1.15),
-						SMOKE_LIFE_SECONDS * _stats.smoke_life * life_scale * randf_range(0.8, 1.2),
-						0.9 * puff_density, 1.0,
-					)
+				_smoke.emit(
+					smoke_kind,
+					sx, DesertTerrain.ground_height(sx, sz) + 0.35, sz,
+					_car.vx * SMOKE_CARRY - fx * fling + fz * spill + SimMath.rand_signed(0.6),
+					randf_range(1.0, 2.6),
+					_car.vz * SMOKE_CARRY - fz * fling - fx * spill + SimMath.rand_signed(0.6),
+					randf_range(0.7, 1.0) * size_scale,
+					SMOKE_GROWTH * _stats.smoke_spread * size_scale * randf_range(0.85, 1.15),
+					SMOKE_LIFE_SECONDS * _stats.smoke_life * life_scale * randf_range(0.8, 1.2),
+					0.9 * puff_density, 1.0,
+				)
 		_prev_wheel[w * 2] = spot.x
 		_prev_wheel[w * 2 + 1] = spot.y
 
@@ -1332,6 +1319,49 @@ func _emit_tyre_smoke(dt: float) -> void:
 			_car.vx * 0.25 + SimMath.rand_signed(0.8), randf_range(0.5, 1.4), _car.vz * 0.25 + SimMath.rand_signed(0.8),
 			0.45, 0.95, randf_range(1.0, 1.6), 0.4, 0.2,
 		)
+
+
+func _emit_oil_leak(_dt: float) -> void:
+	if _stats.oil_life <= 0.0:
+		_oil_leak_acc = 0.0
+		_has_prev_oil_pos = false
+		return
+	var fx := sin(_car.heading)
+	var fz := cos(_car.heading)
+	var ox := _car.x - fx * OIL_LEAK_REAR
+	var oz := _car.z - fz * OIL_LEAK_REAR
+	if not _has_prev_oil_pos:
+		_prev_oil_pos = Vector2(ox, oz)
+		_has_prev_oil_pos = true
+		_oil_leak_acc = 1.0
+	var dx := ox - _prev_oil_pos.x
+	var dz := oz - _prev_oil_pos.y
+	var moved := sqrt(dx * dx + dz * dz)
+	_oil_leak_acc += moved / OIL_LEAK_STEP
+	var n := mini(12, int(floor(_oil_leak_acc)))
+	if n > 0:
+		_oil_leak_acc -= float(n)
+		var width := _stats.oil_width
+		var oil_life := _stats.oil_life
+		for i in n:
+			var t := (float(i) + randf()) / float(n)
+			var sx := lerpf(_prev_oil_pos.x, ox, t) + SimMath.rand_signed(0.14)
+			var sz := lerpf(_prev_oil_pos.y, oz, t) + SimMath.rand_signed(0.14)
+			_smoke.emit(
+				SmokeSystem.PUFF_OIL,
+				sx,
+				DesertTerrain.ground_height(sx, sz) + 0.28,
+				sz,
+				_car.vx * 0.10 + SimMath.rand_signed(0.25),
+				randf_range(-1.2, -0.3),
+				_car.vz * 0.10 + SimMath.rand_signed(0.25),
+				width * randf_range(0.62, 0.76),
+				width * randf_range(0.42, 0.54),
+				oil_life * randf_range(0.92, 1.08),
+				0.96,
+				0.0,
+			)
+	_prev_oil_pos = Vector2(ox, oz)
 
 
 func _on_threat(threat: EnemySystem.Threat) -> void:
@@ -1648,6 +1678,7 @@ func _sync_car_attachments() -> void:
 		int(_levels.get("grenades", 0)) > 0,
 		int(_levels.get("net", 0)) > 0,
 		int(_levels.get("flamethrower", 0)) > 0,
+		int(_levels.get("oil", 0)) > 0,
 	)
 
 

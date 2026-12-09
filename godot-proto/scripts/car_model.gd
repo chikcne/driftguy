@@ -18,6 +18,7 @@ var plow: MeshInstance3D
 var mine_chute: MeshInstance3D
 var grenade_rack: MeshInstance3D
 var net_launcher: MeshInstance3D
+var oil_tank: MeshInstance3D
 var flamethrower: Node3D
 var steer_pivots: Array[Node3D] = []
 var wheels: Array[MeshInstance3D] = []
@@ -124,6 +125,14 @@ func build(shared_material: StandardMaterial3D) -> void:
 	net_launcher.visible = false
 	lean.add_child(net_launcher)
 
+	oil_tank = MeshInstance3D.new()
+	oil_tank.name = "OilTank"
+	oil_tank.mesh = _build_oil_tank_mesh()
+	oil_tank.material_override = _material
+	oil_tank.position = Vector3(0.0, 0.74, 2.20) # sim z = -2.20 -> godot z = +2.20
+	oil_tank.visible = false
+	lean.add_child(oil_tank)
+
 	flamethrower = Node3D.new()
 	flamethrower.name = "Flamethrower"
 	flamethrower.position = Vector3(0.0, 1.06, 1.32) # sim z = -1.32 -> godot z = +1.32
@@ -148,6 +157,7 @@ func sync_attachments(
 	has_grenades: bool = false,
 	has_net: bool = false,
 	has_flamethrower: bool = false,
+	has_oil: bool = false,
 ) -> void:
 	gun.visible = has_gun
 	fan.visible = has_fan
@@ -156,6 +166,7 @@ func sync_attachments(
 	grenade_rack.visible = has_grenades
 	net_launcher.visible = has_net
 	flamethrower.visible = has_flamethrower
+	oil_tank.visible = has_oil
 
 
 func update_visuals(
@@ -349,6 +360,16 @@ func _build_net_launcher_mesh() -> ArrayMesh:
 		.cylinder(0.14, 0.16, 0.56, 6, Vector3(-0.20, 0.34, 0.24), Palette.METAL_DARK, Vector3(0.95, -0.22, 0.0)) \
 		.cylinder(0.16, 0.16, 0.10, 6, Vector3(0.26, 0.48, 0.44), Palette.ROPE_LIGHT, Vector3(0.95, 0.22, 0.0)) \
 		.cylinder(0.16, 0.16, 0.10, 6, Vector3(-0.26, 0.48, 0.44), Palette.ROPE_LIGHT, Vector3(0.95, -0.22, 0.0)) \
+		.build()
+
+
+func _build_oil_tank_mesh() -> ArrayMesh:
+	var kit := ModelKit.new()
+	return kit \
+		.cylinder(0.38, 0.38, 0.76, 8, Vector3(0.0, 0.06, -0.08), Palette.RUBBER, Vector3(0.0, 0.0, HALF_PI)) \
+		.cylinder(0.41, 0.41, 0.14, 8, Vector3(0.0, 0.06, -0.08), Palette.RAIDER_YELLOW, Vector3(0.0, 0.0, HALF_PI)) \
+		.cylinder(0.10, 0.08, 0.28, 6, Vector3(0.18, -0.14, -0.10), Palette.METAL_DARK) \
+		.cylinder(0.10, 0.08, 0.28, 6, Vector3(-0.18, -0.14, -0.10), Palette.METAL_DARK) \
 		.build()
 
 

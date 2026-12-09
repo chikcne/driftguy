@@ -29,12 +29,12 @@ const LOOK_COLORS := [
 ]
 const LOOK_GLOWS := [0.0, 0.0, 0.18, 0.12, 0.0, 0.95, 0.0, 0.95, 0.0]
 
-const OIL_SETTLE_SECONDS := 0.42
+const OIL_SETTLE_SECONDS := 0.22
 const OIL_MAX_RADIUS := 3.1
-const OIL_GROWTH_TIME_CAP := 1.4
-const OIL_AIR_DRAG := 5.5
-const OIL_SINK_SPEED := -6.2
-const OIL_SLICK_HEIGHT := 0.17
+const OIL_GROWTH_TIME_CAP := 0.85
+const OIL_AIR_DRAG := 7.5
+const OIL_SINK_SPEED := -7.5
+const OIL_SLICK_HEIGHT := 0.14
 const OIL_SPREAD_DELAY := 0.055
 const OIL_SPREAD_REACH := 2.1
 const OIL_BURN_LIFE := 5.2
@@ -428,24 +428,14 @@ func update_smoke(
 				var oil_drag := exp(-OIL_AIR_DRAG * dt)
 				pvx *= oil_drag
 				pvz *= oil_drag
-				pvy = lerpf(pvy, OIL_SINK_SPEED, 1.0 - exp(-9.0 * dt))
-				if fan_power > 0.0 and oil_settle < 0.65:
-					var dx := x - car_x
-					var dz := z - car_z
-					var dist_sq := dx * dx + dz * dz
-					if dist_sq < fan_reach_sq and dist_sq > 0.01:
-						var dist := sqrt(dist_sq)
-						var behind := clampf(0.3 - (dx * car_fx + dz * car_fz) / dist, 0.0, 1.0)
-						var push := fan_power * (1.0 - dist / fan_range) * (0.4 + 0.6 * behind) * (1.0 - oil_settle) * 0.55 * dt
-						pvx += (dx / dist) * push
-						pvz += (dz / dist) * push
+				pvy = lerpf(pvy, OIL_SINK_SPEED, 1.0 - exp(-12.0 * dt))
 				x += pvx * dt
 				z += pvz * dt
 				fl = DesertTerrain.ground_height(x, z)
 				floor_y[i] = fl
 				_refresh_oil_slope(i, x, z)
 				y = py[i] + pvy * dt
-				var oil_rest := fl + lerpf(ph * 0.45, 0.08, oil_settle)
+				var oil_rest := fl + lerpf(0.22, 0.07, oil_settle)
 				if y < oil_rest:
 					y = oil_rest
 					if pvy < 0.0:
@@ -457,7 +447,7 @@ func update_smoke(
 				vx[i] = 0.0
 				vy[i] = 0.0
 				vz[i] = 0.0
-				y = fl + 0.08
+				y = fl + 0.07
 			vigor[i] = 0.0
 		else:
 			# Each puff does its full update on alternate frames (fresh puffs on
@@ -621,15 +611,15 @@ func update_smoke(
 				var c_y := cos(yaw)
 				var s_y := sin(yaw)
 				if is_oil:
-					var rx := rad * lerpf(0.90, 1.12, oil_settle) * s_vis
-					var ry := lerpf(ph * 0.82, OIL_SLICK_HEIGHT, oil_settle) * s_vis
+					var rx := rad * lerpf(0.72, 1.12, oil_settle) * s_vis
+					var ry := lerpf(0.28, OIL_SLICK_HEIGHT, oil_settle) * s_vis
 					var disc := Basis(Vector3(c_y * rx, 0.0, s_y * rx), Vector3(0.0, ry, 0.0), Vector3(-s_y * rx, 0.0, c_y * rx))
 					var slope_b := Basis.from_euler(Vector3(-_slope_pitch[i] * oil_settle, 0.0, _slope_roll[i] * oil_settle), EULER_ORDER_YXZ)
 					_dense_mm.set_instance_transform(dense_count, Transform3D(slope_b * disc, Vector3(x, y, -z)))
 					_dense_mm.set_instance_color(dense_count, LOOK_COLORS[k])
 					var glow_v: float = LOOK_GLOWS[k] * (1.0 - life_frac * 0.25) if k == PUFF_BURNING_OIL else 0.0
 					# INSTANCE_CUSTOM.a encodes (1.0 - slick_factor): < 1.0 signals dark glossy oil / burning oil in smoke_lump.gdshader
-					var slick_code := 1.0 - (0.45 + 0.54 * oil_settle)
+					var slick_code := 1.0 - (0.76 + 0.23 * oil_settle)
 					_dense_mm.set_instance_custom_data(dense_count, Color(glow_v, life_frac, seed_arr[i], slick_code))
 				else:
 					var rx := rad * 0.92 * s_vis

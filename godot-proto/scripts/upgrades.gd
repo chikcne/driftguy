@@ -26,7 +26,8 @@ const EMBER_RADIUS := [0.0, 6.0, 7.5, 9.0]
 const TOXIC_DPS := [0.0, 5.0, 9.0, 14.0]
 const OIL_SLIP := [0.0, 0.80, 0.89, 0.96]
 const OIL_SPIN_TORQUE := [0.0, 7.0, 10.5, 14.5]
-const OIL_LIFE_MULT := [1.0, 1.35, 1.65, 2.0]
+const OIL_LIFE := [0.0, 7.5, 10.0, 13.0]
+const OIL_WIDTH := [0.0, 1.35, 1.65, 2.00]
 const GUN_BARRELS := [0, 1, 2, 2, 3, 4]
 const GUN_FIRE_RATE := [0.0, 6.0, 6.0, 8.0, 8.0, 10.0]
 const GUN_DAMAGE := [0.0, 7.0, 7.0, 10.0, 10.0, 13.0]
@@ -183,8 +184,8 @@ class UpgradeDef:
 			"oil":
 				var grip_pct: int = int(round(float(OIL_SLIP[next_level]) * 100.0))
 				if next_level == 1:
-					return "Alternates black smoke that settles into slick oil: raiders lose %d%% grip & spin out (no damage)" % grip_pct
-				return "Slicker oil lines: raiders lose %d%% grip, spin out harder, slicks last longer" % grip_pct
+					return "Constantly leaks a black oil slick behind your car: raiders lose %d%% grip & spin out (no damage)" % grip_pct
+				return "Wider, slicker oil leak (%.1fm wide, -%d%% raider grip), lasts %.0fs" % [OIL_WIDTH[next_level] * 2.0, grip_pct, OIL_LIFE[next_level]]
 			"catalyst":
 				var p_pct: int = int(round((float(CATALYST_POWER[next_level]) - 1.0) * 100.0))
 				var l_pct: int = int(round((float(CATALYST_LINGER[next_level]) - 1.0) * 100.0))
@@ -253,7 +254,8 @@ class Stats:
 	var toxic_dps: float = 0.0
 	var oil_slip: float = 0.0
 	var oil_spin_torque: float = 0.0
-	var oil_life_mult: float = 1.0
+	var oil_life: float = 0.0
+	var oil_width: float = 0.0
 	var compound_linger_scale: float = 1.0
 	var gun_barrels: int = 0
 	var gun_fire_rate: float = 0.0
@@ -308,8 +310,7 @@ static func all_upgrades() -> Array[UpgradeDef]:
 			UpgradeDef.new("ash", "Ash Compound", "compound", "●", 3, RARITY_COMMON, 1, [], ["compound"]),
 			UpgradeDef.new("ember", "Ember Compound", "compound", "✹", 3, RARITY_COMMON, 1, [], ["compound"]),
 			UpgradeDef.new("toxic", "Toxic Compound", "compound", "☣", 3, RARITY_COMMON, 1, [], ["compound"]),
-			UpgradeDef.new("oil", "Oil Slick", "compound", "◆", 3, RARITY_COMMON, 1, [], ["compound", "oil"]),
-			UpgradeDef.new("catalyst", "Volatile Catalyst", "compound", "✦", 2, RARITY_RARE, 1, ["ash", "ember", "toxic", "oil"], ["compound", "synergy"]),
+			UpgradeDef.new("catalyst", "Volatile Catalyst", "compound", "✦", 2, RARITY_RARE, 1, ["ash", "ember", "toxic"], ["compound", "synergy"]),
 
 			# Weapons
 			UpgradeDef.new("gun", "Spiral Gun", "weapon", "✺", 5, RARITY_COMMON, 1, [], ["weapon", "ballistic"]),
@@ -317,6 +318,7 @@ static func all_upgrades() -> Array[UpgradeDef]:
 			UpgradeDef.new("mines", "Road Mines", "weapon", "◉", 5, RARITY_COMMON, 1, [], ["weapon", "explosive"]),
 			UpgradeDef.new("grenades", "Frag Grenades", "weapon", "❂", 5, RARITY_COMMON, 1, [], ["weapon", "explosive"]),
 			UpgradeDef.new("net", "Capture Net", "weapon", "▦", 5, RARITY_COMMON, 1, [], ["weapon", "control"]),
+			UpgradeDef.new("oil", "Oil Slick", "weapon", "◆", 3, RARITY_COMMON, 1, [], ["weapon", "control", "oil"]),
 			UpgradeDef.new("flamethrower", "Flamethrower", "weapon", "✶", 5, RARITY_COMMON, 1, [], ["weapon", "fire"], FLAME_MIN_UPGRADES),
 			UpgradeDef.new("salvo", "Cluster Chute", "weapon", "⇶", 2, RARITY_RARE, 1, ["mines", "grenades"], ["weapon", "explosive", "synergy"]),
 		]
@@ -400,9 +402,10 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	s.ember_damage = EMBER_DAMAGE[ember] * comp_power
 	s.ember_radius = EMBER_RADIUS[ember] * (1.0 + (comp_power - 1.0) * 0.5) if ember > 0 else 0.0
 	s.toxic_dps = TOXIC_DPS[toxic] * comp_power
-	s.oil_slip = minf(0.97, OIL_SLIP[oil] * (1.0 + (comp_power - 1.0) * 0.25)) if oil > 0 else 0.0
-	s.oil_spin_torque = OIL_SPIN_TORQUE[oil] * comp_power
-	s.oil_life_mult = OIL_LIFE_MULT[oil] * CATALYST_LINGER[catalyst]
+	s.oil_slip = OIL_SLIP[oil]
+	s.oil_spin_torque = OIL_SPIN_TORQUE[oil]
+	s.oil_life = OIL_LIFE[oil]
+	s.oil_width = OIL_WIDTH[oil]
 	s.compound_linger_scale = CATALYST_LINGER[catalyst]
 
 	s.gun_barrels = GUN_BARRELS[gun]
