@@ -13,7 +13,11 @@ extends Node3D
 # tyre smoke between a crew member and the car makes them shoot at where they
 # last saw it, wide and slow.
 #
-# Smoke does not hurt the train. Each car has one weak point, drawn as a
+# Smoke does not hurt the train itself, but it does hurt the crew: each has a
+# little health, smoke on them drains it fast, and one that drops is thrown
+# off. A replacement climbs up to the same post CREW_REPLACE_SECONDS later.
+#
+# Each car has one weak point, drawn as a
 # glowing band around the hull. Ramming a band damages it and costs the player
 # nothing; hitting the hull anywhere else hurts the player like a wall would.
 # Explosions and bullets that reach a band damage it too. A car whose band is
@@ -73,6 +77,14 @@ const SIGHT_INTERVAL := 0.2
 const SIGHT_RANGE := 62.0
 const SIGHT_BLOCKED := 0.25 # smoke along the line of sight above this blinds
 const CHOKE_DENSITY := 0.6 # smoke on the crew member itself: throwers stop to cough
+# Crew health. Smoke hurts them as it does raiders (the player's smoke damage
+# times density), scaled up so a good cloud clears a post in a second or two.
+const CREW_HP := 20.0
+const CREW_HP_PER_TRAIN := 3.0
+const CREW_SMOKE_SCALE := 4.0
+const CREW_REPLACE_SECONDS := 8.0 # from a crew member dropping to the next one arriving
+const CREW_CLIMB_SECONDS := 0.7 # the replacement hauls itself up before it fights
+const CREW_CLIMB_DROP := 1.7
 const GUN_RANGE := 48.0
 const GUN_BURST := 4
 const GUN_BURST_STEP := 0.11
@@ -156,6 +168,11 @@ class Crew:
 	var seen_z := 0.0
 	var seen_age := 99.0
 	var anim := 0.0 # 1 just after firing or throwing, fading to 0
+	var hp := 1.0
+	var max_hp := 1.0
+	var down := 0.0 # seconds until a replacement arrives; above 0 the post is empty
+	var climb := 0.0 # seconds left of the replacement climbing up
+	var bar: EnemySystem.Enemy # for the HUD health bars
 
 
 class TrainCar:
@@ -229,6 +246,7 @@ class Hit:
 var on_player_hit: Callable # (damage, kind: "shot" | "fire", x, z)
 var on_sound: Callable # (name, x, z, strength)
 var on_car_destroyed: Callable # (car: TrainCar, is_loco)
+var on_crew_killed: Callable # (member: Crew, car: TrainCar)
 var on_train_destroyed: Callable # (x, z)
 var on_throw_wrench: Callable # GibSystem.throw_pipe
 
@@ -260,6 +278,7 @@ var _exhaust_acc := 0.0
 var _chuff := 0.0
 var _threat: EnemySystem.Threat = null
 var _bar_spec: EnemySystem.EnemySpec
+var _crew_bar_spec: EnemySystem.EnemySpec
 var _shots: Array[Shot] = []
 var _molotovs: Array[Molotov] = []
 var _fires: Array[Fire] = []
@@ -275,6 +294,7 @@ var _car_batches: Dictionary = {} # String -> SimMath.InstanceBatch
 var _weak_batch: SimMath.InstanceBatch
 var _crew_batch: SimMath.InstanceBatch
 var _turret_batch: SimMath.InstanceBatch
+var _empty_turret_batch: SimMath.InstanceBatch
 var _shot_batch: SimMath.InstanceBatch
 var _molotov_batch: SimMath.InstanceBatch
 
@@ -308,9 +328,11 @@ func setup(base_material: StandardMaterial3D) -> void:
 	_crew_batch = SimMath.InstanceBatch.new(self, models["crew"], hull_mat, 24, true, true, "TrainCrew")
 	_turret_batch = SimMath.InstanceBatch.new(self, models["turret"], hull_mat, 16, false, true, "TrainTurrets")
 	_shot_batch = SimMath.InstanceBatch.new(self, Models.build_bullet_model(), shot_mat, MAX_SHOTS, false, false, "TrainShots")
+	_empty_turret_batch = SimMath.InstanceBatch.new(self, models["turret_empty"], hull_mat, 16, false, true, "TrainEmptyTurrets")
 	_molotov_batch = SimMath.InstanceBatch.new(self, models["molotov"], glow_mat, MAX_MOLOTOVS, false, false, "TrainMolotovs")
 
 	_bar_spec = EnemySystem.EnemySpec.new("train", HALF_WIDTH, WEAK_HP, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.7, HALF_WIDTH, 10.0, 0.0, 1.0, 0.0)
+	_crew_bar_spec = EnemySystem.EnemySpec.new("train_crew", 0.5, CREW_HP, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 1.0, 0.0, 1.0, 0.0)
 	clear()
 
 
@@ -344,6 +366,7 @@ func update(
 	gibs: GibSystem,
 	enemies: EnemySystem,
 	damage_scale: float,
+	smoke_damage: float,
 ) -> void:
 	_update_shots(dt, car, smoke)
 	_update_molotovs(dt, smoke)
@@ -364,7 +387,7 @@ func update(
 				return
 			_place_cars()
 			_update_threat(car)
-			_update_crew(dt, car, smoke, damage_scale)
+			_update_crew(dt, car, smoke, damage_scale, smoke_damage)
 			_shove_enemies(enemies)
 			_exhaust(dt, car, smoke)
 		ST_DYING:
@@ -401,6 +424,7 @@ func _spawn_train(car: CarBody) -> void:
 
 	var consist: Array = CONSISTS[mini(_trains_sent, CONSISTS.size() - 1)]
 	var weak_hp := WEAK_HP + WEAK_HP_PER_TRAIN * float(_trains_sent)
+	var crew_hp := CREW_HP + CREW_HP_PER_TRAIN * float(_trains_sent)
 	_trains_sent += 1
 	cars.clear()
 	health_bars.clear()
@@ -424,6 +448,13 @@ func _spawn_train(car: CarBody) -> void:
 			m.lz = entry[3]
 			m.cooldown = randf_range(0.4, 1.6)
 			m.sight_timer = randf() * SIGHT_INTERVAL
+			m.max_hp = crew_hp
+			m.hp = crew_hp
+			m.bar = EnemySystem.Enemy.new()
+			m.bar.spec = _crew_bar_spec
+			m.bar.hp = crew_hp
+			m.bar.max_hp = crew_hp
+			m.bar.bar_lift = m.ly + Rails.RAIL_TOP
 			c.crew.append(m)
 		c.bar = EnemySystem.Enemy.new()
 		c.bar.spec = _bar_spec
@@ -431,6 +462,8 @@ func _spawn_train(car: CarBody) -> void:
 		c.bar.max_hp = c.weak_max
 		cars.append(c)
 		health_bars.append(c.bar)
+		for m in c.crew:
+			health_bars.append(m.bar)
 	_length = back - CAR_GAP
 	state = ST_ACTIVE
 	_place_cars()
@@ -531,9 +564,12 @@ func _place_cars() -> void:
 			m.x = c.x + fx * m.lz + fz * m.lx
 			m.z = c.z + fz * m.lz - fx * m.lx
 			m.y = c.y + m.ly
+			m.bar.x = m.x
+			m.bar.z = m.z
+			m.bar.flinch = maxf(0.0, m.bar.flinch - 0.05)
 
 
-func _update_crew(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:
+func _update_crew(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float, smoke_damage: float) -> void:
 	var car_y := DesertTerrain.ground_height(car.x, car.z) + 1.0
 	for c in cars:
 		c.hit_cooldown = maxf(0.0, c.hit_cooldown - dt)
@@ -541,6 +577,12 @@ func _update_crew(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: flo
 			_burn_wreck(c, dt, smoke)
 			continue
 		for m in c.crew:
+			if m.down > 0.0:
+				m.down -= dt
+				if m.down <= 0.0:
+					_replace_crew(m)
+				continue
+			m.climb = maxf(0.0, m.climb - dt)
 			m.anim = maxf(0.0, m.anim - dt * 3.0)
 			var dx := car.x - m.x
 			var dz := car.z - m.z
@@ -548,12 +590,17 @@ func _update_crew(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: flo
 			m.sight_timer -= dt
 			if m.sight_timer <= 0.0:
 				m.sight_timer = SIGHT_INTERVAL
-				if dist < SIGHT_RANGE:
-					m.blind = smoke.obscuration_along_ray(m.x, m.z, car.x, car.z) >= SIGHT_BLOCKED
-					m.choking = smoke.sample_density(m.x, m.z) >= CHOKE_DENSITY
-				else:
-					m.blind = false
-					m.choking = false
+				var density := smoke.sample_density(m.x, m.z)
+				m.choking = density >= CHOKE_DENSITY
+				m.blind = dist < SIGHT_RANGE and smoke.obscuration_along_ray(m.x, m.z, car.x, car.z) >= SIGHT_BLOCKED
+				if density > EnemySystem.SMOKE_THRESHOLD:
+					var dose := minf(EnemySystem.SMOKE_DENSITY_CAP, density / EnemySystem.SMOKE_FULL_DENSITY)
+					m.hp -= smoke_damage * CREW_SMOKE_SCALE * dose * SIGHT_INTERVAL
+					m.bar.hp = m.hp
+					m.bar.flinch = 1.0
+					if m.hp <= 0.0:
+						_kill_crew(m, c)
+						continue
 			if m.blind or dist >= SIGHT_RANGE:
 				m.seen_age += dt
 			else:
@@ -566,7 +613,7 @@ func _update_crew(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: flo
 				m.aim = SimMath.damp_angle(m.aim, c.heading, 2.0, dt)
 			m.cooldown -= dt
 			# A crew member that has not seen the car for a while stops wasting shots.
-			if m.seen_age > 6.0:
+			if m.seen_age > 6.0 or m.climb > 0.0:
 				m.burst_left = 0
 				continue
 			match m.role:
@@ -584,6 +631,29 @@ func _update_crew(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: flo
 							m.cooldown = 0.8
 						else:
 							_throw_wrench(m, car, car_y, damage_scale)
+
+
+func _kill_crew(m: Crew, c: TrainCar) -> void:
+	m.hp = 0.0
+	m.bar.hp = 0.0
+	m.down = CREW_REPLACE_SECONDS
+	m.burst_left = 0
+	m.choking = false
+	if on_crew_killed.is_valid():
+		on_crew_killed.call(m, c)
+
+
+# A fresh crew member takes over an empty post, with no idea where the car is.
+func _replace_crew(m: Crew) -> void:
+	m.down = 0.0
+	m.hp = m.max_hp
+	m.bar.hp = m.hp
+	m.climb = CREW_CLIMB_SECONDS
+	m.cooldown = randf_range(0.6, 1.4)
+	m.sight_timer = randf() * SIGHT_INTERVAL
+	m.blind = false
+	m.seen_age = 99.0
+	m.anim = 0.0
 
 
 # Where a crew member aims: the car, led by `lead` seconds, while it can see
@@ -972,6 +1042,9 @@ func _destroy_car(c: TrainCar) -> void:
 	c.bar.hp = 0.0
 	if on_car_destroyed.is_valid():
 		on_car_destroyed.call(c, c.kind == "loco")
+	for m in c.crew:
+		m.hp = 0.0
+		m.bar.hp = 0.0
 
 
 func _blow_next_car(gibs: GibSystem) -> void:
@@ -1003,6 +1076,7 @@ func render(time_s: float) -> void:
 	_weak_batch.begin()
 	_crew_batch.begin()
 	_turret_batch.begin()
+	_empty_turret_batch.begin()
 	var charred := Color(0.3, 0.26, 0.24)
 	for c in cars:
 		if not SimMath.in_view(c.x, c.z, c.half + 12.0):
@@ -1022,16 +1096,22 @@ func render(time_s: float) -> void:
 		_weak_batch.tint(Color(1.0, 0.42, 0.08).lerp(Color(1.0, 0.92, 0.45), maxf(pulse * 0.75, flash)))
 		for m in c.crew:
 			if m.role == ROLE_GUN:
-				_turret_batch.push(m.x, m.y, m.z, m.aim, -0.12 * m.anim, 0.0, 1.0, 1.0, 1.0)
-			else:
+				# The turret stays put; only its gunner comes and goes.
+				if m.down > 0.0 or m.climb > 0.0:
+					_empty_turret_batch.push(m.x, m.y, m.z, m.aim, 0.0, 0.0, 1.0, 1.0, 1.0)
+				else:
+					_turret_batch.push(m.x, m.y, m.z, m.aim, -0.12 * m.anim, 0.0, 1.0, 1.0, 1.0)
+			elif m.down <= 0.0:
 				var cough := 0.35 if m.choking else 0.0
-				_crew_batch.push(m.x, m.y, m.z, m.aim, 0.5 * m.anim + cough, 0.0, 1.3, 1.3, 1.3)
+				var rise := m.climb / CREW_CLIMB_SECONDS
+				_crew_batch.push(m.x, m.y - rise * rise * CREW_CLIMB_DROP, m.z, m.aim, 0.5 * m.anim + cough + 0.5 * rise, 0.0, 1.3, 1.3, 1.3)
 				_crew_batch.tint(Color(1.0, 0.72, 0.45) if m.role == ROLE_MOLOTOV else Color.WHITE)
 	for batch: SimMath.InstanceBatch in _car_batches.values():
 		batch.commit()
 	_weak_batch.commit()
 	_crew_batch.commit()
 	_turret_batch.commit()
+	_empty_turret_batch.commit()
 
 	_shot_batch.begin()
 	for s in _shots:
@@ -1194,6 +1274,14 @@ static func _build_models() -> Dictionary:
 		.blob(0.22, Vector3(0.0, 1.3, -0.08), Palette.RAIDER_BONE, Vector3.ONE, 0.05)
 	var turret := kit.build()
 
+	# The same turret with nobody at it.
+	kit \
+		.cylinder(1.5, 1.7, 0.5, 9, Vector3(0.0, 0.25, 0.0), Palette.METAL_DARK) \
+		.box(Vector3(1.5, 1.0, 0.2), Vector3(0.0, 0.9, 0.6), Palette.RUST, Vector3(-0.2, 0.0, 0.0)) \
+		.box(Vector3(0.18, 0.18, 2.0), Vector3(0.24, 0.8, 1.5), Palette.METAL) \
+		.box(Vector3(0.18, 0.18, 2.0), Vector3(-0.24, 0.8, 1.5), Palette.METAL)
+	var turret_empty := kit.build()
+
 	# Molotov: bottle with a burning rag.
 	kit \
 		.cylinder(0.22, 0.3, 0.5, 6, Vector3(0.0, 0.0, 0.0), Color(0.35, 0.75, 0.6)) \
@@ -1210,5 +1298,6 @@ static func _build_models() -> Dictionary:
 		"weak": weak,
 		"crew": crew,
 		"turret": turret,
+		"turret_empty": turret_empty,
 		"molotov": molotov,
 	}

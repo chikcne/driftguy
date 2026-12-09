@@ -392,11 +392,12 @@ func burst(
 		g.trail_timer = randf() * TRAIL_INTERVAL
 
 
-func throw_rider(x: float, z: float, heading: float, vx: float, vy: float, vz: float) -> void:
+# `from_y` starts the rider higher than saddle height (thrown from a train roof).
+func throw_rider(x: float, z: float, heading: float, vx: float, vy: float, vz: float, from_y := -INF) -> void:
 	var g := _take("rider")
 	g.mode = MODE_AIR
 	g.x = x
-	g.y = DesertTerrain.ground_height(x, z) + RIDER_HEIGHT
+	g.y = maxf(DesertTerrain.ground_height(x, z) + RIDER_HEIGHT, from_y)
 	g.z = z
 	g.vx = vx
 	g.vy = vy

@@ -430,6 +430,7 @@ func _ready() -> void:
 	_train.on_sound = Callable(self, "_on_train_sound")
 	_train.on_car_destroyed = Callable(self, "_on_train_car_destroyed")
 	_train.on_train_destroyed = Callable(self, "_on_train_destroyed")
+	_train.on_crew_killed = Callable(self, "_on_train_crew_killed")
 	_train.on_throw_wrench = Callable(_gibs, "throw_wrench")
 	_spawner.on_threat = Callable(self, "_on_threat")
 
@@ -873,7 +874,7 @@ func _simulate(dt: float) -> void:
 		_cb_akira,
 	)
 	Perf.mark("enemies.update")
-	_train.update(dt, _car, _smoke, _gibs, _enemies, _spawner.damage_scale(_time))
+	_train.update(dt, _car, _smoke, _gibs, _enemies, _spawner.damage_scale(_time), _stats.smoke_damage)
 	Perf.mark("train.update")
 	_world.step_world(dt, _car.x, _car.z)
 	_process_wreck_events()
@@ -1268,6 +1269,23 @@ func _on_train_sound(sound: String, x: float, z: float, strength: float) -> void
 			_audio.oil_ignite(_loudness_at(x, z))
 
 
+# Smoke finished one of the crew: they topple off the side of the car. The
+# train sends a replacement up by itself.
+func _on_train_crew_killed(member: TrainSystem.Crew, car: TrainSystem.TrainCar) -> void:
+	var fx := sin(car.heading)
+	var fz := cos(car.heading)
+	var carry := _train.speed * RIDER_THROW_CARRY
+	var side := 1.0 if randf() < 0.5 else -1.0
+	_gibs.throw_rider(
+		member.x, member.z, member.aim,
+		fx * carry + fz * side * RIDER_THROW_SIDE * 0.6,
+		randf_range(3.0, 5.0),
+		fz * carry - fx * side * RIDER_THROW_SIDE * 0.6,
+		member.y,
+	)
+	_audio.train_throw(0.5, _loudness_at(member.x, member.z))
+
+
 # A car's weak point gave out: it blows, its crew are thrown clear, and the
 # blast catches any raiders beside it.
 func _on_train_car_destroyed(car: TrainSystem.TrainCar, is_loco: bool) -> void:
@@ -1276,12 +1294,15 @@ func _on_train_car_destroyed(car: TrainSystem.TrainCar, is_loco: bool) -> void:
 	var fz := cos(car.heading)
 	var carry := _train.speed * RIDER_THROW_CARRY
 	for member in car.crew:
+		if member.down > 0.0:
+			continue
 		var side := 1.0 if randf() < 0.5 else -1.0
 		_gibs.throw_rider(
 			member.x, member.z, member.aim,
 			fx * carry + fz * side * RIDER_THROW_SIDE,
 			randf_range(7.0, 11.0),
 			fz * carry - fx * side * RIDER_THROW_SIDE,
+			member.y,
 		)
 	_gibs.burst("truck", car.x, car.z, car.heading, fx * _train.speed, fz * _train.speed, 0.0, 0.0, 1.4, true)
 	_fireball(car.x, car.z, BOSS_BLAST_RADIUS if is_loco else TRAIN_CAR_BLAST_RADIUS)

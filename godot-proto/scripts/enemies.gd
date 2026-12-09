@@ -308,6 +308,7 @@ class Enemy:
 	var spec: EnemySpec
 	var x: float = 0.0
 	var z: float = 0.0
+	var bar_lift: float = 0.0 # extra height of the health bar (War Train crew ride high)
 	var heading: float = 0.0
 	var vx: float = 0.0
 	var vz: float = 0.0

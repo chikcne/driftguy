@@ -246,6 +246,11 @@ class EnemyHealthBarsLayer:
 						bar_w = 48.0
 						bar_h = 6.0
 						style = STYLE_BOSS
+					"train_crew":
+						# One of the War Train's crew, up on a car.
+						height_offset = 2.6 + enemy.bar_lift
+						bar_w = 20.0
+						bar_h = 3.5
 
 				var world_pos := Vector3(enemy.x, DesertTerrain.ground_height(enemy.x, enemy.z) + height_offset, -enemy.z)
 				var cam_local := inv_cam * world_pos
