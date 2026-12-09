@@ -73,6 +73,7 @@ const TRAIN_CAR_BLAST_RADIUS := 6.5
 const TRAIN_CAR_BLAST_DAMAGE := 40.0
 const TRAIN_CAR_SCRAP_PIECES := 8
 const TRAIN_CAR_SCRAP_VALUE := 1.25
+const TRAIN_SHELL_ENEMY_DAMAGE := 40.0 # the train's shells do not care who is under them
 const TRAIN_KILL_SCRAP_PIECES := 12
 const TRAIN_KILL_SCRAP_VALUE := 5.0
 # A depot's hoard is worth this many levels at the level it is found, and
@@ -403,6 +404,7 @@ func _ready() -> void:
 	_hud.debug_upgrade_changed.connect(_apply_debug_upgrade)
 	_hud.debug_upgrades_reset.connect(_reset_debug_upgrades)
 	_hud.debug_time_advanced.connect(_advance_debug_time)
+	_hud.debug_train_requested.connect(_debug_send_train)
 	if OS.has_feature("mobile"):
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
 	get_viewport().size_changed.connect(_on_viewport_resized)
@@ -434,6 +436,7 @@ func _ready() -> void:
 	_train.on_car_destroyed = Callable(self, "_on_train_car_destroyed")
 	_train.on_train_destroyed = Callable(self, "_on_train_destroyed")
 	_train.on_crew_killed = Callable(self, "_on_train_crew_killed")
+	_train.on_shell_landed = Callable(self, "_on_train_shell_landed")
 	_train.on_throw_wrench = Callable(_gibs, "throw_wrench")
 	_spawner.on_threat = Callable(self, "_on_threat")
 
@@ -1268,6 +1271,10 @@ func _on_train_sound(sound: String, x: float, z: float, strength: float) -> void
 			_audio.train_brake(strength, sqrt(_loudness_at(x, z)))
 		"rev":
 			_audio.train_rev(strength, sqrt(_loudness_at(x, z)))
+		"artillery":
+			_audio.train_artillery(maxf(0.35, sqrt(_loudness_at(x, z))))
+		"whistle":
+			_audio.train_shell_whistle(sqrt(_loudness_at(x, z)))
 		"shot":
 			_audio.train_shot(_loudness_at(x, z))
 		"throw":
@@ -1276,6 +1283,21 @@ func _on_train_sound(sound: String, x: float, z: float, strength: float) -> void
 			_gibs.sparks(x, DesertTerrain.ground_height(x, z) + 0.4, z, 6, 11.0, 0.0, 0.0)
 			_effects.spawn_ring(x, z, TrainSystem.FIRE_RADIUS)
 			_audio.oil_ignite(_loudness_at(x, z))
+
+
+# One of the train's shells came down: raiders caught under it are hurt as
+# well as the player.
+func _on_train_shell_landed(x: float, z: float, radius: float, damage: float) -> void:
+	_fireball(x, z, radius)
+	_enemies.hurt_area(x, z, radius, TRAIN_SHELL_ENEMY_DAMAGE)
+	var dx := _car.x - x
+	var dz := _car.z - z
+	var reach := radius + 0.8
+	if dx * dx + dz * dz < reach * reach and _damage_player(damage):
+		_shake = maxf(_shake, 0.5)
+		_haptic(160)
+	else:
+		_shake = maxf(_shake, 0.25 * _nearness_at(x, z))
 
 
 # Smoke finished one of the crew: they topple off the side of the car. The
@@ -1913,6 +1935,11 @@ func _advance_debug_time(delta_seconds: float) -> void:
 	_spawner.sync_to_time(_time)
 	_audio.pickup(4.0)
 	_sync_debug_hud()
+
+
+func _debug_send_train() -> void:
+	_train.send_now()
+	_audio.pickup(4.0)
 
 
 func _apply_debug_upgrade(upgrade: Upgrades.UpgradeDef, target_level: int) -> void:

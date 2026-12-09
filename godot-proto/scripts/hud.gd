@@ -16,6 +16,7 @@ signal upgrade_picked(upgrade: Upgrades.UpgradeDef)
 signal debug_upgrade_changed(upgrade: Upgrades.UpgradeDef, target_level: int)
 signal debug_upgrades_reset
 signal debug_time_advanced(delta_seconds: float)
+signal debug_train_requested
 
 const LAYOUT_SAVE_PATH := "user://button_layout_v2.cfg"
 const DRIFT_STYLE_THUMB_1D := "thumb_1d"
@@ -3543,6 +3544,7 @@ func _build_debug_screen() -> void:
 	time_section.add_child(time_lbl)
 
 	time_section.add_child(_make_debug_time_row())
+	time_section.add_child(_make_debug_train_row())
 
 	_debug_rows.clear()
 	var cat_order := ["weapon", "compound", "smoke", "car", "repair"]
@@ -3690,6 +3692,58 @@ func _make_debug_time_row() -> PanelContainer:
 		btn.add_theme_font_size_override("font_size", 11)
 		btn.pressed.connect(func() -> void: debug_time_advanced.emit(delta_s))
 		controls.add_child(btn)
+
+	return panel
+
+
+func _make_debug_train_row() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.21, 0.145, 0.125, 0.94)
+	st.border_width_left = 4
+	st.border_color = Palette.NITRO_CYAN
+	st.set_corner_radius_all(7)
+	st.content_margin_left = 10
+	st.content_margin_right = 8
+	st.content_margin_top = 8
+	st.content_margin_bottom = 8
+	panel.add_theme_stylebox_override("panel", st)
+
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	panel.add_child(row)
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	info.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(info)
+
+	var nm := Label.new()
+	nm.text = "WAR TRAIN"
+	nm.add_theme_font_size_override("font_size", 12)
+	nm.add_theme_color_override("font_color", Palette.PAPER)
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(nm)
+
+	var desc := Label.new()
+	desc.text = "Skips the wait for the next train. It still needs a railway within 240 m, so it comes at once if you are by one and otherwise the moment you reach one."
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.add_theme_font_size_override("font_size", 10)
+	desc.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.78))
+	desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(desc)
+
+	var btn := _make_pill_button("Send now", Palette.NITRO_CYAN, Palette.INK)
+	btn.custom_minimum_size = Vector2(84.0, 32.0)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn.add_theme_font_size_override("font_size", 11)
+	btn.pressed.connect(func() -> void: debug_train_requested.emit())
+	row.add_child(btn)
 
 	return panel
 

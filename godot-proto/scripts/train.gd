@@ -17,6 +17,11 @@ extends Node3D
 # little health, smoke on them drains it fast, and one that drops is thrown
 # off. A replacement climbs up to the same post CREW_REPLACE_SECONDS later.
 #
+# While the car is too far off for any of the crew to reach it, the
+# locomotive's gun shells it instead. Each shell is announced by a target on
+# the ground: a ring the size of the blast, and a second ring closing in on it
+# that meets it as the shell lands.
+#
 # Each car has one weak point, drawn as a
 # glowing band around the hull. Ramming a band damages it and costs the player
 # nothing; hitting the hull anywhere else hurts the player like a wall would.
@@ -124,6 +129,22 @@ const WRENCH_BLIND_SPREAD := 0.6
 const BLIND_AIM_ERROR := 4.0 # metres, growing with how long the car has been unseen
 const BLIND_AIM_ERROR_MAX := 14.0
 const EXHAUST_RANGE := 150.0
+
+# Artillery. It only fires while every car is further than ARTILLERY_MIN_RANGE
+# from the player, which is beyond the crew's sight (SIGHT_RANGE).
+const ARTILLERY_MIN_RANGE := 66.0
+const ARTILLERY_MAX_RANGE := 330.0
+const ARTILLERY_FIRST_DELAY := 1.2
+const ARTILLERY_COOLDOWN := 2.5
+const ARTILLERY_WARN_SECONDS := 1.9 # from the target appearing to the shell landing
+const ARTILLERY_RADIUS := 6.5
+const ARTILLERY_DAMAGE := 16.0
+const ARTILLERY_SCATTER := 5.0
+const ARTILLERY_WHISTLE_SECONDS := 1.1
+const ARTILLERY_FALL_SECONDS := 0.45 # the shell is drawn dropping in for this long
+const ARTILLERY_FALL_HEIGHT := 70.0
+const ARTILLERY_CLOSING_SCALE := 3.2 # the closing ring starts this many blast radii wide
+const MAX_SHELLS := 6
 
 # Car kinds: half-length, roof height (top of the weak band), weak band offset
 # along the car, and crew as [role, x, y, z] in the car's frame.
@@ -239,6 +260,15 @@ class Fire:
 
 
 # What collide_car() found, for main to turn into damage, sparks and sound.
+class Shell:
+	extends RefCounted
+	var x: float # where it lands
+	var z: float
+	var left: float # seconds until it does
+	var damage: float
+	var whistled := false
+
+
 class Hit:
 	extends RefCounted
 	var hit := false
@@ -255,6 +285,7 @@ var on_player_hit: Callable # (damage, kind: "shot" | "fire", x, z)
 var on_sound: Callable # (name, x, z, strength)
 var on_car_destroyed: Callable # (car: TrainCar, is_loco)
 var on_crew_killed: Callable # (member: Crew, car: TrainCar)
+var on_shell_landed: Callable # (x, z, radius, damage)
 var on_train_destroyed: Callable # (x, z)
 var on_throw_wrench: Callable # GibSystem.throw_pipe
 
@@ -292,6 +323,9 @@ var _crew_bar_spec: EnemySystem.EnemySpec
 var _shots: Array[Shot] = []
 var _molotovs: Array[Molotov] = []
 var _fires: Array[Fire] = []
+var _shells: Array[Shell] = []
+var _artillery_wait := 0.0
+var _force_train := false # debug: the next train comes at once
 
 # Scratch results of _box_contact().
 var _c_nx := 0.0
@@ -307,6 +341,10 @@ var _turret_batch: SimMath.InstanceBatch
 var _empty_turret_batch: SimMath.InstanceBatch
 var _shot_batch: SimMath.InstanceBatch
 var _molotov_batch: SimMath.InstanceBatch
+var _shell_batch: SimMath.InstanceBatch
+# Two rings per shell: [blast-sized, closing]. Drawn over everything, smoke included.
+var _target_rings: Array[MeshInstance3D] = []
+var _target_mats: Array[StandardMaterial3D] = []
 
 
 func setup(base_material: StandardMaterial3D) -> void:
@@ -341,6 +379,29 @@ func setup(base_material: StandardMaterial3D) -> void:
 	_empty_turret_batch = SimMath.InstanceBatch.new(self, models["turret_empty"], hull_mat, 16, false, true, "TrainEmptyTurrets")
 	_molotov_batch = SimMath.InstanceBatch.new(self, models["molotov"], glow_mat, MAX_MOLOTOVS, false, false, "TrainMolotovs")
 
+	_shell_batch = SimMath.InstanceBatch.new(self, models["shell"], glow_mat, MAX_SHELLS, false, false, "TrainShells")
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.95
+	torus.outer_radius = 1.05
+	torus.rings = 40
+	torus.ring_segments = 6
+	for i in MAX_SHELLS * 2:
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.no_depth_test = true
+		mat.render_priority = 21
+		var ring := MeshInstance3D.new()
+		ring.name = "ShellTarget_%d" % i
+		ring.mesh = torus
+		ring.material_override = mat
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.visible = false
+		add_child(ring)
+		_target_rings.append(ring)
+		_target_mats.append(mat)
+
 	_bar_spec = EnemySystem.EnemySpec.new("train", HALF_WIDTH, WEAK_HP, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.7, HALF_WIDTH, 10.0, 0.0, 1.0, 0.0)
 	_crew_bar_spec = EnemySystem.EnemySpec.new("train_crew", 0.5, CREW_HP, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 1.0, 0.0, 1.0, 0.0)
 	clear()
@@ -351,6 +412,8 @@ func clear() -> void:
 	_shots.clear()
 	_molotovs.clear()
 	_fires.clear()
+	_shells.clear()
+	_force_train = false
 	_trains_sent = 0
 	_probe = 0.0
 	_near_line = false
@@ -381,6 +444,7 @@ func update(
 	_update_shots(dt, car, smoke)
 	_update_molotovs(dt, smoke)
 	_update_fires(dt, car, smoke)
+	_update_shells(dt)
 	match state:
 		ST_NONE:
 			_probe -= dt
@@ -389,7 +453,7 @@ func update(
 				_near_line = Rails.locate(car.x, car.z, TRIGGER_RANGE).z < TRIGGER_RANGE
 			if _near_line:
 				_next_train -= dt
-				if _next_train <= 0.0:
+				if _next_train <= 0.0 or _force_train:
 					_spawn_train(car)
 		ST_ACTIVE:
 			_drive(dt, car)
@@ -398,6 +462,7 @@ func update(
 			_place_cars()
 			_update_threat(car)
 			_update_crew(dt, car, smoke, damage_scale, smoke_damage)
+			_update_artillery(dt, car, smoke, damage_scale)
 			_shove_enemies(enemies)
 			_exhaust(dt, car, smoke)
 		ST_DYING:
@@ -426,6 +491,8 @@ func _spawn_train(car: CarBody) -> void:
 	_dir = 1.0 if along >= 0.0 else -1.0
 	_head_s = found.y - _dir * SPAWN_DISTANCE
 	speed = CHASE_SPEED
+	_force_train = false
+	_artillery_wait = ARTILLERY_FIRST_DELAY
 	_rev_wait = 0.0
 	_brake_wait = 0.0
 	_leaving = false
@@ -661,6 +728,66 @@ func _update_crew(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: flo
 							m.cooldown = 0.8
 						else:
 							_throw_wrench(m, car, car_y, damage_scale)
+
+
+# Debug menu: bring the next train at once. It still needs a line within
+# TRIGGER_RANGE of the player, so it comes the moment one is.
+func send_now() -> void:
+	_force_train = true
+	_probe = 0.0
+
+
+# The locomotive's gun. Too far for the crew to see the car, so it is laid on
+# where the car is going, with some scatter, and smoke does nothing to it.
+func _update_artillery(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:
+	_artillery_wait -= dt
+	if _artillery_wait > 0.0 or _leaving or _shells.size() >= MAX_SHELLS:
+		return
+	var nearest := INF
+	for c in cars:
+		var dx := c.x - car.x
+		var dz := c.z - car.z
+		nearest = minf(nearest, sqrt(dx * dx + dz * dz) - c.half)
+	if nearest < ARTILLERY_MIN_RANGE or nearest > ARTILLERY_MAX_RANGE:
+		# Back in the crew's reach: the gun has to be laid afresh afterwards.
+		_artillery_wait = maxf(_artillery_wait, 0.0)
+		if nearest < ARTILLERY_MIN_RANGE:
+			_artillery_wait = ARTILLERY_FIRST_DELAY
+		return
+	_artillery_wait = ARTILLERY_COOLDOWN * randf_range(0.85, 1.2)
+	var lead := ARTILLERY_WARN_SECONDS * randf_range(0.55, 1.0)
+	var shell := Shell.new()
+	shell.x = car.x + car.vx * lead + SimMath.rand_signed(ARTILLERY_SCATTER)
+	shell.z = car.z + car.vz * lead + SimMath.rand_signed(ARTILLERY_SCATTER)
+	shell.left = ARTILLERY_WARN_SECONDS
+	shell.damage = ARTILLERY_DAMAGE * damage_scale
+	_shells.append(shell)
+	var loco := cars[0]
+	var fx := sin(loco.heading)
+	var fz := cos(loco.heading)
+	for _i in 6:
+		smoke.emit(
+			SmokeSystem.PUFF_SOOT, loco.x - fx * 2.0, loco.y + loco.roof + 1.0, loco.z - fz * 2.0,
+			SimMath.rand_signed(3.0), randf_range(6.0, 12.0), SimMath.rand_signed(3.0),
+			randf_range(0.9, 1.5), 2.4, randf_range(0.7, 1.2), 0.8, 2.0,
+		)
+	if on_sound.is_valid():
+		on_sound.call("artillery", loco.x, loco.z, 1.0)
+
+
+# Shells already in the air land whatever has become of the train.
+func _update_shells(dt: float) -> void:
+	for i in range(_shells.size() - 1, -1, -1):
+		var shell := _shells[i]
+		shell.left -= dt
+		if not shell.whistled and shell.left <= ARTILLERY_WHISTLE_SECONDS:
+			shell.whistled = true
+			if on_sound.is_valid():
+				on_sound.call("whistle", shell.x, shell.z, 1.0)
+		if shell.left <= 0.0:
+			_shells.remove_at(i)
+			if on_shell_landed.is_valid():
+				on_shell_landed.call(shell.x, shell.z, ARTILLERY_RADIUS, shell.damage)
 
 
 func _kill_crew(m: Crew, c: TrainCar) -> void:
@@ -1175,6 +1302,33 @@ func render(time_s: float) -> void:
 		_molotov_batch.push(b.x, b.y, b.z, b.spin, b.spin * 0.7, 0.0, 1.7, 1.7, 1.7)
 	_molotov_batch.commit()
 
+	_shell_batch.begin()
+	for i in MAX_SHELLS:
+		var blast_ring := _target_rings[i * 2]
+		var closing_ring := _target_rings[i * 2 + 1]
+		if i >= _shells.size():
+			blast_ring.visible = false
+			closing_ring.visible = false
+			continue
+		var shell := _shells[i]
+		var ground := DesertTerrain.ground_height(shell.x, shell.z)
+		var u := SimMath.saturate(shell.left / ARTILLERY_WARN_SECONDS) # 1 just fired, 0 landing
+		# Flashes faster as the shell comes in.
+		var flash := 0.5 + 0.5 * sin(time_s * lerpf(34.0, 10.0, u))
+		var at := Vector3(shell.x, ground + 0.45, -shell.z)
+		blast_ring.visible = true
+		blast_ring.position = at
+		blast_ring.scale = Vector3(ARTILLERY_RADIUS, 0.6, ARTILLERY_RADIUS)
+		_target_mats[i * 2].albedo_color = Color(1.0, 0.16 + 0.3 * flash, 0.08, 0.85)
+		var closing := ARTILLERY_RADIUS * lerpf(1.0, ARTILLERY_CLOSING_SCALE, u)
+		closing_ring.visible = true
+		closing_ring.position = at
+		closing_ring.scale = Vector3(closing, 0.6, closing)
+		_target_mats[i * 2 + 1].albedo_color = Color(1.0, 0.85, 0.3, lerpf(0.95, 0.35, u))
+		if shell.left < ARTILLERY_FALL_SECONDS:
+			_shell_batch.push(shell.x, ground + ARTILLERY_FALL_HEIGHT * shell.left / ARTILLERY_FALL_SECONDS, shell.z, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+	_shell_batch.commit()
+
 
 # --- models ----------------------------------------------------------------
 # Car models sit with their origin on the rail head, +z toward the front.
@@ -1352,5 +1506,6 @@ static func _build_models() -> Dictionary:
 		"crew": crew,
 		"turret": turret,
 		"turret_empty": turret_empty,
+		"shell": kit.cylinder(0.0, 0.45, 1.0, 6, Vector3(0.0, 0.5, 0.0), Color(0.2, 0.18, 0.16)).cylinder(0.45, 0.45, 1.6, 6, Vector3(0.0, 1.8, 0.0), Color(0.2, 0.18, 0.16)).cylinder(0.3, 0.05, 7.0, 6, Vector3(0.0, 6.1, 0.0), Color(1.0, 0.7, 0.25)).build(),
 		"molotov": molotov,
 	}

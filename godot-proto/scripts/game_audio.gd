@@ -244,6 +244,16 @@ func train_rev(strength: float, loudness: float) -> void:
 	_play_sfx("train_rev", (0.4 + strength * 0.35) * loudness, randf_range(0.95, 1.05), "Impacts")
 
 
+func train_artillery(loudness: float) -> void:
+	_play_sfx("train_artillery", 0.8 * loudness, randf_range(0.92, 1.05), "Impacts")
+
+
+func train_shell_whistle(loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("train_shell_whistle", 0.5 * loudness, randf_range(0.95, 1.05), "Master")
+
+
 func train_shot(loudness: float) -> void:
 	if loudness <= 0.03 or _clock - _last_train_shot < TRAIN_SHOT_GAP:
 		return
@@ -544,6 +554,22 @@ func _generate_all_streams() -> void:
 	_mix_sine_drop(ts_buf, 0.0, 0.09, 250.0, 70.0, 0.7)
 	_mix_sweep(ts_buf, 0.0, 0.1, 3000.0, 520.0, 0.5, true, rng)
 	_streams["train_shot"] = _make_wav(ts_buf, false)
+
+	# 28. War Train gun: a deep report with a long rolling tail
+	var ta_buf := _zero_buf(1.1)
+	_mix_sine_drop(ta_buf, 0.0, 0.5, 120.0, 32.0, 1.1)
+	_mix_sweep(ta_buf, 0.0, 0.16, 2400.0, 300.0, 0.7, true, rng)
+	_mix_sweep(ta_buf, 0.1, 0.95, 420.0, 90.0, 0.4, false, rng)
+	_streams["train_artillery"] = _make_wav(ta_buf, false)
+
+	# 29. Incoming shell: a falling whistle, rising in loudness to the end
+	var tw_buf := _zero_buf(1.1)
+	var tw_phase := 0.0
+	for i in tw_buf.size():
+		var u := float(i) / float(tw_buf.size())
+		tw_phase += TAU * lerpf(2300.0, 780.0, u * u) / float(SAMPLE_RATE)
+		tw_buf[i] = (sin(tw_phase) * 0.5 + sin(tw_phase * 2.01) * 0.12) * u * u * minf(1.0, (1.0 - u) * 25.0)
+	_streams["train_shell_whistle"] = _make_wav(tw_buf, false)
 
 	# 26. War Train engine brake: a slowing machine-gun bark of exhaust pops
 	# over a squeal of iron
