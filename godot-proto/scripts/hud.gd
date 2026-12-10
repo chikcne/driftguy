@@ -419,9 +419,6 @@ class TwinStickTouchLayer:
 	const BTN_RED := Color(0.92, 0.30, 0.24, 0.96)
 	const BTN_BLUE := Color(0.11, 0.68, 0.98, 0.96)
 	const BTN_BLUE_BURN := Color(0.56, 0.90, 1.0, 1.0)
-	const STICK_SCALE_MIN := 0.70
-	const STICK_SCALE_MAX := 1.60
-	const STICK_SCALE_DEFAULT := 1.0
 	const DRIFT_STICK_RADIUS_MM := 13.175
 	const THUMB_DRIFT_HALF_WIDTH_MM := 15.3
 	const DRIFT_SCALE_MIN := 0.65
@@ -450,7 +447,6 @@ class TwinStickTouchLayer:
 	var show_action_buttons := true
 	var drift_style := "thumb_1d"
 	var drift_inverted := false
-	var stick_scale := STICK_SCALE_DEFAULT
 	var drift_scale := DRIFT_SCALE_DEFAULT
 	var pad_opacity := PAD_OPACITY_DEFAULT
 	var button_opacity := BTN_OPACITY_DEFAULT
@@ -539,7 +535,6 @@ class TwinStickTouchLayer:
 			_layout_landscape = DEFAULT_LANDSCAPE.duplicate()
 		else:
 			_layout_portrait = DEFAULT_PORTRAIT.duplicate()
-		stick_scale = STICK_SCALE_DEFAULT
 		drift_scale = DRIFT_SCALE_DEFAULT
 		pad_opacity = PAD_OPACITY_DEFAULT
 		button_opacity = BTN_OPACITY_DEFAULT
@@ -550,7 +545,6 @@ class TwinStickTouchLayer:
 	func reset_all_layouts(save_now: bool = true) -> void:
 		_layout_portrait = DEFAULT_PORTRAIT.duplicate()
 		_layout_landscape = DEFAULT_LANDSCAPE.duplicate()
-		stick_scale = STICK_SCALE_DEFAULT
 		drift_scale = DRIFT_SCALE_DEFAULT
 		pad_opacity = PAD_OPACITY_DEFAULT
 		button_opacity = BTN_OPACITY_DEFAULT
@@ -565,7 +559,6 @@ class TwinStickTouchLayer:
 			cfg.set_value("landscape", k, _layout_landscape[k])
 		cfg.set_value("settings", "drift_style", drift_style)
 		cfg.set_value("settings", "drift_inverted", drift_inverted)
-		cfg.set_value("settings", "stick_scale", stick_scale)
 		cfg.set_value("settings", "drift_scale", drift_scale)
 		cfg.set_value("settings", "pad_opacity", pad_opacity)
 		cfg.set_value("settings", "button_opacity", button_opacity)
@@ -589,9 +582,6 @@ class TwinStickTouchLayer:
 		var saved_inv: Variant = cfg.get_value("settings", "drift_inverted", false)
 		if saved_inv is bool:
 			drift_inverted = saved_inv
-		var saved_scale: Variant = cfg.get_value("settings", "stick_scale", STICK_SCALE_DEFAULT)
-		if saved_scale is float or saved_scale is int:
-			stick_scale = clampf(float(saved_scale), STICK_SCALE_MIN, STICK_SCALE_MAX)
 		var saved_drift_scale: Variant = cfg.get_value("settings", "drift_scale", DRIFT_SCALE_DEFAULT)
 		if saved_drift_scale is float or saved_drift_scale is int:
 			drift_scale = clampf(float(saved_drift_scale), DRIFT_SCALE_MIN, DRIFT_SCALE_MAX)
@@ -604,15 +594,6 @@ class TwinStickTouchLayer:
 		var saved_btns: Variant = cfg.get_value("settings", "show_action_buttons", true)
 		if saved_btns is bool:
 			show_action_buttons = saved_btns
-
-	func set_stick_scale(scale_val: float, save_now: bool = true) -> void:
-		var next_scale := clampf(scale_val, STICK_SCALE_MIN, STICK_SCALE_MAX)
-		if absf(stick_scale - next_scale) < 0.001:
-			return
-		stick_scale = next_scale
-		if save_now:
-			save_layout()
-		queue_redraw()
 
 	func set_drift_scale(scale_val: float, save_now: bool = true) -> void:
 		var next_scale := clampf(scale_val, DRIFT_SCALE_MIN, DRIFT_SCALE_MAX)
