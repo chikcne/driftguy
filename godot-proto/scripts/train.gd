@@ -171,7 +171,12 @@ const EXHAUST_RANGE := 150.0
 # Artillery. It only fires while every car is further than ARTILLERY_MIN_RANGE
 # from the player, which is beyond the crew's sight (SIGHT_RANGE).
 const ARTILLERY_MIN_RANGE := 66.0
-const ARTILLERY_MAX_RANGE := 330.0
+# The furthest it reaches is this many screens. A screen is the mean of the
+# depth and the width of the ground the camera shows (about 100 m; the width
+# is measured at its widest, the far edge), so it changes with zoom. The
+# fallback is for when no view has been measured yet.
+const ARTILLERY_MAX_SCREENS := 1.5
+const ARTILLERY_SCREEN_FALLBACK := 100.0
 const ARTILLERY_FIRST_DELAY := 1.2
 const ARTILLERY_COOLDOWN := 2.5
 const ARTILLERY_WARN_SECONDS := 1.9 # from the target appearing to the shell landing
@@ -788,7 +793,8 @@ func _update_artillery(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale
 		var dx := c.x - car.x
 		var dz := c.z - car.z
 		nearest = minf(nearest, sqrt(dx * dx + dz * dz) - c.half)
-	if nearest < ARTILLERY_MIN_RANGE or nearest > ARTILLERY_MAX_RANGE:
+	var screen := SimMath.view_half_u + SimMath.view_half_v if SimMath.view_active else ARTILLERY_SCREEN_FALLBACK
+	if nearest < ARTILLERY_MIN_RANGE or nearest > screen * ARTILLERY_MAX_SCREENS:
 		# Back in the crew's reach: the gun has to be laid afresh afterwards.
 		_artillery_wait = maxf(_artillery_wait, 0.0)
 		if nearest < ARTILLERY_MIN_RANGE:
