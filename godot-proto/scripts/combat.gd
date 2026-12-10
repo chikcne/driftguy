@@ -2,8 +2,8 @@ class_name Combat
 extends Node3D
 
 # GunSystem (spiral turret + bullets), Explosive weapons (proximity mines +
-# physics-bouncing rear grenades), Capture Net launcher, and PickupSystem
-# (scrap XP hexes + repair crates).
+# physics-bouncing rear grenades), Capture Net launcher, Saw Blades, Static
+# Coil, Seeker Rockets, and PickupSystem (scrap XP hexes + repair crates).
 
 const MAX_BULLETS := 400
 const BULLET_SPEED := 58.0
@@ -15,9 +15,13 @@ const MUZZLE_OFFSET := 1.2
 
 const MAX_MINES := 96
 const MINE_DROP_REAR := 2.45
-const MINE_TRIGGER_RADIUS := 1.45
 const MINE_GRAVITY := 28.0
 const MINE_GROUND_DRAG := 9.0
+# Seeker Mines roll after a raider; against the ground drag this tops out
+# near 10 m/s, so they cut raiders off rather than chase them down.
+const MINE_SEEK_ACCEL := 90.0
+const MINE_SEEK_INTERVAL := 0.15 # seconds between looks for a raider to roll at
+const MINE_SEEK_SPIN := 9.0
 
 const MAX_GRENADES := 192
 const GRENADE_DROP_REAR := 2.25
@@ -71,6 +75,49 @@ const FLAME_OIL_IGNITE_STEPS := 5
 const FLAME_OIL_IGNITE_RADIUS := 2.7
 const FLAME_BURN_LINGER := 2.2
 
+const MAX_SAWS := 16
+const SAW_BLADE_RADIUS := 1.0
+const SAW_HEIGHT := 0.95
+const SAW_HIT_COOLDOWN := 0.3 # seconds before the blades can cut the same raider again
+const SAW_KNOCK := 6.0
+const SAW_STAGGER := 0.3
+const SAW_OUTER_ORBIT := 1.7 # the Whirlwind ring's orbit, as a multiple of the inner one
+const SAW_SPIN := 26.0 # how fast a blade turns on its own axis, for show
+
+const COIL_MAST_HEIGHT := 2.3
+const COIL_JUMP_SHARE := 0.55 # how far an arc jumps on, as a share of the coil's reach
+const COIL_RETRY := 0.1 # of a charge to build again when nothing was in reach
+const COIL_STORM_RANGE := 34.0
+const COIL_STORM_HEIGHT := 16.0
+const BOLT_SECONDS := 0.2
+const BOLT_STEP := 2.2 # metres between kinks
+const BOLT_JITTER := 0.75
+const BOLT_THICKNESS := 0.55 # the blue sheath; the white core is BOLT_CORE of it
+const BOLT_CORE := 0.4
+const BOLT_SHEATH_COLOR := Color(0.12, 0.42, 1.0)
+const BOLT_CORE_COLOR := Color(0.92, 0.98, 1.0)
+const MAX_BOLT_SEGMENTS := 480
+
+const MAX_ROCKETS := 48
+const ROCKET_RANGE := 45.0
+const ROCKET_LAUNCH_HEIGHT := 1.9
+const ROCKET_LAUNCH_SPEED := 12.0
+const ROCKET_TOP_SPEED := 46.0
+const ROCKET_ACCEL := 70.0
+const ROCKET_TURN_RATE := 7.5
+const ROCKET_LIFE := 3.0
+const ROCKET_HIT_PAD := 0.8
+const ROCKET_CRUISE_HEIGHT := 1.3
+const ROCKET_LOFT := 0.12 # metres of extra height for each metre still to fly
+const ROCKET_LOFT_MAX := 4.5
+const ROCKET_CLIMB_RATE := 5.0
+const ROCKET_FAN := 0.5 # radians between the rockets of a volley as they leave the pod
+const ROCKET_RETARGET_RANGE := 16.0
+const ROCKET_RETARGET_INTERVAL := 0.15
+const ROCKET_RETRY := 0.25 # seconds before looking again when nothing was in range
+const ROCKET_TRAIL_INTERVAL := 0.05
+const ROCKET_BURN_SECONDS := 2.5 # Tankbuster: how long its blast leaves raiders burning
+
 # Capture Net lifecycle (Net.mode):
 #
 #   PELLET --reaches pop point above enemies--> EXPAND --touches roofs/ground--> GROUND
@@ -121,6 +168,8 @@ class Bullet:
 	var vz: float
 	var life: float
 	var damage: float
+	var pierce: int = 0 # raiders it can still pass through
+	var last_hit: EnemySystem.Enemy = null # so a piercing round hits each raider once
 
 
 class Mine:
@@ -136,6 +185,10 @@ class Mine:
 	var max_fuse: float
 	var radius: float
 	var damage: float
+	var trigger: float
+	var seek: float = 0.0 # Seeker Mines: how far off it notices a raider
+	var seek_timer: float = 0.0
+	var target: EnemySystem.Enemy = null
 	var mode: int = MODE_AIR
 
 
@@ -211,6 +264,35 @@ class Net:
 	var near_enemies: Array[EnemySystem.Enemy] = []
 
 
+# One lightning arc: a kinked line that is drawn for BOLT_SECONDS.
+class Bolt:
+	extends RefCounted
+	var points: PackedVector3Array
+	var life: float
+
+
+# A rocket flies at `target`, climbing over the raiders in between and coming
+# down on it. It goes off on reaching it, on starting to fly past it inside
+# its own blast radius, or when its motor burns out.
+class Rocket:
+	extends RefCounted
+	var x: float
+	var y: float
+	var z: float
+	var heading: float
+	var pitch: float = 0.0
+	var speed: float
+	var life: float
+	var target: EnemySystem.Enemy = null
+	var last_dist: float = INF
+	var retarget_timer: float = 0.0
+	var trail_timer: float = 0.0
+	var radius: float
+	var damage: float
+	var direct: float = 1.0
+	var ignite: bool = false
+
+
 class Pickup:
 	extends RefCounted
 	var kind: String # "scrap" or "repair"
@@ -224,6 +306,9 @@ class Pickup:
 	var spawned: bool = false # Placed in the world rather than dropped; the HUD points at these
 
 
+# How fast weapons cycle this frame (1 = normal). Set by the caller before the
+# update_* calls: Drift Dynamo raises it while the car slides.
+var cycle_scale := 1.0
 var turret_angle := 0.0
 var net_aim_angle := 0.0
 var flame_aim_angle := 0.0
@@ -236,6 +321,16 @@ var _net_cooldown := 0.0
 var _flame_puff_acc := 0.0
 var _flame_spark_timer := 0.0
 var _flame_target: EnemySystem.Enemy = null
+var _saw_angle := 0.0
+var _saw_x := PackedFloat32Array()
+var _saw_z := PackedFloat32Array()
+var _saw_live := 0 # blades placed this frame
+var _coil_charge := 0.0 # 0..1; the coil discharges at 1
+var _rocket_cooldown := 0.0
+var _bolts: Array[Bolt] = []
+var _rockets: Array[Rocket] = []
+var _touched: Array[EnemySystem.Enemy] = [] # scratch list for area queries
+var _struck: Array[EnemySystem.Enemy] = [] # raiders one discharge or volley has already taken
 
 var _bullets: Array[Bullet] = []
 var _mines: Array[Mine] = []
@@ -252,6 +347,9 @@ var _net_pellet_batch: SimMath.InstanceBatch
 var _net_cord_batch: SimMath.InstanceBatch
 var _net_weight_batch: SimMath.InstanceBatch
 var _net_knot_batch: SimMath.InstanceBatch
+var _saw_batch: SimMath.InstanceBatch
+var _bolt_batch: SimMath.InstanceBatch
+var _rocket_batch: SimMath.InstanceBatch
 
 # Shared unit-radius rope net topology (circular-clipped square grid)
 var _net_node_count := 0
@@ -309,6 +407,11 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	_mine_beacon_batch = SimMath.InstanceBatch.new(self, Models.build_mine_beacon_model(), beacon_mat, MAX_MINES, true, false, "MineBeacons")
 	_grenade_batch = SimMath.InstanceBatch.new(self, Models.build_grenade_model(), shared_material, MAX_GRENADES, false, true, "Grenades")
 	_grenade_spark_batch = SimMath.InstanceBatch.new(self, Models.build_grenade_spark_model(), beacon_mat, MAX_GRENADES, true, false, "GrenadeSparks")
+	_saw_x.resize(MAX_SAWS)
+	_saw_z.resize(MAX_SAWS)
+	_saw_batch = SimMath.InstanceBatch.new(self, Models.build_saw_model(), shared_material, MAX_SAWS, false, true, "SawBlades")
+	_bolt_batch = SimMath.InstanceBatch.new(self, Models.build_net_cord_model(), beacon_mat, MAX_BOLT_SEGMENTS, true, false, "CoilBolts")
+	_rocket_batch = SimMath.InstanceBatch.new(self, Models.build_rocket_model(), shared_material, MAX_ROCKETS, false, true, "Rockets")
 	_init_net_topology()
 	# Write stencil=1 on rope net geometry so enemy occlusion silhouettes never bleed over draped cords.
 	var net_mat: StandardMaterial3D = shared_material.duplicate()
@@ -414,6 +517,15 @@ func clear() -> void:
 	_mines.clear()
 	_grenades.clear()
 	_nets.clear()
+	_bolts.clear()
+	_rockets.clear()
+	_touched.clear()
+	_struck.clear()
+	cycle_scale = 1.0
+	_saw_angle = 0.0
+	_saw_live = 0
+	_coil_charge = 0.0
+	_rocket_cooldown = 0.0
 	_gun_cooldown = 0.0
 	_mine_cooldown = 0.0
 	_grenade_cooldown = 0.0
@@ -439,7 +551,7 @@ func update_gun(
 ) -> void:
 	if stats.gun_barrels > 0:
 		var interval := 1.0 / stats.gun_fire_rate
-		_gun_cooldown = minf(_gun_cooldown - dt, interval)
+		_gun_cooldown = minf(_gun_cooldown - dt * cycle_scale, interval)
 		while _gun_cooldown <= 0.0:
 			_gun_cooldown += interval
 			_shot_angle = fposmod(_shot_angle + SPIRAL_STEP, TAU)
@@ -458,6 +570,7 @@ func update_gun(
 				b.vz = dz * BULLET_SPEED + car.vz * 0.5
 				b.life = BULLET_LIFE
 				b.damage = stats.gun_damage
+				b.pierce = stats.gun_pierce
 				_bullets.append(b)
 			if on_shot.is_valid():
 				on_shot.call()
@@ -472,10 +585,15 @@ func update_gun(
 		var spent := b.life <= 0.0
 		if not spent:
 			var enemy := enemies.first_within(b.x, b.z, BULLET_RADIUS)
-			if enemy != null:
-				enemies.hurt(enemy, b.damage)
+			if enemy != null and enemy != b.last_hit:
+				var damage := b.damage
+				if enemy.blind_timer > 0.0:
+					damage *= 1.0 + stats.gun_blind_bonus
+				enemies.hurt(enemy, damage)
 				enemy.flinch = 1.0
-				spent = true
+				b.last_hit = enemy
+				b.pierce -= 1
+				spent = b.pierce < 0
 		if spent:
 			_bullets[i] = _bullets[_bullets.size() - 1]
 			_bullets.pop_back()
@@ -640,6 +758,303 @@ func update_explosives(
 	_update_grenades(dt, car, stats, enemies, world, smoke, on_explode, on_grenade_toss, on_grenade_kick)
 
 
+# Saw Blades: stats.saw_count blades circle the car at stats.saw_orbit, and
+# cut every raider they pass through. Whirlwind adds a second ring further
+# out, turning the other way.
+func update_saws(dt: float, car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem, on_saw_hit: Callable) -> void:
+	_saw_live = 0
+	if stats.saw_count <= 0:
+		return
+	_saw_angle = fposmod(_saw_angle + stats.saw_speed * cycle_scale * dt, TAU)
+	var step := TAU / float(stats.saw_count)
+	for ring in (2 if stats.saw_outer_ring else 1):
+		var orbit := stats.saw_orbit * (SAW_OUTER_ORBIT if ring == 1 else 1.0)
+		var base := step * 0.5 - _saw_angle if ring == 1 else _saw_angle
+		for k in stats.saw_count:
+			if _saw_live >= MAX_SAWS:
+				return
+			var angle := base + step * float(k)
+			var bx := car.x + sin(angle) * orbit
+			var bz := car.z + cos(angle) * orbit
+			_saw_x[_saw_live] = bx
+			_saw_z[_saw_live] = bz
+			_saw_live += 1
+			enemies.all_within(bx, bz, SAW_BLADE_RADIUS, _touched)
+			for enemy in _touched:
+				if enemy.saw_cooldown > 0.0:
+					continue
+				enemy.saw_cooldown = SAW_HIT_COOLDOWN
+				var damage := stats.saw_damage
+				if enemy.slow_timer > 0.0:
+					damage *= 1.0 + stats.sandblast
+				enemies.hurt(enemy, damage)
+				enemies.stagger(enemy, SAW_STAGGER)
+				# Thrown outward, away from the car.
+				var out_x := enemy.x - car.x
+				var out_z := enemy.z - car.z
+				var out_len := maxf(0.1, sqrt(out_x * out_x + out_z * out_z))
+				enemy.vx += (out_x / out_len) * SAW_KNOCK
+				enemy.vz += (out_z / out_len) * SAW_KNOCK
+				enemy.knock_x = (out_x / out_len) * SAW_KNOCK
+				enemy.knock_z = (out_z / out_len) * SAW_KNOCK
+				if on_saw_hit.is_valid():
+					on_saw_hit.call(enemy, bx, bz)
+
+
+# Magnetic Storm: scrap collected tops the coil up.
+func add_coil_charge(amount: float) -> void:
+	_coil_charge = minf(1.0, _coil_charge + amount)
+
+
+# Static Coil: charges over stats.coil_interval, faster the harder the car is
+# sliding (`slide`, 0..1), then arcs to the nearest raider and on from raider
+# to raider for stats.coil_jumps strikes. on_arc(x, y, z) is called for each
+# raider struck.
+func update_coil(
+	dt: float,
+	car: CarBody,
+	stats: Upgrades.Stats,
+	enemies: EnemySystem,
+	slide: float,
+	on_arc: Callable,
+) -> void:
+	for i in range(_bolts.size() - 1, -1, -1):
+		_bolts[i].life -= dt
+		if _bolts[i].life <= 0.0:
+			_bolts.remove_at(i)
+	if stats.coil_interval <= 0.0:
+		_coil_charge = 0.0
+		return
+	_coil_charge += dt * cycle_scale * (1.0 + Upgrades.COIL_DRIFT_BOOST * slide) / stats.coil_interval
+	if _coil_charge < 1.0:
+		return
+
+	_struck.clear()
+	var raider := _nearest_unstruck(enemies, car.x, car.z, stats.coil_range)
+	if raider == null:
+		_coil_charge = 1.0 - COIL_RETRY
+		return
+	_coil_charge = 0.0
+	var mast := Vector3(car.x, DesertTerrain.ground_height(car.x, car.z) + COIL_MAST_HEIGHT, car.z)
+	var from := mast
+	for _jump in stats.coil_jumps:
+		from = _strike(raider, from, stats, enemies, on_arc)
+		raider = _nearest_unstruck(enemies, raider.x, raider.z, stats.coil_range * COIL_JUMP_SHARE)
+		if raider == null:
+			break
+
+	# Lightning Rod: a net is a conductor, so every netted raider in reach is struck too.
+	if stats.lightning_rod:
+		for enemy in enemies.active:
+			if enemy.net_timer > 0.0 and not _struck.has(enemy) and _within(enemy, car.x, car.z, stats.coil_range):
+				_strike(enemy, mast, stats, enemies, on_arc)
+
+	# Thunderhead: bolts out of the sky onto raiders standing in the smoke.
+	var storm := stats.coil_storm_strikes
+	if storm > 0:
+		for enemy in enemies.active:
+			if enemy.blind_timer <= 0.0 or _struck.has(enemy) or not _within(enemy, car.x, car.z, COIL_STORM_RANGE):
+				continue
+			var sky := Vector3(
+				enemy.x + SimMath.rand_signed(3.0),
+				DesertTerrain.ground_height(enemy.x, enemy.z) + COIL_STORM_HEIGHT,
+				enemy.z + SimMath.rand_signed(3.0),
+			)
+			_strike(enemy, sky, stats, enemies, on_arc)
+			storm -= 1
+			if storm <= 0:
+				break
+
+
+static func _within(enemy: EnemySystem.Enemy, x: float, z: float, reach: float) -> bool:
+	var dx := enemy.x - x
+	var dz := enemy.z - z
+	var r := reach + enemy.spec.radius
+	return dx * dx + dz * dz <= r * r
+
+
+# The closest active enemy within `reach` of the point that is not in _struck.
+func _nearest_unstruck(enemies: EnemySystem, x: float, z: float, reach: float) -> EnemySystem.Enemy:
+	var best: EnemySystem.Enemy = null
+	var best_sq := INF
+	for enemy in enemies.active:
+		var dx := enemy.x - x
+		var dz := enemy.z - z
+		var dist_sq := dx * dx + dz * dz
+		var r := reach + enemy.spec.radius
+		if dist_sq >= best_sq or dist_sq > r * r or _struck.has(enemy):
+			continue
+		best_sq = dist_sq
+		best = enemy
+	return best
+
+
+# One arc from `from` onto a raider. Returns the point it landed on, where the next jump starts.
+func _strike(
+	enemy: EnemySystem.Enemy,
+	from: Vector3,
+	stats: Upgrades.Stats,
+	enemies: EnemySystem,
+	on_arc: Callable,
+) -> Vector3:
+	_struck.append(enemy)
+	var at := Vector3(enemy.x, DesertTerrain.ground_height(enemy.x, enemy.z) + enemy.spec.height * 0.6, enemy.z)
+	_add_bolt(from, at)
+	enemies.hurt(enemy, stats.coil_damage)
+	enemy.flinch = 1.0
+	if stats.coil_stagger > 0.0:
+		enemies.stagger(enemy, stats.coil_stagger)
+	if on_arc.is_valid():
+		on_arc.call(at.x, at.y, at.z)
+	return at
+
+
+func _add_bolt(from: Vector3, to: Vector3) -> void:
+	var bolt := Bolt.new()
+	var kinks := clampi(int(ceil(from.distance_to(to) / BOLT_STEP)), 2, 9)
+	bolt.points = PackedVector3Array()
+	bolt.points.append(from)
+	for k in range(1, kinks):
+		var p := from.lerp(to, float(k) / float(kinks))
+		p.x += SimMath.rand_signed(BOLT_JITTER)
+		p.y += SimMath.rand_signed(BOLT_JITTER)
+		p.z += SimMath.rand_signed(BOLT_JITTER)
+		bolt.points.append(p)
+	bolt.points.append(to)
+	bolt.life = BOLT_SECONDS
+	_bolts.append(bolt)
+
+
+# Seeker Rockets: every stats.rocket_interval a volley leaves the roof pod,
+# one rocket for each of the toughest raiders in range.
+func update_rockets(
+	dt: float,
+	car: CarBody,
+	stats: Upgrades.Stats,
+	enemies: EnemySystem,
+	smoke: SmokeSystem,
+	on_explode: Callable,
+	on_launch: Callable,
+) -> void:
+	if stats.rocket_interval > 0.0:
+		_rocket_cooldown = minf(_rocket_cooldown - dt * cycle_scale, stats.rocket_interval)
+		if _rocket_cooldown <= 0.0:
+			if _launch_rockets(car, stats, enemies):
+				_rocket_cooldown += stats.rocket_interval
+				if on_launch.is_valid():
+					on_launch.call()
+			else:
+				_rocket_cooldown = ROCKET_RETRY
+	else:
+		_rocket_cooldown = 0.0
+
+	for i in range(_rockets.size() - 1, -1, -1):
+		var r := _rockets[i]
+		r.life -= dt
+		var blown := r.life <= 0.0
+		var raider := r.target
+		if raider != null and raider.life != EnemySystem.LIFE_ACTIVE:
+			raider = null
+			r.target = null
+			r.last_dist = INF
+		if raider == null:
+			# Its raider is gone: look for another one nearby, else fly on.
+			r.retarget_timer -= dt
+			if r.retarget_timer <= 0.0:
+				r.retarget_timer = ROCKET_RETARGET_INTERVAL
+				r.target = enemies.first_within(r.x, r.z, ROCKET_RETARGET_RANGE)
+				raider = r.target
+
+		var want_y := DesertTerrain.ground_height(r.x, r.z) + ROCKET_CRUISE_HEIGHT
+		if raider != null:
+			var dx := raider.x - r.x
+			var dz := raider.z - r.z
+			var dist := sqrt(dx * dx + dz * dz)
+			var passing := dist > r.last_dist and dist < r.radius
+			if dist <= raider.spec.radius + ROCKET_HIT_PAD or passing:
+				blown = true
+			r.last_dist = dist
+			var turn := ROCKET_TURN_RATE * dt
+			r.heading += clampf(SimMath.wrap_angle(atan2(dx, dz) - r.heading), -turn, turn)
+			want_y += minf(ROCKET_LOFT_MAX, dist * ROCKET_LOFT)
+
+		if blown:
+			_rockets[i] = _rockets[_rockets.size() - 1]
+			_rockets.pop_back()
+			_blow_rocket(r, enemies, on_explode)
+			continue
+
+		r.speed = move_toward(r.speed, ROCKET_TOP_SPEED, ROCKET_ACCEL * dt)
+		var step := r.speed * dt
+		var prev_y := r.y
+		r.y = SimMath.damp(r.y, want_y, ROCKET_CLIMB_RATE, dt)
+		r.x += sin(r.heading) * step
+		r.z += cos(r.heading) * step
+		r.pitch = atan2(r.y - prev_y, maxf(0.01, step))
+
+		if smoke != null:
+			r.trail_timer -= dt
+			if r.trail_timer <= 0.0:
+				r.trail_timer = ROCKET_TRAIL_INTERVAL
+				smoke.emit(
+					SmokeSystem.PUFF_FIRE,
+					r.x - sin(r.heading) * 0.8, r.y, r.z - cos(r.heading) * 0.8,
+					SimMath.rand_signed(0.8), randf_range(0.2, 1.0), SimMath.rand_signed(0.8),
+					0.3, 1.1, randf_range(0.22, 0.34), 0.8, 1.6,
+				)
+
+
+# Picks a raider for each rocket of the volley, toughest first, and fires.
+# Returns false, firing nothing, when no raider is in range.
+func _launch_rockets(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) -> bool:
+	_struck.clear()
+	for _n in stats.rocket_count:
+		var best: EnemySystem.Enemy = null
+		for enemy in enemies.active:
+			if (best == null or enemy.hp > best.hp) and _within(enemy, car.x, car.z, ROCKET_RANGE) and not _struck.has(enemy):
+				best = enemy
+		if best == null:
+			break
+		_struck.append(best)
+	if _struck.is_empty():
+		return false
+
+	var count := stats.rocket_count
+	var base_y := DesertTerrain.ground_height(car.x, car.z) + ROCKET_LAUNCH_HEIGHT
+	for n in count:
+		if _rockets.size() >= MAX_ROCKETS:
+			break
+		var raider := _struck[n % _struck.size()]
+		var fan := 0.0 if count == 1 else (float(n) / float(count - 1) - 0.5) * ROCKET_FAN * float(count - 1)
+		var r := Rocket.new()
+		r.x = car.x
+		r.y = base_y
+		r.z = car.z
+		r.heading = atan2(raider.x - car.x, raider.z - car.z) + fan
+		r.speed = ROCKET_LAUNCH_SPEED + car.speed * 0.5
+		r.life = ROCKET_LIFE
+		r.target = raider
+		r.trail_timer = randf() * ROCKET_TRAIL_INTERVAL
+		r.radius = stats.rocket_radius
+		r.damage = stats.rocket_damage
+		r.direct = stats.rocket_direct
+		r.ignite = stats.rocket_ignite
+		_rockets.append(r)
+	return true
+
+
+func _blow_rocket(r: Rocket, enemies: EnemySystem, on_explode: Callable) -> void:
+	var raider := r.target
+	# Tankbuster: the raider it was sent at takes the warhead itself as well as the blast.
+	if r.direct > 1.0 and raider != null and raider.life == EnemySystem.LIFE_ACTIVE and _within(raider, r.x, r.z, r.radius):
+		enemies.hurt(raider, r.damage * (r.direct - 1.0))
+	# Lit before the blast lands, so what the blast kills dies burning.
+	if r.ignite:
+		enemies.ignite_area(r.x, r.z, r.radius, ROCKET_BURN_SECONDS)
+	if on_explode.is_valid():
+		on_explode.call(r.x, r.z, r.radius, r.damage)
+
+
 func _update_mines(
 	dt: float,
 	car: CarBody,
@@ -649,7 +1064,7 @@ func _update_mines(
 	on_mine_drop: Callable,
 ) -> void:
 	if stats.mine_interval > 0.0:
-		_mine_cooldown = minf(_mine_cooldown - dt, stats.mine_interval)
+		_mine_cooldown = minf(_mine_cooldown - dt * cycle_scale, stats.mine_interval)
 		if _mine_cooldown <= 0.0:
 			_mine_cooldown += stats.mine_interval
 			_spawn_mines(car, stats)
@@ -674,6 +1089,8 @@ func _update_mines(
 				m.vy = 0.0
 				m.mode = MODE_GROUND
 		else:
+			if m.seek > 0.0:
+				_roll_mine_at_raider(m, dt, enemies)
 			m.vx *= drag
 			m.vz *= drag
 			m.x += m.vx * dt
@@ -682,13 +1099,31 @@ func _update_mines(
 
 		var triggered := m.fuse <= 0.0
 		if not triggered:
-			triggered = enemies.first_within(m.x, m.z, MINE_TRIGGER_RADIUS) != null
+			triggered = enemies.first_within(m.x, m.z, m.trigger) != null
 
 		if triggered:
 			_mines[i] = _mines[_mines.size() - 1]
 			_mines.pop_back()
 			if on_explode.is_valid():
 				on_explode.call(m.x, m.z, m.radius, m.damage)
+
+
+func _roll_mine_at_raider(m: Mine, dt: float, enemies: EnemySystem) -> void:
+	m.seek_timer -= dt
+	if m.seek_timer <= 0.0:
+		m.seek_timer = MINE_SEEK_INTERVAL
+		m.target = enemies.first_within(m.x, m.z, m.seek)
+	var raider := m.target
+	if raider == null or raider.life != EnemySystem.LIFE_ACTIVE:
+		return
+	var dx := raider.x - m.x
+	var dz := raider.z - m.z
+	var dist := sqrt(dx * dx + dz * dz)
+	if dist < 0.1:
+		return
+	m.vx += (dx / dist) * MINE_SEEK_ACCEL * dt
+	m.vz += (dz / dist) * MINE_SEEK_ACCEL * dt
+	m.yaw += MINE_SEEK_SPIN * dt
 
 
 func _spawn_mines(car: CarBody, stats: Upgrades.Stats) -> void:
@@ -719,6 +1154,9 @@ func _spawn_mines(car: CarBody, stats: Upgrades.Stats) -> void:
 		m.max_fuse = Upgrades.MINE_FUSE
 		m.radius = stats.mine_radius
 		m.damage = stats.mine_damage
+		m.trigger = stats.mine_trigger
+		m.seek = stats.mine_seek_range
+		m.seek_timer = randf() * MINE_SEEK_INTERVAL
 		m.mode = MODE_AIR
 		_mines.append(m)
 
@@ -735,7 +1173,7 @@ func _update_grenades(
 	on_grenade_kick: Callable,
 ) -> void:
 	if stats.grenade_interval > 0.0:
-		_grenade_cooldown = minf(_grenade_cooldown - dt, stats.grenade_interval)
+		_grenade_cooldown = minf(_grenade_cooldown - dt * cycle_scale, stats.grenade_interval)
 		if _grenade_cooldown <= 0.0:
 			_grenade_cooldown += stats.grenade_interval
 			_spawn_grenades(car, stats)
@@ -1191,7 +1629,7 @@ func update_nets(
 	on_net_pop: Callable = Callable(),
 ) -> void:
 	if stats.net_interval > 0.0 and stats.net_radius > 0.0:
-		_net_cooldown = maxf(0.0, _net_cooldown - dt)
+		_net_cooldown = maxf(0.0, _net_cooldown - dt * cycle_scale)
 		if _net_cooldown <= 0.0:
 			var launched := _try_launch_net(car, stats, enemies)
 			if launched != null:
@@ -1921,6 +2359,26 @@ func render_all(time_s: float) -> void:
 	_net_weight_batch.commit()
 	_net_knot_batch.commit()
 
+	_saw_batch.begin()
+	for i in _saw_live:
+		var saw_y := DesertTerrain.ground_height(_saw_x[i], _saw_z[i]) + SAW_HEIGHT
+		_saw_batch.push(_saw_x[i], saw_y, _saw_z[i], time_s * SAW_SPIN + float(i) * 1.3, 0.0, 0.0, 1.0, 1.0, 1.0)
+	_saw_batch.commit()
+
+	_bolt_batch.begin()
+	for bolt in _bolts:
+		# A saturated sheath with a white core inside it, so the arc shows against pale sand.
+		var thick := BOLT_THICKNESS * (0.3 + 0.7 * clampf(bolt.life / BOLT_SECONDS, 0.0, 1.0))
+		for k in bolt.points.size() - 1:
+			_push_cord_seg(_bolt_batch, bolt.points[k], bolt.points[k + 1], thick, BOLT_SHEATH_COLOR)
+			_push_cord_seg(_bolt_batch, bolt.points[k], bolt.points[k + 1], thick * BOLT_CORE, BOLT_CORE_COLOR)
+	_bolt_batch.commit()
+
+	_rocket_batch.begin()
+	for r in _rockets:
+		_rocket_batch.push(r.x, r.y, r.z, r.heading, r.pitch, 0.0, 1.0, 1.0, 1.0)
+	_rocket_batch.commit()
+
 	_scrap_batch.begin()
 	_scrap_halo_batch.begin()
 	_scrap_beacon_batch.begin()
@@ -1994,6 +2452,11 @@ func render_all(time_s: float) -> void:
 
 
 func _push_net_cord_seg(p0: Vector3, p1: Vector3, thick: float, col: Color) -> void:
+	_push_cord_seg(_net_cord_batch, p0, p1, thick, col)
+
+
+# A unit box stretched from p0 to p1: a net cord, or one kink of a lightning arc.
+static func _push_cord_seg(batch: SimMath.InstanceBatch, p0: Vector3, p1: Vector3, thick: float, col: Color) -> void:
 	var delta := p1 - p0
 	var length := delta.length()
 	if length < 0.01:
@@ -2002,8 +2465,8 @@ func _push_net_cord_seg(p0: Vector3, p1: Vector3, thick: float, col: Color) -> v
 	var horiz := sqrt(delta.x * delta.x + delta.z * delta.z)
 	var yaw := atan2(delta.x, delta.z)
 	var pitch := -atan2(delta.y, horiz)
-	_net_cord_batch.push(mid.x, mid.y, mid.z, yaw, pitch, 0.0, thick, thick, length)
-	_net_cord_batch.tint(col)
+	batch.push(mid.x, mid.y, mid.z, yaw, pitch, 0.0, thick, thick, length)
+	batch.tint(col)
 
 
 func _push_draped_net_cord(p0: Vector3, p1: Vector3, thick: float, col: Color, veh_count: int) -> void:

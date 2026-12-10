@@ -27,6 +27,7 @@ const OIL_SIDE_KICK := 11.5
 const OIL_NO_AKIRA := 0.25
 const OIL_SLIDE_ABORT := 0.35
 const BURN_LINGER := 2.0
+const FLASHOVER_COOLDOWN := 1.5
 const BURN_FX_INTERVAL := 0.16
 const HIT_COOLDOWN := 0.45
 const BLINDED_SPEED_FACTOR := 0.72
@@ -355,6 +356,8 @@ class Enemy:
 	var burn_timer: float = 0.0
 	var burn_fx_timer: float = 0.0
 	var net_timer: float = 0.0
+	var saw_cooldown: float = 0.0 # until a saw blade can cut this raider again
+	var flash_cooldown: float = 0.0 # until this raider can flash over again
 	var flinch: float = 0.0
 	var dust_timer: float = 0.0
 	var flank: float = 0.0
@@ -829,6 +832,10 @@ var _contact := World.Contact.new()
 var _avoid := World.AvoidanceResult.new()
 var _shove := LooseSystem.ShoveResult.new()
 var _harm_dealt := 0.0
+var _net_vuln := 0.0 # extra damage a netted raider takes, from this frame's stats
+# Where corroding raiders caught fire this frame (Flashover): x, z pairs for
+# the caller to detonate and clear.
+var flashovers := PackedVector2Array()
 var _frame := 0
 var _spawn_serial := 0
 var _grid_head := PackedInt32Array()
@@ -912,12 +919,15 @@ func setup(base_material: StandardMaterial3D) -> void:
 func clear() -> void:
 	active.clear()
 	wrecks.clear()
+	flashovers.clear()
 	_harm_dealt = 0.0
 	_grid_valid = false
 	render_all(0.0)
 
 
 func hurt(enemy: Enemy, amount: float) -> void:
+	if enemy.net_timer > 0.0:
+		amount *= 1.0 + _net_vuln
 	var landed := minf(amount, enemy.hp)
 	if landed <= 0.0:
 		return
@@ -996,6 +1006,25 @@ func ignite_enemy(enemy: Enemy, duration: float) -> void:
 	enemy.burn_timer = maxf(enemy.burn_timer, duration)
 
 
+func ignite_area(x: float, z: float, radius: float, duration: float) -> void:
+	for enemy in active:
+		var reach := radius + enemy.spec.radius
+		var dx := enemy.x - x
+		var dz := enemy.z - z
+		if dx * dx + dz * dz <= reach * reach:
+			ignite_enemy(enemy, duration)
+
+
+# Knocks a raider off its line: it loses most of its steering for a moment
+# and `strength` of its speed.
+func stagger(enemy: Enemy, strength: float) -> void:
+	enemy.reel = maxf(enemy.reel, strength)
+	enemy.vx *= 1.0 - 0.5 * strength
+	enemy.vz *= 1.0 - 0.5 * strength
+	enemy.flinch = 1.0
+	end_akira_slide(enemy)
+
+
 func snare_area(x: float, z: float, radius: float, duration: float, initial_impact: bool = false) -> int:
 	if duration <= 0.0:
 		return 0
@@ -1070,6 +1099,24 @@ func first_within(x: float, z: float, pad: float) -> Enemy:
 	return null
 
 
+# Fills `out` with every active enemy whose body circle, grown by `pad`,
+# covers the point, in `active` order.
+func all_within(x: float, z: float, pad: float, out: Array[Enemy]) -> void:
+	out.clear()
+	if active.is_empty():
+		return
+	if not _grid_valid:
+		_rebuild_grid(x, z)
+	_gather_near(x, z, pad + _grid_max_radius)
+	for index in _near:
+		var enemy := active[index]
+		var reach := enemy.spec.radius + pad
+		var dx := enemy.x - x
+		var dz := enemy.z - z
+		if dx * dx + dz * dz <= reach * reach:
+			out.append(enemy)
+
+
 func sweep_dead(on_wreck: Callable, on_kill: Callable) -> void:
 	for i in range(active.size() - 1, -1, -1):
 		var enemy := active[i]
@@ -1125,6 +1172,7 @@ func update_enemies(
 	on_throw_molotov: Callable = Callable(), # TrainSystem.lob_molotov
 ) -> void:
 	_on_throw_molotov = on_throw_molotov
+	_net_vuln = stats.net_vuln
 	_frame += 1
 	var stir := minf(1.0, STIR_RATE * dt)
 	var knock_fade := exp(-KNOCK_FADE * dt)
@@ -1143,6 +1191,8 @@ func update_enemies(
 		enemy.oil_timer = maxf(0.0, enemy.oil_timer - dt)
 		enemy.burn_timer = maxf(0.0, enemy.burn_timer - dt)
 		enemy.net_timer = maxf(0.0, enemy.net_timer - dt)
+		enemy.saw_cooldown -= dt
+		enemy.flash_cooldown -= dt
 		enemy.flinch = maxf(0.0, enemy.flinch - dt * 4.0)
 		enemy.bump_cooldown -= dt
 		enemy.wall_hit_cooldown -= dt
@@ -1216,6 +1266,11 @@ func update_enemies(
 					)
 		if enemy.toxic_timer > 0.0:
 			hurt(enemy, stats.toxic_dps * dt)
+			if enemy.burn_timer > 0.0 and stats.flashover_damage > 0.0 and enemy.flash_cooldown <= 0.0:
+				enemy.flash_cooldown = FLASHOVER_COOLDOWN
+				flashovers.append(Vector2(enemy.x, enemy.z))
+		if enemy.net_timer > 0.0 and stats.net_dps > 0.0:
+			hurt(enemy, stats.net_dps * dt)
 		if enemy.blind_timer > 0.0:
 			enemy.blind = minf(1.0, enemy.blind + BLIND_RISE * dt)
 		else:
@@ -2491,13 +2546,18 @@ func _collide_with_car(
 	var e_armor := spec.armor_for_face(enemy_face)
 	var e_bonus := spec.bonus_for_face(enemy_face)
 
+	var plow_hit := player_face == FACE_FRONT and stats.ram_front_armor > 0.0
 	var raw_to_player := (base_impact * enemy_mass_mult + e_bonus) * face_vuln(player_face) * damage_scale
 	var dmg_to_player := maxf(0.0, raw_to_player - p_armor)
 	if dash_hit:
 		dmg_to_player *= 0.5
+	if plow_hit and stats.ram_immune:
+		dmg_to_player = 0.0
 
 	var raw_to_enemy := (base_impact * player_mass_mult + p_bonus) * face_vuln(enemy_face)
 	var dmg_to_enemy := maxf(0.0, raw_to_enemy - e_armor)
+	if plow_hit and enemy.slow_timer > 0.0:
+		dmg_to_enemy *= 1.0 + stats.sandblast
 
 	# Bikes are fragile: any real collision with the player car wrecks them in one hit
 	if is_bike and closing >= BIKE_LETHAL_CRASH_SPEED:
@@ -2513,7 +2573,6 @@ func _collide_with_car(
 			enemy.spin = clampf(enemy.spin + spin_dir * minf(eff * 0.25, BUMP_SPIN), -BUMP_SPIN, BUMP_SPIN)
 			enemy.reel = maxf(enemy.reel, clampf(eff / 22.0, 0.25, 1.0))
 
-	var plow_hit := player_face == FACE_FRONT and stats.ram_front_armor > 0.0
 	if not plow_hit and on_bump.is_valid():
 		on_bump.call(enemy, clampf(eff / 25.0, 0.25, 1.0))
 	on_player_hit.call(enemy, dmg_to_player, closing, plow_hit)

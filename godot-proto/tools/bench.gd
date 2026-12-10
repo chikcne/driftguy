@@ -2,7 +2,10 @@ extends SceneTree
 
 # Deterministic stress benchmark for the game loop.
 #
-#   godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds] [shot_dir] [enemies=N] [blasts=N] [gpuprobe=WxH]
+#   godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds] [shot_dir] [enemies=N] [blasts=N] [gpuprobe=WxH] [loadout=max]
+#
+# loadout=max (any position) swaps the mid-game loadout for every weapon, mod
+# and evolution at its top level, so every weapon and combo runs at once.
 #
 # enemies=N (any position) tops the field up to N live enemies every frame,
 # spawning the shortfall 18-45 m from the car so the whole crowd is on screen.
@@ -65,6 +68,7 @@ var _start_seconds := 420.0
 var _shot_dir := ""
 var _hold_enemies := 0
 var _blast_count := 0
+var _max_loadout := false
 var _blast_frames := PackedFloat64Array() # frame ms in the BLAST_WINDOW after each burst
 var _blast_peak := 0.0
 var _blasts_fired := 0
@@ -98,6 +102,8 @@ func _initialize() -> void:
 			_probe_size = Vector2i(int(dims[0]), int(dims[1]))
 		elif arg.begins_with("blasts="):
 			_blast_count = int(arg.get_slice("=", 1))
+		elif arg.begins_with("loadout="):
+			_max_loadout = arg.get_slice("=", 1) == "max"
 		else:
 			args.append(arg)
 	if args.size() > 0:
@@ -126,12 +132,16 @@ func _setup_run() -> void:
 	_main._start_run()
 	seed(_seed)
 	var levels: Dictionary = _main._levels
-	for id: String in ["rich", "fan", "linger", "ash", "ember", "toxic", "gun", "mines", "grenades"]:
-		levels[id] = 3
-	levels["salvo"] = 1
+	if _max_loadout:
+		for upgrade in Upgrades.all_upgrades():
+			levels[upgrade.id] = upgrade.max_level
+	else:
+		for id: String in ["rich", "fan", "linger", "ash", "ember", "toxic", "gun", "mines", "grenades"]:
+			levels[id] = 3
+		levels["salvo"] = 1
 	_main._stats = Upgrades.derive_stats(levels)
 	Upgrades.apply_to_car(_main._car, _main._stats)
-	_main._car_model.sync_attachments(true, true, false, true, true)
+	_main._sync_car_attachments()
 	_main._time = _start_seconds
 	if _hold_enemies > 0 or _blast_count > 0:
 		# The stress options make enough scrap to level up mid-run, and the

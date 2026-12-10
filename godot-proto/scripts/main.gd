@@ -60,6 +60,16 @@ const CRATE_CLEARANCE := 2.5
 const CRATE_OFFSCREEN_STEP := 5.0
 const CRATE_DISTANCE_LIMIT := 260.0
 const BLAST_CHAIN_DELAY := 0.09
+const MAX_BLASTS_PER_FRAME := 6 # the rest wait a frame, so a chain reaction ripples instead of stalling
+const EMBER_BLAST_BURN_SECONDS := 2.0 # an ember blast leaves the raiders it reaches burning
+const HELLMOUTH_BURN_SECONDS := 2.5
+const HOT_SHRAPNEL_BURN_SECONDS := 3.0
+const RAM_SHOCK_COOLDOWN := 0.25
+const AFTERBURNER_REACH := 11.0 # metres behind the exhausts
+const AFTERBURNER_HALF_WIDTH := 1.4
+const AFTERBURNER_SPREAD := 0.22 # the plume widens by this much for each metre behind
+const AFTERBURNER_BURN_SECONDS := 2.5
+const NAPALM_LIGHT_BEHIND := 3.0 # metres behind the leak, so the fire starts clear of the car
 const BOSS_BLAST_RADIUS := 11.0
 # War Train. Ramming a weak point costs the player nothing; the rest of the
 # hull hurts like a wall, from a lower speed because it is moving too.
@@ -194,13 +204,15 @@ class PendingBlast:
 	var delay: float
 	var damage: float
 	var radius: float
+	var burn: float # seconds the raiders it reaches are left burning; 0 = none
 
-	func _init(px: float, pz: float, p_delay: float, p_damage: float, p_radius: float) -> void:
+	func _init(px: float, pz: float, p_delay: float, p_damage: float, p_radius: float, p_burn: float = 0.0) -> void:
 		x = px
 		z = pz
 		delay = p_delay
 		damage = p_damage
 		radius = p_radius
+		burn = p_burn
 
 
 var _car := CarBody.new()
@@ -253,6 +265,9 @@ var _cam_foreshortening := 0.8
 var _is_landscape := true
 var _dust_acc := 0.0
 var _oil_leak_acc := 0.0
+var _napalm_timer := 0.0
+var _ram_shock_cooldown := 0.0
+var _ram_shocks := PackedVector2Array() # plow hits this frame that set off the Juggernaut shockwave
 var _prev_oil_pos := Vector2.ZERO
 var _has_prev_oil_pos := false
 var _death_timer := 0.0
@@ -300,6 +315,9 @@ var _cb_kill: Callable
 var _cb_collect: Callable
 var _cb_shot: Callable
 var _cb_explode: Callable
+var _cb_saw_hit: Callable
+var _cb_arc: Callable
+var _cb_rocket_launch: Callable
 var _cb_mine_drop: Callable
 var _cb_grenade_toss: Callable
 var _cb_grenade_kick: Callable
@@ -417,7 +435,10 @@ func _ready() -> void:
 	_cb_kill = Callable(self, "_on_enemy_killed")
 	_cb_collect = Callable(self, "_collect")
 	_cb_shot = Callable(_audio, "shot")
-	_cb_explode = Callable(self, "_detonate")
+	_cb_explode = Callable(self, "_weapon_blast")
+	_cb_saw_hit = Callable(self, "_on_saw_hit")
+	_cb_arc = Callable(self, "_on_coil_arc")
+	_cb_rocket_launch = Callable(_audio, "rocket_launch")
 	_cb_mine_drop = Callable(_audio, "mine_drop")
 	_cb_grenade_toss = Callable(_audio, "grenade_toss")
 	_cb_grenade_kick = Callable(self, "_on_grenade_kick")
@@ -681,6 +702,9 @@ func _reset_run() -> void:
 	_reverse_dash_time = 0.0
 	_dust_acc = 0.0
 	_oil_leak_acc = 0.0
+	_napalm_timer = 0.0
+	_ram_shock_cooldown = 0.0
+	_ram_shocks.clear()
 	_prev_oil_pos = Vector2.ZERO
 	_has_prev_oil_pos = false
 	_smoke_output = 0.0
@@ -859,6 +883,7 @@ func _simulate(dt: float) -> void:
 	_emit_tyre_smoke(dt)
 	_emit_oil_leak(dt)
 	_emit_exhaust_flames(dt)
+	_light_napalm_trail(dt)
 	Perf.mark("emit_smoke")
 	_spawner.update(dt, _time, _car, _enemies)
 	Perf.mark("spawner")
@@ -881,11 +906,17 @@ func _simulate(dt: float) -> void:
 		_cb_throw_molotov,
 	)
 	Perf.mark("enemies.update")
+	_resolve_ram_shocks(dt)
+	_resolve_flashovers()
+	_torch_with_exhaust(dt)
 	_train.update(dt, _car, _smoke, _gibs, _enemies, _spawner.damage_scale(_time), _stats.smoke_damage)
 	Perf.mark("train.update")
 	_world.step_world(dt, _car.x, _car.z)
 	_process_wreck_events()
 	Perf.mark("world.step")
+	# Drift Dynamo: every weapon cycles faster while the car is sliding.
+	var slide := SimMath.saturate(_car.slide_intensity())
+	_combat.cycle_scale = 1.0 + _stats.drift_haste * slide
 	_combat.update_gun(dt, _car, _stats, _enemies, _cb_shot)
 	_train.absorb_bullets(_combat._bullets)
 	Perf.mark("combat.gun")
@@ -906,6 +937,10 @@ func _simulate(dt: float) -> void:
 	Perf.mark("combat.nets")
 	_combat.update_flamethrower(dt, _car, _stats, _enemies, _smoke, _gibs, _cb_oil_ignite)
 	Perf.mark("combat.flame")
+	_combat.update_saws(dt, _car, _stats, _enemies, _cb_saw_hit)
+	_combat.update_coil(dt, _car, _stats, _enemies, slide, _cb_arc)
+	_combat.update_rockets(dt, _car, _stats, _enemies, _smoke, _cb_explode, _cb_rocket_launch)
+	Perf.mark("combat.new_weapons")
 	_enemies.sweep_dead(_cb_wreck, _cb_kill)
 	_update_blasts(dt)
 	_gather_nitrous()
@@ -1612,6 +1647,9 @@ func _hurt_player(enemy: EnemySystem.Enemy, damage: float, closing_speed: float,
 		_shake = maxf(_shake, 0.18 + strength * 0.28)
 		_audio.ram_smash(strength, _loudness_at(hx, hz))
 		_damage_player(damage)
+		if _stats.ram_shock_damage > 0.0 and _ram_shock_cooldown <= 0.0:
+			_ram_shock_cooldown = RAM_SHOCK_COOLDOWN
+			_ram_shocks.append(Vector2(hx, hz))
 		var hit_ms := int(round(lerpf(float(PLOW_HAPTIC_MIN_MS), float(PLOW_HAPTIC_MAX_MS), strength)))
 		var hit_amp := lerpf(PLOW_HAPTIC_MIN_AMP, PLOW_HAPTIC_MAX_AMP, strength)
 		_haptic(hit_ms, hit_amp)
@@ -1623,6 +1661,80 @@ func _hurt_player(enemy: EnemySystem.Enemy, damage: float, closing_speed: float,
 	_audio.thud(0.35 + SimMath.saturate(closing_speed / 30.0) * 0.35 + enemy.spec.mass * 0.15)
 	if _damage_player(damage):
 		_haptic(180)
+
+
+# Juggernaut: each plow hit sends a shockwave through the raiders around it.
+# Plow hits are reported from inside the enemy update, so they are queued in
+# _ram_shocks and land here, once that update has finished.
+func _resolve_ram_shocks(dt: float) -> void:
+	_ram_shock_cooldown -= dt
+	for spot in _ram_shocks:
+		_enemies.hurt_area(spot.x, spot.y, _stats.ram_shock_radius, _stats.ram_shock_damage)
+		_effects.spawn_ring(spot.x, spot.y, _stats.ram_shock_radius * 1.5)
+		_smoke.shockwave(spot.x, spot.y, _stats.ram_shock_radius * 2.0, 12.0)
+	_ram_shocks.clear()
+
+
+# Flashover: a corroding raider that catches fire blows up.
+func _resolve_flashovers() -> void:
+	for spot in _enemies.flashovers:
+		_pending_blasts.append(PendingBlast.new(spot.x, spot.y, 0.0, _stats.flashover_damage, _stats.flashover_radius))
+	_enemies.flashovers.clear()
+
+
+# Afterburner: while nitrous burns, the exhaust plume burns the raiders behind the car.
+func _torch_with_exhaust(dt: float) -> void:
+	if _stats.afterburner_dps <= 0.0 or _nitro_level <= 0.0:
+		return
+	var fx := sin(_car.heading)
+	var fz := cos(_car.heading)
+	for enemy in _enemies.active:
+		var dx := enemy.x - _car.x
+		var dz := enemy.z - _car.z
+		var behind := -(dx * fx + dz * fz) - CarModel.EXHAUST_REAR
+		if behind < -1.0 or behind > AFTERBURNER_REACH + enemy.spec.radius:
+			continue
+		var aside := absf(dx * fz - dz * fx)
+		if aside > AFTERBURNER_HALF_WIDTH + behind * AFTERBURNER_SPREAD + enemy.spec.radius:
+			continue
+		_enemies.hurt(enemy, _stats.afterburner_dps * _nitro_level * dt)
+		_enemies.ignite_enemy(enemy, AFTERBURNER_BURN_SECONDS)
+
+
+# Napalm Trail: the slick lights itself a little way behind the car.
+func _light_napalm_trail(dt: float) -> void:
+	if not _stats.oil_self_ignite:
+		return
+	_napalm_timer -= dt
+	if _napalm_timer > 0.0:
+		return
+	_napalm_timer = Upgrades.NAPALM_IGNITE_SECONDS
+	var back := OIL_LEAK_REAR + NAPALM_LIGHT_BEHIND
+	_smoke.ignite_oil_at(_car.x - sin(_car.heading) * back, _car.z - cos(_car.heading) * back, 0.6)
+
+
+# A mine, grenade, bomblet or rocket going off.
+func _weapon_blast(x: float, z: float, radius: float, damage: float) -> void:
+	# Hot Shrapnel lights raiders before the blast lands, so what it kills dies burning.
+	if _stats.hot_shrapnel:
+		_enemies.ignite_area(x, z, radius, HOT_SHRAPNEL_BURN_SECONDS)
+	_detonate(x, z, radius, damage)
+	if _stats.flash_fire and _smoke.ignite_oil_at(x, z, radius) > 0:
+		_on_oil_ignite(x, z)
+
+
+func _on_saw_hit(enemy: EnemySystem.Enemy, bx: float, bz: float) -> void:
+	var y := DesertTerrain.ground_height(bx, bz) + 0.95
+	_gibs.sparks(bx, y, bz, 5, 15.0, enemy.vx * 0.5, enemy.vz * 0.5)
+	_audio.saw_bite(_loudness_at(bx, bz))
+
+
+func _on_coil_arc(x: float, y: float, z: float) -> void:
+	_gibs.sparks(x, y, z, 6, 17.0, 0.0, 0.0)
+	_effects.spawn_ring(x, z, 2.2)
+	_audio.zap(_loudness_at(x, z))
+	if _stats.flash_fire and _smoke.ignite_oil_at(x, z, 1.6) > 0:
+		_on_oil_ignite(x, z)
 
 
 func _on_pipe_hit(_enemy: Variant, damage: float, impact_speed: float, hx: float, _hy: float, hz: float) -> void:
@@ -1746,7 +1858,10 @@ func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 			randf_range(0.6, 1.1) * (0.7 + spec.radius * 0.3), 1.6, randf_range(0.9, 1.8), 0.85, 2.0,
 		)
 	if ember:
-		_pending_blasts.append(PendingBlast.new(enemy.x, enemy.z, BLAST_CHAIN_DELAY, _stats.ember_damage, _stats.ember_radius))
+		_pending_blasts.append(PendingBlast.new(enemy.x, enemy.z, BLAST_CHAIN_DELAY, _stats.ember_damage, _stats.ember_radius, EMBER_BLAST_BURN_SECONDS))
+	elif enemy.burn_timer > 0.0 and _stats.burn_blast_damage > 0.0:
+		# Hellmouth: what dies burning goes up in a fireball that lights its neighbours.
+		_pending_blasts.append(PendingBlast.new(enemy.x, enemy.z, BLAST_CHAIN_DELAY, _stats.burn_blast_damage, _stats.burn_blast_radius, HELLMOUTH_BURN_SECONDS))
 	elif boss:
 		_fireball(enemy.x, enemy.z, BOSS_BLAST_RADIUS)
 	else:
@@ -1767,12 +1882,16 @@ func _loudness_at(x: float, z: float) -> float:
 
 func _update_blasts(dt: float) -> void:
 	var detonated := false
+	var budget := MAX_BLASTS_PER_FRAME
 	for i in range(_pending_blasts.size() - 1, -1, -1):
 		var b := _pending_blasts[i]
 		b.delay -= dt
-		if b.delay > 0.0:
+		if b.delay > 0.0 or budget <= 0:
 			continue
+		budget -= 1
 		_pending_blasts.remove_at(i)
+		if b.burn > 0.0:
+			_enemies.ignite_area(b.x, b.z, b.radius, b.burn)
 		_detonate(b.x, b.z, b.radius, b.damage)
 		detonated = true
 	if detonated:
@@ -1879,7 +1998,9 @@ func _on_spawn_depot(depot: Vector3) -> void:
 
 func _collect(kind: String, value: float) -> void:
 	if kind == "scrap":
-		_scrap += value * Combat.SCRAP_XP_MULTIPLIER
+		_scrap += value * Combat.SCRAP_XP_MULTIPLIER * _stats.xp_scale
+		if _stats.coil_scrap_charge > 0.0:
+			_combat.add_coil_charge(_stats.coil_scrap_charge)
 		_audio.pickup(minf(8.0, value))
 	else:
 		_hp = minf(_stats.max_hp, _hp + value)
@@ -1913,6 +2034,8 @@ func _sync_car_attachments() -> void:
 		int(_levels.get("net", 0)) > 0,
 		int(_levels.get("flamethrower", 0)) > 0,
 		int(_levels.get("oil", 0)) > 0,
+		int(_levels.get("coil", 0)) > 0,
+		int(_levels.get("rockets", 0)) > 0,
 	)
 
 
@@ -1961,8 +2084,9 @@ func _apply_debug_upgrade(upgrade: Upgrades.UpgradeDef, target_level: int) -> vo
 	var old_lv: int = int(_levels.get(upgrade.id, 0))
 	var clamped := clampi(target_level, 0, upgrade.max_level)
 	_levels[upgrade.id] = clamped
-	if upgrade.id == "cluster_bombs" and clamped > 0 and int(_levels.get("grenades", 0)) < Upgrades.CLUSTER_MIN_GRENADE_LEVEL:
-		_levels["grenades"] = Upgrades.CLUSTER_MIN_GRENADE_LEVEL
+	# An evolution does nothing without its weapon, so switching one on fits the weapon too.
+	if upgrade.is_evolution() and clamped > 0 and int(_levels.get(upgrade.evolves, 0)) <= 0:
+		_levels[upgrade.evolves] = Upgrades.WEAPON_TIERS
 	_stats = Upgrades.derive_stats(_levels)
 	Upgrades.apply_to_car(_car, _stats)
 	if upgrade.id == "armor":

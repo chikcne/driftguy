@@ -15,6 +15,8 @@ const CRUNCH_GAP := 0.06
 const RAM_SMASH_GAP := 0.06
 const SHOT_GAP := 0.05
 const OIL_IGNITE_GAP := 0.28
+const ZAP_GAP := 0.09
+const SAW_GAP := 0.07
 const TRAIN_SHOT_GAP := 0.05
 const SFX_POOL_SIZE := 18
 
@@ -41,6 +43,8 @@ var _last_crunch := -1.0
 var _last_ram_smash := -1.0
 var _last_blast := -1.0
 var _last_oil_ignite := -1.0
+var _last_zap := -1.0
+var _last_saw := -1.0
 var _last_train_shot := -1.0
 
 var _engine_freq := 42.0
@@ -180,6 +184,24 @@ func mine_drop() -> void:
 
 func grenade_toss() -> void:
 	_play_sfx("grenade_toss", 0.22, randf_range(0.92, 1.1), "Master")
+
+
+func zap(loudness: float) -> void:
+	if loudness <= 0.03 or _clock - _last_zap < ZAP_GAP:
+		return
+	_last_zap = _clock
+	_play_sfx("zap", 0.34 * loudness, randf_range(0.88, 1.16), "Impacts")
+
+
+func saw_bite(loudness: float) -> void:
+	if loudness <= 0.03 or _clock - _last_saw < SAW_GAP:
+		return
+	_last_saw = _clock
+	_play_sfx("saw_bite", 0.3 * loudness, randf_range(0.9, 1.14), "Impacts")
+
+
+func rocket_launch() -> void:
+	_play_sfx("rocket_launch", 0.3, randf_range(0.92, 1.08), "Master")
 
 
 func net_launch() -> void:
@@ -532,6 +554,29 @@ func _generate_all_streams() -> void:
 	_mix_sweep(oi_buf, 0.0, 0.18, 320.0, 2600.0, 0.55, true, rng)
 	_mix_sweep(oi_buf, 0.06, 0.34, 1800.0, 280.0, 0.45, false, rng)
 	_streams["oil_ignite"] = _make_wav(oi_buf, false)
+
+	# Static Coil arc: a hard crack, then a falling buzz
+	var zap_buf := _zero_buf(0.22)
+	_mix_sweep(zap_buf, 0.0, 0.05, 6400.0, 2400.0, 0.6, true, rng)
+	_mix_sweep(zap_buf, 0.02, 0.18, 3800.0, 700.0, 0.4, true, rng)
+	_mix_notes_into(zap_buf, [
+		[1480.0, 0.0, 0.07, 0.26, 1],
+		[990.0, 0.03, 0.12, 0.2, 1],
+	])
+	_streams["zap"] = _make_wav(zap_buf, false)
+
+	# Saw Blades biting: a short metal rasp
+	var saw_buf := _zero_buf(0.16)
+	_mix_sweep(saw_buf, 0.0, 0.13, 2400.0, 4600.0, 0.5, true, rng)
+	_mix_clatter(saw_buf, 0.0, 4, 0.09, 0.2, rng)
+	_mix_notes_into(saw_buf, [[1760.0, 0.0, 0.1, 0.16, 1]])
+	_streams["saw_bite"] = _make_wav(saw_buf, false)
+
+	# Seeker Rockets leaving the pod: a thump and a rising whoosh
+	var rk_buf := _zero_buf(0.4)
+	_mix_sine_drop(rk_buf, 0.0, 0.12, 260.0, 90.0, 0.5)
+	_mix_sweep(rk_buf, 0.0, 0.36, 500.0, 3400.0, 0.5, false, rng)
+	_streams["rocket_launch"] = _make_wav(rk_buf, false)
 
 
 	# 23. War Train horn: one short and one long blast of a sour two-note chord

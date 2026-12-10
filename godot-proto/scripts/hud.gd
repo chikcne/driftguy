@@ -144,6 +144,7 @@ var _title_drift_desc_lbl: Label
 var _levelup_screen: Control
 var _levelup_margin: MarginContainer
 var _levelup_heading: Label
+var _levelup_slots: Label
 var _cards_container: BoxContainer
 var _pause_screen: Control
 var _pause_drift_btn: Button
@@ -2253,14 +2254,41 @@ func set_loadout(levels: Dictionary) -> void:
 		row.add_child(nm)
 
 		var pips := Label.new()
-		pips.text = "●".repeat(lv) + "○".repeat(maxi(0, u.max_level - lv))
+		pips.text = "✦" if u.is_evolution() else "●".repeat(lv) + "○".repeat(maxi(0, u.max_level - lv))
 		pips.add_theme_font_size_override("font_size", 12)
 		pips.add_theme_color_override("font_color", accent)
 		row.add_child(pips)
 
 		_loadout_flow.add_child(panel)
+	var overtunes := int(levels.get("overtune", 0))
+	if overtunes > 0:
+		_loadout_flow.add_child(_make_loadout_note("OVERTUNE ×%d" % overtunes, Upgrades.CATEGORY_COLORS["tune"]))
+	for synergy in Upgrades.active_synergies(levels):
+		_loadout_flow.add_child(_make_loadout_note("⚡ %s" % synergy.name.to_upper(), Palette.SCRAP))
 	if _pause_loadout_card != null:
 		_pause_loadout_card.visible = shown_count > 0
+
+
+# A loadout chip with no tier pips: an active synergy, or the Overtune count.
+func _make_loadout_note(text: String, accent: Color) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.22, 0.15, 0.13, 0.92)
+	st.set_border_width_all(1)
+	st.border_color = accent
+	st.set_corner_radius_all(5)
+	st.content_margin_left = 8
+	st.content_margin_right = 8
+	st.content_margin_top = 4
+	st.content_margin_bottom = 4
+	panel.add_theme_stylebox_override("panel", st)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_color_override("font_color", accent)
+	panel.add_child(label)
+	return panel
 
 
 func clear_enemy_health_bars() -> void:
@@ -2523,6 +2551,10 @@ func open_level_up(choices: Array[Upgrades.UpgradeDef], levels: Dictionary) -> v
 	_levels_snapshot = levels
 	_selected_card = mini(1, choices.size() - 1)
 	_card_buttons.clear()
+	_levelup_slots.text = "WEAPONS %d / %d  ·  MODS %d / %d" % [
+		Upgrades.slots_used(levels, Upgrades.SLOT_WEAPON), Upgrades.WEAPON_SLOTS,
+		Upgrades.slots_used(levels, Upgrades.SLOT_MOD), Upgrades.MOD_SLOTS,
+	]
 
 	# Switch cards container between HBox (landscape) and VBox (portrait)
 	var parent := _cards_container.get_parent()
@@ -2561,10 +2593,18 @@ func open_level_up(choices: Array[Upgrades.UpgradeDef], levels: Dictionary) -> v
 
 		var base_cat: String = Upgrades.CATEGORY_LABELS[u.category]
 		var cat_txt := ("★ RARE · %s" % base_cat) if is_rare else base_cat
-		var tier_txt := "INSTANT" if u.max_level >= 999 else ("NEW" if next_lv == 1 else "TIER %d / %d" % [next_lv, u.max_level])
+		var tier_txt := "NEW" if next_lv == 1 else "TIER %d / %d" % [next_lv, u.max_level]
+		if u.is_evolution():
+			cat_txt = "✦ %s" % base_cat
+			tier_txt = "REPLACES %s" % Upgrades.find(u.evolves).name.to_upper()
+		elif u.id == "overtune":
+			tier_txt = "STACK %d" % next_lv
+		elif u.max_level >= 999:
+			tier_txt = "INSTANT"
+		var hint_txt := "\n".join(Upgrades.card_hints(u, levels))
 
 		if _is_landscape:
-			card.custom_minimum_size = Vector2(236.0, 224.0)
+			card.custom_minimum_size = Vector2(236.0, 236.0)
 			var col := VBoxContainer.new()
 			col.alignment = BoxContainer.ALIGNMENT_CENTER
 			col.add_theme_constant_override("separation", 7)
@@ -2599,6 +2639,15 @@ func open_level_up(choices: Array[Upgrades.UpgradeDef], levels: Dictionary) -> v
 			desc.add_theme_font_size_override("font_size", 12)
 			desc.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.9))
 			col.add_child(desc)
+
+			if hint_txt != "":
+				var hint := Label.new()
+				hint.text = hint_txt
+				hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				hint.add_theme_font_size_override("font_size", 10)
+				hint.add_theme_color_override("font_color", Palette.SCRAP)
+				col.add_child(hint)
 
 			var tr := Label.new()
 			tr.text = tier_txt
@@ -2664,6 +2713,14 @@ func open_level_up(choices: Array[Upgrades.UpgradeDef], levels: Dictionary) -> v
 			desc.add_theme_font_size_override("font_size", 13)
 			desc.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.9))
 			info.add_child(desc)
+
+			if hint_txt != "":
+				var hint := Label.new()
+				hint.text = hint_txt
+				hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				hint.add_theme_font_size_override("font_size", 11)
+				hint.add_theme_color_override("font_color", Palette.SCRAP)
+				info.add_child(hint)
 
 		var idx := i
 		card.mouse_entered.connect(func() -> void: _select_card(idx))
@@ -3134,6 +3191,12 @@ func _build_levelup_screen() -> void:
 	_cards_container = VBoxContainer.new()
 	center.add_child(_cards_container)
 
+	_levelup_slots = Label.new()
+	_levelup_slots.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_levelup_slots.add_theme_font_size_override("font_size", 12)
+	_levelup_slots.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
+	center.add_child(_levelup_slots)
+
 	var hint := Label.new()
 	hint.text = "TAP A CARD TO BOLT IT ON"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3462,7 +3525,7 @@ func _build_debug_screen() -> void:
 	time_section.add_child(_make_debug_train_row())
 
 	_debug_rows.clear()
-	var cat_order := ["weapon", "compound", "smoke", "car", "repair"]
+	var cat_order := ["weapon", "evolution", "armory", "compound", "smoke", "car", "repair"]
 	var by_cat: Dictionary = {}
 	for cat in cat_order:
 		by_cat[cat] = []

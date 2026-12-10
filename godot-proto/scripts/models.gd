@@ -321,6 +321,34 @@ static func build_mine_model() -> ArrayMesh:
 		.build()
 
 
+# A circular saw lying flat, spinning about its vertical axis.
+static func build_saw_model() -> ArrayMesh:
+	var kit := ModelKit.new() \
+		.cylinder(1.7, 1.7, 0.07, 12, Vector3.ZERO, Palette.CONCRETE) \
+		.cylinder(0.62, 0.62, 0.13, 8, Vector3.ZERO, Palette.CAR_STRIPE) \
+		.cylinder(0.2, 0.2, 0.2, 6, Vector3.ZERO, Palette.METAL_DARK)
+	for k in 8:
+		var angle := TAU * float(k) / 8.0
+		kit.box(
+			Vector3(0.3, 0.06, 0.42),
+			Vector3(sin(angle) * 0.9, 0.0, cos(angle) * 0.9),
+			Palette.RAIDER_BONE,
+			Vector3(0.0, angle + 0.6, 0.0),
+		)
+	return kit.build()
+
+
+# Nose along +Z (sim forward).
+static func build_rocket_model() -> ArrayMesh:
+	return ModelKit.new() \
+		.cylinder(0.26, 0.26, 1.0, 6, Vector3.ZERO, Palette.CAR_BODY, Vector3(HALF_PI, 0.0, 0.0)) \
+		.cylinder(0.0, 0.26, 0.4, 6, Vector3(0.0, 0.0, 0.7), Palette.CAR_STRIPE, Vector3(HALF_PI, 0.0, 0.0)) \
+		.cylinder(0.28, 0.28, 0.14, 6, Vector3(0.0, 0.0, 0.1), Palette.CAR_STRIPE_ALT, Vector3(HALF_PI, 0.0, 0.0)) \
+		.box(Vector3(0.66, 0.05, 0.34), Vector3(0.0, 0.0, -0.4), Palette.METAL_DARK) \
+		.box(Vector3(0.05, 0.66, 0.34), Vector3(0.0, 0.0, -0.4), Palette.METAL_DARK) \
+		.build()
+
+
 static func build_mine_beacon_model() -> ArrayMesh:
 	return ModelKit.new() \
 		.cylinder(0.32, 0.38, 0.14, 8, Vector3(0.0, 0.42, 0.0), Color.WHITE) \

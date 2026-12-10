@@ -19,6 +19,8 @@ var mine_chute: MeshInstance3D
 var grenade_rack: MeshInstance3D
 var net_launcher: MeshInstance3D
 var oil_tank: MeshInstance3D
+var coil_mast: MeshInstance3D
+var rocket_pod: MeshInstance3D
 var flamethrower: Node3D
 var steer_pivots: Array[Node3D] = []
 var wheels: Array[MeshInstance3D] = []
@@ -133,6 +135,22 @@ func build(shared_material: StandardMaterial3D) -> void:
 	oil_tank.visible = false
 	lean.add_child(oil_tank)
 
+	coil_mast = MeshInstance3D.new()
+	coil_mast.name = "CoilMast"
+	coil_mast.mesh = _build_coil_mast_mesh()
+	coil_mast.material_override = _material
+	coil_mast.position = Vector3(-0.56, 1.42, 0.95) # sim z = -0.95 -> godot z = +0.95
+	coil_mast.visible = false
+	lean.add_child(coil_mast)
+
+	rocket_pod = MeshInstance3D.new()
+	rocket_pod.name = "RocketPod"
+	rocket_pod.mesh = _build_rocket_pod_mesh()
+	rocket_pod.material_override = _material
+	rocket_pod.position = Vector3(0.56, 1.42, 0.85) # sim z = -0.85 -> godot z = +0.85
+	rocket_pod.visible = false
+	lean.add_child(rocket_pod)
+
 	flamethrower = Node3D.new()
 	flamethrower.name = "Flamethrower"
 	flamethrower.position = Vector3(0.0, 1.06, 1.32) # sim z = -1.32 -> godot z = +1.32
@@ -158,6 +176,8 @@ func sync_attachments(
 	has_net: bool = false,
 	has_flamethrower: bool = false,
 	has_oil: bool = false,
+	has_coil: bool = false,
+	has_rockets: bool = false,
 ) -> void:
 	gun.visible = has_gun
 	fan.visible = has_fan
@@ -167,6 +187,8 @@ func sync_attachments(
 	net_launcher.visible = has_net
 	flamethrower.visible = has_flamethrower
 	oil_tank.visible = has_oil
+	coil_mast.visible = has_coil
+	rocket_pod.visible = has_rockets
 
 
 func update_visuals(
@@ -370,6 +392,31 @@ func _build_oil_tank_mesh() -> ArrayMesh:
 		.cylinder(0.41, 0.41, 0.14, 8, Vector3(0.0, 0.06, -0.08), Palette.RAIDER_YELLOW, Vector3(0.0, 0.0, HALF_PI)) \
 		.cylinder(0.10, 0.08, 0.28, 6, Vector3(0.18, -0.14, -0.10), Palette.METAL_DARK) \
 		.cylinder(0.10, 0.08, 0.28, 6, Vector3(-0.18, -0.14, -0.10), Palette.METAL_DARK) \
+		.build()
+
+
+func _build_coil_mast_mesh() -> ArrayMesh:
+	var kit := ModelKit.new()
+	return kit \
+		.cylinder(0.34, 0.42, 0.14, 8, Vector3(0.0, 0.07, 0.0), Palette.METAL_DARK) \
+		.cylinder(0.1, 0.14, 0.72, 6, Vector3(0.0, 0.48, 0.0), Palette.METAL) \
+		.cylinder(0.34, 0.34, 0.07, 8, Vector3(0.0, 0.34, 0.0), Palette.RUST_LIGHT) \
+		.cylinder(0.3, 0.3, 0.07, 8, Vector3(0.0, 0.5, 0.0), Palette.RUST_LIGHT) \
+		.cylinder(0.26, 0.26, 0.07, 8, Vector3(0.0, 0.66, 0.0), Palette.RUST_LIGHT) \
+		.blob(0.2, Vector3(0.0, 0.94, 0.0), Palette.NITRO_CYAN) \
+		.build()
+
+
+func _build_rocket_pod_mesh() -> ArrayMesh:
+	var kit := ModelKit.new()
+	return kit \
+		.box(Vector3(0.12, 0.2, 0.3), Vector3(0.0, 0.1, 0.0), Palette.METAL_DARK) \
+		.box(Vector3(0.46, 0.4, 0.9), Vector3(0.0, 0.38, 0.0), Palette.METAL, Vector3(-0.22, 0.0, 0.0)) \
+		.box(Vector3(0.5, 0.1, 0.3), Vector3(0.0, 0.38, 0.0), Palette.RAIDER_YELLOW, Vector3(-0.22, 0.0, 0.0)) \
+		.cylinder(0.15, 0.15, 0.08, 6, Vector3(0.11, 0.57, 0.43), Palette.CAR_STRIPE, Vector3(HALF_PI - 0.22, 0.0, 0.0)) \
+		.cylinder(0.15, 0.15, 0.08, 6, Vector3(-0.11, 0.57, 0.43), Palette.CAR_STRIPE, Vector3(HALF_PI - 0.22, 0.0, 0.0)) \
+		.cylinder(0.15, 0.15, 0.08, 6, Vector3(0.11, 0.39, 0.47), Palette.CAR_STRIPE, Vector3(HALF_PI - 0.22, 0.0, 0.0)) \
+		.cylinder(0.15, 0.15, 0.08, 6, Vector3(-0.11, 0.39, 0.47), Palette.CAR_STRIPE, Vector3(HALF_PI - 0.22, 0.0, 0.0)) \
 		.build()
 
 
