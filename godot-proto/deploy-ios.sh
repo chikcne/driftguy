@@ -124,6 +124,9 @@ if [ "$MODE" = "auto" ] || [ "$MODE" = "local" ]; then
   fi
 fi
 
+mkdir -p build
+touch build/.gdignore  # keep Godot from scanning Xcode archives/derived data
+
 echo "==> Linking the $FLAVOR engine library"
 TEMPLATES="$HOME/Library/Application Support/Godot/export_templates/$(godot --version | sed -E 's/^([0-9]+\.[0-9]+(\.[0-9]+)?)\.([a-z0-9]+)\..*/\1.\3/')/ios.zip"
 ENGINE_LIB="build/engine/$FLAVOR/libgodot.a"
@@ -148,7 +151,7 @@ if [ "$MODE" = "local" ]; then
   rm -rf "$APP"  # so a failed build cannot fall back to installing an old app
   xcodebuild -project DriftguyProto.xcodeproj -scheme DriftguyProto -configuration Debug \
     -destination "id=$DEVICE" -derivedDataPath "$DERIVED" \
-    -allowProvisioningUpdates "${AUTH_ARGS[@]}" \
+    -allowProvisioningUpdates ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} \
     DEVELOPMENT_TEAM="$TEAM_ID" build \
     2>&1 | grep -E "error:|BUILD" || true
   [ -d "$APP" ] || { echo "Build failed." >&2; exit 1; }
@@ -177,7 +180,7 @@ if ! xcodebuild -project DriftguyProto.xcodeproj -scheme DriftguyProto -configur
   -destination "generic/platform=iOS" \
   -archivePath "$ARCHIVE" \
   -derivedDataPath "$DERIVED" \
-  -allowProvisioningUpdates "${AUTH_ARGS[@]}" \
+  -allowProvisioningUpdates ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} \
   DEVELOPMENT_TEAM="$TEAM_ID" \
   CODE_SIGN_IDENTITY="Apple Development" \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
@@ -234,7 +237,7 @@ EOF
     -archivePath "$ARCHIVE" \
     -exportOptionsPlist "$EXPORT_PLIST" \
     -exportPath "$OTA_DIR/testflight-export" \
-    -allowProvisioningUpdates "${AUTH_ARGS[@]}" >"$EXPORT_LOG" 2>&1; then
+    -allowProvisioningUpdates ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} >"$EXPORT_LOG" 2>&1; then
     grep -E "error:|EXPORT FAILED" "$EXPORT_LOG" | tail -n 20 >&2 || tail -n 30 "$EXPORT_LOG" >&2
     print_signing_hint
     echo "Full log: $EXPORT_LOG" >&2
@@ -277,7 +280,7 @@ if ! xcodebuild -exportArchive \
   -archivePath "$ARCHIVE" \
   -exportOptionsPlist "$EXPORT_PLIST" \
   -exportPath "$EXPORT_DIR" \
-  -allowProvisioningUpdates "${AUTH_ARGS[@]}" >"$EXPORT_LOG" 2>&1; then
+  -allowProvisioningUpdates ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} >"$EXPORT_LOG" 2>&1; then
   grep -E "error:|EXPORT FAILED" "$EXPORT_LOG" | tail -n 20 >&2 || tail -n 30 "$EXPORT_LOG" >&2
   print_signing_hint
   echo "Full log: $EXPORT_LOG" >&2
