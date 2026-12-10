@@ -1,5 +1,6 @@
 .godot/
 build/
+.deploy-ios.env
 *.translation
 .DS_Store
 
