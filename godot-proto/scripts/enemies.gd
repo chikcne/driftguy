@@ -1,9 +1,11 @@
 class_name EnemySystem
 extends Node3D
 
-# Direct 1:1 port of src/enemies.ts: all 5 enemy archetypes, rider animations,
-# smoke damage/blindness/compounds, skidding wrecks, enemy-enemy bumping,
-# ramming, and progressive Spawner with War Parties & War Rig bosses.
+# The raiders: all 5 vehicle archetypes and the molotov bike, rider animations,
+# smoke damage/blindness/compounds, skidding wrecks, enemy-enemy bumping and
+# ramming, and the Spawner that fields them minute by minute. The monsters
+# that join from the 12 minute mark (MonsterSystem) are enemies here too, so
+# every weapon works on them; they only steer and draw themselves.
 
 const MAX_ENEMIES := 200
 # Off-screen enemies and wrecks are not drawn. The War Rig reaches 5.4 m from
@@ -44,15 +46,20 @@ const FACE_REAR := 2
 
 # Enemy lifecycle (Enemy.life): which list an enemy is in, and why.
 #
-#   ACTIVE --hp gone while clear-sighted--> GONE (blows up on the spot)
+#   ACTIVE --hp gone while clear-sighted, or a monster--> GONE (blows up on the spot)
 #   ACTIVE --hp gone while smoke-blinded--> WRECK --fuse spent, or a hard crash--> GONE
+#   BURROWED --a sandworm breaches--> ACTIVE --it dives again--> BURROWED
+#   ACTIVE --a scarab runs out of ground to cover--> GONE (it digs in; no kill, no scrap)
 #
 # ACTIVE enemies are in `active` and WRECK ones in `wrecks`; sweep_dead() and
-# _update_wrecks() are the only places that move them. A GONE enemy is in
-# neither list, but the spawner's waves and threats still hold it and check `life`.
+# _update_wrecks() are the only places that move them. A BURROWED sandworm is
+# in MonsterSystem.burrowed, out of reach of every weapon; MonsterSystem alone
+# moves it in and out of `active`, and digs the scarabs in. A GONE enemy is in
+# no list, but the spawner's waves and threats still hold it and check `life`.
 const LIFE_ACTIVE := 0
 const LIFE_WRECK := 1
 const LIFE_GONE := 2
+const LIFE_BURROWED := 3
 
 # Maneuver AI (Enemy.ai_state, with ai_timer counting seconds in the state).
 #
@@ -128,7 +135,8 @@ const SIGHT_SHARP := 0.5 # Sees well enough to swerve hard around an obstacle
 const REEL_NO_AKIRA := 0.25 # Also turns skid marks heavy
 const REEL_SLIDE_ABORT := 0.4
 
-# War party / War Rig warning (Threat.stage).
+# A warning of something on its way (Threat.stage): a war party, a boss, a
+# scarab swarm, the first dromedary, every sandworm.
 #
 #   WARNING --countdown spent, pack released--> INBOUND --pack dead, or within THREAT_ARRIVAL_DISTANCE--> dropped
 #
@@ -162,8 +170,17 @@ const PIPE_RANGE_MAX := 15.5
 const PIPE_PASS_OFFSET := 4.0
 const PIPE_THROW_SPEED := 34.0
 const PIPE_DAMAGE := 3.5
-# Molotov bikes ("firebike") ride like bikers but lob a molotov from further
-# out, less often. Its fire burns for MOLOTOV_BIKE_DAMAGE a second.
+# Molotov bikes ("firebike") do not swoop in like the pipe bikers: they draw
+# level MOLOTOV_BIKE_STANDOFF out on the car's flank, a little ahead of it, and
+# lob a molotov into its path from there, less often than a biker throws.
+# The fire burns for MOLOTOV_BIKE_DAMAGE a second. A torch on the back of the
+# bike marks it out from the others.
+const MOLOTOV_BIKE_STANDOFF := 15.0
+const MOLOTOV_BIKE_AHEAD := 7.0
+const MOLOTOV_BIKE_PEEL := 9.0 # further out again while the next bottle is lit
+const MOLOTOV_BIKE_HOLD_SECONDS := 4.0 # longest it rides alongside without a throw
+const MOLOTOV_BIKE_PEEL_SECONDS := 1.6
+const MOLOTOV_BIKE_TORCH_INTERVAL := 0.2
 const MOLOTOV_BIKE_RANGE_MIN := 6.0
 const MOLOTOV_BIKE_RANGE_MAX := 24.0
 const MOLOTOV_BIKE_COOLDOWN_SECONDS := 3.4
@@ -264,6 +281,11 @@ class EnemySpec:
 	var kind: String
 	var id: String # key in `specs`, the spawn table and the model batches; the kind unless it is a variant
 	var molotov := false # a bike that lobs molotovs instead of pipes
+	var monster := false # steered and drawn by MonsterSystem; never skids out as a wreck
+	var fragile := false # wrecked outright by any real collision with the car (bikes, scarabs)
+	var recycles := true # brought back to the spawn ring when the car leaves it far behind
+	var anchored := false # rooted to the spot: a collision moves the car, not this (a surfaced sandworm)
+	var hit_scale := 1.0 # scales what a collision with it does to the car
 	var radius: float
 	var hp: float
 	var speed: float
@@ -406,11 +428,22 @@ class Enemy:
 	var avoid_delta: float = 0.0
 	var avoid_speed: float = 1.0
 	var avoid_bias: float = 0.0
+	var torch_timer: float = 0.0 # a molotov bike's next torch flame
+	# Monsters only (MonsterSystem): what it is doing, the clock for that, the
+	# wait before its next attack, the spot it is attacking or rooted to, how
+	# far it has risen or reared (0..1), and its gait.
+	var mon_state: int = 0
+	var mon_timer: float = 0.0
+	var mon_cooldown: float = 0.0
+	var mon_x: float = 0.0
+	var mon_z: float = 0.0
+	var mon_anim: float = 0.0
+	var mon_phase: float = 0.0
 
 
 class Threat:
 	extends RefCounted
-	var kind: String # "party" or "boss"
+	var kind: String # a key of Spawner.THREATS
 	var stage: int = THREAT_WARNING
 	var bearing: float
 	var countdown: float
@@ -424,6 +457,7 @@ class Spawner:
 	const SPAWN_RING_MIN := 115.0
 	const SPAWN_RING_MAX := 140.0
 	const RECYCLE_DISTANCE := 215.0
+	const FIELD_MAX := MAX_ENEMIES - 20 # waves stop here; packs, swarms and monsters may fill the rest
 	const WAVE_FIRST_DELAY := 0.6
 	const WAVE_INTERVAL_START := 5.8
 	const WAVE_INTERVAL_MIN := 3.2
@@ -442,6 +476,8 @@ class Spawner:
 	const WAR_PARTY_INTERVAL := 65.0
 	const WAR_PARTY_WARNING := 4.0
 	const WAR_PARTY_SPREAD := 0.22
+	const FIRE_PARTY_TIME := 150.0 # every third war party from here is molotov bikes
+	const PURSUIT_TIME := 420.0 # and another third are interceptor packs from here
 	const BOSS_FIRST_TIME := 180.0
 	const BOSS_INTERVAL := 165.0
 	const BOSS_WARNING := 6.0
@@ -449,9 +485,23 @@ class Spawner:
 	const AHEAD_BIAS := 0.55
 	const HP_GROWTH_SECONDS := 190.0
 	const DAMAGE_GROWTH_SECONDS := 540.0
-	const INTRO_RAMP_SECONDS := 120.0
-	const INTRO_WEIGHT_START := 0.12
-	const INTRO_MAX_CAP_STEPS := 5.0
+	# The 12 minute mark. Everything monstrous is timed from here: dromedaries
+	# and sandworms join the specials, scarab swarms start crossing, and every
+	# other boss is an Elder Worm instead of a War Rig.
+	const MONSTER_TIME := 720.0
+	const QUOTA_WARNING := 4.0
+	const QUOTA_CHECK_SECONDS := 0.5 # the head-counts are only taken this often
+	const SWARM_FIRST_TIME := MONSTER_TIME + 45.0
+	const SWARM_INTERVAL := 70.0
+	const SWARM_WARNING := 3.5
+	const SWARM_SIZE_MIN := 14
+	const SWARM_SIZE_MAX := 28
+	const SWARM_GROWTH_SECONDS := 30.0 # one more scarab for each of these past SWARM_FIRST_TIME
+	const SWARM_DISTANCE := 95.0
+	const SWARM_FILE := 4 # scarabs abreast
+	const SWARM_GAP_ACROSS := 2.6
+	const SWARM_GAP_ALONG := 3.4
+	const SWARM_ETA_MAX := 6.0
 
 	# Corner sectors span two adjacent sides plus the corner between them (e.g. bottom, bottom-left, left).
 	const CORNER_SECTORS := [
@@ -469,13 +519,72 @@ class Spawner:
 		[-PI * 0.5, 0.42],
 	]
 
-	# [kind, unlock_seconds, full_weight, ramp_seconds]
-	const SPAWN_TABLE := [
-		["bike", 0.0, 3.0, 0.0],
-		["buggy", 35.0, 3.0, INTRO_RAMP_SECONDS],
-		["truck", 130.0, 1.1, INTRO_RAMP_SECONDS],
-		["firebike", 200.0, 1.2, INTRO_RAMP_SECONDS],
-		["interceptor", 260.0, 1.3, INTRO_RAMP_SECONDS],
+	# The run, one row a minute, the way Vampire Survivors lays a stage out:
+	# [field, roster]. `field` is how many enemies the waves work to keep alive
+	# at the start of that minute, sliding to the next row's by its end; the
+	# roster is what those waves are made of, as [kind, weight]. A roster holds
+	# one to four kinds and they rotate, rather than every kind unlocked so far
+	# piling in together. The field dips whenever something tougher arrives
+	# (heavies at 5:00 and 9:00, the monsters at 12:00) and surges on fodder in
+	# between. Past the last row the final WAVES_LOOP rows repeat.
+	const WAVES := [
+		[3, [["bike", 1.0]]],
+		[12, [["bike", 4.0], ["buggy", 1.0]]],
+		[22, [["bike", 3.0], ["buggy", 2.0]]],
+		[34, [["bike", 2.0], ["buggy", 3.0]]],
+		[46, [["bike", 4.0], ["buggy", 2.0], ["truck", 1.0]]],
+		[44, [["buggy", 3.0], ["truck", 2.0]]],
+		[66, [["bike", 5.0], ["buggy", 1.0]]],
+		[80, [["bike", 3.0], ["interceptor", 2.0]]],
+		[96, [["bike", 3.0], ["buggy", 2.0], ["interceptor", 1.0]]],
+		[84, [["buggy", 2.0], ["truck", 2.0], ["interceptor", 2.0]]],
+		[124, [["bike", 6.0], ["buggy", 2.0]]],
+		[146, [["bike", 3.0], ["buggy", 2.0], ["truck", 1.0], ["interceptor", 1.0]]],
+		[100, [["bike", 3.0], ["buggy", 2.0]]],
+		[116, [["bike", 3.0], ["interceptor", 2.0]]],
+		[130, [["bike", 4.0], ["buggy", 2.0], ["truck", 1.0]]],
+		[112, [["buggy", 2.0], ["truck", 2.0], ["interceptor", 2.0]]],
+		[150, [["bike", 6.0], ["buggy", 2.0]]],
+		[160, [["bike", 3.0], ["buggy", 2.0], ["interceptor", 2.0]]],
+		[150, [["buggy", 3.0], ["truck", 2.0], ["interceptor", 1.0]]],
+		[170, [["bike", 4.0], ["buggy", 2.0], ["truck", 1.0], ["interceptor", 1.0]]],
+	]
+	const WAVES_LOOP := 4
+
+	# Specials are rationed, not rolled: each kind has a head-count that grows
+	# over the run, and one more is sent whenever the field is short of it,
+	# `respawn` seconds after the last. This keeps them a small, steady share of
+	# the field whatever the waves are doing.
+	# [kind, from, head-count at first, head-count when full, full at, respawn, warning ("" for none), warn every time]
+	const QUOTAS := [
+		["firebike", 150.0, 2, 8, 720.0, 5.0, "", false],
+		["camel", MONSTER_TIME, 1, 4, 1080.0, 16.0, "herd", false],
+		["worm", MONSTER_TIME + 20.0, 1, 3, 1200.0, 22.0, "worm", true],
+	]
+
+	# What each warning (Threat.kind) releases: [enemy kind, how far the pack spreads around its bearing].
+	const THREATS := {
+		"party": ["bike", WAR_PARTY_SPREAD],
+		"fire": ["firebike", WAR_PARTY_SPREAD],
+		"pursuit": ["interceptor", WAR_PARTY_SPREAD],
+		"boss": ["rig", 0.0],
+		"herd": ["camel", 0.12],
+		"worm": ["worm", 0.0],
+		"elder": ["elderworm", 0.0],
+		"swarm": ["scarab", 0.0],
+	}
+
+	# When each thing is first met, for the debug clock's readout.
+	const DEBUTS := [
+		["Buggies", 60.0],
+		["Molotov bikes", 150.0],
+		["War Rig", BOSS_FIRST_TIME],
+		["Trucks", 240.0],
+		["Interceptors", 420.0],
+		["Dromedaries", MONSTER_TIME],
+		["Sandworms", MONSTER_TIME + 20.0],
+		["Scarab swarms", SWARM_FIRST_TIME],
+		["Elder Worm", 840.0],
 	]
 
 	# Wave machine (_wave_state).
@@ -487,16 +596,6 @@ class Spawner:
 	# BURSTING spawns one raider per _wave_step from the angles left in _wave_angles.
 	const WAVE_WAITING := 0
 	const WAVE_BURSTING := 1
-
-	# How far a raider kind is into its introduction (_kind_stage), by the run clock.
-	#
-	#   LOCKED --unlock time--> RAMPING (capped head-count, rising weight) --ramp over--> FULL
-	#
-	# A kind with no ramp (bikes) is FULL from the start. A ramped kind is also
-	# owed one guaranteed debut spawn in the first wave after it unlocks (_debuted).
-	const KIND_LOCKED := 0
-	const KIND_RAMPING := 1
-	const KIND_FULL := 2
 
 	var threats: Array[Threat] = []
 	var on_threat: Callable = Callable()
@@ -511,8 +610,13 @@ class Spawner:
 	var _wave_members: Array[Enemy] = []
 	var _stray_timer := 10.0
 	var _next_war_party := WAR_PARTY_INTERVAL
+	var _party_count := 0
 	var _next_boss := BOSS_FIRST_TIME
-	var _debuted: Dictionary = {}
+	var _elder_next := true # the next boss after MONSTER_TIME is an Elder Worm; they alternate with War Rigs
+	var _next_swarm := SWARM_FIRST_TIME
+	var _quota_check := 0.0
+	var _quota_timers: Array[float] = []
+	var _quota_warned: Dictionary = {}
 
 	func reset() -> void:
 		threats.clear()
@@ -528,27 +632,66 @@ class Spawner:
 		_wave_members.clear()
 		_stray_timer = randf_range(STRAY_INTERVAL_MIN, STRAY_INTERVAL_MAX)
 		_next_war_party = WAR_PARTY_INTERVAL
+		_party_count = 0
 		_next_boss = BOSS_FIRST_TIME
-		_debuted.clear()
+		_elder_next = true
+		_next_swarm = SWARM_FIRST_TIME
+		_quota_check = 0.0
+		_quota_timers.resize(QUOTAS.size())
+		_quota_timers.fill(0.0)
+		_quota_warned.clear()
 
+	# The clock was moved on (debug): drop whatever fell due in the gap.
 	func sync_to_time(time_s: float) -> void:
 		while _next_war_party < time_s:
 			_next_war_party += WAR_PARTY_INTERVAL
+			_party_count += 1
 		while _next_boss < time_s:
 			_next_boss += BOSS_INTERVAL
+		while _next_swarm < time_s:
+			_next_swarm += SWARM_INTERVAL
 		if _wave_state == WAVE_WAITING:
 			_wave_timer = minf(_wave_timer, WAVE_FIRST_DELAY)
 
 	func damage_scale(time_s: float) -> float:
 		return 1.0 + time_s / DAMAGE_GROWTH_SECONDS
 
+	static func hp_scale_at(time_s: float) -> float:
+		return 1.0 + time_s / HP_GROWTH_SECONDS
+
+	static func _wave_row(minute: int) -> Array:
+		if minute < WAVES.size():
+			return WAVES[minute]
+		return WAVES[WAVES.size() - WAVES_LOOP + (minute - WAVES.size()) % WAVES_LOOP]
+
+	# How many enemies the waves work to keep alive.
+	static func field_at(time_s: float) -> float:
+		var minutes := maxf(0.0, time_s) / 60.0
+		var minute := int(floor(minutes))
+		var from: float = _wave_row(minute)[0]
+		var to: float = _wave_row(minute + 1)[0]
+		return minf(float(FIELD_MAX), lerpf(from, to, minutes - float(minute)))
+
+	# The debug clock's readout: what is in the waves now, and what comes next.
+	static func describe(time_s: float) -> String:
+		var names: PackedStringArray = []
+		for entry: Array in _wave_row(int(floor(maxf(0.0, time_s) / 60.0)))[1]:
+			names.append(String(entry[0]))
+		var text := "Waves: %s · field %d" % [", ".join(names), int(round(field_at(time_s)))]
+		for debut: Array in DEBUTS:
+			if time_s < float(debut[1]):
+				var at := int(debut[1])
+				return "%s · Next: %s (%02d:%02d)" % [text, debut[0], at / 60, at % 60]
+		return text + " · Everything is out"
+
 	func update(dt: float, time_s: float, car: CarBody, enemies: EnemySystem) -> void:
-		var hp_scale := 1.0 + time_s / HP_GROWTH_SECONDS
-		var minutes := time_s / 60.0
-		var desired := minf(float(MAX_ENEMIES - 20), 3.0 + time_s * 0.14 + minutes * minutes * 0.85)
+		var hp_scale := hp_scale_at(time_s)
+		var desired := field_at(time_s)
 
 		for enemy in enemies.active:
 			if absf(enemy.x - car.x) < RECYCLE_DISTANCE and absf(enemy.z - car.z) < RECYCLE_DISTANCE:
+				continue
+			if not enemy.spec.recycles:
 				continue
 			var angle := _wave_bearing + SimMath.rand_signed(_wave_spread)
 			var distance := randf_range(SPAWN_RING_MIN, SPAWN_RING_MAX)
@@ -565,13 +708,33 @@ class Spawner:
 
 		_update_waves(dt, time_s, desired, car, enemies, hp_scale)
 		_update_stragglers(dt, time_s, desired, car, enemies, hp_scale)
+		_update_quotas(dt, time_s, car, enemies, hp_scale)
 
 		if time_s >= _next_war_party - WAR_PARTY_WARNING:
 			_next_war_party += WAR_PARTY_INTERVAL
-			_announce("party", WAR_PARTY_WARNING, mini(24, 4 + int(floor(time_s / 35.0))), car)
+			_party_count += 1
+			# Two war parties in three are bikers; the rest are molotov bikes
+			# and, later, interceptors, in smaller packs.
+			if time_s >= FIRE_PARTY_TIME and _party_count % 3 == 0:
+				_announce("fire", WAR_PARTY_WARNING, clampi(3 + int(time_s / 240.0), 3, 8), car)
+			elif time_s >= PURSUIT_TIME and _party_count % 3 == 2:
+				_announce("pursuit", WAR_PARTY_WARNING, clampi(2 + int(time_s / 180.0), 3, 8), car)
+			else:
+				_announce("party", WAR_PARTY_WARNING, mini(24, 4 + int(floor(time_s / 35.0))), car)
 		if time_s >= _next_boss - BOSS_WARNING:
 			_next_boss += BOSS_INTERVAL
-			_announce("boss", BOSS_WARNING, 1, car)
+			var elder := time_s >= MONSTER_TIME - BOSS_WARNING and _elder_next
+			if time_s >= MONSTER_TIME - BOSS_WARNING:
+				_elder_next = not _elder_next
+			_announce("elder" if elder else "boss", BOSS_WARNING, 1, car)
+		if time_s >= _next_swarm - SWARM_WARNING:
+			_next_swarm += SWARM_INTERVAL
+			var size := clampi(SWARM_SIZE_MIN + int((time_s - SWARM_FIRST_TIME) / SWARM_GROWTH_SECONDS), SWARM_SIZE_MIN, SWARM_SIZE_MAX)
+			# A swarm comes in across the car's bows, never from behind, where it could not catch up.
+			var bearing := randf() * TAU
+			if car.speed > 8.0:
+				bearing = atan2(car.vx, car.vz) + (-1.0 if randf() < 0.5 else 1.0) * randf_range(0.45, 1.0)
+			_announce("swarm", SWARM_WARNING, size, car, bearing)
 
 		_update_threats(dt, car, enemies, hp_scale)
 
@@ -583,11 +746,9 @@ class Spawner:
 				var base_angle: float = _wave_angles.pop_back()
 				if enemies.active.size() >= MAX_ENEMIES - 15:
 					continue
-				var debut_kind := _pop_debut_kind(time_s, enemies)
-				var straggler := debut_kind.is_empty() and _wave_total >= 4 and randf() < WAVE_STRAGGLER_CHANCE
+				var straggler := _wave_total >= 4 and randf() < WAVE_STRAGGLER_CHANCE
 				var angle := _pick_straggler_angle() if straggler else base_angle
-				var kind := debut_kind if not debut_kind.is_empty() else _pick_kind(time_s, enemies)
-				var spawned := _spawn_at(enemies, kind, car, angle, hp_scale)
+				var spawned := _spawn_at(enemies, _pick_kind(time_s, enemies), car, angle, hp_scale)
 				if spawned != null and not straggler:
 					_wave_members.append(spawned)
 			if _wave_angles.is_empty():
@@ -604,13 +765,13 @@ class Spawner:
 
 		var drove_far := far_factor > 0.0
 		var min_wave := mini(3, int(ceil(desired)))
-		var soft_cap := minf(float(MAX_ENEMIES - 20), ceil(desired * 1.35 + 4.0)) if drove_far else desired
+		var soft_cap := minf(float(FIELD_MAX), ceil(desired * 1.35 + 4.0)) if drove_far else desired
 		var deficit := int(ceil(soft_cap - float(enemies.active.size())))
 		if deficit < min_wave and not enemies.active.is_empty():
 			_wave_timer = 0.5
 			return
 
-		var room := MAX_ENEMIES - 20 - enemies.active.size()
+		var room := FIELD_MAX - enemies.active.size()
 		if room <= 0:
 			_wave_timer = 0.6
 			return
@@ -675,6 +836,43 @@ class Spawner:
 			return
 		_spawn_at(enemies, _pick_kind(time_s, enemies), car, _pick_straggler_angle(), hp_scale)
 
+	# Keeps each rationed special (QUOTAS) up to its head-count. The clock for
+	# the next one only runs while the field is short of it, so losing one buys
+	# `respawn` seconds without it.
+	func _update_quotas(dt: float, time_s: float, car: CarBody, enemies: EnemySystem, hp_scale: float) -> void:
+		_quota_check -= dt
+		if _quota_check > 0.0:
+			return
+		_quota_check += QUOTA_CHECK_SECONDS
+		for i in QUOTAS.size():
+			var quota: Array = QUOTAS[i]
+			var from_s: float = quota[1]
+			if time_s < from_s:
+				continue
+			var kind: String = quota[0]
+			var warning: String = quota[6]
+			var grown := clampf((time_s - from_s) / (float(quota[4]) - from_s), 0.0, 1.0)
+			var head_count := int(floor(lerpf(float(quota[2]), float(quota[3]), grown) + 0.001))
+			if enemies.count_kind(kind) + _warned_of(warning) >= head_count:
+				continue
+			_quota_timers[i] -= QUOTA_CHECK_SECONDS
+			if _quota_timers[i] > 0.0:
+				continue
+			_quota_timers[i] = quota[5]
+			if not warning.is_empty() and (quota[7] or not _quota_warned.has(kind)):
+				_quota_warned[kind] = true
+				_announce(warning, QUOTA_WARNING, 1, car)
+			else:
+				_spawn_at(enemies, kind, car, _pick_wave_angle(car), hp_scale)
+
+	# How many enemies the warnings of this kind still counting down will release.
+	func _warned_of(kind: String) -> int:
+		var count := 0
+		for threat in threats:
+			if threat.kind == kind and threat.stage == THREAT_WARNING:
+				count += threat.size
+		return count
+
 	func _pick_next_sector() -> Array:
 		var pool: Array = CORNER_SECTORS if randf() < WAVE_TWO_SIDE_SHARE else SIDE_SECTORS
 		var fresh: Array = []
@@ -689,12 +887,13 @@ class Spawner:
 		var span := maxf(0.4, TAU - clear_half * 2.0)
 		return SimMath.wrap_angle(_wave_bearing + clear_half + randf() * span)
 
-	func _announce(kind: String, warning: float, size: int, car: CarBody) -> void:
+	# `bearing` is where it comes from; left out, one is picked, ahead of the car as often as not.
+	func _announce(kind: String, warning: float, size: int, car: CarBody, bearing: float = NAN) -> void:
 		var threat := Threat.new()
 		threat.kind = kind
-		threat.bearing = _pick_wave_angle(car)
+		threat.bearing = _pick_wave_angle(car) if is_nan(bearing) else bearing
 		threat.countdown = warning
-		threat.distance = SPAWN_RING_MIN
+		threat.distance = SWARM_DISTANCE if kind == "swarm" else SPAWN_RING_MIN
 		threat.size = size
 		threats.append(threat)
 		if on_threat.is_valid():
@@ -708,15 +907,52 @@ class Spawner:
 				if threat.countdown > 0.0:
 					continue
 				threat.stage = THREAT_INBOUND
-				_release(threat, car, enemies, hp_scale)
+				if threat.kind == "swarm":
+					_release_swarm(threat, car, enemies, hp_scale)
+				else:
+					_release(threat, car, enemies, hp_scale)
 			if not _track(threat, car):
 				threats.remove_at(i)
 
 	func _release(threat: Threat, car: CarBody, enemies: EnemySystem, hp_scale: float) -> void:
-		var kind := "rig" if threat.kind == "boss" else "bike"
-		var spread := 0.0 if threat.kind == "boss" else WAR_PARTY_SPREAD
+		var entry: Array = THREATS[threat.kind]
+		var spread: float = entry[1]
 		for _i in threat.size:
-			var enemy := _spawn_at(enemies, kind, car, threat.bearing + SimMath.rand_signed(spread), hp_scale)
+			var enemy := _spawn_at(enemies, entry[0], car, threat.bearing + SimMath.rand_signed(spread), hp_scale)
+			if enemy != null:
+				threat.members.append(enemy)
+
+	# A scarab swarm: a column that runs dead straight at where the car will
+	# be when it gets there, and on past it. It never turns to follow.
+	func _release_swarm(threat: Threat, car: CarBody, enemies: EnemySystem, hp_scale: float) -> void:
+		var speed: float = (enemies.specs["scarab"] as EnemySpec).speed
+		var ox := car.x + sin(threat.bearing) * SWARM_DISTANCE
+		var oz := car.z + cos(threat.bearing) * SWARM_DISTANCE
+		# Seconds until a scarab leaving now meets the car on its present course:
+		# the smallest t with |car + v t - origin| = speed * t.
+		var dx := car.x - ox
+		var dz := car.z - oz
+		var a := car.vx * car.vx + car.vz * car.vz - speed * speed
+		var b := 2.0 * (dx * car.vx + dz * car.vz)
+		var c := dx * dx + dz * dz
+		var eta := SWARM_DISTANCE / speed
+		var disc := b * b - 4.0 * a * c
+		if absf(a) > 0.01 and disc >= 0.0:
+			var root := sqrt(disc)
+			var first := (-b - root) / (2.0 * a)
+			var second := (-b + root) / (2.0 * a)
+			var soonest := minf(first, second) if minf(first, second) > 0.0 else maxf(first, second)
+			if soonest > 0.0:
+				eta = soonest
+		eta = minf(eta, SWARM_ETA_MAX)
+		var run := atan2(car.x + car.vx * eta - ox, car.z + car.vz * eta - oz)
+		var fx := sin(run)
+		var fz := cos(run)
+		for i in threat.size:
+			@warning_ignore("integer_division")
+			var back := float(i / SWARM_FILE) * SWARM_GAP_ALONG + SimMath.rand_signed(0.9)
+			var across := (float(i % SWARM_FILE) - float(SWARM_FILE - 1) * 0.5) * SWARM_GAP_ACROSS + SimMath.rand_signed(0.7)
+			var enemy := enemies.spawn("scarab", ox - fx * back + fz * across, oz - fz * back - fx * across, hp_scale, run)
 			if enemy != null:
 				threat.members.append(enemy)
 
@@ -725,7 +961,7 @@ class Spawner:
 		var tz := 0.0
 		var alive := 0
 		for enemy in threat.members:
-			if enemy.life != LIFE_ACTIVE:
+			if enemy.life != LIFE_ACTIVE and enemy.life != LIFE_BURROWED:
 				continue
 			tx += enemy.x - car.x
 			tz += enemy.z - car.z
@@ -740,86 +976,39 @@ class Spawner:
 		threat.bearing = atan2(tx, tz)
 		return true
 
+	# Sandworms arrive under the sand; everything else drives or walks in.
 	func _spawn_at(enemies: EnemySystem, kind: String, car: CarBody, angle: float, hp_scale: float) -> Enemy:
 		var distance := randf_range(SPAWN_RING_MIN, SPAWN_RING_MAX)
-		return enemies.spawn(kind, car.x + sin(angle) * distance, car.z + cos(angle) * distance, hp_scale, angle + PI)
+		var x := car.x + sin(angle) * distance
+		var z := car.z + cos(angle) * distance
+		if (enemies.specs[kind] as EnemySpec).anchored:
+			return enemies.monsters.spawn_burrowed(kind, x, z, hp_scale)
+		return enemies.spawn(kind, x, z, hp_scale, angle + PI)
 
 	func _pick_wave_angle(car: CarBody) -> float:
 		if car.speed > 8.0 and randf() < AHEAD_BIAS:
 			return atan2(car.vx, car.vz) + SimMath.rand_signed(1.0)
 		return randf() * TAU
 
-	func _pop_debut_kind(time_s: float, enemies: EnemySystem) -> String:
-		for entry in SPAWN_TABLE:
-			var kind: String = entry[0]
-			var unlock_s: float = entry[1]
-			var ramp_s: float = entry[3]
-			if ramp_s <= 0.0 or time_s < unlock_s or _debuted.has(kind):
-				continue
-			_debuted[kind] = true
-			if _count_active_kind(enemies, kind) == 0:
-				return kind
-		return ""
-
-	func _count_active_kind(enemies: EnemySystem, kind: String) -> int:
-		var count := 0
-		for enemy in enemies.active:
-			if enemy.spec.id == kind:
-				count += 1
-		return count
-
-	static func _kind_stage(entry: Array, time_s: float) -> int:
-		var unlock_s: float = entry[1]
-		if time_s < unlock_s:
-			return KIND_LOCKED
-		var ramp_s: float = entry[3]
-		if ramp_s <= 0.0 or time_s - unlock_s >= ramp_s:
-			return KIND_FULL
-		return KIND_RAMPING
-
-	func _effective_weight(entry: Array, time_s: float, enemies: EnemySystem) -> float:
-		var stage := _kind_stage(entry, time_s)
-		if stage == KIND_LOCKED:
-			return 0.0
-		var full_weight: float = entry[2]
-		if stage == KIND_FULL:
-			return full_weight
-		var unlock_s: float = entry[1]
-		var ramp_s: float = entry[3]
-		var age := time_s - unlock_s
-		var p := clampf(age / ramp_s, 0.0, 1.0)
-		var cap := 1 + int(floor(p * p * INTRO_MAX_CAP_STEPS))
-		if _count_active_kind(enemies, entry[0]) >= cap:
-			return 0.0
-		return full_weight * lerpf(INTRO_WEIGHT_START, 1.0, p * p)
-
-	func _pick_kind(time_s: float, enemies: EnemySystem) -> String:
+	# One kind from this minute's roster, by weight.
+	func _pick_kind(time_s: float, _enemies: EnemySystem = null) -> String:
+		var roster: Array = _wave_row(int(floor(maxf(0.0, time_s) / 60.0)))[1]
 		var total := 0.0
-		var weights: Array[float] = []
-		weights.resize(SPAWN_TABLE.size())
-		for i in SPAWN_TABLE.size():
-			var w := _effective_weight(SPAWN_TABLE[i], time_s, enemies)
-			weights[i] = w
-			total += w
-		if total <= 0.0:
-			return "bike"
+		for entry: Array in roster:
+			total += float(entry[1])
 		var roll := randf() * total
-		for i in SPAWN_TABLE.size():
-			var w := weights[i]
-			if w <= 0.0:
-				continue
-			roll -= w
+		for entry: Array in roster:
+			roll -= float(entry[1])
 			if roll <= 0.0:
-				var chosen: String = SPAWN_TABLE[i][0]
-				if SPAWN_TABLE[i][3] > 0.0:
-					_debuted[chosen] = true
-				return chosen
-		return "bike"
+				return entry[0]
+		return roster[0][0]
 
 
 var specs: Dictionary = {} # String -> EnemySpec
 var active: Array[Enemy] = []
 var wrecks: Array[Enemy] = []
+var monsters: MonsterSystem # set by main before the first spawn
+var enemy_material: StandardMaterial3D # shared with MonsterSystem, so monsters show through smoke the same way
 var _batches: Dictionary = {} # String -> SimMath.InstanceBatch
 var _wreck_batches: Dictionary = {} # String -> SimMath.InstanceBatch
 var _riders: SimMath.InstanceBatch
@@ -869,6 +1058,26 @@ func setup(base_material: StandardMaterial3D) -> void:
 	firebike.id = "firebike"
 	firebike.molotov = true
 	specs["firebike"] = firebike
+	for bike_id: String in ["bike", "firebike"]:
+		(specs[bike_id] as EnemySpec).fragile = true
+
+	# The monsters of MonsterSystem. `damage` is a dromedary's spit and a
+	# sandworm's breach; a scarab only has its collision. A sandworm's `speed`
+	# is how fast it tunnels.
+	var camel := EnemySpec.new("camel", 2.1, 190.0, 15.0, 9.0, 1.5, 5.0, 9.0, 16.0, 2.5, 1.05, 2.4, 0.35, 1.0, 0.0, 0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 14.0, 4.8)
+	var worm := EnemySpec.new("worm", 2.6, 300.0, 36.0, 0.0, 0.0, 0.0, 14.0, 30.0, 2.6, 2.6, 8.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 14.0, 9.0)
+	var elderworm := EnemySpec.new("worm", 4.2, 950.0, 36.0, 0.0, 0.0, 0.0, 20.0, 90.0, 4.2, 4.2, 14.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 14.0, 14.0)
+	elderworm.id = "elderworm"
+	var scarab := EnemySpec.new("scarab", 0.95, 9.0, 29.0, 30.0, 0.0, 6.0, 0.0, 0.6, 0.95, 0.6, 0.25, 0.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 14.0, 1.0)
+	scarab.fragile = true
+	scarab.hit_scale = 0.5
+	scarab.recycles = false
+	for monster: EnemySpec in [camel, worm, elderworm, scarab]:
+		monster.monster = true
+		specs[monster.id] = monster
+	for burrower: EnemySpec in [worm, elderworm]:
+		burrower.anchored = true
+		burrower.recycles = false
 
 	# Duplicate base material: write stencil=1 on visible enemy fragments so the
 	# occluded silhouette next_pass never self-occludes or stacks alpha layers.
@@ -882,6 +1091,7 @@ func setup(base_material: StandardMaterial3D) -> void:
 	sil_mat.shader = sil_shader
 	sil_mat.render_priority = 2
 	enemy_mat.next_pass = sil_mat
+	enemy_material = enemy_mat
 
 	# Neutralised wrecks use their own batches so they can triple-flash both on
 	# the visible vehicle body and on the occluded through-smoke silhouette,
@@ -919,6 +1129,7 @@ func setup(base_material: StandardMaterial3D) -> void:
 func clear() -> void:
 	active.clear()
 	wrecks.clear()
+	monsters.clear()
 	flashovers.clear()
 	_harm_dealt = 0.0
 	_grid_valid = false
@@ -944,14 +1155,25 @@ func take_harm_dealt() -> float:
 func spawn(kind: String, x: float, z: float, hp_scale: float, facing: float) -> Enemy:
 	if active.size() >= MAX_ENEMIES:
 		return null
+	var e := make_enemy(kind, x, z, hp_scale, facing)
+	var spec := e.spec
+	e.vx = sin(facing) * spec.speed * 0.7
+	e.vz = cos(facing) * spec.speed * 0.7
+	if spec.monster:
+		monsters.on_spawn(e)
+	active.append(e)
+	_grid_valid = false
+	return e
+
+
+# A new enemy that is in no list yet.
+func make_enemy(kind: String, x: float, z: float, hp_scale: float, facing: float) -> Enemy:
 	var spec: EnemySpec = specs[kind]
 	var e := Enemy.new()
 	e.spec = spec
 	e.x = x
 	e.z = z
 	e.heading = facing
-	e.vx = sin(facing) * spec.speed * 0.7
-	e.vz = cos(facing) * spec.speed * 0.7
 	e.hp = spec.hp * hp_scale
 	e.max_hp = spec.hp * hp_scale
 	e.dust_timer = randf() * DUST_INTERVAL
@@ -962,9 +1184,16 @@ func spawn(kind: String, x: float, z: float, hp_scale: float, facing: float) -> 
 	e.sway_rate = randf_range(SWAY_RATE_MIN, SWAY_RATE_MAX)
 	e.avoid_phase = _spawn_serial & 1
 	_spawn_serial += 1
-	active.append(e)
-	_grid_valid = false
 	return e
+
+
+# Every enemy of this kind (EnemySpec.id) in play, sandworms under the sand included.
+func count_kind(id: String) -> int:
+	var count := monsters.count_burrowed(id)
+	for enemy in active:
+		if enemy.spec.id == id:
+			count += 1
+	return count
 
 
 func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
@@ -1127,7 +1356,8 @@ func sweep_dead(on_wreck: Callable, on_kill: Callable) -> void:
 		_grid_valid = false
 		# Only a raider that dies blinded by smoke (or spinning out on oil) loses
 		# control and skids out as a wreck; a clear-sighted one blows up on the spot.
-		if enemy.blind_timer <= 0.0 and enemy.oil_slip < 0.4:
+		# Monsters have nothing to skid out in.
+		if enemy.spec.monster or (enemy.blind_timer <= 0.0 and enemy.oil_slip < 0.4):
 			enemy.life = LIFE_GONE
 			on_kill.call(enemy)
 			continue
@@ -1281,6 +1511,8 @@ func update_enemies(
 			enemy.vx *= net_drag
 			enemy.vz *= net_drag
 			enemy.spin *= net_drag
+		elif spec.monster:
+			monsters.steer(enemy, dt, car, stats, world, smoke, damage_scale)
 		else:
 			_steer(enemy, dt, car, stats, world, on_akira)
 		enemy.x += enemy.vx * dt
@@ -1324,8 +1556,10 @@ func update_enemies(
 		if spec.kind == "bike":
 			_update_biker_pipe(enemy, dt, car, smoke, damage_scale, on_throw_pipe)
 			_update_akira_fx(enemy, dt, car, smoke, on_scrape)
+			if spec.molotov:
+				_update_torch(enemy, dt, smoke)
 
-		if tracks != null:
+		if tracks != null and not spec.monster:
 			_update_enemy_tracks(enemy, car, tracks, track_time, false)
 
 		enemy.dust_timer -= dt
@@ -1507,6 +1741,7 @@ func render_all(time_s: float) -> void:
 	_arms.begin()
 	_pipes.begin()
 	_bottles.begin()
+	monsters.begin_render()
 	var cull := SimMath.view_active
 	var view_cx := SimMath.view_cx
 	var view_cz := SimMath.view_cz
@@ -1520,7 +1755,10 @@ func render_all(time_s: float) -> void:
 			var dz := enemy.z - view_cz
 			if absf(dx * view_ux + dz * view_uz) > reach_u or absf(dx * view_uz - dz * view_ux) > reach_v:
 				continue
-		_draw_enemy(enemy, time_s)
+		if enemy.spec.monster:
+			monsters.draw(enemy, time_s)
+		else:
+			_draw_enemy(enemy, time_s)
 	# Push actively flashing wrecks ahead of post-flash wrecks so a freshly
 	# neutralised enemy's triple flash wins stencil over overlapping older wrecks.
 	for pass_flashing: bool in [true, false]:
@@ -1542,6 +1780,7 @@ func render_all(time_s: float) -> void:
 	_arms.commit()
 	_pipes.commit()
 	_bottles.commit()
+	monsters.finish_render(time_s)
 
 
 func _draw_enemy(enemy: Enemy, time_s: float) -> void:
@@ -1831,32 +2070,56 @@ func _steer_bike(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, w
 		AI_SETUP:
 			if absf(across) > 2.5:
 				enemy.ai_side = signf(across)
-			# Stage behind and offset from the player's flank to swoop in close for a pipe throw
-			target_x = pred_x + prx * (enemy.ai_side * 7.5) - pfx * 5.5
-			target_z = pred_z + prz * (enemy.ai_side * 7.5) - pfz * 5.5
-			if distance < 16.5 or enemy.ai_timer > 3.5:
-				_enter_ai(enemy, AI_CHARGE)
+			if spec.molotov:
+				# Make for the stand-off line out on the flank; within throwing range is close enough
+				target_x = pred_x + prx * (enemy.ai_side * MOLOTOV_BIKE_STANDOFF) + pfx * MOLOTOV_BIKE_AHEAD
+				target_z = pred_z + prz * (enemy.ai_side * MOLOTOV_BIKE_STANDOFF) + pfz * MOLOTOV_BIKE_AHEAD
+				if distance < MOLOTOV_BIKE_RANGE_MAX - 2.0 or enemy.ai_timer > 3.5:
+					_enter_ai(enemy, AI_CHARGE)
+			else:
+				# Stage behind and offset from the player's flank to swoop in close for a pipe throw
+				target_x = pred_x + prx * (enemy.ai_side * 7.5) - pfx * 5.5
+				target_z = pred_z + prz * (enemy.ai_side * 7.5) - pfz * 5.5
+				if distance < 16.5 or enemy.ai_timer > 3.5:
+					_enter_ai(enemy, AI_CHARGE)
 
 		AI_CHARGE:
-			# Swoop close alongside the player's flank (close-quarters melee-like skirmish feel)
-			target_x = pred_x + prx * (enemy.ai_side * PIPE_PASS_OFFSET) + pfx * 6.0
-			target_z = pred_z + prz * (enemy.ai_side * PIPE_PASS_OFFSET) + pfz * 6.0
-			var desired_spd := maxf(spec.speed * 0.9, car.speed + 6.0)
-			speed_mult = clampf(desired_spd / spec.speed, 0.8, 1.12)
-			if along > 6.5 or enemy.ai_timer > 2.8:
-				_enter_ai(enemy, AI_RECOVER)
-				just_peeled = true
+			if spec.molotov:
+				# Ride that line at the car's pace until the bottle is away (the throw itself moves on to RECOVER)
+				target_x = pred_x + prx * (enemy.ai_side * MOLOTOV_BIKE_STANDOFF) + pfx * (MOLOTOV_BIKE_AHEAD + 3.0)
+				target_z = pred_z + prz * (enemy.ai_side * MOLOTOV_BIKE_STANDOFF) + pfz * (MOLOTOV_BIKE_AHEAD + 3.0)
+				speed_mult = clampf(maxf(spec.speed * 0.85, car.speed + 3.0) / spec.speed, 0.8, 1.12)
+				if enemy.ai_timer > MOLOTOV_BIKE_HOLD_SECONDS:
+					_enter_ai(enemy, AI_RECOVER)
+					just_peeled = true
+			else:
+				# Swoop close alongside the player's flank (close-quarters melee-like skirmish feel)
+				target_x = pred_x + prx * (enemy.ai_side * PIPE_PASS_OFFSET) + pfx * 6.0
+				target_z = pred_z + prz * (enemy.ai_side * PIPE_PASS_OFFSET) + pfz * 6.0
+				var desired_spd := maxf(spec.speed * 0.9, car.speed + 6.0)
+				speed_mult = clampf(desired_spd / spec.speed, 0.8, 1.12)
+				if along > 6.5 or enemy.ai_timer > 2.8:
+					_enter_ai(enemy, AI_RECOVER)
+					just_peeled = true
 
 		AI_RECOVER:
-			# Peel outward away from the player before looping back for another pass
-			target_x = car.x + prx * (enemy.ai_side * 15.0) + pfx * 11.0
-			target_z = car.z + prz * (enemy.ai_side * 15.0) + pfz * 11.0
 			if enemy.ai_timer <= dt * 1.6:
 				just_peeled = true
-			if enemy.ai_timer >= 1.45 or distance > 16.5:
-				_enter_ai(enemy, AI_SETUP)
-				if randf() < 0.35:
-					enemy.ai_side = -enemy.ai_side
+			if spec.molotov:
+				# Swing wider still while the next bottle is lit, then come back to the line
+				var peel := MOLOTOV_BIKE_STANDOFF + MOLOTOV_BIKE_PEEL
+				target_x = car.x + prx * (enemy.ai_side * peel) + pfx * MOLOTOV_BIKE_AHEAD
+				target_z = car.z + prz * (enemy.ai_side * peel) + pfz * MOLOTOV_BIKE_AHEAD
+				if enemy.ai_timer >= MOLOTOV_BIKE_PEEL_SECONDS:
+					_enter_ai(enemy, AI_SETUP)
+			else:
+				# Peel outward away from the player before looping back for another pass
+				target_x = car.x + prx * (enemy.ai_side * 15.0) + pfx * 11.0
+				target_z = car.z + prz * (enemy.ai_side * 15.0) + pfz * 11.0
+				if enemy.ai_timer >= 1.45 or distance > 16.5:
+					_enter_ai(enemy, AI_SETUP)
+					if randf() < 0.35:
+						enemy.ai_side = -enemy.ai_side
 
 	# Active nose-avoidance: if bike is right in front of the player's bumper, swerve outward
 	if along > 0.5 and along < 12.5 and absf(across) < 4.2:
@@ -2286,6 +2549,24 @@ func _update_biker_pipe(
 				enemy.pipe_state = PIPE_IDLE
 
 
+# The torch a molotov bike carries on its pennant pole.
+func _update_torch(enemy: Enemy, dt: float, smoke: SmokeSystem) -> void:
+	enemy.torch_timer -= dt
+	if enemy.torch_timer > 0.0:
+		return
+	enemy.torch_timer = MOLOTOV_BIKE_TORCH_INTERVAL * randf_range(0.8, 1.25)
+	if not SimMath.in_view(enemy.x, enemy.z, 4.0):
+		return
+	var tx := enemy.x - sin(enemy.heading) * 1.1
+	var tz := enemy.z - cos(enemy.heading) * 1.1
+	smoke.emit(
+		SmokeSystem.PUFF_FIRE,
+		tx, DesertTerrain.ground_height(tx, tz) + 2.25, tz,
+		enemy.vx * 0.55, randf_range(0.8, 1.6), enemy.vz * 0.55,
+		0.3, 0.55, randf_range(0.24, 0.36), 0.8, 1.6,
+	)
+
+
 func _release_biker_pipe(
 	enemy: Enemy,
 	car: CarBody,
@@ -2462,10 +2743,17 @@ func _collide_with_car(
 			nz = az * s
 
 	# Separate enemy out of player OBB along MTV normal (points from player -> enemy)
-	enemy.x += nx * best_depth
-	enemy.z += nz * best_depth
-
 	var closing := maxf(0.0, (car.vx - enemy.vx) * nx + (car.vz - enemy.vz) * nz)
+	if spec.anchored:
+		# A surfaced sandworm does not give way: the car is pushed out and stopped short.
+		car.x -= nx * best_depth
+		car.z -= nz * best_depth
+		car.vx -= nx * closing * 0.9
+		car.vz -= nz * closing * 0.9
+	else:
+		enemy.x += nx * best_depth
+		enemy.z += nz * best_depth
+
 	var mass_total := PLAYER_MASS + spec.mass
 	var dash_hit := car.has_dash_momentum()
 	if dash_hit:
@@ -2534,9 +2822,9 @@ func _collide_with_car(
 	var player_face := classify_face(nx, nz, pfx, pfz, prx, prz)
 	var enemy_face := classify_face(-nx, -nz, efx, efz, erx, erz)
 
-	var is_bike := spec.kind == "bike"
-	var enemy_mass_mult := 0.45 if is_bike else clampf(sqrt(spec.mass / PLAYER_MASS), 0.75, 2.2)
-	var player_mass_mult := 2.4 if is_bike else clampf(sqrt(PLAYER_MASS / spec.mass), 0.5, 1.35)
+	var fragile := spec.fragile
+	var enemy_mass_mult := (0.45 if fragile else clampf(sqrt(spec.mass / PLAYER_MASS), 0.75, 2.2)) * spec.hit_scale
+	var player_mass_mult := 2.4 if fragile else clampf(sqrt(PLAYER_MASS / spec.mass), 0.5, 1.35)
 
 	var eff := closing - COLLISION_MIN_SPEED
 	var base_impact := eff * COLLISION_DAMAGE_PER_SPEED
@@ -2559,8 +2847,8 @@ func _collide_with_car(
 	if plow_hit and enemy.slow_timer > 0.0:
 		dmg_to_enemy *= 1.0 + stats.sandblast
 
-	# Bikes are fragile: any real collision with the player car wrecks them in one hit
-	if is_bike and closing >= BIKE_LETHAL_CRASH_SPEED:
+	# Bikes and scarabs are fragile: any real collision with the player car wrecks them in one hit
+	if fragile and closing >= BIKE_LETHAL_CRASH_SPEED:
 		dmg_to_enemy = maxf(dmg_to_enemy, enemy.max_hp)
 
 	if dmg_to_enemy > 0.0:

@@ -271,7 +271,51 @@ func _build_recipes() -> void:
 		_pipe(0.16, 1.1, Vector3(-0.78, 0.38, -2.55), Palette.METAL),
 	])
 
+	# Monsters come apart in chunks of hide, bone and shell.
+	var hide := Color("#c79a5e")
+	var hide_dark := Color("#9c7242")
+	var camel: Array[Part] = [
+		_box(Vector3(1.6, 1.3, 1.6), Vector3(0.0, 3.2, 0.9), hide),
+		_box(Vector3(1.6, 1.3, 1.6), Vector3(0.0, 3.2, -1.0), hide),
+		_box(Vector3(1.2, 1.1, 1.3), Vector3(0.0, 4.2, -0.35), hide_dark),
+		_box(Vector3(0.6, 0.6, 2.0), Vector3(0.0, 4.3, 2.3), hide),
+		_box(Vector3(0.6, 0.6, 1.2), Vector3(0.0, 5.3, 3.3), hide),
+		_box(Vector3(0.1, 1.1, 1.6), Vector3(1.04, 3.45, -0.3), Palette.RAIDER_RED),
+		_box(Vector3(0.1, 1.1, 1.6), Vector3(-1.04, 3.45, -0.3), Palette.RAIDER_RED),
+		_skull(0.6, Vector3(0.0, 6.4, -1.15)),
+		_pipe(0.1, 1.7, Vector3(0.0, 5.5, -1.15), Palette.METAL_DARK),
+	]
+	for hip: Vector3 in [Vector3(0.62, 0.0, 1.4), Vector3(-0.62, 0.0, 1.4), Vector3(0.62, 0.0, -1.55), Vector3(-0.62, 0.0, -1.55)]:
+		camel.append(_box(Vector3(0.4, 1.5, 0.45), Vector3(hip.x, 2.3, hip.z), hide))
+		camel.append(_box(Vector3(0.3, 1.5, 0.32), Vector3(hip.x, 0.8, hip.z), hide_dark))
+
+	var worm_hide := Color("#b98058")
+	var worm_ridge := Color("#8a5438")
+	var worm: Array[Part] = []
+	for ring in 5:
+		var ring_y := 1.0 + float(ring) * 1.7
+		for quarter in 4:
+			var a := (float(quarter) + 0.5 * float(ring % 2)) * PI * 0.5
+			worm.append(_box(
+				Vector3(1.7, 1.3, 1.7),
+				Vector3(sin(a) * 1.3, ring_y, cos(a) * 1.3),
+				worm_hide if (ring + quarter) % 2 == 0 else worm_ridge,
+			))
+	for tooth in 8:
+		var a := float(tooth) / 8.0 * TAU
+		worm.append(_spike(1.0, Vector3(sin(a) * 1.1, 9.4, cos(a) * 1.1)))
+
+	var scarab: Array[Part] = [
+		_box(Vector3(0.9, 0.5, 0.9), Vector3(0.0, 0.6, -0.5), Color("#2f5f63")),
+		_box(Vector3(0.9, 0.5, 0.8), Vector3(0.0, 0.6, 0.3), Color("#2f5f63")),
+		_box(Vector3(0.6, 0.4, 0.5), Vector3(0.0, 0.5, 0.85), Palette.RAIDER_BLACK),
+		_spike(0.8, Vector3(0.0, 0.9, 1.2)),
+	]
+
 	_recipes = {
+		"camel": camel,
+		"worm": worm,
+		"scarab": scarab,
 		"bike": bike,
 		"buggy": buggy,
 		"truck": truck,

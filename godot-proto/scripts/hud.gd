@@ -37,6 +37,20 @@ const INDICATOR_CLUSTER_ANGLE := 0.22
 const INDICATOR_MAX_COUNT := 16
 const INDICATOR_ONSCREEN_PAD := 14.0
 const GROUND_FORESHORTENING := 0.8
+# What the marker for each warning (EnemySystem.Threat.kind) is called, and
+# which of them are drawn in the boss colour.
+const THREAT_NAMES := {
+	"party": "WAR PARTY",
+	"fire": "FIRE PARTY",
+	"pursuit": "PURSUIT PACK",
+	"boss": "WAR RIG",
+	"train": "WAR TRAIN",
+	"herd": "DROMEDARY",
+	"worm": "SANDWORM",
+	"elder": "ELDER WORM",
+	"swarm": "SCARAB SWARM",
+}
+const BOSS_THREATS := ["boss", "train", "worm", "elder"]
 const NITRO_BURN_COLOR := Color("#e0f7ff")
 const RUSH_SPEED_COLOR := Color("#c9efff")
 
@@ -269,6 +283,20 @@ class EnemyHealthBarsLayer:
 						bar_w = 48.0
 						bar_h = 6.0
 						style = STYLE_BOSS
+					"camel":
+						height_offset = 6.6
+						bar_w = 42.0
+						bar_h = 5.5
+					"worm":
+						# Above the top of the tower; the Elder Worm gets the wider bar.
+						height_offset = enemy.spec.height * enemy.mon_anim + 2.0
+						bar_w = 72.0 if enemy.spec.radius > 3.0 else 50.0
+						bar_h = 7.0 if enemy.spec.radius > 3.0 else 6.0
+						style = STYLE_BOSS
+					"scarab":
+						height_offset = 1.9
+						bar_w = 18.0
+						bar_h = 3.5
 					"train_crew":
 						# One of the War Train's crew, up on a car.
 						height_offset = 2.6 + enemy.bar_lift
@@ -2530,13 +2558,12 @@ func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING, 
 
 		if threat.kind != m.shown_kind:
 			m.shown_kind = threat.kind
-			var is_train := threat.kind == "train"
-			var is_boss := threat.kind == "boss" or is_train
+			var is_boss := BOSS_THREATS.has(threat.kind)
 			var col := Palette.CAR_STRIPE if is_boss else Palette.SCRAP
 			m.arrow.is_boss = is_boss
 			m.arrow.arrow_color = col
 			m.arrow.queue_redraw()
-			m.name_label.text = "WAR TRAIN" if is_train else ("WAR RIG" if is_boss else "WAR PARTY")
+			m.name_label.text = THREAT_NAMES.get(threat.kind, "WAR PARTY")
 			m.name_label.add_theme_color_override("font_color", col)
 			m.tag_style.border_color = col
 
@@ -3870,25 +3897,9 @@ func refresh_debug_time(seconds: float) -> void:
 	if _debug_time_value == null or _debug_time_desc == null:
 		return
 	_debug_time_value.text = _format_time(_debug_time_s)
-	var unlocked: PackedStringArray = []
-	var next_name := ""
-	var next_s := INF
-	for entry in EnemySystem.Spawner.SPAWN_TABLE:
-		var kind: String = String(entry[0]).capitalize()
-		var unlock_s: float = float(entry[1])
-		if _debug_time_s >= unlock_s:
-			unlocked.append(kind)
-		elif unlock_s < next_s:
-			next_s = unlock_s
-			next_name = kind
-	if _debug_time_s < EnemySystem.Spawner.BOSS_FIRST_TIME and EnemySystem.Spawner.BOSS_FIRST_TIME < next_s:
-		next_s = EnemySystem.Spawner.BOSS_FIRST_TIME
-		next_name = "Boss"
 	var hp_scale := 1.0 + _debug_time_s / EnemySystem.Spawner.HP_GROWTH_SECONDS
 	var dmg_scale := 1.0 + _debug_time_s / EnemySystem.Spawner.DAMAGE_GROWTH_SECONDS
-	var unlocked_txt := ", ".join(unlocked)
-	var next_txt := "Next: %s (%s)" % [next_name, _format_time(next_s)] if not next_name.is_empty() else "All enemies unlocked"
-	_debug_time_desc.text = "Unlocked: %s · %s · HP ×%.2f · DMG ×%.2f" % [unlocked_txt, next_txt, hp_scale, dmg_scale]
+	_debug_time_desc.text = "%s · HP ×%.2f · DMG ×%.2f" % [EnemySystem.Spawner.describe(_debug_time_s), hp_scale, dmg_scale]
 
 
 func refresh_debug_upgrades(levels: Dictionary) -> void:

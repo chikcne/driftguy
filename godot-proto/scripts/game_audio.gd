@@ -289,6 +289,31 @@ func train_throw(strength: float, loudness: float) -> void:
 	_play_sfx("grenade_toss", 0.2 * strength * loudness, randf_range(0.8, 0.95), "Master")
 
 
+# A sandworm gathering itself under the sand, and going back down into it.
+func monster_rumble(loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("monster_rumble", 0.8 * loudness, randf_range(0.92, 1.06), "Impacts")
+
+
+func monster_breach(size: float, loudness: float) -> void:
+	if loudness <= 0.02:
+		return
+	_play_sfx("monster_breach", (0.75 + 0.25 * size) * loudness, lerpf(1.08, 0.82, size) * randf_range(0.95, 1.05), "Impacts")
+
+
+func monster_spit(loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("monster_spit", 0.4 * loudness, randf_range(0.9, 1.1), "Impacts")
+
+
+func monster_splat(loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("monster_splat", 0.5 * loudness, randf_range(0.88, 1.1), "Impacts")
+
+
 func warning(heavy: bool) -> void:
 	_play_sfx("warning_boss" if heavy else "warning_party", 0.35 if heavy else 0.24, 1.0, "Master")
 
@@ -646,6 +671,44 @@ func _generate_all_streams() -> void:
 		tr_buf[i] = growl * 0.85 * minf(1.0, u * 12.0) * minf(1.0, (1.0 - u) * 4.0)
 	_mix_sweep(tr_buf, 0.0, 1.5, 300.0, 1700.0, 0.3, true, rng)
 	_streams["train_rev"] = _make_wav(tr_buf, false)
+
+	# 30. Sandworm under the sand: a low grinding rumble that swells until it breaks the surface
+	var mr_buf := _zero_buf(1.6)
+	var mr_lp := 0.0
+	var mr_phase := 0.0
+	for i in mr_buf.size():
+		var u := float(i) / float(mr_buf.size())
+		mr_lp += 0.012 * (rng.randf_range(-1.0, 1.0) - mr_lp)
+		mr_phase += TAU * lerpf(30.0, 46.0, u) / float(SAMPLE_RATE)
+		var swell := u * u * minf(1.0, (1.0 - u) * 14.0)
+		mr_buf[i] = (tanh(mr_lp * 14.0) * 0.6 + sin(mr_phase) * 0.55) * (0.15 + 0.85 * swell) * minf(1.0, u * 30.0)
+	_streams["monster_rumble"] = _make_wav(mr_buf, false)
+
+	# 31. Sandworm breach: the ground bursting, then a roar from a very large throat
+	var mb_buf := _zero_buf(1.5)
+	_mix_sine_drop(mb_buf, 0.0, 0.8, 110.0, 26.0, 1.0)
+	_mix_sweep(mb_buf, 0.0, 0.9, 2600.0, 90.0, 0.75, true, rng)
+	var mb_phase := 0.0
+	var mb_start := int(0.12 * float(SAMPLE_RATE))
+	for i in range(mb_start, mb_buf.size()):
+		var u := float(i - mb_start) / float(mb_buf.size() - mb_start)
+		mb_phase += lerpf(92.0, 58.0, u) * (1.0 + 0.05 * sin(u * 60.0)) / float(SAMPLE_RATE)
+		var saw := fmod(mb_phase, 1.0) * 2.0 - 1.0
+		var roar := saw * 0.5 + sin(TAU * mb_phase * 0.5) * 0.45 + sin(TAU * mb_phase * 2.5) * 0.16
+		mb_buf[i] += roar * 0.7 * minf(1.0, u * 9.0) * (1.0 - u) * (1.0 - u)
+	_streams["monster_breach"] = _make_wav(mb_buf, false)
+
+	# 32. Dromedary spit: a wet, hollow pop
+	var ms_buf := _zero_buf(0.2)
+	_mix_sine_drop(ms_buf, 0.0, 0.14, 430.0, 150.0, 0.7)
+	_mix_sweep(ms_buf, 0.0, 0.12, 2600.0, 600.0, 0.3, false, rng)
+	_streams["monster_spit"] = _make_wav(ms_buf, false)
+
+	# 33. Something wet landing: the spit, and a monster coming apart
+	var mp_buf := _zero_buf(0.4)
+	_mix_sine_drop(mp_buf, 0.0, 0.2, 150.0, 55.0, 0.6)
+	_mix_sweep(mp_buf, 0.0, 0.32, 1500.0, 180.0, 0.7, true, rng)
+	_streams["monster_splat"] = _make_wav(mp_buf, false)
 
 
 static func _zero_buf(seconds: float) -> PackedFloat32Array:

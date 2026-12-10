@@ -220,6 +220,7 @@ var _spawner := EnemySystem.Spawner.new()
 var _world: World
 var _rails: Rails
 var _train: TrainSystem
+var _monsters: MonsterSystem
 var _train_hit := TrainSystem.Hit.new()
 var _depots_met := 0 # depots that have streamed in this run
 var _smoke: SmokeSystem
@@ -381,6 +382,11 @@ func _ready() -> void:
 	add_child(_enemies)
 	_enemies.setup(shared_mat)
 
+	_monsters = MonsterSystem.new()
+	_monsters.name = "MonsterSystem"
+	add_child(_monsters)
+	_monsters.setup(shared_mat, _enemies)
+
 	_train = TrainSystem.new()
 	_train.name = "TrainSystem"
 	add_child(_train)
@@ -459,6 +465,8 @@ func _ready() -> void:
 	_train.on_crew_killed = Callable(self, "_on_train_crew_killed")
 	_train.on_shell_landed = Callable(self, "_on_train_shell_landed")
 	_train.on_throw_wrench = Callable(_gibs, "throw_wrench")
+	_monsters.on_player_hit = Callable(self, "_on_monster_player_hit")
+	_monsters.on_fx = Callable(self, "_on_monster_fx")
 	_spawner.on_threat = Callable(self, "_on_threat")
 
 	_reset_run()
@@ -905,6 +913,7 @@ func _simulate(dt: float) -> void:
 		_cb_akira,
 		_cb_throw_molotov,
 	)
+	_monsters.update(dt, _car, _smoke, _spawner.damage_scale(_time))
 	Perf.mark("enemies.update")
 	_resolve_ram_shocks(dt)
 	_resolve_flashovers()
@@ -1613,7 +1622,45 @@ func _emit_oil_leak(_dt: float) -> void:
 
 
 func _on_threat(threat: EnemySystem.Threat) -> void:
-	_audio.warning(threat.kind == "boss")
+	_audio.warning(threat.kind == "boss" or threat.kind == "elder" or threat.kind == "worm")
+
+
+# A sandworm came up under the car, or a dromedary's spit landed on it.
+func _on_monster_player_hit(damage: float, kind: String, x: float, z: float) -> void:
+	if not _damage_player(damage):
+		return
+	if kind == "breach":
+		_shake = maxf(_shake, 0.8)
+		_gibs.sparks(_car.x, DesertTerrain.ground_height(_car.x, _car.z) + 0.8, _car.z, 10, 16.0, _car.vx * 0.4, _car.vz * 0.4)
+		_audio.crunch(0.9, 1.0)
+		_haptic(240)
+		return
+	_shake = maxf(_shake, 0.3)
+	_gibs.sparks(x, DesertTerrain.ground_height(x, z) + 0.6, z, 5, 10.0, _car.vx * 0.3, _car.vz * 0.3)
+	_haptic(110)
+
+
+func _on_monster_fx(fx: String, x: float, z: float, size: float) -> void:
+	match fx:
+		"rumble":
+			_audio.monster_rumble(sqrt(_loudness_at(x, z)))
+			_shake = maxf(_shake, 0.16 * _nearness_at(x, z))
+		"breach":
+			_effects.spawn_ring(x, z, size * 1.8)
+			_smoke.shockwave(x, z, size * 2.6, 15.0)
+			_gibs.sparks(x, DesertTerrain.ground_height(x, z) + 1.0, z, 14, 22.0, 0.0, 0.0)
+			_audio.monster_breach(SimMath.saturate(size / 6.0), sqrt(_loudness_at(x, z)))
+			var near := _nearness_at(x, z)
+			_shake = maxf(_shake, 0.7 * near)
+			if near > 0.3:
+				_haptic(160)
+		"dive":
+			_audio.monster_rumble(_loudness_at(x, z) * 0.6)
+		"spit":
+			_audio.monster_spit(_loudness_at(x, z))
+		"splat":
+			_effects.spawn_ring(x, z, size * 1.3)
+			_audio.monster_splat(_loudness_at(x, z))
 
 
 # The one place the player loses health. A hit that lands opens a short
@@ -1843,20 +1890,29 @@ func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 	var ember := enemy.ember_timer > 0.0 and _stats.ember_damage > 0.0
 	var boss := spec.kind == "rig"
 	var sz := SimMath.saturate(spec.radius / 3.6)
-	_effects.spawn_blast(enemy.x, y, enemy.z, spec.radius * 1.6)
 	_gibs.burst(
 		spec.kind, enemy.x, enemy.z, enemy.heading, enemy.vx, enemy.vz,
 		enemy.knock_x, enemy.knock_z, EMBER_GIB_POWER if ember else 1.0, ember,
 	)
-	_gibs.sparks(enemy.x, y, enemy.z, (14 if ember else 5) + int(round(spec.radius * 2.0)), 24.0 if ember else 15.0, enemy.vx, enemy.vz)
-	var puff_count := 3 + int(round(spec.radius * 2.0))
-	for i in puff_count:
-		_smoke.emit(
-			SmokeSystem.PUFF_FIRE if i % 3 == 0 else SmokeSystem.PUFF_SOOT,
-			enemy.x + SimMath.rand_signed(spec.radius), y, enemy.z + SimMath.rand_signed(spec.radius),
-			enemy.vx * 0.3 + SimMath.rand_signed(3.0), randf_range(2.0, 5.0), enemy.vz * 0.3 + SimMath.rand_signed(3.0),
-			randf_range(0.6, 1.1) * (0.7 + spec.radius * 0.3), 1.6, randf_range(0.9, 1.8), 0.85, 2.0,
-		)
+	if spec.monster:
+		# Flesh, not fuel: it comes apart in dust and bile, with no fireball.
+		_monsters.burst(enemy, _smoke)
+		if spec.radius > 3.0:
+			# The Elder Worm leaves twice the mess and a ring to mark it.
+			_gibs.burst(spec.kind, enemy.x, enemy.z, enemy.heading + PI, 0.0, 0.0, 0.0, 0.0, 1.6, false)
+			_effects.spawn_ring(enemy.x, enemy.z, spec.radius * 3.0)
+			_haptic(300)
+	else:
+		_effects.spawn_blast(enemy.x, y, enemy.z, spec.radius * 1.6)
+		_gibs.sparks(enemy.x, y, enemy.z, (14 if ember else 5) + int(round(spec.radius * 2.0)), 24.0 if ember else 15.0, enemy.vx, enemy.vz)
+		var puff_count := 3 + int(round(spec.radius * 2.0))
+		for i in puff_count:
+			_smoke.emit(
+				SmokeSystem.PUFF_FIRE if i % 3 == 0 else SmokeSystem.PUFF_SOOT,
+				enemy.x + SimMath.rand_signed(spec.radius), y, enemy.z + SimMath.rand_signed(spec.radius),
+				enemy.vx * 0.3 + SimMath.rand_signed(3.0), randf_range(2.0, 5.0), enemy.vz * 0.3 + SimMath.rand_signed(3.0),
+				randf_range(0.6, 1.1) * (0.7 + spec.radius * 0.3), 1.6, randf_range(0.9, 1.8), 0.85, 2.0,
+			)
 	if ember:
 		_pending_blasts.append(PendingBlast.new(enemy.x, enemy.z, BLAST_CHAIN_DELAY, _stats.ember_damage, _stats.ember_radius, EMBER_BLAST_BURN_SECONDS))
 	elif enemy.burn_timer > 0.0 and _stats.burn_blast_damage > 0.0:
@@ -1864,6 +1920,9 @@ func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 		_pending_blasts.append(PendingBlast.new(enemy.x, enemy.z, BLAST_CHAIN_DELAY, _stats.burn_blast_damage, _stats.burn_blast_radius, HELLMOUTH_BURN_SECONDS))
 	elif boss:
 		_fireball(enemy.x, enemy.z, BOSS_BLAST_RADIUS)
+	elif spec.monster:
+		_audio.monster_splat(_loudness_at(enemy.x, enemy.z) * (0.6 + 0.4 * sz))
+		_shake = maxf(_shake, (0.1 + 0.3 * sz) * _nearness_at(enemy.x, enemy.z))
 	else:
 		_audio.wreck(sz, _loudness_at(enemy.x, enemy.z))
 		_shake = maxf(_shake, (0.12 + 0.3 * sz) * _nearness_at(enemy.x, enemy.z))
