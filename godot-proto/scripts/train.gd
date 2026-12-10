@@ -86,15 +86,20 @@ const SPAWN_DISTANCE := 300.0
 const DESPAWN_DISTANCE := 340.0
 
 # Driving
-# The train runs the player down at CHASE_SPEED, brakes hard as it draws
+# The train runs the player down at CHASE_SPEED, brakes early as it draws
 # level, then holds the player's pace, up to MAX_SPEED. It can run backward
-# as readily as forward, so stopping or doubling back does not shake it.
+# as well as forward, but carries heavy inertia: throttle and brakes spool up
+# gradually and reversing pauses briefly at a halt, so baiting it to stop
+# opens a window to ram its weak points.
 const CHASE_SPEED := 58.0
 const MAX_SPEED := 48.0
 const REVERSE_SPEED := 34.0
 const LEAVE_SPEED := 52.0
-const ACCEL := 24.0
-const BRAKE := 32.0
+const ACCEL := 7.5
+const BRAKE := 10.5
+const BRAKE_PLAN := 8.0 # planned decel for the approach curve (below BRAKE to avoid overshoot)
+const ACCEL_RATE := 2.8 # how quickly throttle/brake force spools up (1/s)
+const HALT_PAUSE := 0.55 # brief standstill pause when shifting between forward and reverse
 # The engine roars when it has this much speed to gain and howls on its
 # engine brake when it has this much to shed, repeating while that lasts.
 const REV_SOUND_GAP := 9.0
@@ -103,7 +108,7 @@ const REV_SOUND_SECONDS := 1.5
 const BRAKE_SOUND_SECONDS := 1.15
 const ENGAGE_RANGE := 75.0
 const ENGAGE_SECONDS := 55.0
-const PACE_GAIN := 0.5
+const PACE_GAIN := 0.28
 const PACE_REACH := 160.0 # along the track: the train counts as engaged this near the car
 const CAR_GAP := 1.3
 
@@ -357,6 +362,8 @@ var _exhaust_acc := 0.0
 var _chuff := 0.0
 var _rev_wait := 0.0
 var _brake_wait := 0.0
+var _accel := 0.0
+var _halt_pause := 0.0
 var _threat: EnemySystem.Threat = null
 var _bar_spec: EnemySystem.EnemySpec
 var _crew_bar_spec: EnemySystem.EnemySpec
@@ -468,6 +475,8 @@ func _remove_train() -> void:
 	threats.clear()
 	_threat = null
 	speed = 0.0
+	_accel = 0.0
+	_halt_pause = 0.0
 
 
 # On the rails with its engine intact.
@@ -540,6 +549,8 @@ func _spawn_train(car: CarBody) -> void:
 	_artillery_wait = ARTILLERY_FIRST_DELAY
 	_rev_wait = 0.0
 	_brake_wait = 0.0
+	_accel = 0.0
+	_halt_pause = 0.0
 	_engaged = 0.0
 	_exhaust_acc = 0.0
 	_chuff = 0.0
@@ -628,12 +639,14 @@ func _drive(dt: float, car: CarBody) -> void:
 	var target := LEAVE_SPEED
 	if state == ST_HUNTING:
 		if lateral < ENGAGE_RANGE:
-			# The car's own pace along the line, plus whatever closes the gap:
-			# flat out while it is far ahead, easing to its pace alongside, and
-			# backward when it has dropped behind or turned round.
+			# The car's own pace along the line, plus a closing speed capped by
+			# what the brakes can actually shed over the remaining distance so
+			# the train settles smoothly instead of overshooting like a spring.
 			var pace := car.vx * fx + car.vz * fz
 			var top := MAX_SPEED if absf(ahead) < 30.0 else CHASE_SPEED
-			target = clampf(pace + ahead * PACE_GAIN, -REVERSE_SPEED, top)
+			var close_mag := minf(absf(ahead) * PACE_GAIN, sqrt(2.0 * BRAKE_PLAN * absf(ahead)))
+			var close := close_mag if ahead >= 0.0 else -close_mag
+			target = clampf(pace + close, -REVERSE_SPEED, top)
 			if absf(ahead) < PACE_REACH:
 				_engaged += dt
 		elif ahead > 0.0:
@@ -645,12 +658,24 @@ func _drive(dt: float, car: CarBody) -> void:
 	# Speeding up is anything that takes it further from a standstill.
 	var gaining := absf(target) > absf(speed) and target * speed >= 0.0
 	var gap := absf(target - speed)
-	speed = move_toward(speed, target, (ACCEL if gaining else BRAKE) * dt)
+	if _halt_pause > 0.0:
+		_halt_pause = maxf(0.0, _halt_pause - dt)
+		_accel = 0.0
+	else:
+		var limit := ACCEL if gaining else BRAKE
+		var want_accel := clampf((target - speed) * 2.5, -limit, limit)
+		_accel += (want_accel - _accel) * (1.0 - exp(-ACCEL_RATE * dt))
+		var prev_speed := speed
+		speed += _accel * dt
+		if (prev_speed > 0.0 and speed <= 0.0 and target < -1.0) or (prev_speed < 0.0 and speed >= 0.0 and target > 1.0):
+			speed = 0.0
+			_accel = 0.0
+			_halt_pause = HALT_PAUSE
 	_head_s += _dir * speed * dt
 
 	_rev_wait -= dt
 	_brake_wait -= dt
-	if on_sound.is_valid():
+	if on_sound.is_valid() and _halt_pause <= 0.0:
 		if gaining and gap > REV_SOUND_GAP and _rev_wait <= 0.0:
 			_rev_wait = REV_SOUND_SECONDS
 			on_sound.call("rev", cars[0].x, cars[0].z, SimMath.saturate(gap / 30.0))
