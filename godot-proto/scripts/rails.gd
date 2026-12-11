@@ -272,8 +272,8 @@ static func heading(k: int, s: float) -> float:
 
 
 # Nearest piece of track within `reach` of a point, as (line, s, distance).
-# The distance is INF when there is none.
-static func locate(x: float, z: float, reach: float) -> Vector3:
+# The distance is INF when there is none. Bits set in `skip_mask` skip those lines.
+static func locate(x: float, z: float, reach: float, skip_mask: int = 0) -> Vector3:
 	var best := Vector3(0.0, 0.0, INF)
 	var best_sq := reach * reach
 	var pad := reach + POINT_STEP
@@ -289,6 +289,8 @@ static func locate(x: float, z: float, reach: float) -> Vector3:
 			var ids: PackedInt32Array = found
 			for id in ids:
 				var k := id / ID_STRIDE
+				if (skip_mask & (1 << k)) != 0:
+					continue
 				var number := id % ID_STRIDE - ID_BIAS
 				var i := number - _first[k]
 				var xs := _xs[k]

@@ -1337,6 +1337,13 @@ func _on_train_sound(sound: String, x: float, z: float, strength: float) -> void
 			_gibs.sparks(x, DesertTerrain.ground_height(x, z) + 0.4, z, 6, 11.0, 0.0, 0.0)
 			_effects.spawn_ring(x, z, TrainSystem.FIRE_RADIUS)
 			_audio.oil_ignite(_loudness_at(x, z))
+		"crash":
+			_fireball(x, z, BOSS_BLAST_RADIUS * 1.25)
+			_enemies.hurt_area(x, z, BOSS_BLAST_RADIUS * 1.25, TRAIN_CAR_BLAST_DAMAGE * 1.5)
+			_gibs.sparks(x, DesertTerrain.ground_height(x, z) + 2.0, z, 28, 28.0, 0.0, 0.0)
+			_shake = maxf(_shake, 0.9 * maxf(0.35, _nearness_at(x, z)))
+			_audio.ram_smash(1.0, maxf(0.4, sqrt(_loudness_at(x, z))))
+			_haptic(300)
 
 
 # One of the train's shells came down: raiders caught under it are hurt as
@@ -1356,10 +1363,10 @@ func _on_train_shell_landed(x: float, z: float, radius: float, damage: float) ->
 
 # Smoke finished one of the crew: they topple off the side of the car. The
 # train sends a replacement up by itself.
-func _on_train_crew_killed(member: TrainSystem.Crew, car: TrainSystem.TrainCar) -> void:
+func _on_train_crew_killed(member: TrainSystem.Crew, car: TrainSystem.TrainCar, train_speed: float) -> void:
 	var fx := sin(car.heading)
 	var fz := cos(car.heading)
-	var carry := _train.speed * RIDER_THROW_CARRY
+	var carry := train_speed * RIDER_THROW_CARRY
 	var side := 1.0 if randf() < 0.5 else -1.0
 	_gibs.throw_rider(
 		member.x, member.z, member.aim,
@@ -1373,11 +1380,11 @@ func _on_train_crew_killed(member: TrainSystem.Crew, car: TrainSystem.TrainCar) 
 
 # A car's weak point gave out: it blows, its crew are thrown clear, and the
 # blast catches any raiders beside it.
-func _on_train_car_destroyed(car: TrainSystem.TrainCar, is_loco: bool) -> void:
+func _on_train_car_destroyed(car: TrainSystem.TrainCar, is_loco: bool, train_speed: float) -> void:
 	_kills += 1
 	var fx := sin(car.heading)
 	var fz := cos(car.heading)
-	var carry := _train.speed * RIDER_THROW_CARRY
+	var carry := train_speed * RIDER_THROW_CARRY
 	for member in car.crew:
 		if member.state == TrainSystem.CREW_DOWN:
 			continue
@@ -1389,7 +1396,7 @@ func _on_train_car_destroyed(car: TrainSystem.TrainCar, is_loco: bool) -> void:
 			fz * carry - fx * side * RIDER_THROW_SIDE,
 			member.y,
 		)
-	_gibs.burst("truck", car.x, car.z, car.heading, fx * _train.speed, fz * _train.speed, 0.0, 0.0, 1.4, true)
+	_gibs.burst("truck", car.x, car.z, car.heading, fx * train_speed, fz * train_speed, 0.0, 0.0, 1.4, true)
 	_fireball(car.x, car.z, BOSS_BLAST_RADIUS if is_loco else TRAIN_CAR_BLAST_RADIUS)
 	_enemies.hurt_area(car.x, car.z, TRAIN_CAR_BLAST_RADIUS + 2.0, TRAIN_CAR_BLAST_DAMAGE)
 	_combat.drop_pickup("scrap", car.x, car.z, TRAIN_CAR_SCRAP_PIECES, TRAIN_CAR_SCRAP_VALUE)

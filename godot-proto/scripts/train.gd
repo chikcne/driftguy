@@ -1,19 +1,16 @@
 class_name TrainSystem
 extends Node3D
 
-# The War Train: a petrol-burning boss that runs along the railway (Rails).
+# The War Train: petrol-burning bosses that run along the railway (Rails).
 #
-#   NONE --timer spent while the player is near a line--> HUNTING
-#        (it comes up from behind, running the way the player is heading)
-#   HUNTING --ENGAGE_SECONDS spent near the player--> LEAVING (it runs off down the line)
-#   HUNTING --left DESPAWN_DISTANCE behind by a player who has turned back--> NONE
-#   LEAVING --DESPAWN_DISTANCE from the player--> NONE
-#   HUNTING, LEAVING --locomotive's weak point destroyed--> DYING --cars blown in turn--> NONE
-#   HUNTING, LEAVING --ran off the end of the laid track--> NONE
+#   spawned when the player is near an unoccupied line --> HUNTING
+#        (comes up from behind, running the way the player is heading)
+#   HUNTING --locomotive's weak point destroyed or rammed by another train--> DYING
+#        --cars blown in turn--> removed
 #
-# The crew fight and the weak points can be hurt in both HUNTING and LEAVING
-# (_running()); only a HUNTING train paces the player, shells them and shows
-# on the HUD as an approaching threat.
+# Trains never despawn on their own, and multiple trains can be active at once
+# on different lines (even intersecting ones). If two trains ram into each
+# other at a crossing, both are completely destroyed.
 #
 # It looks like a steam locomotive but burns petrol. Its crew ride on top:
 # turret gunners, molotov throwers and wrench throwers. They aim by sight, so
@@ -35,10 +32,8 @@ extends Node3D
 # Explosions and bullets that reach a band damage it too. A car whose band is
 # destroyed loses its crew. Destroying the locomotive's band kills the train.
 
-const ST_NONE := 0
 const ST_HUNTING := 1
-const ST_LEAVING := 2
-const ST_DYING := 3
+const ST_DYING := 2
 
 const ROLE_GUN := 0
 const ROLE_MOLOTOV := 1
@@ -79,11 +74,10 @@ const FIRST_TRAIN_MIN := 15.0
 const FIRST_TRAIN_MAX := 30.0
 const NEXT_TRAIN_MIN := 60.0
 const NEXT_TRAIN_MAX := 95.0
-const TRIGGER_RANGE := 240.0 # the timer only runs this close to a line
+const TRIGGER_RANGE := 240.0 # the timer only runs this close to an unoccupied line
 const TRIGGER_PROBE := 0.4 # seconds between checks for a line nearby
 const HEADING_MIN_SPEED := 3.0 # slower than this along the line, the car's facing decides
 const SPAWN_DISTANCE := 300.0
-const DESPAWN_DISTANCE := 340.0
 
 # Driving
 # The train runs the player down at CHASE_SPEED, brakes early as it draws
@@ -94,7 +88,6 @@ const DESPAWN_DISTANCE := 340.0
 const CHASE_SPEED := 58.0
 const MAX_SPEED := 48.0
 const REVERSE_SPEED := 34.0
-const LEAVE_SPEED := 52.0
 const ACCEL := 7.5
 const BRAKE := 10.5
 const BRAKE_PLAN := 8.0 # planned decel for the approach curve (below BRAKE to avoid overshoot)
@@ -107,10 +100,9 @@ const BRAKE_SOUND_GAP := 7.0
 const REV_SOUND_SECONDS := 1.5
 const BRAKE_SOUND_SECONDS := 1.15
 const ENGAGE_RANGE := 75.0
-const ENGAGE_SECONDS := 55.0
 const PACE_GAIN := 0.28
-const PACE_REACH := 160.0 # along the track: the train counts as engaged this near the car
 const CAR_GAP := 1.3
+const SOUND_RANGE := 280.0
 
 # Hull
 const HALF_WIDTH := 1.55
@@ -151,18 +143,18 @@ const GUN_BLIND_SPREAD := 0.24
 const SHOT_SPEED := 62.0
 const SHOT_LIFE := 1.2
 const SHOT_HIT_RADIUS := 1.5
-const MAX_SHOTS := 96
+const MAX_SHOTS := 160
 const MOLOTOV_RANGE := 40.0
 const MOLOTOV_MIN_RANGE := 6.0
 const MOLOTOV_COOLDOWN := 3.4
 const MOLOTOV_SPEED := 22.0
 const MOLOTOV_GRAVITY := 30.0
-const MAX_MOLOTOVS := 24
+const MAX_MOLOTOVS := 36
 const FIRE_SECONDS := 3.6
 const FIRE_RADIUS := 3.3
 const FIRE_DAMAGE := 6.0
 const FIRE_PUFFS_PER_SECOND := 13.0
-const MAX_FIRES := 16
+const MAX_FIRES := 24
 const WRENCH_RANGE := 32.0
 const WRENCH_MIN_RANGE := 3.0
 const WRENCH_COOLDOWN := 1.6
@@ -192,7 +184,7 @@ const ARTILLERY_WHISTLE_SECONDS := 1.1
 const ARTILLERY_FALL_SECONDS := 0.45 # the shell is drawn dropping in for this long
 const ARTILLERY_FALL_HEIGHT := 70.0
 const ARTILLERY_CLOSING_SCALE := 3.2 # the closing ring starts this many blast radii wide
-const MAX_SHELLS := 6
+const MAX_SHELLS := 12
 
 # Car kinds: half-length, roof height (top of the weak band), weak band offset
 # along the car, and crew as [role, x, y, z] in the car's frame.
@@ -327,51 +319,55 @@ class Hit:
 	var nz := 0.0
 
 
+class Train:
+	extends RefCounted
+	var state := ST_HUNTING
+	var cars: Array[TrainCar] = []
+	var speed := 0.0
+	var line := 0
+	var dir := 1.0 # +1 runs the way the line's s increases
+	var head_s := 0.0 # track position of the front of the train
+	# Box around the whole train, for quick rejection.
+	var min_x := 0.0
+	var max_x := 0.0
+	var min_z := 0.0
+	var max_z := 0.0
+	var length := 0.0
+	var death_timer := 0.0
+	var death_index := 0
+	var exhaust_acc := 0.0
+	var chuff := 0.0
+	var rev_wait := 0.0
+	var brake_wait := 0.0
+	var accel := 0.0
+	var halt_pause := 0.0
+	var threat: EnemySystem.Threat = null
+	var artillery_wait := 0.0
+
+
 # Callbacks set by main.
 var on_player_hit: Callable # (damage, kind: "shot" | "fire", x, z)
 var on_sound: Callable # (name, x, z, strength)
-var on_car_destroyed: Callable # (car: TrainCar, is_loco)
-var on_crew_killed: Callable # (member: Crew, car: TrainCar)
+var on_car_destroyed: Callable # (car: TrainCar, is_loco, train_speed)
+var on_crew_killed: Callable # (member: Crew, car: TrainCar, train_speed)
 var on_shell_landed: Callable # (x, z, radius, damage)
 var on_train_destroyed: Callable # (x, z)
 var on_throw_wrench: Callable # GibSystem.throw_pipe
 
-var state := ST_NONE
+var trains: Array[Train] = []
 var threats: Array[EnemySystem.Threat] = []
 var health_bars: Array[EnemySystem.Enemy] = []
-var cars: Array[TrainCar] = []
-var speed := 0.0
 
-var _line := 0
-var _dir := 1.0 # +1 runs the way the line's s increases
-var _head_s := 0.0 # track position of the front of the train
 var _probe := 0.0
 var _near_line := false
-# Box around the whole train, for quick rejection.
-var _min_x := 0.0
-var _max_x := 0.0
-var _min_z := 0.0
-var _max_z := 0.0
-var _length := 0.0
-var _engaged := 0.0 # seconds a HUNTING train has spent near the player
 var _next_train := 50.0
 var _trains_sent := 0
-var _death_timer := 0.0
-var _death_index := 0
-var _exhaust_acc := 0.0
-var _chuff := 0.0
-var _rev_wait := 0.0
-var _brake_wait := 0.0
-var _accel := 0.0
-var _halt_pause := 0.0
-var _threat: EnemySystem.Threat = null
 var _bar_spec: EnemySystem.EnemySpec
 var _crew_bar_spec: EnemySystem.EnemySpec
 var _shots: Array[Shot] = []
 var _molotovs: Array[Molotov] = []
 var _fires: Array[Fire] = []
 var _shells: Array[Shell] = []
-var _artillery_wait := 0.0
 var _force_train := false # debug: the next train comes at once
 
 # Scratch results of _box_contact().
@@ -418,12 +414,12 @@ func setup(base_material: StandardMaterial3D) -> void:
 
 	var models := _build_models()
 	for kind: String in CAR_DEFS.keys():
-		_car_batches[kind] = SimMath.InstanceBatch.new(self, models[kind], hull_mat, 6, true, true, "Train_" + kind)
-	_weak_batch = SimMath.InstanceBatch.new(self, models["weak"], glow_mat, 8, true, false, "TrainWeakPoints")
-	_crew_batch = SimMath.InstanceBatch.new(self, models["crew"], hull_mat, 24, true, true, "TrainCrew")
-	_turret_batch = SimMath.InstanceBatch.new(self, models["turret"], hull_mat, 16, false, true, "TrainTurrets")
+		_car_batches[kind] = SimMath.InstanceBatch.new(self, models[kind], hull_mat, 12, true, true, "Train_" + kind)
+	_weak_batch = SimMath.InstanceBatch.new(self, models["weak"], glow_mat, 24, true, false, "TrainWeakPoints")
+	_crew_batch = SimMath.InstanceBatch.new(self, models["crew"], hull_mat, 48, true, true, "TrainCrew")
+	_turret_batch = SimMath.InstanceBatch.new(self, models["turret"], hull_mat, 32, false, true, "TrainTurrets")
 	_shot_batch = SimMath.InstanceBatch.new(self, Models.build_bullet_model(), shot_mat, MAX_SHOTS, false, false, "TrainShots")
-	_empty_turret_batch = SimMath.InstanceBatch.new(self, models["turret_empty"], hull_mat, 16, false, true, "TrainEmptyTurrets")
+	_empty_turret_batch = SimMath.InstanceBatch.new(self, models["turret_empty"], hull_mat, 32, false, true, "TrainEmptyTurrets")
 	_molotov_batch = SimMath.InstanceBatch.new(self, models["molotov"], glow_mat, MAX_MOLOTOVS, false, false, "TrainMolotovs")
 
 	_shell_batch = SimMath.InstanceBatch.new(self, models["shell"], glow_mat, MAX_SHELLS, false, false, "TrainShells")
@@ -455,7 +451,9 @@ func setup(base_material: StandardMaterial3D) -> void:
 
 
 func clear() -> void:
-	_remove_train()
+	trains.clear()
+	health_bars.clear()
+	threats.clear()
 	_shots.clear()
 	_molotovs.clear()
 	_fires.clear()
@@ -468,20 +466,23 @@ func clear() -> void:
 	render(0.0)
 
 
-func _remove_train() -> void:
-	state = ST_NONE
-	cars.clear()
-	health_bars.clear()
+func _occupied_mask() -> int:
+	var mask := 0
+	for t in trains:
+		mask |= 1 << t.line
+	return mask
+
+
+func _rebuild_hud_lists() -> void:
 	threats.clear()
-	_threat = null
-	speed = 0.0
-	_accel = 0.0
-	_halt_pause = 0.0
-
-
-# On the rails with its engine intact.
-func _running() -> bool:
-	return state == ST_HUNTING or state == ST_LEAVING
+	health_bars.clear()
+	for t in trains:
+		if t.threat != null:
+			threats.append(t.threat)
+		for c in t.cars:
+			health_bars.append(c.bar)
+			for m in c.crew:
+				health_bars.append(m.bar)
 
 
 # --- simulation ------------------------------------------------------------
@@ -499,68 +500,69 @@ func update(
 	_update_molotovs(dt, smoke)
 	_update_fires(dt, car, smoke)
 	_update_shells(dt)
-	match state:
-		ST_NONE:
-			_probe -= dt
-			if _probe <= 0.0:
-				_probe = TRIGGER_PROBE
-				_near_line = Rails.locate(car.x, car.z, TRIGGER_RANGE).z < TRIGGER_RANGE
-			if _near_line:
-				_next_train -= dt
-				if _next_train <= 0.0 or _force_train:
-					_spawn_train(car)
-		ST_HUNTING, ST_LEAVING:
-			_drive(dt, car)
-			if state == ST_NONE:
-				return
-			_place_cars()
-			_update_threat(car)
-			_update_crew(dt, car, smoke, damage_scale, smoke_damage)
-			_update_artillery(dt, car, smoke, damage_scale)
-			_shove_enemies(enemies)
-			_exhaust(dt, car, smoke)
-		ST_DYING:
-			speed = move_toward(speed, 0.0, BRAKE * dt)
-			_head_s += _dir * speed * dt
-			_place_cars()
-			_exhaust(dt, car, smoke)
-			_death_timer -= dt
-			while _death_timer <= 0.0 and state == ST_DYING:
-				_death_timer += DEATH_STEP
-				_blow_next_car(gibs)
+
+	_probe -= dt
+	if _probe <= 0.0:
+		_probe = TRIGGER_PROBE
+		_near_line = Rails.locate(car.x, car.z, TRIGGER_RANGE, _occupied_mask()).z < TRIGGER_RANGE
+	if _near_line:
+		_next_train -= dt
+		if _next_train <= 0.0 or _force_train:
+			_spawn_train(car)
+
+	for i in range(trains.size() - 1, -1, -1):
+		var t := trains[i]
+		match t.state:
+			ST_HUNTING:
+				_drive(t, dt, car)
+				_place_cars(t)
+				_update_threat(t, car)
+				_update_crew(t, dt, car, smoke, damage_scale, smoke_damage)
+				_update_artillery(t, dt, car, smoke, damage_scale)
+				_shove_enemies(t, enemies)
+				_exhaust(t, dt, car, smoke)
+			ST_DYING:
+				t.speed = move_toward(t.speed, 0.0, BRAKE * dt)
+				t.head_s += t.dir * t.speed * dt
+				_place_cars(t)
+				_exhaust(t, dt, car, smoke)
+				t.death_timer -= dt
+				while t.death_timer <= 0.0 and t.state == ST_DYING:
+					t.death_timer += DEATH_STEP
+					if _blow_next_car(t, gibs):
+						trains.remove_at(i)
+						_rebuild_hud_lists()
+						_probe = 0.0
+						break
+
+	if trains.size() >= 2:
+		_collide_trains()
 
 
 func _spawn_train(car: CarBody) -> void:
-	var found := Rails.locate(car.x, car.z, TRIGGER_RANGE)
+	var found := Rails.locate(car.x, car.z, TRIGGER_RANGE, _occupied_mask())
 	if found.z >= TRIGGER_RANGE:
 		_near_line = false
 		return
-	_line = int(found.x)
+	var t := Train.new()
+	t.line = int(found.x)
 	# The train always runs the way the player is heading along the line, so
 	# it comes up from behind and stays with them all the way to a depot.
-	var h := Rails.heading(_line, found.y)
+	var h := Rails.heading(t.line, found.y)
 	var along := car.vx * sin(h) + car.vz * cos(h)
 	if absf(along) < HEADING_MIN_SPEED:
 		along = cos(car.heading - h)
-	_dir = 1.0 if along >= 0.0 else -1.0
-	_head_s = found.y - _dir * SPAWN_DISTANCE
-	speed = CHASE_SPEED
+	t.dir = 1.0 if along >= 0.0 else -1.0
+	t.head_s = found.y - t.dir * SPAWN_DISTANCE
+	t.speed = CHASE_SPEED
+	t.artillery_wait = ARTILLERY_FIRST_DELAY
 	_force_train = false
-	_artillery_wait = ARTILLERY_FIRST_DELAY
-	_rev_wait = 0.0
-	_brake_wait = 0.0
-	_accel = 0.0
-	_halt_pause = 0.0
-	_engaged = 0.0
-	_exhaust_acc = 0.0
-	_chuff = 0.0
+	_next_train = randf_range(NEXT_TRAIN_MIN, NEXT_TRAIN_MAX)
 
 	var consist: Array = CONSISTS[mini(_trains_sent, CONSISTS.size() - 1)]
 	var weak_hp := WEAK_HP + WEAK_HP_PER_TRAIN * float(_trains_sent)
 	var crew_hp := CREW_HP + CREW_HP_PER_TRAIN * float(_trains_sent)
 	_trains_sent += 1
-	cars.clear()
-	health_bars.clear()
 	var back := 0.0
 	for kind: String in consist:
 		var def: Dictionary = CAR_DEFS[kind]
@@ -593,41 +595,41 @@ func _spawn_train(car: CarBody) -> void:
 		c.bar.spec = _bar_spec
 		c.bar.hp = c.weak_hp
 		c.bar.max_hp = c.weak_max
-		cars.append(c)
-		health_bars.append(c.bar)
-		for m in c.crew:
-			health_bars.append(m.bar)
-	_length = back - CAR_GAP
-	state = ST_HUNTING
-	_place_cars()
+		t.cars.append(c)
+	t.length = back - CAR_GAP
+	t.state = ST_HUNTING
+	_place_cars(t)
 
-	_threat = EnemySystem.Threat.new()
-	_threat.kind = "train"
-	_threat.stage = EnemySystem.THREAT_WARNING
-	_threat.size = cars.size()
-	threats.append(_threat)
-	_update_threat(car)
+	t.threat = EnemySystem.Threat.new()
+	t.threat.kind = "train"
+	t.threat.stage = EnemySystem.THREAT_WARNING
+	t.threat.size = t.cars.size()
+	trains.append(t)
+	_rebuild_hud_lists()
+	_update_threat(t, car)
+	_near_line = Rails.locate(car.x, car.z, TRIGGER_RANGE, _occupied_mask()).z < TRIGGER_RANGE
+	_probe = TRIGGER_PROBE
 	if on_sound.is_valid():
 		on_sound.call("horn", car.x, car.z, 1.0)
 
 
-func _update_threat(car: CarBody) -> void:
-	if _threat == null:
+func _update_threat(t: Train, car: CarBody) -> void:
+	if t.threat == null:
 		return
-	var loco := cars[0]
+	var loco := t.cars[0]
 	var dx := loco.x - car.x
 	var dz := loco.z - car.z
 	var dist := sqrt(dx * dx + dz * dz)
-	_threat.bearing = atan2(dx, dz)
-	_threat.distance = dist
-	_threat.countdown = maxf(0.0, (dist - 40.0) / maxf(8.0, absf(speed)))
-	if dist < 70.0 or state == ST_LEAVING:
-		threats.clear()
-		_threat = null
+	t.threat.bearing = atan2(dx, dz)
+	t.threat.distance = dist
+	t.threat.countdown = maxf(0.0, (dist - 40.0) / maxf(8.0, absf(t.speed)))
+	if dist < 70.0:
+		t.threat = null
+		_rebuild_hud_lists()
 
 
-func _drive(dt: float, car: CarBody) -> void:
-	var mid := cars[cars.size() / 2]
+func _drive(t: Train, dt: float, car: CarBody) -> void:
+	var mid := t.cars[t.cars.size() / 2]
 	var fx := sin(mid.heading)
 	var fz := cos(mid.heading)
 	var dx := car.x - mid.x
@@ -636,84 +638,70 @@ func _drive(dt: float, car: CarBody) -> void:
 	var lateral := absf(dx * fz - dz * fx)
 	var dist := sqrt(dx * dx + dz * dz)
 
-	var target := LEAVE_SPEED
-	if state == ST_HUNTING:
-		if lateral < ENGAGE_RANGE:
-			# The car's own pace along the line, plus a closing speed capped by
-			# what the brakes can actually shed over the remaining distance so
-			# the train settles smoothly instead of overshooting like a spring.
-			var pace := car.vx * fx + car.vz * fz
-			var top := MAX_SPEED if absf(ahead) < 30.0 else CHASE_SPEED
-			var close_mag := minf(absf(ahead) * PACE_GAIN, sqrt(2.0 * BRAKE_PLAN * absf(ahead)))
-			var close := close_mag if ahead >= 0.0 else -close_mag
-			target = clampf(pace + close, -REVERSE_SPEED, top)
-			if absf(ahead) < PACE_REACH:
-				_engaged += dt
-		elif ahead > 0.0:
-			target = CHASE_SPEED
-		else:
-			target = -REVERSE_SPEED
-		if _engaged > ENGAGE_SECONDS:
-			state = ST_LEAVING
+	# The car's own pace along the line (when close enough to engage), plus a
+	# closing speed capped by what the brakes can actually shed over the
+	# remaining distance so the train settles smoothly instead of overshooting.
+	var pace := (car.vx * fx + car.vz * fz) if lateral < ENGAGE_RANGE else 0.0
+	var top := MAX_SPEED if (lateral < ENGAGE_RANGE and absf(ahead) < 30.0) else CHASE_SPEED
+	var close_mag := minf(absf(ahead) * PACE_GAIN, sqrt(2.0 * BRAKE_PLAN * absf(ahead)))
+	var close := close_mag if ahead >= 0.0 else -close_mag
+	var target := clampf(pace + close, -REVERSE_SPEED, top)
+
 	# Speeding up is anything that takes it further from a standstill.
-	var gaining := absf(target) > absf(speed) and target * speed >= 0.0
-	var gap := absf(target - speed)
-	if _halt_pause > 0.0:
-		_halt_pause = maxf(0.0, _halt_pause - dt)
-		_accel = 0.0
+	var gaining := absf(target) > absf(t.speed) and target * t.speed >= 0.0
+	var gap := absf(target - t.speed)
+	if t.halt_pause > 0.0:
+		t.halt_pause = maxf(0.0, t.halt_pause - dt)
+		t.accel = 0.0
 	else:
 		var limit := ACCEL if gaining else BRAKE
-		var want_accel := clampf((target - speed) * 2.5, -limit, limit)
-		_accel += (want_accel - _accel) * (1.0 - exp(-ACCEL_RATE * dt))
-		var prev_speed := speed
-		speed += _accel * dt
-		if (prev_speed > 0.0 and speed <= 0.0 and target < -1.0) or (prev_speed < 0.0 and speed >= 0.0 and target > 1.0):
-			speed = 0.0
-			_accel = 0.0
-			_halt_pause = HALT_PAUSE
-	_head_s += _dir * speed * dt
+		var want_accel := clampf((target - t.speed) * 2.5, -limit, limit)
+		t.accel += (want_accel - t.accel) * (1.0 - exp(-ACCEL_RATE * dt))
+		var prev_speed := t.speed
+		t.speed += t.accel * dt
+		if (prev_speed > 0.0 and t.speed <= 0.0 and target < -1.0) or (prev_speed < 0.0 and t.speed >= 0.0 and target > 1.0):
+			t.speed = 0.0
+			t.accel = 0.0
+			t.halt_pause = HALT_PAUSE
+	t.head_s += t.dir * t.speed * dt
 
-	_rev_wait -= dt
-	_brake_wait -= dt
-	if on_sound.is_valid() and _halt_pause <= 0.0:
-		if gaining and gap > REV_SOUND_GAP and _rev_wait <= 0.0:
-			_rev_wait = REV_SOUND_SECONDS
-			on_sound.call("rev", cars[0].x, cars[0].z, SimMath.saturate(gap / 30.0))
-		elif not gaining and gap > BRAKE_SOUND_GAP and _brake_wait <= 0.0:
-			_brake_wait = BRAKE_SOUND_SECONDS
-			on_sound.call("brake", cars[0].x, cars[0].z, SimMath.saturate(gap / 30.0))
+	# Keep the track laid ahead of a train that has roamed far from the player.
+	if t.head_s > Rails.s_max(t.line) - 200.0 or t.head_s < Rails.s_min(t.line) + 200.0:
+		Rails.ensure_around(t.cars[0].x, t.cars[0].z)
 
-	# Lines are laid far ahead of the player, so this only catches a train
-	# that has run a very long way off on its own.
-	var off_the_end := _head_s > Rails.s_max(_line) - 20.0 or _head_s < Rails.s_min(_line) + 20.0
-	if off_the_end or (dist > DESPAWN_DISTANCE and (state == ST_LEAVING or ahead < 0.0)):
-		_remove_train()
-		_next_train = randf_range(NEXT_TRAIN_MIN, NEXT_TRAIN_MAX)
-		return
+	t.rev_wait -= dt
+	t.brake_wait -= dt
+	if on_sound.is_valid() and t.halt_pause <= 0.0 and dist < SOUND_RANGE:
+		if gaining and gap > REV_SOUND_GAP and t.rev_wait <= 0.0:
+			t.rev_wait = REV_SOUND_SECONDS
+			on_sound.call("rev", t.cars[0].x, t.cars[0].z, SimMath.saturate(gap / 30.0))
+		elif not gaining and gap > BRAKE_SOUND_GAP and t.brake_wait <= 0.0:
+			t.brake_wait = BRAKE_SOUND_SECONDS
+			on_sound.call("brake", t.cars[0].x, t.cars[0].z, SimMath.saturate(gap / 30.0))
 
 	# Wheel-beat: faster with speed, heard from main by distance.
-	_chuff -= dt * (1.5 + absf(speed) * 0.22)
-	if _chuff <= 0.0:
-		_chuff += 1.0
-		if on_sound.is_valid():
-			on_sound.call("chuff", cars[0].x, cars[0].z, SimMath.saturate(absf(speed) / MAX_SPEED))
+	t.chuff -= dt * (1.5 + absf(t.speed) * 0.22)
+	if t.chuff <= 0.0:
+		t.chuff += 1.0
+		if on_sound.is_valid() and dist < SOUND_RANGE:
+			on_sound.call("chuff", t.cars[0].x, t.cars[0].z, SimMath.saturate(absf(t.speed) / MAX_SPEED))
 
 
-func _place_cars() -> void:
-	_min_x = INF
-	_max_x = -INF
-	_min_z = INF
-	_max_z = -INF
-	for c in cars:
-		var s := _head_s - _dir * c.offset
-		var at := Rails.point(_line, s)
+func _place_cars(t: Train) -> void:
+	t.min_x = INF
+	t.max_x = -INF
+	t.min_z = INF
+	t.max_z = -INF
+	for c in t.cars:
+		var s := t.head_s - t.dir * c.offset
+		var at := Rails.point(t.line, s)
 		c.x = at.x
 		c.z = at.y
-		c.heading = Rails.heading(_line, s) + (0.0 if _dir > 0.0 else PI)
-		_min_x = minf(_min_x, c.x)
-		_max_x = maxf(_max_x, c.x)
-		_min_z = minf(_min_z, c.z)
-		_max_z = maxf(_max_z, c.z)
+		c.heading = Rails.heading(t.line, s) + (0.0 if t.dir > 0.0 else PI)
+		t.min_x = minf(t.min_x, c.x)
+		t.max_x = maxf(t.max_x, c.x)
+		t.min_z = minf(t.min_z, c.z)
+		t.max_z = maxf(t.max_z, c.z)
 		var fx := sin(c.heading)
 		var fz := cos(c.heading)
 		var reach := c.half * 0.7
@@ -733,12 +721,12 @@ func _place_cars() -> void:
 			m.bar.flinch = maxf(0.0, m.bar.flinch - 0.05)
 
 
-func _update_crew(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float, smoke_damage: float) -> void:
+func _update_crew(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float, smoke_damage: float) -> void:
 	var car_y := DesertTerrain.ground_height(car.x, car.z) + 1.0
-	for c in cars:
+	for c in t.cars:
 		c.hit_cooldown = maxf(0.0, c.hit_cooldown - dt)
 		if not c.alive:
-			_burn_wreck(c, dt, smoke)
+			_burn_wreck(t, c, dt, smoke)
 			continue
 		for m in c.crew:
 			if m.state == CREW_DOWN:
@@ -766,7 +754,7 @@ func _update_crew(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: flo
 					m.bar.hp = m.hp
 					m.bar.flinch = 1.0
 					if m.hp <= 0.0:
-						_kill_crew(m, c)
+						_kill_crew(t, m, c)
 						continue
 			if m.blind or dist >= SIGHT_RANGE:
 				m.seen_age += dt
@@ -809,23 +797,23 @@ func send_now() -> void:
 
 # The locomotive's gun. Too far for the crew to see the car, so it is laid on
 # where the car is going, with some scatter, and smoke does nothing to it.
-func _update_artillery(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:
-	_artillery_wait -= dt
-	if _artillery_wait > 0.0 or state == ST_LEAVING or _shells.size() >= MAX_SHELLS:
+func _update_artillery(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:
+	t.artillery_wait -= dt
+	if t.artillery_wait > 0.0 or _shells.size() >= MAX_SHELLS:
 		return
 	var nearest := INF
-	for c in cars:
+	for c in t.cars:
 		var dx := c.x - car.x
 		var dz := c.z - car.z
 		nearest = minf(nearest, sqrt(dx * dx + dz * dz) - c.half)
 	var screen := SimMath.view_half_u + SimMath.view_half_v if SimMath.view_active else ARTILLERY_SCREEN_FALLBACK
 	if nearest < ARTILLERY_MIN_RANGE or nearest > screen * ARTILLERY_MAX_SCREENS:
 		# Back in the crew's reach: the gun has to be laid afresh afterwards.
-		_artillery_wait = maxf(_artillery_wait, 0.0)
+		t.artillery_wait = maxf(t.artillery_wait, 0.0)
 		if nearest < ARTILLERY_MIN_RANGE:
-			_artillery_wait = ARTILLERY_FIRST_DELAY
+			t.artillery_wait = ARTILLERY_FIRST_DELAY
 		return
-	_artillery_wait = ARTILLERY_COOLDOWN * randf_range(0.85, 1.2)
+	t.artillery_wait = ARTILLERY_COOLDOWN * randf_range(0.85, 1.2)
 	var lead := ARTILLERY_WARN_SECONDS * randf_range(0.55, 1.0)
 	var shell := Shell.new()
 	shell.x = car.x + car.vx * lead + SimMath.rand_signed(ARTILLERY_SCATTER)
@@ -833,7 +821,7 @@ func _update_artillery(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale
 	shell.left = ARTILLERY_WARN_SECONDS
 	shell.damage = ARTILLERY_DAMAGE * damage_scale
 	_shells.append(shell)
-	var loco := cars[0]
+	var loco := t.cars[0]
 	var fx := sin(loco.heading)
 	var fz := cos(loco.heading)
 	for _i in 6:
@@ -863,7 +851,7 @@ func _update_shells(dt: float) -> void:
 				on_shell_landed.call(shell.x, shell.z, ARTILLERY_RADIUS, shell.damage)
 
 
-func _kill_crew(m: Crew, c: TrainCar) -> void:
+func _kill_crew(t: Train, m: Crew, c: TrainCar) -> void:
 	m.hp = 0.0
 	m.bar.hp = 0.0
 	m.state = CREW_DOWN
@@ -871,7 +859,7 @@ func _kill_crew(m: Crew, c: TrainCar) -> void:
 	m.burst_left = 0
 	m.choking = false
 	if on_crew_killed.is_valid():
-		on_crew_killed.call(m, c)
+		on_crew_killed.call(m, c, t.speed)
 
 
 # A fresh crew member takes over an empty post, with no idea where the car is.
@@ -1095,7 +1083,7 @@ func _update_fires(dt: float, car: CarBody, smoke: SmokeSystem) -> void:
 			on_player_hit.call(f.damage, "fire", car.x, car.z)
 
 
-func _burn_wreck(c: TrainCar, dt: float, smoke: SmokeSystem) -> void:
+func _burn_wreck(t: Train, c: TrainCar, dt: float, smoke: SmokeSystem) -> void:
 	c.fx_timer -= dt
 	if c.fx_timer > 0.0 or not SimMath.in_view(c.x, c.z, 12.0):
 		return
@@ -1106,22 +1094,22 @@ func _burn_wreck(c: TrainCar, dt: float, smoke: SmokeSystem) -> void:
 	smoke.emit(
 		SmokeSystem.PUFF_FIRE if randf() < 0.4 else SmokeSystem.PUFF_SOOT,
 		c.x + fx * along, c.y + c.roof * randf_range(0.5, 1.0), c.z + fz * along,
-		fx * speed * 0.4 + SimMath.rand_signed(1.0), randf_range(2.0, 4.5), fz * speed * 0.4 + SimMath.rand_signed(1.0),
+		fx * t.speed * 0.4 + SimMath.rand_signed(1.0), randf_range(2.0, 4.5), fz * t.speed * 0.4 + SimMath.rand_signed(1.0),
 		randf_range(0.7, 1.2), 1.6, randf_range(0.8, 1.5), 0.85, 2.2,
 	)
 
 
-func _exhaust(dt: float, car: CarBody, smoke: SmokeSystem) -> void:
-	var loco := cars[0]
+func _exhaust(t: Train, dt: float, car: CarBody, smoke: SmokeSystem) -> void:
+	var loco := t.cars[0]
 	var dx := loco.x - car.x
 	var dz := loco.z - car.z
 	if dx * dx + dz * dz > EXHAUST_RANGE * EXHAUST_RANGE:
 		return
-	_exhaust_acc += (5.0 + absf(speed) * 0.35) * dt
+	t.exhaust_acc += (5.0 + absf(t.speed) * 0.35) * dt
 	var fx := sin(loco.heading)
 	var fz := cos(loco.heading)
-	while _exhaust_acc >= 1.0:
-		_exhaust_acc -= 1.0
+	while t.exhaust_acc >= 1.0:
+		t.exhaust_acc -= 1.0
 		# Main stack up front, then the petrol exhausts along the boiler.
 		var along := 4.6 if randf() < 0.6 else randf_range(-0.4, 2.2)
 		var side := 0.0 if along > 4.0 else (1.4 if randf() < 0.5 else -1.4)
@@ -1129,7 +1117,7 @@ func _exhaust(dt: float, car: CarBody, smoke: SmokeSystem) -> void:
 		smoke.emit(
 			SmokeSystem.PUFF_FIRE if hot else SmokeSystem.PUFF_SOOT,
 			loco.x + fx * along + fz * side, loco.y + (6.3 if side == 0.0 else 5.2), loco.z + fz * along - fx * side,
-			fx * speed * 0.55 + SimMath.rand_signed(0.8), randf_range(3.0, 6.0), fz * speed * 0.55 + SimMath.rand_signed(0.8),
+			fx * t.speed * 0.55 + SimMath.rand_signed(0.8), randf_range(3.0, 6.0), fz * t.speed * 0.55 + SimMath.rand_signed(0.8),
 			randf_range(0.5, 0.9), 1.9, randf_range(0.5, 0.9) if hot else randf_range(1.4, 2.4), 0.85, 2.4,
 		)
 
@@ -1178,55 +1166,56 @@ func _box_contact(c: TrainCar, px: float, pz: float, radius: float) -> bool:
 	return true
 
 
-# Pushes the player's car out of the train and bounces it. ram_scale multiplies
+# Pushes the player's car out of any train and bounces it. ram_scale multiplies
 # the damage a weak point takes (ram plow, dash).
 func collide_car(car: CarBody, radius: float, ram_scale: float, out: Hit) -> Hit:
 	out.kind = HIT_NONE
 	out.impact = 0.0
-	if state == ST_NONE:
+	if trains.is_empty():
 		return out
-	for c in cars:
-		if not _box_contact(c, car.x, car.z, radius):
-			continue
-		car.x += _c_nx * _c_pen
-		car.z += _c_nz * _c_pen
-		var into := (car.vx - sin(c.heading) * speed) * _c_nx + (car.vz - cos(c.heading) * speed) * _c_nz
-		if into >= 0.0:
-			continue
-		var impact := -into
-		var weak := c.alive and _running() and _c_side and absf(_c_lf - c.weak_f) < WEAK_HALF
-		var bounce := WEAK_BOUNCE if weak else HULL_BOUNCE
-		car.vx -= (1.0 + bounce) * into * _c_nx
-		car.vz -= (1.0 + bounce) * into * _c_nz
-		car.yaw_rate *= 0.7
-		if impact > out.impact:
-			out.kind = HIT_WEAK if weak else HIT_HULL
-			out.impact = impact
-			out.nx = _c_nx
-			out.nz = _c_nz
-			out.x = car.x - _c_nx * radius
-			out.z = car.z - _c_nz * radius
-		if weak and impact > WEAK_MIN_IMPACT and c.hit_cooldown <= 0.0:
-			c.hit_cooldown = WEAK_HIT_COOLDOWN
-			_hurt_weak(c, (WEAK_RAM_BASE + impact * WEAK_RAM_PER_SPEED) * ram_scale)
+	for t in trains:
+		for c in t.cars:
+			if not _box_contact(c, car.x, car.z, radius):
+				continue
+			car.x += _c_nx * _c_pen
+			car.z += _c_nz * _c_pen
+			var into := (car.vx - sin(c.heading) * t.speed) * _c_nx + (car.vz - cos(c.heading) * t.speed) * _c_nz
+			if into >= 0.0:
+				continue
+			var impact := -into
+			var weak := c.alive and t.state == ST_HUNTING and _c_side and absf(_c_lf - c.weak_f) < WEAK_HALF
+			var bounce := WEAK_BOUNCE if weak else HULL_BOUNCE
+			car.vx -= (1.0 + bounce) * into * _c_nx
+			car.vz -= (1.0 + bounce) * into * _c_nz
+			car.yaw_rate *= 0.7
+			if impact > out.impact:
+				out.kind = HIT_WEAK if weak else HIT_HULL
+				out.impact = impact
+				out.nx = _c_nx
+				out.nz = _c_nz
+				out.x = car.x - _c_nx * radius
+				out.z = car.z - _c_nz * radius
+			if weak and impact > WEAK_MIN_IMPACT and c.hit_cooldown <= 0.0:
+				c.hit_cooldown = WEAK_HIT_COOLDOWN
+				_hurt_weak(t, c, (WEAK_RAM_BASE + impact * WEAK_RAM_PER_SPEED) * ram_scale)
 	return out
 
 
-func _shove_enemies(enemies: EnemySystem) -> void:
+func _shove_enemies(t: Train, enemies: EnemySystem) -> void:
 	if enemies.active.is_empty():
 		return
 	var pad := 12.0
 	for e in enemies.active:
-		if e.x < _min_x - pad or e.x > _max_x + pad or e.z < _min_z - pad or e.z > _max_z + pad:
+		if e.x < t.min_x - pad or e.x > t.max_x + pad or e.z < t.min_z - pad or e.z > t.max_z + pad:
 			continue
-		for c in cars:
+		for c in t.cars:
 			if not _box_contact(c, e.x, e.z, e.spec.radius):
 				continue
 			e.x += _c_nx * _c_pen
 			e.z += _c_nz * _c_pen
 			e.knock_x = _c_nx * ENEMY_SHOVE
 			e.knock_z = _c_nz * ENEMY_SHOVE
-			if absf(speed) > 5.0 and e.hit_cooldown <= 0.0:
+			if absf(t.speed) > 5.0 and e.hit_cooldown <= 0.0:
 				e.hit_cooldown = EnemySystem.HIT_COOLDOWN
 				e.flinch = 1.0
 				enemies.hurt(e, ENEMY_CRUSH)
@@ -1235,42 +1224,122 @@ func _shove_enemies(enemies: EnemySystem) -> void:
 
 # Explosions (mines, grenades, ember blasts) damage any weak point they reach.
 func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
-	if not _running() or damage <= 0.0:
+	if trains.is_empty() or damage <= 0.0:
 		return
 	var reach := radius + HALF_WIDTH
-	for c in cars:
-		if not c.alive:
+	for t in trains:
+		if t.state != ST_HUNTING:
 			continue
-		var dx := c.bar.x - x
-		var dz := c.bar.z - z
-		if dx * dx + dz * dz < reach * reach:
-			_hurt_weak(c, damage)
-			if not _running():
-				return
+		for c in t.cars:
+			if not c.alive:
+				continue
+			var dx := c.bar.x - x
+			var dz := c.bar.z - z
+			if dx * dx + dz * dz < reach * reach:
+				_hurt_weak(t, c, damage)
+				if t.state != ST_HUNTING:
+					break
 
 
-# The player's bullets stop at the train; the ones that land on a weak band hurt it.
+# The player's bullets stop at any train; the ones that land on a weak band hurt it.
 func absorb_bullets(bullets: Array) -> void:
-	if not _running() or bullets.is_empty():
+	if trains.is_empty() or bullets.is_empty():
 		return
 	var pad := 10.0
 	for i in range(bullets.size() - 1, -1, -1):
 		var b: Combat.Bullet = bullets[i]
-		if b.x < _min_x - pad or b.x > _max_x + pad or b.z < _min_z - pad or b.z > _max_z + pad:
-			continue
-		for c in cars:
-			if not _box_contact(c, b.x, b.z, 0.35):
+		var hit := false
+		for t in trains:
+			if t.state != ST_HUNTING:
 				continue
-			if c.alive and absf(_c_lf - c.weak_f) < WEAK_HALF:
-				_hurt_weak(c, b.damage)
-			bullets[i] = bullets[bullets.size() - 1]
-			bullets.pop_back()
-			break
-		if not _running():
-			return
+			if b.x < t.min_x - pad or b.x > t.max_x + pad or b.z < t.min_z - pad or b.z > t.max_z + pad:
+				continue
+			for c in t.cars:
+				if not _box_contact(c, b.x, b.z, 0.35):
+					continue
+				if c.alive and absf(_c_lf - c.weak_f) < WEAK_HALF:
+					_hurt_weak(t, c, b.damage)
+				bullets[i] = bullets[bullets.size() - 1]
+				bullets.pop_back()
+				hit = true
+				break
+			if hit:
+				break
 
 
-func _hurt_weak(c: TrainCar, damage: float) -> void:
+# Exact 2D OBB-vs-OBB overlap test between two train cars in the XZ plane.
+static func _cars_overlap(a: TrainCar, b: TrainCar) -> bool:
+	var dx := b.x - a.x
+	var dz := b.z - a.z
+	var reach := a.half + b.half + HALF_WIDTH * 2.0
+	if dx * dx + dz * dz > reach * reach:
+		return false
+	var fax := sin(a.heading)
+	var faz := cos(a.heading)
+	var rax := faz
+	var raz := -fax
+	var fbx := sin(b.heading)
+	var fbz := cos(b.heading)
+	var rbx := fbz
+	var rbz := -fbx
+	var ff := absf(fax * fbx + faz * fbz)
+	var fr := absf(fax * rbx + faz * rbz)
+	var rf := absf(rax * fbx + raz * fbz)
+	var rr := absf(rax * rbx + raz * rbz)
+	if absf(dx * fax + dz * faz) > a.half + b.half * ff + HALF_WIDTH * fr:
+		return false
+	if absf(dx * rax + dz * raz) > HALF_WIDTH + b.half * rf + HALF_WIDTH * rr:
+		return false
+	if absf(dx * fbx + dz * fbz) > b.half + a.half * ff + HALF_WIDTH * rf:
+		return false
+	if absf(dx * rbx + dz * rbz) > HALF_WIDTH + a.half * fr + HALF_WIDTH * rr:
+		return false
+	return true
+
+
+# Checks every pair of active trains for a crossing collision. When two trains
+# ram into each other, both are wrecked and chain-detonate completely.
+func _collide_trains() -> void:
+	var pad := 10.0
+	var count := trains.size()
+	for i in count:
+		var a := trains[i]
+		for j in range(i + 1, count):
+			var b := trains[j]
+			if a.state == ST_DYING and b.state == ST_DYING:
+				continue
+			if a.max_x + pad < b.min_x or b.max_x + pad < a.min_x or a.max_z + pad < b.min_z or b.max_z + pad < a.min_z:
+				continue
+			var collided := false
+			for ca in a.cars:
+				for cb in b.cars:
+					if _cars_overlap(ca, cb):
+						_crash_trains(a, ca, b, cb)
+						collided = true
+						break
+				if collided:
+					break
+
+
+func _crash_trains(a: Train, ca: TrainCar, b: Train, cb: TrainCar) -> void:
+	if ca.alive:
+		_destroy_car(a, ca)
+	if cb.alive:
+		_destroy_car(b, cb)
+	if on_sound.is_valid():
+		on_sound.call("crash", (ca.x + cb.x) * 0.5, (ca.z + cb.z) * 0.5, 1.0)
+	for t: Train in [a, b]:
+		if t.state != ST_DYING:
+			t.state = ST_DYING
+			t.death_timer = DEATH_STEP
+			t.death_index = 0
+			t.threat = null
+		t.speed *= 0.12
+		t.accel = 0.0
+	_rebuild_hud_lists()
+
+
+func _hurt_weak(t: Train, c: TrainCar, damage: float) -> void:
 	if not c.alive or damage <= 0.0:
 		return
 	c.weak_hp -= damage
@@ -1278,46 +1347,47 @@ func _hurt_weak(c: TrainCar, damage: float) -> void:
 	c.bar.flinch = 1.0
 	if c.weak_hp > 0.0:
 		return
-	_destroy_car(c)
-	if c.kind == "loco":
+	_destroy_car(t, c)
+	if c.kind == "loco" and t.state != ST_DYING:
 		# The train dies with its engine: the rest blow one after another.
-		state = ST_DYING
-		_death_timer = DEATH_STEP
-		_death_index = 1
-		threats.clear()
-		_threat = null
+		t.state = ST_DYING
+		t.death_timer = DEATH_STEP
+		t.death_index = 1
+		t.threat = null
+		_rebuild_hud_lists()
 
 
-func _destroy_car(c: TrainCar) -> void:
+func _destroy_car(t: Train, c: TrainCar) -> void:
 	c.alive = false
 	c.weak_hp = 0.0
 	c.bar.hp = 0.0
 	if on_car_destroyed.is_valid():
-		on_car_destroyed.call(c, c.kind == "loco")
+		on_car_destroyed.call(c, c.kind == "loco", t.speed)
 	for m in c.crew:
 		m.hp = 0.0
 		m.bar.hp = 0.0
 
 
-func _blow_next_car(gibs: GibSystem) -> void:
-	if _death_index < cars.size():
-		var c := cars[_death_index]
-		_death_index += 1
+# Advances a dying train's chain detonation; returns true when the train is finished.
+func _blow_next_car(t: Train, gibs: GibSystem) -> bool:
+	while t.death_index < t.cars.size():
+		var c := t.cars[t.death_index]
+		t.death_index += 1
 		if c.alive:
-			_destroy_car(c)
+			_destroy_car(t, c)
+			return false
 		elif on_sound.is_valid():
 			on_sound.call("molotov", c.x, c.z, 1.0)
-		return
+			return false
 	# Every car has gone up: the hulks break apart.
-	var loco := cars[0]
-	for c in cars:
-		gibs.burst("rig", c.x, c.z, c.heading, sin(c.heading) * speed, cos(c.heading) * speed, 0.0, 0.0, 1.5, true)
+	var loco := t.cars[0]
+	for c in t.cars:
+		gibs.burst("rig", c.x, c.z, c.heading, sin(c.heading) * t.speed, cos(c.heading) * t.speed, 0.0, 0.0, 1.5, true)
 	var lx := loco.x
 	var lz := loco.z
-	_remove_train()
-	_next_train = randf_range(NEXT_TRAIN_MIN, NEXT_TRAIN_MAX)
 	if on_train_destroyed.is_valid():
 		on_train_destroyed.call(lx, lz)
+	return true
 
 
 # --- drawing ---------------------------------------------------------------
@@ -1330,34 +1400,35 @@ func render(time_s: float) -> void:
 	_turret_batch.begin()
 	_empty_turret_batch.begin()
 	var charred := Color(0.3, 0.26, 0.24)
-	for c in cars:
-		if not SimMath.in_view(c.x, c.z, c.half + 12.0):
-			continue
-		var batch: SimMath.InstanceBatch = _car_batches[c.kind]
-		batch.push(c.x, c.y, c.z, c.heading, c.pitch, 0.0, 1.0, 1.0, 1.0)
-		batch.tint(Color.WHITE if c.alive else charred)
-		if not c.alive:
-			continue
-		var fx := sin(c.heading)
-		var fz := cos(c.heading)
-		# Weak band: pulses faster and hotter as it takes damage.
-		var hurt := 1.0 - c.weak_hp / c.weak_max
-		var pulse := 0.5 + 0.5 * sin(time_s * lerpf(5.0, 16.0, hurt))
-		var flash := SimMath.saturate(c.hit_cooldown / WEAK_HIT_COOLDOWN)
-		_weak_batch.push(c.x + fx * c.weak_f, c.y, c.z + fz * c.weak_f, c.heading, c.pitch, 0.0, 1.0, c.roof, 1.0)
-		_weak_batch.tint(Color(1.0, 0.42, 0.08).lerp(Color(1.0, 0.92, 0.45), maxf(pulse * 0.75, flash)))
-		for m in c.crew:
-			if m.role == ROLE_GUN:
-				# The turret stays put; only its gunner comes and goes.
-				if m.state == CREW_FIGHTING:
-					_turret_batch.push(m.x, m.y, m.z, m.aim, -0.12 * m.anim, 0.0, 1.0, 1.0, 1.0)
-				else:
-					_empty_turret_batch.push(m.x, m.y, m.z, m.aim, 0.0, 0.0, 1.0, 1.0, 1.0)
-			elif m.state != CREW_DOWN:
-				var cough := 0.35 if m.choking else 0.0
-				var rise := m.timer / CREW_CLIMB_SECONDS if m.state == CREW_CLIMBING else 0.0
-				_crew_batch.push(m.x, m.y - rise * rise * CREW_CLIMB_DROP, m.z, m.aim, 0.5 * m.anim + cough + 0.5 * rise, 0.0, 1.3, 1.3, 1.3)
-				_crew_batch.tint(Color(1.0, 0.72, 0.45) if m.role == ROLE_MOLOTOV else Color.WHITE)
+	for t in trains:
+		for c in t.cars:
+			if not SimMath.in_view(c.x, c.z, c.half + 12.0):
+				continue
+			var batch: SimMath.InstanceBatch = _car_batches[c.kind]
+			batch.push(c.x, c.y, c.z, c.heading, c.pitch, 0.0, 1.0, 1.0, 1.0)
+			batch.tint(Color.WHITE if c.alive else charred)
+			if not c.alive:
+				continue
+			var fx := sin(c.heading)
+			var fz := cos(c.heading)
+			# Weak band: pulses faster and hotter as it takes damage.
+			var hurt := 1.0 - c.weak_hp / c.weak_max
+			var pulse := 0.5 + 0.5 * sin(time_s * lerpf(5.0, 16.0, hurt))
+			var flash := SimMath.saturate(c.hit_cooldown / WEAK_HIT_COOLDOWN)
+			_weak_batch.push(c.x + fx * c.weak_f, c.y, c.z + fz * c.weak_f, c.heading, c.pitch, 0.0, 1.0, c.roof, 1.0)
+			_weak_batch.tint(Color(1.0, 0.42, 0.08).lerp(Color(1.0, 0.92, 0.45), maxf(pulse * 0.75, flash)))
+			for m in c.crew:
+				if m.role == ROLE_GUN:
+					# The turret stays put; only its gunner comes and goes.
+					if m.state == CREW_FIGHTING:
+						_turret_batch.push(m.x, m.y, m.z, m.aim, -0.12 * m.anim, 0.0, 1.0, 1.0, 1.0)
+					else:
+						_empty_turret_batch.push(m.x, m.y, m.z, m.aim, 0.0, 0.0, 1.0, 1.0, 1.0)
+				elif m.state != CREW_DOWN:
+					var cough := 0.35 if m.choking else 0.0
+					var rise := m.timer / CREW_CLIMB_SECONDS if m.state == CREW_CLIMBING else 0.0
+					_crew_batch.push(m.x, m.y - rise * rise * CREW_CLIMB_DROP, m.z, m.aim, 0.5 * m.anim + cough + 0.5 * rise, 0.0, 1.3, 1.3, 1.3)
+					_crew_batch.tint(Color(1.0, 0.72, 0.45) if m.role == ROLE_MOLOTOV else Color.WHITE)
 	for batch: SimMath.InstanceBatch in _car_batches.values():
 		batch.commit()
 	_weak_batch.commit()
