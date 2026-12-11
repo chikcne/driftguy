@@ -315,6 +315,56 @@ static func near_track(x: float, z: float, pad: float) -> bool:
 	return locate(x, z, pad).z < pad
 
 
+# Bitmask of lines whose track comes within `margin` horizontal metres of the
+# current camera screen (accounting for the track's ballast width).
+# Bits set in `skip_mask` are skipped.
+static func visible_lines(margin: float = 0.0, skip_mask: int = 0) -> int:
+	var count := _xs.size()
+	if not SimMath.view_active or count == 0:
+		return 0
+	var all_mask := (1 << count) - 1
+	if (skip_mask & all_mask) == all_mask:
+		return 0
+	var pad := BALLAST_HALF + margin
+	var hu := SimMath.view_half_u + pad + POINT_STEP
+	var hv := SimMath.view_half_v + pad + POINT_STEP
+	var rx := absf(SimMath.view_ux) * hu + absf(SimMath.view_uz) * hv
+	var rz := absf(SimMath.view_uz) * hu + absf(SimMath.view_ux) * hv
+	var x0 := int(floor((SimMath.view_cx - rx) / CELL))
+	var x1 := int(floor((SimMath.view_cx + rx) / CELL))
+	var z0 := int(floor((SimMath.view_cz - rz) / CELL))
+	var z1 := int(floor((SimMath.view_cz + rz) / CELL))
+	var mask := 0
+	for cz in range(z0, z1 + 1):
+		for cx in range(x0, x1 + 1):
+			var found: Variant = _cells.get(Vector2i(cx, cz))
+			if found == null:
+				continue
+			var ids: PackedInt32Array = found
+			for id in ids:
+				var k := id / ID_STRIDE
+				var bit := 1 << k
+				if ((mask | skip_mask) & bit) != 0:
+					continue
+				var number := id % ID_STRIDE - ID_BIAS
+				var i := number - _first[k]
+				var xs := _xs[k]
+				if i < 0 or i >= xs.size() - 1:
+					continue
+				var zs := _zs[k]
+				var ax := xs[i]
+				var az := zs[i]
+				var bx := xs[i + 1]
+				var bz := zs[i + 1]
+				var ay := DesertTerrain.ground_height(ax, az) + RAIL_TOP
+				var by := DesertTerrain.ground_height(bx, bz) + RAIL_TOP
+				if SimMath.segment_in_screen(ax, ay, az, bx, by, bz, pad):
+					mask |= bit
+					if ((mask | skip_mask) & all_mask) == all_mask:
+						return mask
+	return mask
+
+
 # The depot whose grounds reach within `pad` of the point, or null.
 static func depot_near(x: float, z: float, pad: float) -> Variant:
 	var reach := DEPOT_CLEAR_RADIUS + pad

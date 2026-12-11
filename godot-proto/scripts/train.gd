@@ -74,8 +74,8 @@ const FIRST_TRAIN_MIN := 15.0
 const FIRST_TRAIN_MAX := 30.0
 const NEXT_TRAIN_MIN := 60.0
 const NEXT_TRAIN_MAX := 95.0
-const TRIGGER_RANGE := 240.0 # the timer only runs this close to an unoccupied line
-const TRIGGER_PROBE := 0.4 # seconds between checks for a line nearby
+const TRACK_COUNTDOWN_MARGIN := 5.0 # a seen track's timer counts down while on screen or within this many metres of it
+const TRIGGER_RANGE := 240.0 # locate reach for finding track position (and debug send_now)
 const HEADING_MIN_SPEED := 3.0 # slower than this along the line, the car's facing decides
 const SPAWN_DISTANCE := 300.0
 
@@ -358,9 +358,8 @@ var trains: Array[Train] = []
 var threats: Array[EnemySystem.Threat] = []
 var health_bars: Array[EnemySystem.Enemy] = []
 
-var _probe := 0.0
-var _near_line := false
-var _next_train := 50.0
+var _line_seen: Array[bool] = []
+var _line_timers := PackedFloat32Array()
 var _trains_sent := 0
 var _bar_spec: EnemySystem.EnemySpec
 var _crew_bar_spec: EnemySystem.EnemySpec
@@ -460,9 +459,11 @@ func clear() -> void:
 	_shells.clear()
 	_force_train = false
 	_trains_sent = 0
-	_probe = 0.0
-	_near_line = false
-	_next_train = randf_range(FIRST_TRAIN_MIN, FIRST_TRAIN_MAX)
+	_line_seen.clear()
+	_line_timers.resize(Rails.LINE_COUNT)
+	for k in Rails.LINE_COUNT:
+		_line_seen.append(false)
+		_line_timers[k] = 0.0
 	render(0.0)
 
 
@@ -501,14 +502,45 @@ func update(
 	_update_fires(dt, car, smoke)
 	_update_shells(dt)
 
-	_probe -= dt
-	if _probe <= 0.0:
-		_probe = TRIGGER_PROBE
-		_near_line = Rails.locate(car.x, car.z, TRIGGER_RANGE, _occupied_mask()).z < TRIGGER_RANGE
-	if _near_line:
-		_next_train -= dt
-		if _next_train <= 0.0 or _force_train:
-			_spawn_train(car)
+	var occupied := _occupied_mask()
+	var line_count := Rails.line_count()
+	if _line_seen.size() < line_count:
+		for _k in range(_line_seen.size(), line_count):
+			_line_seen.append(false)
+		_line_timers.resize(line_count)
+
+	# Start a track's spawn timer the first time it appears on screen.
+	var unseen_skip := 0
+	for k in line_count:
+		if _line_seen[k]:
+			unseen_skip |= 1 << k
+	var on_screen := Rails.visible_lines(0.0, unseen_skip)
+	for k in line_count:
+		if not _line_seen[k] and (on_screen & (1 << k)) != 0:
+			_line_seen[k] = true
+			_line_timers[k] = randf_range(FIRST_TRAIN_MIN, FIRST_TRAIN_MAX)
+
+	# Count down seen, unoccupied tracks while on screen or within 5m of it.
+	var skip_countdown := occupied
+	for k in line_count:
+		if not _line_seen[k]:
+			skip_countdown |= 1 << k
+	var near_screen := Rails.visible_lines(TRACK_COUNTDOWN_MARGIN, skip_countdown)
+	for k in line_count:
+		if (near_screen & (1 << k)) == 0:
+			continue
+		_line_timers[k] -= dt
+		if _line_timers[k] <= 0.0:
+			_spawn_train_on_line(k, car)
+			occupied |= 1 << k
+
+	if _force_train:
+		var found := Rails.locate(car.x, car.z, TRIGGER_RANGE, occupied)
+		if found.z < TRIGGER_RANGE:
+			var k := int(found.x)
+			_line_seen[k] = true
+			_spawn_train_on_line(k, car, found.y)
+			_force_train = false
 
 	for i in range(trains.size() - 1, -1, -1):
 		var t := trains[i]
@@ -532,32 +564,33 @@ func update(
 					if _blow_next_car(t, gibs):
 						trains.remove_at(i)
 						_rebuild_hud_lists()
-						_probe = 0.0
 						break
 
 	if trains.size() >= 2:
 		_collide_trains()
 
 
-func _spawn_train(car: CarBody) -> void:
-	var found := Rails.locate(car.x, car.z, TRIGGER_RANGE, _occupied_mask())
-	if found.z >= TRIGGER_RANGE:
-		_near_line = false
-		return
+func _spawn_train_on_line(line: int, car: CarBody, known_s: float = NAN) -> void:
+	var track_s := known_s
+	if is_nan(track_s):
+		var skip_others := ((1 << Rails.line_count()) - 1) & ~(1 << line)
+		var found := Rails.locate(car.x, car.z, TRIGGER_RANGE, skip_others)
+		if found.z >= TRIGGER_RANGE:
+			return
+		track_s = found.y
 	var t := Train.new()
-	t.line = int(found.x)
+	t.line = line
 	# The train always runs the way the player is heading along the line, so
 	# it comes up from behind and stays with them all the way to a depot.
-	var h := Rails.heading(t.line, found.y)
+	var h := Rails.heading(t.line, track_s)
 	var along := car.vx * sin(h) + car.vz * cos(h)
 	if absf(along) < HEADING_MIN_SPEED:
 		along = cos(car.heading - h)
 	t.dir = 1.0 if along >= 0.0 else -1.0
-	t.head_s = found.y - t.dir * SPAWN_DISTANCE
+	t.head_s = track_s - t.dir * SPAWN_DISTANCE
 	t.speed = CHASE_SPEED
 	t.artillery_wait = ARTILLERY_FIRST_DELAY
-	_force_train = false
-	_next_train = randf_range(NEXT_TRAIN_MIN, NEXT_TRAIN_MAX)
+	_line_timers[line] = randf_range(NEXT_TRAIN_MIN, NEXT_TRAIN_MAX)
 
 	var consist: Array = CONSISTS[mini(_trains_sent, CONSISTS.size() - 1)]
 	var weak_hp := WEAK_HP + WEAK_HP_PER_TRAIN * float(_trains_sent)
@@ -607,8 +640,6 @@ func _spawn_train(car: CarBody) -> void:
 	trains.append(t)
 	_rebuild_hud_lists()
 	_update_threat(t, car)
-	_near_line = Rails.locate(car.x, car.z, TRIGGER_RANGE, _occupied_mask()).z < TRIGGER_RANGE
-	_probe = TRIGGER_PROBE
 	if on_sound.is_valid():
 		on_sound.call("horn", car.x, car.z, 1.0)
 
@@ -792,7 +823,6 @@ func _update_crew(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, damage_
 # TRIGGER_RANGE of the player, so it comes the moment one is.
 func send_now() -> void:
 	_force_train = true
-	_probe = 0.0
 
 
 # The locomotive's gun. Too far for the crew to see the car, so it is laid on

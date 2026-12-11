@@ -21,10 +21,17 @@ static var view_ux := 0.0
 static var view_uz := 1.0
 static var view_half_u := 0.0
 static var view_half_v := 0.0
+# The four side planes of the camera frustum (left, top, right, bottom) in sim
+# coordinates, each stored as 4 floats (nx, nz, ny, d) normalized by horizontal
+# length so that `nx * x + nz * z + ny * y - d` is the horizontal distance in
+# metres outside that screen edge at elevation `y` (<= 0 means inside).
+static var _view_planes := PackedFloat64Array()
+static var _view_planes_active := false
 
 
 static func clear_view() -> void:
 	view_active = false
+	_view_planes_active = false
 
 
 static func update_view(camera: Camera3D) -> void:
@@ -34,6 +41,7 @@ static func update_view(camera: Camera3D) -> void:
 	var size := camera.get_viewport().get_visible_rect().size
 	if size.x <= 0.0 or size.y <= 0.0:
 		view_active = false
+		_view_planes_active = false
 		return
 	var fwd := -camera.global_transform.basis.z
 	var flat := Vector2(fwd.x, -fwd.z)
@@ -51,6 +59,7 @@ static func update_view(camera: Camera3D) -> void:
 		var normal := camera.project_ray_normal(corner)
 		if normal.y > -0.02:
 			view_active = false
+			_view_planes_active = false
 			return
 		for plane_y: float in [-TERRAIN_MAX_ABS_HEIGHT, TERRAIN_MAX_ABS_HEIGHT]:
 			var t := (plane_y - origin.y) / normal.y
@@ -66,6 +75,7 @@ static func update_view(camera: Camera3D) -> void:
 			max_v = maxf(max_v, v)
 	if min_u > max_u:
 		view_active = false
+		_view_planes_active = false
 		return
 	var mid_u := (min_u + max_u) * 0.5
 	var mid_v := (min_v + max_v) * 0.5
@@ -77,6 +87,33 @@ static func update_view(camera: Camera3D) -> void:
 	view_half_v = (max_v - min_v) * 0.5
 	view_active = true
 
+	var frustum := camera.get_frustum()
+	_view_planes_active = false
+	if frustum.size() == 6:
+		if _view_planes.size() != 16:
+			_view_planes.resize(16)
+		var inside_pt := camera.global_position + fwd * 10.0
+		var ok := true
+		for idx in 4:
+			var p: Plane = frustum[idx + 2] # left, top, right, bottom
+			var n := p.normal
+			var d := p.d
+			# Ensure outward normal (negative signed distance for a point inside the frustum).
+			if n.dot(inside_pt) - d > 0.0:
+				n = -n
+				d = -d
+			var len_xz := sqrt(n.x * n.x + n.z * n.z)
+			if len_xz < 0.001:
+				ok = false
+				break
+			var inv := 1.0 / len_xz
+			var base := idx * 4
+			_view_planes[base] = n.x * inv
+			_view_planes[base + 1] = -n.z * inv
+			_view_planes[base + 2] = n.y * inv
+			_view_planes[base + 3] = d * inv
+		_view_planes_active = ok
+
 
 static func in_view(x: float, z: float, pad: float) -> bool:
 	if not view_active:
@@ -84,6 +121,39 @@ static func in_view(x: float, z: float, pad: float) -> bool:
 	var dx := x - view_cx
 	var dz := z - view_cz
 	return absf(dx * view_ux + dz * view_uz) <= view_half_u + pad and absf(dx * view_uz - dz * view_ux) <= view_half_v + pad
+
+
+# True when the 3D segment (ax, ay, az)-(bx, by, bz) in sim (x, z) and world y
+# comes within `pad` horizontal metres of the camera's visible screen area.
+static func segment_in_screen(
+	ax: float, ay: float, az: float,
+	bx: float, by: float, bz: float,
+	pad: float = 0.0,
+) -> bool:
+	if not _view_planes_active:
+		return false
+	var t0 := 0.0
+	var t1 := 1.0
+	for idx in 4:
+		var base := idx * 4
+		var nx := _view_planes[base]
+		var nz := _view_planes[base + 1]
+		var ny := _view_planes[base + 2]
+		var d := _view_planes[base + 3]
+		var fa := nx * ax + nz * az + ny * ay - d - pad
+		var fb := nx * bx + nz * bz + ny * by - d - pad
+		if fa > 0.0 and fb > 0.0:
+			return false
+		if fa <= 0.0 and fb <= 0.0:
+			continue
+		var t := fa / (fa - fb)
+		if fa > 0.0:
+			t0 = maxf(t0, t)
+		else:
+			t1 = minf(t1, t)
+		if t0 > t1:
+			return false
+	return true
 
 
 static func saturate(v: float) -> float:
