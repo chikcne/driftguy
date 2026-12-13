@@ -1040,7 +1040,6 @@ var _sample := SmokeSystem.SmokeSample.new()
 var _contact := World.Contact.new()
 var _avoid := World.AvoidanceResult.new()
 var _shove := LooseSystem.ShoveResult.new()
-var _harm_dealt := 0.0
 var _net_vuln := 0.0 # extra damage a netted raider takes, from this frame's stats
 var _brimstone_vuln := 0.0
 var _vapor_vuln := 0.0
@@ -1158,7 +1157,6 @@ func clear() -> void:
 	flashovers.clear()
 	static_jolts.clear()
 	shatters.clear()
-	_harm_dealt = 0.0
 	_grid_valid = false
 	render_all(0.0)
 
@@ -1174,16 +1172,9 @@ func hurt(enemy: Enemy, amount: float, is_impact: bool = false) -> void:
 	if landed <= 0.0:
 		return
 	enemy.hp -= amount
-	_harm_dealt += (landed * enemy.spec.hp) / enemy.max_hp
 	if enemy.seize_timer > 0.0 and _shatter_damage > 0.0 and (amount >= 20.0 or enemy.hp <= 0.0):
 		enemy.seize_timer = 0.0
 		shatters.append(Vector2(enemy.x, enemy.z))
-
-
-func take_harm_dealt() -> float:
-	var harm := _harm_dealt
-	_harm_dealt = 0.0
-	return harm
 
 
 func spawn(kind: String, x: float, z: float, hp_scale: float, facing: float) -> Enemy:

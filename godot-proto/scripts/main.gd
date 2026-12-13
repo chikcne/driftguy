@@ -101,8 +101,7 @@ const TRACK_SLIP_SPEED := 2.5
 const COMPOUND_BAND_SECONDS := 0.7
 const NITROUS_MAX_TANKS := 6
 const NITROUS_STARTING_TANKS := 2
-const NITROUS_HARM_PER_TANK := 40.0
-const NITROUS_DRIFT_CHARGE_PER_SECOND := 10.0 # Full slide fills one tank in 4s
+const NITROUS_DRIFT_SECONDS_PER_TANK := 4.0
 const NITROUS_SECONDS := 1.2
 const NITROUS_ATTACK := 0.1
 const NITROUS_FADE := 0.25
@@ -277,7 +276,7 @@ var _smoke_output := 0.0
 var _next_crate := 65.0
 var _nitro_state := NITRO_IDLE
 var _nitro_tanks := NITROUS_STARTING_TANKS
-var _nitro_harm := 0.0
+var _nitro_charge := 0.0
 var _nitro_burn := 0.0 # Seconds of burn left; only meaningful while NITRO_BURNING
 var _nitro_level := 0.0
 var _nitro_view := 0.0
@@ -696,7 +695,7 @@ func _reset_run() -> void:
 	_next_crate = randf_range(CRATE_INTERVAL_MIN, CRATE_INTERVAL_MAX)
 	_nitro_state = NITRO_IDLE
 	_nitro_tanks = NITROUS_STARTING_TANKS
-	_nitro_harm = 0.0
+	_nitro_charge = 0.0
 	_nitro_burn = 0.0
 	_nitro_level = 0.0
 	_nitro_view = 0.0
@@ -1015,7 +1014,7 @@ func _simulate(dt: float) -> void:
 	elif _nitro_tanks >= _stats.nitro_max_tanks:
 		nitro_fill = 1.0
 	else:
-		nitro_fill = _nitro_harm / NITROUS_HARM_PER_TANK
+		nitro_fill = _nitro_charge
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, nitro_fill, nitro_burning)
 	_hud.set_reverse_dash(_dash_show(), _reverse_dash_cooldown, REVERSE_DASH_COOLDOWN)
 	Perf.mark("hud.threats+nitro")
@@ -1192,20 +1191,18 @@ func _ignite_nitrous() -> void:
 
 
 func _gather_nitrous(dt: float, slide: float) -> void:
-	var harm := _enemies.take_harm_dealt()
 	if _nitro_tanks >= _stats.nitro_max_tanks:
-		_nitro_harm = 0.0
+		_nitro_charge = 0.0
 		return
-	var drift_charge := 0.0
-	if _car.dash_state == CarBody.DASH_OFF and _car.forward_speed > 0.0 and slide > 0.0:
-		drift_charge = NITROUS_DRIFT_CHARGE_PER_SECOND * slide * dt
-	_nitro_harm += (harm + drift_charge) * _stats.nitro_charge_scale
-	while _nitro_harm >= NITROUS_HARM_PER_TANK and _nitro_tanks < _stats.nitro_max_tanks:
-		_nitro_harm -= NITROUS_HARM_PER_TANK
+	if _car.dash_state != CarBody.DASH_OFF or _car.forward_speed <= 0.0 or slide <= 0.0:
+		return
+	_nitro_charge += (slide * dt / NITROUS_DRIFT_SECONDS_PER_TANK) * _stats.nitro_charge_scale
+	while _nitro_charge >= 1.0 and _nitro_tanks < _stats.nitro_max_tanks:
+		_nitro_charge -= 1.0
 		_nitro_tanks += 1
 		_audio.nitro_ready()
 	if _nitro_tanks >= _stats.nitro_max_tanks:
-		_nitro_harm = 0.0
+		_nitro_charge = 0.0
 
 
 func _emit_exhaust_flames(dt: float) -> void:
@@ -2259,7 +2256,7 @@ func _sync_debug_hud() -> void:
 		Engine.get_frames_per_second(),
 	)
 	var nitro_burning := _nitro_state == NITRO_BURNING
-	var nitro_fill := _nitro_burn / NITROUS_SECONDS if nitro_burning else (1.0 if _nitro_tanks >= _stats.nitro_max_tanks else _nitro_harm / NITROUS_HARM_PER_TANK)
+	var nitro_fill := _nitro_burn / NITROUS_SECONDS if nitro_burning else (1.0 if _nitro_tanks >= _stats.nitro_max_tanks else _nitro_charge)
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, nitro_fill, nitro_burning)
 
 
