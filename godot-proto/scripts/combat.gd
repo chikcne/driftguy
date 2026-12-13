@@ -624,6 +624,26 @@ func update_gun(
 	for i in range(_bullets.size() - 1, -1, -1):
 		var b := _bullets[i]
 		b.life -= dt
+		if stats.magnetized:
+			var best_e: EnemySystem.Enemy = null
+			var best_sq := 100.0 # 10m homing pull toward Ferro-coated raiders
+			for e in enemies.active:
+				if e.ferro_timer <= 0.0 or e == b.last_hit:
+					continue
+				var edx := e.x - b.x
+				var edz := e.z - b.z
+				var d_sq := edx * edx + edz * edz
+				if d_sq < best_sq:
+					best_sq = d_sq
+					best_e = e
+			if best_e != null:
+				var spd := sqrt(b.vx * b.vx + b.vz * b.vz)
+				if spd > 1.0:
+					var cur_a := atan2(b.vx, b.vz)
+					var want_a := atan2(best_e.x - b.x, best_e.z - b.z)
+					var next_a := cur_a + clampf(SimMath.wrap_angle(want_a - cur_a), -2.6 * dt, 2.6 * dt)
+					b.vx = sin(next_a) * spd
+					b.vz = cos(next_a) * spd
 		b.x += b.vx * dt
 		b.z += b.vz * dt
 		var spent := b.life <= 0.0
@@ -748,7 +768,7 @@ func update_flamethrower(
 			var dist_s := lerpf(2.0, max_range, frac)
 			var sx := mx + aim_x * dist_s
 			var sz := mz + aim_z * dist_s
-			var lit := smoke.ignite_oil_at(sx, sz, FLAME_OIL_IGNITE_RADIUS)
+			var lit := smoke.trigger_heat_at(sx, sz, FLAME_OIL_IGNITE_RADIUS, stats.vapor_blast_damage > 0.0, stats.thermal_shock)
 			if lit > 0:
 				if total_ignited == 0:
 					ignite_x = sx
@@ -944,6 +964,20 @@ func _strike(
 	_struck.append(enemy)
 	var at := Vector3(enemy.x, DesertTerrain.ground_height(enemy.x, enemy.z) + enemy.spec.height * 0.6, enemy.z)
 	_add_bolt(from, at)
+	if stats.em_implosion:
+		var pull_r_sq := Upgrades.EM_IMPLOSION_RADIUS * Upgrades.EM_IMPLOSION_RADIUS
+		for other in enemies.active:
+			if other == enemy or other.ferro_timer <= 0.0:
+				continue
+			var pdx := enemy.x - other.x
+			var pdz := enemy.z - other.z
+			var pd_sq := pdx * pdx + pdz * pdz
+			if pd_sq > 0.5 and pd_sq <= pull_r_sq:
+				var pd := sqrt(pd_sq)
+				var pull := Upgrades.EM_IMPLOSION_PULL * (1.0 - pd / Upgrades.EM_IMPLOSION_RADIUS)
+				other.vx += (pdx / pd) * pull
+				other.vz += (pdz / pd) * pull
+				other.reel = maxf(other.reel, 0.5)
 	enemies.hurt(enemy, stats.coil_damage)
 	enemy.flinch = 1.0
 	if stats.coil_stagger > 0.0:
@@ -951,6 +985,10 @@ func _strike(
 	if on_arc.is_valid():
 		on_arc.call(at.x, at.y, at.z)
 	return at
+
+
+func spawn_bolt(from: Vector3, to: Vector3) -> void:
+	_add_bolt(from, to)
 
 
 func _add_bolt(from: Vector3, to: Vector3) -> void:
@@ -1055,7 +1093,8 @@ func _launch_rockets(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) 
 	for _n in stats.rocket_count:
 		var best: EnemySystem.Enemy = null
 		for enemy in enemies.active:
-			if (best == null or enemy.hp > best.hp) and _within(enemy, car.x, car.z, ROCKET_RANGE) and not _struck.has(enemy):
+			var lock_range := ROCKET_RANGE * 1.4 if (stats.magnetized and enemy.ferro_timer > 0.0) else ROCKET_RANGE
+			if (best == null or enemy.hp > best.hp) and _within(enemy, car.x, car.z, lock_range) and not _struck.has(enemy):
 				best = enemy
 		if best == null:
 			break

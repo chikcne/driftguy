@@ -8,26 +8,67 @@ const PUFF_WHITE := 0
 const PUFF_ASH := 1
 const PUFF_EMBER := 2
 const PUFF_TOXIC := 3
-const PUFF_OIL := 4
-const PUFF_BURNING_OIL := 5
-const PUFF_DUST := 6
-const PUFF_FIRE := 7
-const PUFF_SOOT := 8
-const SMOKE_DAMAGE_KINDS := 4 # Airborne damaging smoke kinds (white, ash, ember, toxic)
-const DAMAGING_KINDS := 6 # All gameplay-sampled kinds stored in the spatial grid (0..5)
+const PUFF_VAPOR := 4
+const PUFF_STATIC := 5
+const PUFF_COOLANT := 6
+const PUFF_FERRO := 7
+const PUFF_BRIMSTONE := 8
+const PUFF_RESIN := 9
+const PUFF_STEAM := 10
+const PUFF_BLISTER := 11
+const SMOKE_DAMAGE_KINDS := 12 # Airborne damaging smoke kinds (0..11)
+
+const PUFF_OIL := 12
+const PUFF_BURNING_OIL := 13
+const PUFF_BLACK_ICE := 14
+const PUFF_PITCH := 15
+const DAMAGING_KINDS := 16 # All gameplay-sampled kinds stored in the spatial grid (0..15)
+
+const PUFF_DUST := 16
+const PUFF_FIRE := 17
+const PUFF_SOOT := 18
+const PUFF_SPARK := 19
+
+const REACT_NONE := 0
+const REACT_VAPOR_POP := 1
+const REACT_STATIC_SURGE := 2
+const REACT_SURGE_COOLDOWN := 3
+
+const VAPOR_SPREAD_DELAY := 0.035
+const VAPOR_SPREAD_REACH := 2.4
+const STATIC_SPREAD_DELAY := 0.025
+const STATIC_SPREAD_REACH := 2.6
+const STATIC_SURGE_COOLDOWN := 0.55
+const DRY_LIGHTNING_INTERVAL := 0.45
 
 const LOOK_COLORS := [
-	Color(0.98, 0.97, 0.95), # white
-	Color(0.50, 0.51, 0.55), # ash
-	Color(0.95, 0.34, 0.24), # ember
-	Color(0.58, 0.86, 0.36), # toxic
-	Color(0.04, 0.04, 0.06), # oil slick (deep jet black)
-	Color(1.00, 0.42, 0.08), # burning oil slick
-	Color(0.98, 0.86, 0.70), # dust
-	Color(1.00, 0.60, 0.18), # fire
-	Color(0.16, 0.14, 0.15), # soot
+	Color(0.98, 0.97, 0.95), # 0 white
+	Color(0.50, 0.51, 0.55), # 1 ash
+	Color(0.95, 0.34, 0.24), # 2 ember
+	Color(0.58, 0.86, 0.36), # 3 toxic
+	Color(0.76, 0.28, 0.88), # 4 octane vapor (violet-magenta)
+	Color(0.24, 0.72, 1.00), # 5 static dust (electric blue)
+	Color(0.70, 0.94, 1.00), # 6 coolant mist (icy cyan-white)
+	Color(0.32, 0.28, 0.56), # 7 ferro dust (metallic indigo)
+	Color(0.96, 0.88, 0.22), # 8 brimstone (acid yellow)
+	Color(0.62, 0.34, 0.14), # 9 slag resin (rusty amber)
+	Color(0.92, 0.98, 1.00), # 10 scalding steam (bright white-cyan)
+	Color(0.78, 0.92, 0.20), # 11 blister cloud (yellow-green)
+	Color(0.04, 0.04, 0.06), # 12 oil slick (deep jet black)
+	Color(1.00, 0.42, 0.08), # 13 burning oil slick
+	Color(0.38, 0.76, 0.96), # 14 black ice slick (glazed cyan-black)
+	Color(0.24, 0.12, 0.06), # 15 pitch pit slick (thick dark amber)
+	Color(0.98, 0.86, 0.70), # 16 dust
+	Color(1.00, 0.60, 0.18), # 17 fire
+	Color(0.16, 0.14, 0.15), # 18 soot
+	Color(0.55, 0.88, 1.00), # 19 electric spark
 ]
-const LOOK_GLOWS := [0.0, 0.0, 0.18, 0.12, 0.0, 0.95, 0.0, 0.95, 0.0]
+const LOOK_GLOWS := [
+	0.0, 0.0, 0.18, 0.12,
+	0.10, 0.24, 0.12, 0.06, 0.16, 0.0, 0.22, 0.18,
+	0.0, 0.95, 0.20, 0.0,
+	0.0, 0.95, 0.0, 0.95,
+]
 
 const OIL_SETTLE_SECONDS := 0.22
 const OIL_MAX_RADIUS := 3.1
@@ -96,7 +137,12 @@ class SmokeSample:
 	var total: float = 0.0
 	var oil: float = 0.0
 	var burning_oil: float = 0.0
-	var by_kind: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+	var black_ice: float = 0.0
+	var pitch: float = 0.0
+	var by_kind: PackedFloat32Array = PackedFloat32Array()
+
+	func _init() -> void:
+		by_kind.resize(DAMAGING_KINDS)
 
 
 var count := 0
@@ -125,8 +171,22 @@ var _flow_z := PackedFloat32Array()
 var _burn_age := PackedFloat32Array()
 var _burn_spread := PackedByteArray()
 var _burn_fx := PackedFloat32Array()
+var _react_kind := PackedByteArray()
+var _react_age := PackedFloat32Array()
 var _slope_pitch := PackedFloat32Array()
 var _slope_roll := PackedFloat32Array()
+
+# World-space cloud reaction queues drained by main.gd each step
+var vapor_blasts := PackedVector2Array()
+var steam_flashes := PackedVector2Array()
+var static_surges := PackedVector2Array()
+var dry_lightning_bolts := PackedVector2Array()
+
+var _mix_dry_lightning := false
+var _mix_black_ice := false
+var _mix_blister_cloud := false
+var _mix_pitch_pit := false
+var _dry_lightning_cd := 0.0
 
 var _wave := PackedFloat32Array()
 var _grid_head := PackedInt32Array()
@@ -180,6 +240,8 @@ func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Ve
 	_burn_age.resize(MAX_PUFFS)
 	_burn_spread.resize(MAX_PUFFS)
 	_burn_fx.resize(MAX_PUFFS)
+	_react_kind.resize(MAX_PUFFS)
+	_react_age.resize(MAX_PUFFS)
 	_slope_pitch.resize(MAX_PUFFS)
 	_slope_roll.resize(MAX_PUFFS)
 
@@ -255,9 +317,25 @@ func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Ve
 	add_child(_dust_mmi)
 
 
+func set_mix_flags(dry_lightning: bool, black_ice: bool, blister_cloud: bool, pitch_pit: bool) -> void:
+	_mix_dry_lightning = dry_lightning
+	_mix_black_ice = black_ice
+	_mix_blister_cloud = blister_cloud
+	_mix_pitch_pit = pitch_pit
+
+
+static func _is_slick(k: int) -> bool:
+	return k >= PUFF_OIL and k <= PUFF_PITCH
+
+
 func clear() -> void:
 	count = 0
 	_grid_reach = 0.0
+	_dry_lightning_cd = 0.0
+	vapor_blasts.clear()
+	steam_flashes.clear()
+	static_surges.clear()
+	dry_lightning_bolts.clear()
 	# A stale grid would chain through recycled puff slots, and sample() can
 	# run before the next update() rebuilds it.
 	_grid_head.fill(-1)
@@ -315,13 +393,15 @@ func emit(
 	_burn_age[i] = 0.0
 	_burn_spread[i] = 0
 	_burn_fx[i] = randf() * OIL_FLAME_INTERVAL
-	if p_kind == PUFF_OIL or p_kind == PUFF_BURNING_OIL:
+	_react_kind[i] = REACT_NONE
+	_react_age[i] = 0.0
+	if _is_slick(p_kind):
 		_refresh_oil_slope(i, x, z)
 	else:
 		_slope_pitch[i] = 0.0
 		_slope_roll[i] = 0.0
 	if p_kind < DAMAGING_KINDS:
-		var max_r := OIL_MAX_RADIUS if (p_kind == PUFF_OIL or p_kind == PUFF_BURNING_OIL) else MAX_RADIUS
+		var max_r := OIL_MAX_RADIUS if _is_slick(p_kind) else MAX_RADIUS
 		_grid_reach = maxf(_grid_reach, minf(max_r, p_radius + maxf(0.0, p_growth) * sqrt(p_life)))
 
 
@@ -391,7 +471,7 @@ func update_smoke(
 		var z := pz[i]
 		var fl := floor_y[i]
 		var k := kind[i]
-		var is_oil := (k == PUFF_OIL or k == PUFF_BURNING_OIL)
+		var is_oil := _is_slick(k)
 		var h := py[i] - fl
 		var rad := minf(OIL_MAX_RADIUS, start_radius[i] + growth[i] * minf(sqrt(a), OIL_GROWTH_TIME_CAP)) if is_oil else minf(MAX_RADIUS, start_radius[i] + growth[i] * sqrt(a))
 		var vig := vigor[i] * vigor_keep
@@ -617,7 +697,7 @@ func update_smoke(
 					var slope_b := Basis.from_euler(Vector3(-_slope_pitch[i] * oil_settle, 0.0, _slope_roll[i] * oil_settle), EULER_ORDER_YXZ)
 					_dense_mm.set_instance_transform(dense_count, Transform3D(slope_b * disc, Vector3(x, y, -z)))
 					_dense_mm.set_instance_color(dense_count, LOOK_COLORS[k])
-					var glow_v: float = LOOK_GLOWS[k] * (1.0 - life_frac * 0.25) if k == PUFF_BURNING_OIL else 0.0
+					var glow_v: float = LOOK_GLOWS[k] * (1.0 - life_frac * 0.25) if (k == PUFF_BURNING_OIL or k == PUFF_BLACK_ICE) else 0.0
 					# INSTANCE_CUSTOM.a encodes (1.0 - slick_factor): < 1.0 signals dark glossy oil / burning oil in smoke_lump.gdshader
 					var slick_code := 1.0 - (0.76 + 0.23 * oil_settle)
 					_dense_mm.set_instance_custom_data(dense_count, Color(glow_v, life_frac, seed_arr[i], slick_code))
@@ -636,6 +716,7 @@ func update_smoke(
 		_refresh_grid_reach()
 	_rebuild_grid(car_x, car_z)
 	_propagate_burning_oil(dt)
+	_propagate_reactions(dt)
 
 	if _prewarm_active:
 		var tiny := Transform3D(Basis.from_scale(Vector3(0.001, 0.001, 0.001)), _prewarm_pos)
@@ -663,6 +744,8 @@ func sample(x: float, z: float, out: SmokeSample, stir_vx: float, stir_vz: float
 	var total := 0.0
 	var oil := 0.0
 	var burning_oil := 0.0
+	var black_ice := 0.0
+	var pitch := 0.0
 	var reach := _grid_reach
 	var min_x := maxi(0, int(floor((x - reach) / GRID_CELL)) - _grid_origin_x)
 	var max_x := mini(GRID_SPAN - 1, int(floor((x + reach) / GRID_CELL)) - _grid_origin_x)
@@ -694,10 +777,16 @@ func sample(x: float, z: float, out: SmokeSample, stir_vx: float, stir_vz: float
 						oil += contribution
 					elif k == PUFF_BURNING_OIL:
 						burning_oil += contribution
+					elif k == PUFF_BLACK_ICE:
+						black_ice += contribution
+					elif k == PUFF_PITCH:
+						pitch += contribution
 				idx = _grid_next[idx]
 	out.total = total
 	out.oil = oil
 	out.burning_oil = burning_oil
+	out.black_ice = black_ice
+	out.pitch = pitch
 	return out
 
 
@@ -725,6 +814,10 @@ func sample_density(x: float, z: float) -> float:
 
 
 func ignite_oil_at(x: float, z: float, reach_pad: float) -> int:
+	return trigger_heat_at(x, z, reach_pad, false, false)
+
+
+func trigger_heat_at(x: float, z: float, reach_pad: float, allow_vapor: bool, allow_steam: bool, allow_oil: bool = true) -> int:
 	var ignited := 0
 	var search := _grid_reach + reach_pad
 	var min_x := maxi(0, int(floor((x - search) / GRID_CELL)) - _grid_origin_x)
@@ -736,15 +829,81 @@ func ignite_oil_at(x: float, z: float, reach_pad: float) -> int:
 		for gx in range(min_x, max_x + 1):
 			var idx := _grid_head[row + gx]
 			while idx >= 0:
-				if kind[idx] == PUFF_OIL:
+				var k := kind[idx]
+				if allow_oil and (k == PUFF_OIL or k == PUFF_PITCH):
 					var dx := px[idx] - x
 					var dz := pz[idx] - z
 					var r := radius[idx] + reach_pad
 					if dx * dx + dz * dz <= r * r:
-						_ignite_puff(idx)
+						_ignite_puff(idx, k == PUFF_PITCH)
 						ignited += 1
+				elif allow_vapor and k == PUFF_VAPOR and _react_kind[idx] == REACT_NONE:
+					var dx := px[idx] - x
+					var dz := pz[idx] - z
+					var r := radius[idx] + reach_pad
+					if dx * dx + dz * dz <= r * r:
+						_react_kind[idx] = REACT_VAPOR_POP
+						_react_age[idx] = 0.0
+				elif allow_steam and k == PUFF_COOLANT:
+					var dx := px[idx] - x
+					var dz := pz[idx] - z
+					var r := radius[idx] + reach_pad
+					if dx * dx + dz * dz <= r * r:
+						_flash_to_steam(idx)
 				idx = _grid_next[idx]
 	return ignited
+
+
+func trigger_arc_at(x: float, z: float, reach_pad: float, allow_conduit: bool, allow_spark_oil: bool) -> int:
+	var oil_ignited := 0
+	var search := _grid_reach + reach_pad
+	var min_x := maxi(0, int(floor((x - search) / GRID_CELL)) - _grid_origin_x)
+	var max_x := mini(GRID_SPAN - 1, int(floor((x + search) / GRID_CELL)) - _grid_origin_x)
+	var min_z := maxi(0, int(floor((z - search) / GRID_CELL)) - _grid_origin_z)
+	var max_z := mini(GRID_SPAN - 1, int(floor((z + search) / GRID_CELL)) - _grid_origin_z)
+	for gz in range(min_z, max_z + 1):
+		var row := gz * GRID_SPAN
+		for gx in range(min_x, max_x + 1):
+			var idx := _grid_head[row + gx]
+			while idx >= 0:
+				var k := kind[idx]
+				if allow_conduit and k == PUFF_STATIC and _react_kind[idx] == REACT_NONE:
+					var dx := px[idx] - x
+					var dz := pz[idx] - z
+					var r := radius[idx] + reach_pad
+					if dx * dx + dz * dz <= r * r:
+						_react_kind[idx] = REACT_STATIC_SURGE
+						_react_age[idx] = 0.0
+				elif allow_spark_oil and (k == PUFF_OIL or k == PUFF_PITCH):
+					var dx := px[idx] - x
+					var dz := pz[idx] - z
+					var r := radius[idx] + reach_pad
+					if dx * dx + dz * dz <= r * r:
+						_ignite_puff(idx, k == PUFF_PITCH)
+						oil_ignited += 1
+				idx = _grid_next[idx]
+	return oil_ignited
+
+
+func _append_spaced(arr: PackedVector2Array, x: float, z: float, min_dist: float) -> void:
+	var min_sq := min_dist * min_dist
+	for p in arr:
+		var dx := p.x - x
+		var dz := p.y - z
+		if dx * dx + dz * dz < min_sq:
+			return
+	arr.append(Vector2(x, z))
+
+
+func _flash_to_steam(idx: int) -> void:
+	kind[idx] = PUFF_STEAM
+	start_radius[idx] = minf(MAX_RADIUS * 0.75, radius[idx] * 1.45)
+	growth[idx] = maxf(growth[idx], 2.2)
+	density[idx] = minf(1.4, density[idx] * 1.35)
+	life[idx] = maxf(life[idx], age[idx] + 3.4)
+	vy[idx] = maxf(vy[idx], 2.6)
+	_grid_reach = maxf(_grid_reach, minf(MAX_RADIUS, start_radius[idx] + growth[idx] * sqrt(life[idx])))
+	_append_spaced(steam_flashes, px[idx], pz[idx], 3.2)
 
 
 func find_nearest_oil(x: float, z: float, max_range: float) -> Vector3:
@@ -762,7 +921,7 @@ func find_nearest_oil(x: float, z: float, max_range: float) -> Vector3:
 		for gx in range(min_x, max_x + 1):
 			var idx := _grid_head[row + gx]
 			while idx >= 0:
-				if kind[idx] == PUFF_OIL and strength[idx] > 0.12:
+				if (kind[idx] == PUFF_OIL or kind[idx] == PUFF_PITCH) and strength[idx] > 0.12:
 					var dx := px[idx] - x
 					var dz := pz[idx] - z
 					var d_sq := dx * dx + dz * dz
@@ -777,12 +936,13 @@ func find_nearest_oil(x: float, z: float, max_range: float) -> Vector3:
 	return Vector3(0.0, 0.0, -1.0)
 
 
-func _ignite_puff(idx: int) -> void:
+func _ignite_puff(idx: int, from_pitch: bool = false) -> void:
 	kind[idx] = PUFF_BURNING_OIL
 	_burn_age[idx] = 0.0
 	_burn_spread[idx] = 0
 	_burn_fx[idx] = randf_range(0.02, 0.12)
-	life[idx] = maxf(life[idx], age[idx] + OIL_BURN_LIFE * randf_range(0.88, 1.12))
+	var burn_mult := 1.35 if from_pitch else 1.0
+	life[idx] = maxf(life[idx], age[idx] + OIL_BURN_LIFE * burn_mult * randf_range(0.88, 1.12))
 
 
 func _propagate_burning_oil(dt: float) -> void:
@@ -807,12 +967,12 @@ func _propagate_burning_oil(dt: float) -> void:
 				for gx in range(min_x, max_x + 1):
 					var j := _grid_head[row + gx]
 					while j >= 0:
-						if kind[j] == PUFF_OIL:
+						if kind[j] == PUFF_OIL or kind[j] == PUFF_PITCH:
 							var dx := px[j] - x
 							var dz := pz[j] - z
 							var bridge := r_self + radius[j] + OIL_SPREAD_REACH
 							if dx * dx + dz * dz <= bridge * bridge:
-								_ignite_puff(j)
+								_ignite_puff(j, kind[j] == PUFF_PITCH)
 						j = _grid_next[j]
 
 		_burn_fx[i] -= dt
@@ -836,6 +996,156 @@ func _propagate_burning_oil(dt: float) -> void:
 					0.85 if not soot else 0.6,
 					2.4 if not soot else 1.6,
 				)
+
+
+func _propagate_reactions(dt: float) -> void:
+	_dry_lightning_cd = maxf(0.0, _dry_lightning_cd - dt)
+	var n := count
+	var phase_slice := _frame & 3
+	var any_mix := _mix_dry_lightning or _mix_black_ice or _mix_blister_cloud or _mix_pitch_pit
+	for i in n:
+		var rk := _react_kind[i]
+		if rk == REACT_VAPOR_POP:
+			var ra := _react_age[i] + dt
+			_react_age[i] = ra
+			if ra >= VAPOR_SPREAD_DELAY:
+				var x := px[i]
+				var z := pz[i]
+				var r_self := radius[i]
+				var search := r_self + VAPOR_SPREAD_REACH + _grid_reach
+				var min_x := maxi(0, int(floor((x - search) / GRID_CELL)) - _grid_origin_x)
+				var max_x := mini(GRID_SPAN - 1, int(floor((x + search) / GRID_CELL)) - _grid_origin_x)
+				var min_z := maxi(0, int(floor((z - search) / GRID_CELL)) - _grid_origin_z)
+				var max_z := mini(GRID_SPAN - 1, int(floor((z + search) / GRID_CELL)) - _grid_origin_z)
+				for gz in range(min_z, max_z + 1):
+					var row := gz * GRID_SPAN
+					for gx in range(min_x, max_x + 1):
+						var j := _grid_head[row + gx]
+						while j >= 0:
+							if kind[j] == PUFF_VAPOR and _react_kind[j] == REACT_NONE:
+								var dx := px[j] - x
+								var dz := pz[j] - z
+								var bridge := r_self + radius[j] + VAPOR_SPREAD_REACH
+								if dx * dx + dz * dz <= bridge * bridge:
+									_react_kind[j] = REACT_VAPOR_POP
+									_react_age[j] = 0.0
+							j = _grid_next[j]
+				_append_spaced(vapor_blasts, x, z, 2.8)
+				if count < MAX_PUFFS - 60 and SimMath.in_view(x, z, r_self + 3.0):
+					emit(
+						PUFF_FIRE,
+						x, py[i] + 0.3, z,
+						SimMath.rand_signed(2.0), randf_range(3.0, 5.5), SimMath.rand_signed(2.0),
+						maxf(0.8, r_self * 0.65), 2.2, 0.35, 1.0, 2.5,
+					)
+				_react_kind[i] = REACT_NONE
+				age[i] = life[i]
+		elif rk == REACT_STATIC_SURGE:
+			var ra := _react_age[i] + dt
+			_react_age[i] = ra
+			if ra >= STATIC_SPREAD_DELAY:
+				var x := px[i]
+				var z := pz[i]
+				var r_self := radius[i]
+				var search := r_self + STATIC_SPREAD_REACH + _grid_reach
+				var min_x := maxi(0, int(floor((x - search) / GRID_CELL)) - _grid_origin_x)
+				var max_x := mini(GRID_SPAN - 1, int(floor((x + search) / GRID_CELL)) - _grid_origin_x)
+				var min_z := maxi(0, int(floor((z - search) / GRID_CELL)) - _grid_origin_z)
+				var max_z := mini(GRID_SPAN - 1, int(floor((z + search) / GRID_CELL)) - _grid_origin_z)
+				for gz in range(min_z, max_z + 1):
+					var row := gz * GRID_SPAN
+					for gx in range(min_x, max_x + 1):
+						var j := _grid_head[row + gx]
+						while j >= 0:
+							if kind[j] == PUFF_STATIC and _react_kind[j] == REACT_NONE:
+								var dx := px[j] - x
+								var dz := pz[j] - z
+								var bridge := r_self + radius[j] + STATIC_SPREAD_REACH
+								if dx * dx + dz * dz <= bridge * bridge:
+									_react_kind[j] = REACT_STATIC_SURGE
+									_react_age[j] = 0.0
+							elif kind[j] == PUFF_OIL or kind[j] == PUFF_PITCH:
+								var dx := px[j] - x
+								var dz := pz[j] - z
+								var bridge := r_self + radius[j] + 1.2
+								if dx * dx + dz * dz <= bridge * bridge:
+									_ignite_puff(j, kind[j] == PUFF_PITCH)
+							j = _grid_next[j]
+				_append_spaced(static_surges, x, z, 3.0)
+				if count < MAX_PUFFS - 60 and SimMath.in_view(x, z, r_self + 3.0):
+					emit(
+						PUFF_SPARK,
+						x, py[i] + 0.4, z,
+						SimMath.rand_signed(2.5), randf_range(2.2, 4.4), SimMath.rand_signed(2.5),
+						0.55, 1.4, 0.24, 1.0, 1.2,
+					)
+				_react_kind[i] = REACT_SURGE_COOLDOWN
+				_react_age[i] = 0.0
+		elif rk == REACT_SURGE_COOLDOWN:
+			var ra := _react_age[i] + dt
+			_react_age[i] = ra
+			if ra >= STATIC_SURGE_COOLDOWN:
+				_react_kind[i] = REACT_NONE
+
+		# Passive cloud-to-cloud overlap mixes (1/4 of puffs per frame, local cell lookup).
+		if not any_mix or (i & 3) != phase_slice:
+			continue
+		var k := kind[i]
+		if k != PUFF_OIL and k != PUFF_BRIMSTONE and k != PUFF_STATIC:
+			continue
+		var gx := int(floor(px[i] / GRID_CELL)) - _grid_origin_x
+		var gz := int(floor(pz[i] / GRID_CELL)) - _grid_origin_z
+		if gx < 0 or gz < 0 or gx >= GRID_SPAN or gz >= GRID_SPAN:
+			continue
+		var j := _grid_head[gz * GRID_SPAN + gx]
+		while j >= 0:
+			if j != i:
+				var kj := kind[j]
+				if k == PUFF_OIL:
+					if _mix_black_ice and kj == PUFF_COOLANT:
+						var dx := px[j] - px[i]
+						var dz := pz[j] - pz[i]
+						var r := radius[i] + radius[j]
+						if dx * dx + dz * dz <= r * r:
+							kind[i] = PUFF_BLACK_ICE
+							life[i] = maxf(life[i], age[i] + 6.5)
+							break
+					elif _mix_pitch_pit and kj == PUFF_RESIN:
+						var dx := px[j] - px[i]
+						var dz := pz[j] - pz[i]
+						var r := radius[i] + radius[j]
+						if dx * dx + dz * dz <= r * r:
+							kind[i] = PUFF_PITCH
+							life[i] = maxf(life[i], age[i] + 8.5)
+							break
+				elif k == PUFF_BRIMSTONE and _mix_blister_cloud and kj == PUFF_TOXIC:
+					var dx := px[j] - px[i]
+					var dz := pz[j] - pz[i]
+					var r := radius[i] + radius[j]
+					if dx * dx + dz * dz <= r * r:
+						kind[i] = PUFF_BLISTER
+						kind[j] = PUFF_BLISTER
+						life[i] = maxf(life[i], age[i] + (life[i] - age[i]) * 1.45)
+						life[j] = maxf(life[j], age[j] + (life[j] - age[j]) * 1.45)
+						heat[i] *= 0.35
+						heat[j] *= 0.35
+						break
+				elif k == PUFF_STATIC and _mix_dry_lightning and _dry_lightning_cd <= 0.0 and kj == PUFF_ASH:
+					var dx := px[j] - px[i]
+					var dz := pz[j] - pz[i]
+					var r := radius[i] + radius[j]
+					if dx * dx + dz * dz <= r * r:
+						_dry_lightning_cd = DRY_LIGHTNING_INTERVAL
+						_append_spaced(dry_lightning_bolts, px[i], pz[i], 3.5)
+						if count < MAX_PUFFS - 60 and SimMath.in_view(px[i], pz[i], radius[i] + 3.0):
+							emit(
+								PUFF_SPARK,
+								px[i], py[i] + 0.5, pz[i],
+								SimMath.rand_signed(2.0), randf_range(2.5, 4.5), SimMath.rand_signed(2.0),
+								0.65, 1.5, 0.26, 1.0, 1.2,
+							)
+						break
+			j = _grid_next[j]
 
 
 func _refresh_oil_slope(i: int, x: float, z: float) -> void:
@@ -868,7 +1178,7 @@ func obscuration_along_ray(x0: float, z0: float, x1: float, z1: float) -> float:
 func shockwave(x: float, z: float, reach: float, spd: float) -> void:
 	var reach_sq := reach * reach
 	for i in count:
-		if (kind[i] == PUFF_OIL or kind[i] == PUFF_BURNING_OIL) and age[i] >= OIL_SETTLE_SECONDS * 0.6:
+		if _is_slick(kind[i]) and age[i] >= OIL_SETTLE_SECONDS * 0.6:
 			continue
 		var dx := px[i] - x
 		var dz := pz[i] - z
@@ -921,6 +1231,8 @@ func _remove_at(i: int) -> void:
 	_burn_age[i] = _burn_age[last]
 	_burn_spread[i] = _burn_spread[last]
 	_burn_fx[i] = _burn_fx[last]
+	_react_kind[i] = _react_kind[last]
+	_react_age[i] = _react_age[last]
 	_slope_pitch[i] = _slope_pitch[last]
 	_slope_roll[i] = _slope_roll[last]
 

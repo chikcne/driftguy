@@ -19,6 +19,14 @@ const KIND_SHARE_THRESHOLD := 0.25
 const ASH_LINGER := 0.5
 const EMBER_LINGER := 1.2
 const TOXIC_LINGER := 3.0
+const VAPOR_LINGER := 2.4
+const COOLANT_LINGER := 1.6
+const COOLANT_SEIZE_BUILDUP := 1.4
+const FERRO_LINGER := 2.8
+const BRIMSTONE_LINGER := 2.8
+const RESIN_LINGER := 2.0
+const PHOSPHORUS_FX_INTERVAL := 0.25
+const STEAM_DPS := 14.0
 const OIL_THRESHOLD := 0.14
 const OIL_LINGER := 1.15
 const OIL_SLIP_RISE := 8.5
@@ -372,6 +380,18 @@ class Enemy:
 	var slow_timer: float = 0.0
 	var ember_timer: float = 0.0
 	var toxic_timer: float = 0.0
+	var vapor_timer: float = 0.0
+	var static_charge: float = 0.0
+	var chill_timer: float = 0.0
+	var chill_buildup: float = 0.0
+	var seize_timer: float = 0.0
+	var ferro_timer: float = 0.0
+	var brimstone_timer: float = 0.0
+	var phosphorus_timer: float = 0.0
+	var phosphorus_fx_timer: float = 0.0
+	var resin_timer: float = 0.0
+	var black_ice_timer: float = 0.0
+	var pitch_timer: float = 0.0
 	var oil_timer: float = 0.0
 	var oil_slip: float = 0.0
 	var oil_spin_dir: float = 1.0
@@ -1022,9 +1042,14 @@ var _avoid := World.AvoidanceResult.new()
 var _shove := LooseSystem.ShoveResult.new()
 var _harm_dealt := 0.0
 var _net_vuln := 0.0 # extra damage a netted raider takes, from this frame's stats
+var _brimstone_vuln := 0.0
+var _vapor_vuln := 0.0
+var _shatter_damage := 0.0
 # Where corroding raiders caught fire this frame (Flashover): x, z pairs for
 # the caller to detonate and clear.
 var flashovers := PackedVector2Array()
+var static_jolts := PackedVector2Array()
+var shatters := PackedVector2Array()
 var _frame := 0
 var _spawn_serial := 0
 var _grid_head := PackedInt32Array()
@@ -1131,19 +1156,28 @@ func clear() -> void:
 	wrecks.clear()
 	monsters.clear()
 	flashovers.clear()
+	static_jolts.clear()
+	shatters.clear()
 	_harm_dealt = 0.0
 	_grid_valid = false
 	render_all(0.0)
 
 
-func hurt(enemy: Enemy, amount: float) -> void:
+func hurt(enemy: Enemy, amount: float, is_impact: bool = false) -> void:
 	if enemy.net_timer > 0.0:
 		amount *= 1.0 + _net_vuln
+	if enemy.brimstone_timer > 0.0 and _brimstone_vuln > 0.0:
+		amount *= 1.0 + _brimstone_vuln
+	if is_impact and enemy.vapor_timer > 0.0 and _vapor_vuln > 0.0:
+		amount *= 1.0 + _vapor_vuln
 	var landed := minf(amount, enemy.hp)
 	if landed <= 0.0:
 		return
 	enemy.hp -= amount
 	_harm_dealt += (landed * enemy.spec.hp) / enemy.max_hp
+	if enemy.seize_timer > 0.0 and _shatter_damage > 0.0 and (amount >= 20.0 or enemy.hp <= 0.0):
+		enemy.seize_timer = 0.0
+		shatters.append(Vector2(enemy.x, enemy.z))
 
 
 func take_harm_dealt() -> float:
@@ -1204,12 +1238,14 @@ func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
 		var dist_sq := dx * dx + dz * dz
 		if dist_sq > reach * reach:
 			continue
-		hurt(enemy, damage)
+		hurt(enemy, damage, true)
 		enemy.flinch = 1.0
 		var dist := sqrt(dist_sq)
 		if dist < 0.001:
 			dist = 1.0
 		var knock := BLAST_KNOCK * (1.0 - (0.6 * dist) / reach)
+		if enemy.ferro_timer > 0.0:
+			knock *= 1.45
 		enemy.knock_x = (dx / dist) * knock
 		enemy.knock_z = (dz / dist) * knock
 
@@ -1403,6 +1439,9 @@ func update_enemies(
 ) -> void:
 	_on_throw_molotov = on_throw_molotov
 	_net_vuln = stats.net_vuln
+	_brimstone_vuln = stats.brimstone_vuln
+	_vapor_vuln = stats.vapor_vuln
+	_shatter_damage = stats.shatter_damage
 	_frame += 1
 	var stir := minf(1.0, STIR_RATE * dt)
 	var knock_fade := exp(-KNOCK_FADE * dt)
@@ -1418,6 +1457,15 @@ func update_enemies(
 		enemy.slow_timer -= dt
 		enemy.ember_timer -= dt
 		enemy.toxic_timer -= dt
+		enemy.vapor_timer = maxf(0.0, enemy.vapor_timer - dt)
+		enemy.chill_timer = maxf(0.0, enemy.chill_timer - dt)
+		enemy.seize_timer = maxf(0.0, enemy.seize_timer - dt)
+		enemy.ferro_timer = maxf(0.0, enemy.ferro_timer - dt)
+		enemy.brimstone_timer = maxf(0.0, enemy.brimstone_timer - dt)
+		enemy.phosphorus_timer = maxf(0.0, enemy.phosphorus_timer - dt)
+		enemy.resin_timer = maxf(0.0, enemy.resin_timer - dt)
+		enemy.black_ice_timer = maxf(0.0, enemy.black_ice_timer - dt)
+		enemy.pitch_timer = maxf(0.0, enemy.pitch_timer - dt)
 		enemy.oil_timer = maxf(0.0, enemy.oil_timer - dt)
 		enemy.burn_timer = maxf(0.0, enemy.burn_timer - dt)
 		enemy.net_timer = maxf(0.0, enemy.net_timer - dt)
@@ -1433,6 +1481,8 @@ func update_enemies(
 		enemy.sway_phase += enemy.sway_rate * dt
 		enemy.akira_cooldown = maxf(0.0, enemy.akira_cooldown - dt)
 
+		var in_static := false
+		var in_coolant := false
 		var cloud := smoke.sample(enemy.x, enemy.z, _sample, enemy.vx, enemy.vz, stir)
 		if cloud.total > SMOKE_THRESHOLD:
 			var density := minf(SMOKE_DENSITY_CAP, cloud.total / SMOKE_FULL_DENSITY)
@@ -1446,7 +1496,49 @@ func update_enemies(
 				enemy.ember_timer = EMBER_LINGER * stats.compound_linger_scale
 			if cloud.by_kind[SmokeSystem.PUFF_TOXIC] > share:
 				enemy.toxic_timer = TOXIC_LINGER * stats.compound_linger_scale
-		if cloud.oil + cloud.burning_oil > OIL_THRESHOLD:
+			if cloud.by_kind[SmokeSystem.PUFF_VAPOR] > share:
+				enemy.vapor_timer = VAPOR_LINGER * stats.compound_linger_scale
+			if cloud.by_kind[SmokeSystem.PUFF_STATIC] > share and stats.static_charge_rate > 0.0:
+				in_static = true
+				enemy.static_charge += stats.static_charge_rate * dt
+			if cloud.by_kind[SmokeSystem.PUFF_COOLANT] > share and stats.coolant_chill > 0.0:
+				in_coolant = true
+				enemy.chill_timer = COOLANT_LINGER * stats.compound_linger_scale
+				enemy.chill_buildup += dt
+				if enemy.chill_buildup >= COOLANT_SEIZE_BUILDUP and enemy.seize_timer <= 0.0:
+					enemy.chill_buildup = 0.0
+					enemy.seize_timer = stats.coolant_seize_duration * stats.compound_linger_scale
+			if cloud.by_kind[SmokeSystem.PUFF_FERRO] > share:
+				enemy.ferro_timer = FERRO_LINGER * stats.compound_linger_scale
+			if cloud.by_kind[SmokeSystem.PUFF_BRIMSTONE] > share:
+				enemy.brimstone_timer = BRIMSTONE_LINGER * stats.compound_linger_scale
+			if cloud.by_kind[SmokeSystem.PUFF_RESIN] > share:
+				enemy.resin_timer = RESIN_LINGER * stats.compound_linger_scale
+			if cloud.by_kind[SmokeSystem.PUFF_STEAM] > share:
+				enemy.blind_timer = maxf(enemy.blind_timer, BLINDED_LINGER * 2.0)
+				hurt(enemy, STEAM_DPS * dt)
+			if cloud.by_kind[SmokeSystem.PUFF_BLISTER] > share:
+				enemy.toxic_timer = maxf(enemy.toxic_timer, TOXIC_LINGER * stats.compound_linger_scale)
+				enemy.brimstone_timer = maxf(enemy.brimstone_timer, BRIMSTONE_LINGER * stats.compound_linger_scale)
+				if stats.blister_dps > 0.0:
+					hurt(enemy, stats.blister_dps * dt)
+		if not in_static:
+			enemy.static_charge = maxf(0.0, enemy.static_charge - 0.35 * dt)
+		elif enemy.static_charge >= 1.0:
+			enemy.static_charge = 0.0
+			hurt(enemy, stats.static_jolt_damage)
+			enemy.reel = maxf(enemy.reel, 0.7)
+			enemy.flinch = 1.0
+			static_jolts.append(Vector2(enemy.x, enemy.z))
+			smoke.ignite_oil_at(enemy.x, enemy.z, spec.radius + 1.5)
+		if not in_coolant:
+			enemy.chill_buildup = maxf(0.0, enemy.chill_buildup - 0.5 * dt)
+		if cloud.black_ice > OIL_THRESHOLD:
+			enemy.black_ice_timer = OIL_LINGER * stats.compound_linger_scale
+			enemy.oil_slip = 1.0
+		if cloud.pitch > OIL_THRESHOLD:
+			enemy.pitch_timer = OIL_LINGER * stats.compound_linger_scale
+		if cloud.oil + cloud.burning_oil + cloud.black_ice + cloud.pitch > OIL_THRESHOLD:
 			if enemy.oil_timer <= 0.0:
 				var cur_side := enemy.vx * cos(enemy.heading) - enemy.vz * sin(enemy.heading)
 				if absf(enemy.spin) > 0.4:
@@ -1456,8 +1548,8 @@ func update_enemies(
 				else:
 					enemy.oil_spin_dir = -1.0 if randf() < 0.5 else 1.0
 			enemy.oil_timer = OIL_LINGER * stats.compound_linger_scale
-			if enemy.burn_timer > 0.0 and cloud.oil > OIL_THRESHOLD:
-				smoke.ignite_oil_at(enemy.x, enemy.z, spec.radius + 1.4)
+			if enemy.burn_timer > 0.0 and (cloud.oil > OIL_THRESHOLD or cloud.pitch > OIL_THRESHOLD):
+				smoke.trigger_heat_at(enemy.x, enemy.z, spec.radius + 1.4, stats.fuel_air or stats.flame_dps > 0.0, stats.thermal_shock)
 		if enemy.oil_timer > 0.0:
 			enemy.oil_slip = minf(1.0, enemy.oil_slip + OIL_SLIP_RISE * dt)
 		else:
@@ -1475,6 +1567,8 @@ func update_enemies(
 			enemy.flinch = maxf(enemy.flinch, 0.7)
 		if enemy.burn_timer > 0.0:
 			hurt(enemy, maxf(stats.flame_burn_dps, 8.0) * dt)
+			if stats.white_phosphorus and enemy.brimstone_timer > 0.0:
+				enemy.phosphorus_timer = maxf(enemy.phosphorus_timer, Upgrades.PHOSPHORUS_DURATION * stats.compound_linger_scale)
 			enemy.burn_fx_timer -= dt
 			if enemy.burn_fx_timer <= 0.0:
 				enemy.burn_fx_timer = BURN_FX_INTERVAL * randf_range(0.75, 1.3)
@@ -1493,6 +1587,20 @@ func update_enemies(
 						randf_range(0.22, 0.38),
 						0.85,
 						2.0,
+					)
+		if enemy.phosphorus_timer > 0.0:
+			hurt(enemy, maxf(stats.flame_burn_dps * 0.75, 10.0) * dt)
+			enemy.phosphorus_fx_timer -= dt
+			if enemy.phosphorus_fx_timer <= 0.0:
+				enemy.phosphorus_fx_timer = PHOSPHORUS_FX_INTERVAL
+				smoke.trigger_heat_at(enemy.x, enemy.z, spec.radius + 1.8, stats.fuel_air or stats.vapor_blast_damage > 0.0, stats.thermal_shock)
+				if absf(enemy.x - car.x) < DUST_VISIBLE_RANGE and absf(enemy.z - car.z) < DUST_VISIBLE_RANGE:
+					var gnd_p := DesertTerrain.ground_height(enemy.x, enemy.z)
+					smoke.emit(
+						SmokeSystem.PUFF_FIRE,
+						enemy.x, gnd_p + 0.55, enemy.z,
+						SimMath.rand_signed(0.8), randf_range(1.8, 3.2), SimMath.rand_signed(0.8),
+						0.55, 1.1, 0.55, 0.9, 1.8,
 					)
 		if enemy.toxic_timer > 0.0:
 			hurt(enemy, stats.toxic_dps * dt)
@@ -2443,9 +2551,12 @@ func _drive_toward(
 		enemy.avoid_cached = false
 
 	var desired := base_desired + sin(enemy.sway_phase) * SWAY_ANGLE * loose
+	if enemy.brimstone_timer > 0.0 and stats.brimstone_sway > 0.0:
+		desired += sin(enemy.sway_phase * 1.9) * 0.42 * stats.brimstone_sway
 	var err := SimMath.wrap_angle(desired - enemy.heading)
 	var turn_boost := 1.25 if is_avoiding and sight > SIGHT_SHARP else 1.0
-	var turn := spec.turn * turn_boost * dt * (1.0 - REEL_STEER_LOSS * enemy.reel) * (1.0 - 0.55 * enemy.oil_slip)
+	var chill_factor := (1.0 - stats.coolant_chill) if enemy.chill_timer > 0.0 else 1.0
+	var turn := 0.0 if enemy.seize_timer > 0.0 else spec.turn * turn_boost * dt * (1.0 - REEL_STEER_LOSS * enemy.reel) * (1.0 - 0.55 * enemy.oil_slip) * chill_factor
 	enemy.heading += clampf(err, -turn, turn)
 
 	var fx := sin(enemy.heading)
@@ -2455,11 +2566,21 @@ func _drive_toward(
 		cap *= BLINDED_SPEED_FACTOR
 	if enemy.slow_timer > 0.0:
 		cap *= 1.0 - stats.ash_slow
+	if enemy.ferro_timer > 0.0:
+		cap *= 1.0 - stats.ferro_drag
+	if enemy.pitch_timer > 0.0:
+		cap *= 0.45
 	if absf(err) > 1.2:
 		cap *= 0.65
-	var eff_accel := spec.accel * (1.0 - OIL_ACCEL_LOSS * enemy.oil_slip)
+	var eff_accel := spec.accel * (1.0 - OIL_ACCEL_LOSS * enemy.oil_slip) * chill_factor
+	if enemy.vapor_timer > 0.0:
+		eff_accel *= 0.75
+	if enemy.resin_timer > 0.0:
+		eff_accel *= 1.0 - stats.resin_drag
+	if enemy.seize_timer > 0.0:
+		eff_accel *= 0.15
 	var forward := move_toward(enemy.vx * fx + enemy.vz * fz, cap, eff_accel * dt)
-	var oil_grip_loss := maxf(stats.oil_slip, 0.8) * enemy.oil_slip
+	var oil_grip_loss := 0.96 if enemy.black_ice_timer > 0.0 else maxf(stats.oil_slip, 0.8) * enemy.oil_slip
 	var grip := spec.grip * (1.0 - SWAY_GRIP_LOSS * loose) * (1.0 - oil_grip_loss)
 	var oil_kick := enemy.oil_spin_dir * OIL_SIDE_KICK * enemy.oil_slip * (0.4 + 0.6 * spec.sway) * dt
 	var side_slip := (enemy.vx * fz - enemy.vz * fx + cos(enemy.sway_phase) * SWAY_KICK * loose * dt + oil_kick) * exp(-grip * dt)
@@ -2788,8 +2909,10 @@ func _collide_with_car(
 		if wrecked and stats.ram_plow_mass > 1.0:
 			plow_blend = SimMath.smoothstep_f(-0.25, 0.25, nx * pfx + nz * pfz)
 		var eff_player_mass := PLAYER_MASS * lerpf(1.0, stats.ram_plow_mass, plow_blend)
-		var eff_mass_total := eff_player_mass + spec.mass
-		var enemy_push := (2.5 + closing * 0.65) * (eff_player_mass / eff_mass_total) * 1.4
+		var eff_enemy_mass := spec.mass * (0.45 if (stats.slag_coat and enemy.ferro_timer > 0.0 and enemy.slow_timer > 0.0) else 1.0)
+		var eff_mass_total := eff_player_mass + eff_enemy_mass
+		var ferro_kb := (1.0 + stats.ferro_knockback) if enemy.ferro_timer > 0.0 else 1.0
+		var enemy_push := (2.5 + closing * 0.65) * (eff_player_mass / eff_mass_total) * 1.4 * ferro_kb
 		if plow_blend > 0.001:
 			var spd := sqrt(car.vx * car.vx + car.vz * car.vz)
 			var dir_x := car.vx / spd if spd > 1.0 else pfx
@@ -2852,7 +2975,7 @@ func _collide_with_car(
 		dmg_to_enemy = maxf(dmg_to_enemy, enemy.max_hp)
 
 	if dmg_to_enemy > 0.0:
-		hurt(enemy, dmg_to_enemy)
+		hurt(enemy, dmg_to_enemy, true)
 		enemy.flinch = 1.0
 		if enemy_face == FACE_SIDE:
 			var spin_dir := signf(nx * efz - nz * efx)
@@ -2933,6 +3056,15 @@ func _separate() -> void:
 			az -= nz * overlap * (bm / total) * 2.0
 			_sep_x[j] += nx * overlap * (am / total) * 2.0
 			_sep_z[j] += nz * overlap * (am / total) * 2.0
+			var ea := active[i]
+			var eb := active[j]
+			if ea.resin_timer > 0.0 or eb.resin_timer > 0.0:
+				var avg_vx := (ea.vx + eb.vx) * 0.5
+				var avg_vz := (ea.vz + eb.vz) * 0.5
+				ea.vx = lerpf(ea.vx, avg_vx, 0.35)
+				ea.vz = lerpf(ea.vz, avg_vz, 0.35)
+				eb.vx = lerpf(eb.vx, avg_vx, 0.35)
+				eb.vz = lerpf(eb.vz, avg_vz, 0.35)
 			a_moved = true
 		if a_moved:
 			_sep_x[i] = ax

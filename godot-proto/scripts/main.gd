@@ -915,8 +915,10 @@ func _simulate(dt: float) -> void:
 	)
 	_monsters.update(dt, _car, _smoke, _spawner.damage_scale(_time))
 	Perf.mark("enemies.update")
+	_smoke.set_mix_flags(_stats.dry_lightning, _stats.black_ice, _stats.blister_cloud, _stats.pitch_pit)
 	_resolve_ram_shocks(dt)
 	_resolve_flashovers()
+	_resolve_compound_reactions()
 	_torch_with_exhaust(dt)
 	_train.update(dt, _car, _smoke, _gibs, _enemies, _spawner.damage_scale(_time), _stats.smoke_damage)
 	Perf.mark("train.update")
@@ -1516,9 +1518,22 @@ func _pick_smoke_kind() -> int:
 		owned.append(SmokeSystem.PUFF_EMBER)
 	if int(_levels.get("toxic", 0)) > 0:
 		owned.append(SmokeSystem.PUFF_TOXIC)
+	if int(_levels.get("vapor", 0)) > 0:
+		owned.append(SmokeSystem.PUFF_VAPOR)
+	if int(_levels.get("static", 0)) > 0:
+		owned.append(SmokeSystem.PUFF_STATIC)
+	if int(_levels.get("coolant", 0)) > 0:
+		owned.append(SmokeSystem.PUFF_COOLANT)
+	if int(_levels.get("ferro", 0)) > 0:
+		owned.append(SmokeSystem.PUFF_FERRO)
+	if int(_levels.get("brimstone", 0)) > 0:
+		owned.append(SmokeSystem.PUFF_BRIMSTONE)
+	if int(_levels.get("resin", 0)) > 0:
+		owned.append(SmokeSystem.PUFF_RESIN)
 	if owned.is_empty():
 		return SmokeSystem.PUFF_WHITE
-	return owned[int(floor(_time / COMPOUND_BAND_SECONDS)) % owned.size()]
+	var band := COMPOUND_BAND_SECONDS if owned.size() <= 2 else maxf(0.42, COMPOUND_BAND_SECONDS * 2.0 / float(owned.size()))
+	return owned[int(floor(_time / band)) % owned.size()]
 
 
 func _emit_tyre_smoke(dt: float) -> void:
@@ -1736,6 +1751,103 @@ func _resolve_flashovers() -> void:
 	_enemies.flashovers.clear()
 
 
+func _resolve_compound_reactions() -> void:
+	var any_damage := false
+	# Fuel-Air Detonation: rolling chain-blast through connected Octane Vapor clouds.
+	var vapor_budget := 6
+	for spot in _smoke.vapor_blasts:
+		if vapor_budget <= 0:
+			break
+		vapor_budget -= 1
+		var dmg := maxf(_stats.vapor_blast_damage, 26.0)
+		var rad := maxf(_stats.vapor_blast_radius, 4.2)
+		_pending_blasts.append(PendingBlast.new(spot.x, spot.y, 0.0, dmg, rad, 1.5))
+	_smoke.vapor_blasts.clear()
+
+	# Thermal Shock: Coolant flashed into scalding steam bursts.
+	for spot in _smoke.steam_flashes:
+		var y := DesertTerrain.ground_height(spot.x, spot.y) + 0.9
+		_effects.spawn_ring(spot.x, spot.y, Upgrades.THERMAL_SHOCK_RADIUS * 1.3)
+		_gibs.sparks(spot.x, y, spot.y, 4, 12.0, 0.0, 0.0)
+		if _stats.thermal_shock_damage > 0.0:
+			_enemies.hurt_area(spot.x, spot.y, Upgrades.THERMAL_SHOCK_RADIUS, _stats.thermal_shock_damage)
+			any_damage = true
+		_audio.oil_ignite(_loudness_at(spot.x, spot.y) * 0.75)
+	_smoke.steam_flashes.clear()
+
+	# Arc Conduit: Static Coil surging through connected Static Dust puffs.
+	for spot in _smoke.static_surges:
+		var sy := DesertTerrain.ground_height(spot.x, spot.y) + 1.1
+		var from := Vector3(spot.x, sy, spot.y)
+		var surge_dmg := maxf(_stats.coil_damage * 0.65, _stats.static_jolt_damage)
+		var hit_any := false
+		for enemy in _enemies.active:
+			var dx := enemy.x - spot.x
+			var dz := enemy.z - spot.y
+			var r := 4.5 + enemy.spec.radius
+			if dx * dx + dz * dz <= r * r:
+				var to := Vector3(enemy.x, DesertTerrain.ground_height(enemy.x, enemy.z) + enemy.spec.height * 0.6, enemy.z)
+				_combat.spawn_bolt(from, to)
+				_enemies.hurt(enemy, surge_dmg)
+				enemy.flinch = 1.0
+				hit_any = true
+				any_damage = true
+		if hit_any:
+			_gibs.sparks(spot.x, sy, spot.y, 5, 16.0, 0.0, 0.0)
+			_audio.zap(_loudness_at(spot.x, spot.y) * 0.7)
+	_smoke.static_surges.clear()
+
+	# Dry Lightning: spontaneous bolts in overlapping Ash + Static clouds.
+	for spot in _smoke.dry_lightning_bolts:
+		var gy := DesertTerrain.ground_height(spot.x, spot.y)
+		var sky := Vector3(spot.x + SimMath.rand_signed(2.0), gy + 11.0, spot.y + SimMath.rand_signed(2.0))
+		var ground := Vector3(spot.x, gy + 0.8, spot.y)
+		_combat.spawn_bolt(sky, ground)
+		_effects.spawn_ring(spot.x, spot.y, Upgrades.DRY_LIGHTNING_RADIUS)
+		_gibs.sparks(spot.x, gy + 0.8, spot.y, 6, 18.0, 0.0, 0.0)
+		_audio.zap(_loudness_at(spot.x, spot.y) * 0.8)
+		if _stats.dry_lightning_damage > 0.0:
+			_enemies.hurt_area(spot.x, spot.y, Upgrades.DRY_LIGHTNING_RADIUS, _stats.dry_lightning_damage)
+			any_damage = true
+		_smoke.ignite_oil_at(spot.x, spot.y, 2.2)
+	_smoke.dry_lightning_bolts.clear()
+
+	# Static Dust standalone jolts: arc to 1 nearby neighbour.
+	for spot in _enemies.static_jolts:
+		var sy := DesertTerrain.ground_height(spot.x, spot.y) + 1.0
+		_gibs.sparks(spot.x, sy, spot.y, 5, 15.0, 0.0, 0.0)
+		_audio.zap(_loudness_at(spot.x, spot.y) * 0.6)
+		var best: EnemySystem.Enemy = null
+		var best_sq := 42.25 # 6.5m
+		for enemy in _enemies.active:
+			var dx := enemy.x - spot.x
+			var dz := enemy.z - spot.y
+			var d_sq := dx * dx + dz * dz
+			if d_sq > 0.25 and d_sq < best_sq:
+				best_sq = d_sq
+				best = enemy
+		if best != null:
+			var to := Vector3(best.x, DesertTerrain.ground_height(best.x, best.z) + best.spec.height * 0.6, best.z)
+			_combat.spawn_bolt(Vector3(spot.x, sy, spot.y), to)
+			_enemies.hurt(best, _stats.static_jolt_damage * 0.75)
+			best.flinch = 1.0
+			any_damage = true
+	_enemies.static_jolts.clear()
+
+	# Brittle Shatter: seized raiders bursting into shrapnel.
+	for spot in _enemies.shatters:
+		var sy := DesertTerrain.ground_height(spot.x, spot.y) + 0.9
+		_effects.spawn_ring(spot.x, spot.y, Upgrades.SHATTER_RADIUS)
+		_gibs.sparks(spot.x, sy, spot.y, 10, 22.0, 0.0, 0.0)
+		_audio.crunch(0.65, _loudness_at(spot.x, spot.y))
+		_enemies.hurt_area(spot.x, spot.y, Upgrades.SHATTER_RADIUS, _stats.shatter_damage)
+		any_damage = true
+	_enemies.shatters.clear()
+
+	if any_damage:
+		_enemies.sweep_dead(_cb_wreck, _cb_kill)
+
+
 # Afterburner: while nitrous burns, the exhaust plume burns the raiders behind the car.
 func _torch_with_exhaust(dt: float) -> void:
 	if _stats.afterburner_dps <= 0.0 or _nitro_level <= 0.0:
@@ -1764,7 +1876,7 @@ func _light_napalm_trail(dt: float) -> void:
 		return
 	_napalm_timer = Upgrades.NAPALM_IGNITE_SECONDS
 	var back := OIL_LEAK_REAR + NAPALM_LIGHT_BEHIND
-	_smoke.ignite_oil_at(_car.x - sin(_car.heading) * back, _car.z - cos(_car.heading) * back, 0.6)
+	_smoke.trigger_heat_at(_car.x - sin(_car.heading) * back, _car.z - cos(_car.heading) * back, 0.6, _stats.fuel_air, _stats.thermal_shock, true)
 
 
 # A mine, grenade, bomblet or rocket going off.
@@ -1773,8 +1885,9 @@ func _weapon_blast(x: float, z: float, radius: float, damage: float) -> void:
 	if _stats.hot_shrapnel:
 		_enemies.ignite_area(x, z, radius, HOT_SHRAPNEL_BURN_SECONDS)
 	_detonate(x, z, radius, damage)
-	if _stats.flash_fire and _smoke.ignite_oil_at(x, z, radius) > 0:
-		_on_oil_ignite(x, z)
+	if _stats.flash_fire or _stats.fuel_air or _stats.thermal_shock:
+		if _smoke.trigger_heat_at(x, z, radius, _stats.fuel_air, _stats.thermal_shock, _stats.flash_fire) > 0:
+			_on_oil_ignite(x, z)
 
 
 func _on_saw_hit(enemy: EnemySystem.Enemy, bx: float, bz: float) -> void:
@@ -1787,8 +1900,9 @@ func _on_coil_arc(x: float, y: float, z: float) -> void:
 	_gibs.sparks(x, y, z, 6, 17.0, 0.0, 0.0)
 	_effects.spawn_ring(x, z, 2.2)
 	_audio.zap(_loudness_at(x, z))
-	if _stats.flash_fire and _smoke.ignite_oil_at(x, z, 1.6) > 0:
-		_on_oil_ignite(x, z)
+	if _stats.flash_fire or _stats.arc_conduit or _stats.static_charge_rate > 0.0:
+		if _smoke.trigger_arc_at(x, z, 1.8, _stats.arc_conduit, _stats.flash_fire or _stats.static_charge_rate > 0.0) > 0:
+			_on_oil_ignite(x, z)
 
 
 func _on_pipe_hit(_enemy: Variant, damage: float, impact_speed: float, hx: float, _hy: float, hz: float) -> void:
@@ -1878,6 +1992,23 @@ func _on_net_land(nx: float, nz: float, radius: float, caught: int) -> void:
 	if caught > 0:
 		var gnd := DesertTerrain.ground_height(nx, nz)
 		_gibs.sparks(nx, gnd + 0.9, nz, mini(14, 4 + caught * 2), 11.0, 0.0, 0.0)
+		if _stats.tar_anchor:
+			var has_resin := false
+			for e in _enemies.active:
+				if e.resin_timer > 0.0 and (e.x - nx) * (e.x - nx) + (e.z - nz) * (e.z - nz) <= (radius + e.spec.radius) * (radius + e.spec.radius):
+					has_resin = true
+					break
+			if has_resin:
+				var pull_r := radius + Upgrades.TAR_ANCHOR_RADIUS
+				for e in _enemies.active:
+					var dx := nx - e.x
+					var dz := nz - e.z
+					var d_sq := dx * dx + dz * dz
+					if d_sq > 0.25 and d_sq <= pull_r * pull_r:
+						var d := sqrt(d_sq)
+						e.vx += (dx / d) * 14.0
+						e.vz += (dz / d) * 14.0
+						_enemies.snare_enemy(e, _stats.net_duration * 0.75, false)
 	_audio.net_snare(_loudness_at(nx, nz))
 
 
@@ -1958,6 +2089,7 @@ func _update_blasts(dt: float) -> void:
 		_pending_blasts.remove_at(i)
 		if b.burn > 0.0:
 			_enemies.ignite_area(b.x, b.z, b.radius, b.burn)
+			_smoke.trigger_heat_at(b.x, b.z, b.radius, _stats.fuel_air or _stats.vapor_blast_damage > 0.0, _stats.thermal_shock, true)
 		_detonate(b.x, b.z, b.radius, b.damage)
 		detonated = true
 	if detonated:

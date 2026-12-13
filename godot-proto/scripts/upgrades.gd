@@ -47,6 +47,19 @@ const ASH_SLOW := [0.0, 0.35, 0.45, 0.55]
 const EMBER_DAMAGE := [0.0, 30.0, 50.0, 75.0]
 const EMBER_RADIUS := [0.0, 6.0, 7.5, 9.0]
 const TOXIC_DPS := [0.0, 5.0, 9.0, 14.0]
+const VAPOR_VULN := [0.0, 0.15, 0.25, 0.35]
+const VAPOR_BLAST_DAMAGE := [0.0, 26.0, 40.0, 56.0]
+const VAPOR_BLAST_RADIUS := [0.0, 4.2, 5.0, 5.8]
+const STATIC_JOLT_DAMAGE := [0.0, 16.0, 26.0, 38.0]
+const STATIC_CHARGE_RATE := [0.0, 0.55, 0.75, 1.00]
+const COOLANT_CHILL := [0.0, 0.25, 0.35, 0.45]
+const COOLANT_SEIZE_DURATION := [0.0, 0.9, 1.3, 1.8]
+const FERRO_DRAG := [0.0, 0.18, 0.28, 0.38]
+const FERRO_KNOCKBACK := [0.0, 0.25, 0.45, 0.65]
+const BRIMSTONE_VULN := [0.0, 0.20, 0.30, 0.40]
+const BRIMSTONE_SWAY := [0.0, 1.4, 1.8, 2.2]
+const RESIN_DRAG := [0.0, 0.40, 0.55, 0.70]
+const RESIN_SNAG_RADIUS := [0.0, 2.4, 3.0, 3.6]
 
 # Weapon tier tables. Index 0 is "not owned"; TIER_NOTES names what each tier adds.
 const WEAPON_TIERS := 6
@@ -243,6 +256,17 @@ const MAGNETIC_STORM_CHARGE := 0.12 # of a full coil charge, for each scrap coll
 const TAR_PIT_LIFE := 1.5
 const TAR_PIT_WIDTH := 1.2
 const RAMMING_SPEED_BONUS := 5.0
+const THERMAL_SHOCK_DAMAGE := 35.0
+const THERMAL_SHOCK_RADIUS := 5.5
+const SHATTER_DAMAGE := 32.0
+const SHATTER_RADIUS := 4.5
+const EM_IMPLOSION_RADIUS := 9.0
+const EM_IMPLOSION_PULL := 18.0
+const DRY_LIGHTNING_DAMAGE := 26.0
+const DRY_LIGHTNING_RADIUS := 4.5
+const BLISTER_DPS := 16.0
+const TAR_ANCHOR_RADIUS := 4.0
+const PHOSPHORUS_DURATION := 4.0
 
 const BASE_NITROUS_MAX_TANKS := 6
 const PATCH_HEAL := 35.0
@@ -303,6 +327,19 @@ const SYNERGIES := [
 	["magnetic_storm", "Magnetic Storm", ["magnet"], ["coil"], "Every scrap you collect charges the coil"],
 	["tar_pit", "Tar Pit", ["linger"], ["oil"], "Oil slicks last 50% longer and spread 20% wider"],
 	["ramming_speed", "Ramming Speed", ["gearing"], ["ram"], "+5 ram damage for each tier of Long Gears"],
+	["fuel_air", "Fuel-Air Blast", ["vapor"], ["flamethrower", "ember", "mines", "grenades", "rockets"], "Fire and blasts chain-detonate Octane Vapor clouds"],
+	["arc_conduit", "Arc Conduit", ["static"], ["coil"], "Coil arcs surge through connected Static Dust clouds"],
+	["dry_lightning", "Dry Lightning", ["static"], ["ash"], "Overlapping Ash and Static clouds spark lightning bolts"],
+	["thermal_shock", "Thermal Shock", ["coolant"], ["flamethrower", "ember", "oil"], "Fire flashes Coolant clouds into scalding, blinding steam"],
+	["black_ice", "Black Ice", ["coolant"], ["oil"], "Coolant freezes Oil Slicks into zero-grip black ice"],
+	["shatter", "Brittle Shatter", ["coolant"], ["ram", "saws", "gun"], "Seized raiders shatter into shrapnel on heavy hits or death"],
+	["em_implosion", "EM Implosion", ["ferro"], ["coil"], "Coil arcs yank nearby Ferro-coated raiders together"],
+	["magnetized", "Magnetized", ["ferro"], ["gun", "rockets"], "Bullets curve toward Ferro-coated raiders; rockets lock further"],
+	["slag_coat", "Slag Coat", ["ferro"], ["ash"], "Ash + Ferro strips heavy raider mass against the Ram Plow"],
+	["white_phosphorus", "White Phosphorus", ["brimstone"], ["flamethrower", "ember"], "Ignited Brimstone clings to raiders, shedding fire that lights slicks"],
+	["blister_cloud", "Blister Cloud", ["brimstone"], ["toxic"], "Brimstone and Toxic fuse into a long-lasting blister haze"],
+	["pitch_pit", "Pitch Pit", ["resin"], ["oil"], "Resin thickens Oil Slicks so spinning raiders bog down in place"],
+	["tar_anchor", "Tar Anchor", ["resin"], ["net"], "Netting a Resin-coated raider yanks nearby raiders into the net"],
 ]
 
 
@@ -430,6 +467,12 @@ class UpgradeDef:
 			"ash": return "Grey smoke slows raiders by %d%%" % int(round(float(ASH_SLOW[next_level]) * 100.0))
 			"ember": return "Raiders killed in red smoke combust for %d damage and set the ones around them alight" % int(EMBER_DAMAGE[next_level])
 			"toxic": return "Green smoke corrodes for %d damage per second after exposure" % int(TOXIC_DPS[next_level])
+			"vapor": return "Violet fuel mist weakens accel, adds +%d%% blast/ram damage taken, and detonates on fire (%d dmg)" % [int(round(float(VAPOR_VULN[next_level]) * 100.0)), int(VAPOR_BLAST_DAMAGE[next_level])]
+			"static": return "Blue smoke charges raiders until they jolt for %d damage, stagger, and arc to a neighbour" % int(STATIC_JOLT_DAMAGE[next_level])
+			"coolant": return "Cyan coolant chills raiders by %d%% and seizes engines for %.1fs after sustained exposure" % [int(round(float(COOLANT_CHILL[next_level]) * 100.0)), float(COOLANT_SEIZE_DURATION[next_level])]
+			"ferro": return "Indigo iron dust weighs raiders down %d%% and adds +%d%% knockback taken" % [int(round(float(FERRO_DRAG[next_level]) * 100.0)), int(round(float(FERRO_KNOCKBACK[next_level]) * 100.0))]
+			"brimstone": return "Yellow sulphur marks raiders for +%d%% damage from all sources and makes them swerve" % int(round(float(BRIMSTONE_VULN[next_level]) * 100.0))
+			"resin": return "Brown resin gums up raider tyres (%d%% escape drag) and snags colliding raiders" % int(round(float(RESIN_DRAG[next_level]) * 100.0))
 			"catalyst":
 				var p_pct: int = int(round((float(CATALYST_POWER[next_level]) - 1.0) * 100.0))
 				var l_pct: int = int(round((float(CATALYST_LINGER[next_level]) - 1.0) * 100.0))
@@ -469,6 +512,19 @@ class Stats:
 	var ember_damage: float = 0.0
 	var ember_radius: float = 0.0
 	var toxic_dps: float = 0.0
+	var vapor_vuln: float = 0.0
+	var vapor_blast_damage: float = 0.0
+	var vapor_blast_radius: float = 0.0
+	var static_jolt_damage: float = 0.0
+	var static_charge_rate: float = 0.0
+	var coolant_chill: float = 0.0
+	var coolant_seize_duration: float = 0.0
+	var ferro_drag: float = 0.0
+	var ferro_knockback: float = 0.0
+	var brimstone_vuln: float = 0.0
+	var brimstone_sway: float = 0.0
+	var resin_drag: float = 0.0
+	var resin_snag_radius: float = 0.0
 	var compound_linger_scale: float = 1.0
 	var nitro_max_tanks: int = BASE_NITROUS_MAX_TANKS
 	var nitro_charge_scale: float = 1.0
@@ -545,6 +601,22 @@ class Stats:
 	var afterburner_dps: float = 0.0
 	var sandblast: float = 0.0
 	var coil_scrap_charge: float = 0.0 # Magnetic Storm
+	var fuel_air: bool = false
+	var arc_conduit: bool = false
+	var dry_lightning: bool = false
+	var dry_lightning_damage: float = 0.0
+	var thermal_shock: bool = false
+	var thermal_shock_damage: float = 0.0
+	var black_ice: bool = false
+	var shatter_damage: float = 0.0
+	var em_implosion: bool = false
+	var magnetized: bool = false
+	var slag_coat: bool = false
+	var white_phosphorus: bool = false
+	var blister_cloud: bool = false
+	var blister_dps: float = 0.0
+	var pitch_pit: bool = false
+	var tar_anchor: bool = false
 
 
 static var _all_cache: Array[UpgradeDef] = []
@@ -577,7 +649,13 @@ static func all_upgrades() -> Array[UpgradeDef]:
 			UpgradeDef.new("ash", "Ash Compound", "compound", "●", 3, RARITY_COMMON, [], ["compound"]),
 			UpgradeDef.new("ember", "Ember Compound", "compound", "✹", 3, RARITY_COMMON, [], ["compound"]),
 			UpgradeDef.new("toxic", "Toxic Compound", "compound", "☣", 3, RARITY_COMMON, [], ["compound"]),
-			UpgradeDef.new("catalyst", "Volatile Catalyst", "compound", "✦", 2, RARITY_RARE, ["ash", "ember", "toxic"], ["compound", "synergy"]),
+			UpgradeDef.new("vapor", "Octane Vapor", "compound", "◬", 3, RARITY_COMMON, [], ["compound"]),
+			UpgradeDef.new("static", "Static Dust", "compound", "☈", 3, RARITY_COMMON, [], ["compound"]),
+			UpgradeDef.new("coolant", "Coolant Mist", "compound", "❄", 3, RARITY_COMMON, [], ["compound"]),
+			UpgradeDef.new("ferro", "Ferro Dust", "compound", "⬡", 3, RARITY_COMMON, [], ["compound"]),
+			UpgradeDef.new("brimstone", "Brimstone", "compound", "☀", 3, RARITY_COMMON, [], ["compound"]),
+			UpgradeDef.new("resin", "Slag Resin", "compound", "⬢", 3, RARITY_COMMON, [], ["compound"]),
+			UpgradeDef.new("catalyst", "Volatile Catalyst", "compound", "✦", 2, RARITY_RARE, ["ash", "ember", "toxic", "vapor", "static", "coolant", "ferro", "brimstone", "resin"], ["compound", "synergy"]),
 
 			# Armory: mods that act on every weapon, so they need one to act on
 			UpgradeDef.new("hotloads", "Hot Loads", "armory", "✸", 5, RARITY_COMMON, WEAPON_IDS, ["armory"]),
@@ -777,6 +855,12 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	var ash: int = int(levels.get("ash", 0))
 	var ember: int = int(levels.get("ember", 0))
 	var toxic: int = int(levels.get("toxic", 0))
+	var vapor: int = int(levels.get("vapor", 0))
+	var static_c: int = int(levels.get("static", 0))
+	var coolant: int = int(levels.get("coolant", 0))
+	var ferro: int = int(levels.get("ferro", 0))
+	var brimstone: int = int(levels.get("brimstone", 0))
+	var resin: int = int(levels.get("resin", 0))
 	var catalyst: int = int(levels.get("catalyst", 0))
 	var gun: int = int(levels.get("gun", 0))
 	var ram: int = int(levels.get("ram", 0))
@@ -826,6 +910,19 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	s.ember_damage = EMBER_DAMAGE[ember] * comp_power
 	s.ember_radius = EMBER_RADIUS[ember] * (1.0 + (comp_power - 1.0) * 0.5) if ember > 0 else 0.0
 	s.toxic_dps = TOXIC_DPS[toxic] * comp_power
+	s.vapor_vuln = minf(0.65, VAPOR_VULN[vapor] * comp_power) if vapor > 0 else 0.0
+	s.vapor_blast_damage = VAPOR_BLAST_DAMAGE[vapor] * comp_power
+	s.vapor_blast_radius = VAPOR_BLAST_RADIUS[vapor] * (1.0 + (comp_power - 1.0) * 0.35) if vapor > 0 else 0.0
+	s.static_jolt_damage = STATIC_JOLT_DAMAGE[static_c] * comp_power
+	s.static_charge_rate = STATIC_CHARGE_RATE[static_c] * comp_power
+	s.coolant_chill = minf(0.70, COOLANT_CHILL[coolant] * comp_power) if coolant > 0 else 0.0
+	s.coolant_seize_duration = COOLANT_SEIZE_DURATION[coolant] * comp_power
+	s.ferro_drag = minf(0.60, FERRO_DRAG[ferro] * comp_power) if ferro > 0 else 0.0
+	s.ferro_knockback = FERRO_KNOCKBACK[ferro] * comp_power
+	s.brimstone_vuln = minf(0.75, BRIMSTONE_VULN[brimstone] * comp_power) if brimstone > 0 else 0.0
+	s.brimstone_sway = BRIMSTONE_SWAY[brimstone] * comp_power
+	s.resin_drag = minf(0.85, RESIN_DRAG[resin] * comp_power) if resin > 0 else 0.0
+	s.resin_snag_radius = RESIN_SNAG_RADIUS[resin] * (1.0 + (comp_power - 1.0) * 0.3) if resin > 0 else 0.0
 	s.compound_linger_scale = CATALYST_LINGER[catalyst]
 
 	s.drift_haste = DYNAMO_HASTE * float(int(levels.get("dynamo", 0)))
@@ -922,6 +1019,26 @@ static func derive_stats(levels: Dictionary) -> Stats:
 		s.afterburner_dps = (AFTERBURNER_DPS + FLAME_DPS[flamethrower]) * might
 	s.sandblast = SANDBLAST_BONUS if synergy_active(levels, "sandblast") else 0.0
 	s.coil_scrap_charge = MAGNETIC_STORM_CHARGE if synergy_active(levels, "magnetic_storm") else 0.0
+	s.fuel_air = synergy_active(levels, "fuel_air")
+	s.arc_conduit = synergy_active(levels, "arc_conduit")
+	s.dry_lightning = synergy_active(levels, "dry_lightning")
+	if s.dry_lightning:
+		s.dry_lightning_damage = DRY_LIGHTNING_DAMAGE * comp_power
+	s.thermal_shock = synergy_active(levels, "thermal_shock")
+	if s.thermal_shock:
+		s.thermal_shock_damage = THERMAL_SHOCK_DAMAGE * comp_power
+	s.black_ice = synergy_active(levels, "black_ice")
+	if synergy_active(levels, "shatter"):
+		s.shatter_damage = SHATTER_DAMAGE * comp_power
+	s.em_implosion = synergy_active(levels, "em_implosion")
+	s.magnetized = synergy_active(levels, "magnetized")
+	s.slag_coat = synergy_active(levels, "slag_coat")
+	s.white_phosphorus = synergy_active(levels, "white_phosphorus")
+	s.blister_cloud = synergy_active(levels, "blister_cloud")
+	if s.blister_cloud:
+		s.blister_dps = BLISTER_DPS * comp_power
+	s.pitch_pit = synergy_active(levels, "pitch_pit")
+	s.tar_anchor = synergy_active(levels, "tar_anchor")
 	return s
 
 

@@ -612,6 +612,12 @@ func _steer_scarab(e: EnemySystem.Enemy, dt: float, car: CarBody, stats: Upgrade
 		e.heading += sin(e.sway_phase) * 1.6 * e.blind * dt
 	if e.slow_timer > 0.0:
 		cap *= 1.0 - stats.ash_slow
+	if e.chill_timer > 0.0:
+		cap *= 1.0 - stats.coolant_chill
+	if e.ferro_timer > 0.0:
+		cap *= 1.0 - stats.ferro_drag
+	if e.pitch_timer > 0.0:
+		cap *= 0.45
 	var fx := sin(e.heading)
 	var fz := cos(e.heading)
 	var forward := move_toward(e.vx * fx + e.vz * fz, cap, e.spec.accel * dt)

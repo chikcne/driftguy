@@ -1094,8 +1094,8 @@ func _update_molotovs(dt: float, smoke: SmokeSystem) -> void:
 		f.acc = 6.0
 		f.damage = b.damage
 		_fires.append(f)
-		# The player's own oil catches too.
-		smoke.ignite_oil_at(b.x, b.z, FIRE_RADIUS)
+		# The player's own oil, vapor and coolant react too.
+		smoke.trigger_heat_at(b.x, b.z, FIRE_RADIUS, true, true, true)
 		if on_sound.is_valid():
 			on_sound.call("molotov", b.x, b.z, 1.0)
 
