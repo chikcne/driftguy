@@ -74,6 +74,8 @@ const FIRST_TRAIN_MIN := 15.0
 const FIRST_TRAIN_MAX := 30.0
 const NEXT_TRAIN_MIN := 60.0
 const NEXT_TRAIN_MAX := 95.0
+const EXTRA_TRAIN_MIN := 120.0 # wait after a train spawns before another can spawn concurrently
+const EXTRA_TRAIN_MAX := 180.0
 const TRACK_COUNTDOWN_MARGIN := 5.0 # a seen track's timer counts down while on screen or within this many metres of it
 const TRIGGER_RANGE := 240.0 # locate reach for finding track position (and debug send_now)
 const HEADING_MIN_SPEED := 3.0 # slower than this along the line, the car's facing decides
@@ -360,6 +362,7 @@ var health_bars: Array[EnemySystem.Enemy] = []
 
 var _line_seen: Array[bool] = []
 var _line_timers := PackedFloat32Array()
+var _concurrent_timer := 0.0 # delays spawning another train while one is already active
 var _trains_sent := 0
 var _bar_spec: EnemySystem.EnemySpec
 var _crew_bar_spec: EnemySystem.EnemySpec
@@ -458,6 +461,7 @@ func clear() -> void:
 	_fires.clear()
 	_shells.clear()
 	_force_train = false
+	_concurrent_timer = 0.0
 	_trains_sent = 0
 	_line_seen.clear()
 	_line_timers.resize(Rails.LINE_COUNT)
@@ -520,19 +524,29 @@ func update(
 			_line_seen[k] = true
 			_line_timers[k] = randf_range(FIRST_TRAIN_MIN, FIRST_TRAIN_MAX)
 
+	if not trains.is_empty():
+		_concurrent_timer = maxf(0.0, _concurrent_timer - dt)
+	else:
+		_concurrent_timer = 0.0
+
 	# Count down seen, unoccupied tracks while on screen or within 5m of it.
-	var skip_countdown := occupied
-	for k in line_count:
-		if not _line_seen[k]:
-			skip_countdown |= 1 << k
-	var near_screen := Rails.visible_lines(TRACK_COUNTDOWN_MARGIN, skip_countdown)
-	for k in line_count:
-		if (near_screen & (1 << k)) == 0:
-			continue
-		_line_timers[k] -= dt
-		if _line_timers[k] <= 0.0:
-			_spawn_train_on_line(k, car)
-			occupied |= 1 << k
+	# While a train is already active, hold off other tracks until the
+	# concurrent-train timer has elapsed.
+	if trains.is_empty() or _concurrent_timer <= 0.0:
+		var skip_countdown := occupied
+		for k in line_count:
+			if not _line_seen[k]:
+				skip_countdown |= 1 << k
+		var near_screen := Rails.visible_lines(TRACK_COUNTDOWN_MARGIN, skip_countdown)
+		for k in line_count:
+			if (near_screen & (1 << k)) == 0:
+				continue
+			if not trains.is_empty() and _concurrent_timer > 0.0:
+				break
+			_line_timers[k] -= dt
+			if _line_timers[k] <= 0.0:
+				_spawn_train_on_line(k, car)
+				occupied |= 1 << k
 
 	if _force_train:
 		var found := Rails.locate(car.x, car.z, TRIGGER_RANGE, occupied)
@@ -591,6 +605,7 @@ func _spawn_train_on_line(line: int, car: CarBody, known_s: float = NAN) -> void
 	t.speed = CHASE_SPEED
 	t.artillery_wait = ARTILLERY_FIRST_DELAY
 	_line_timers[line] = randf_range(NEXT_TRAIN_MIN, NEXT_TRAIN_MAX)
+	_concurrent_timer = randf_range(EXTRA_TRAIN_MIN, EXTRA_TRAIN_MAX)
 
 	var consist: Array = CONSISTS[mini(_trains_sent, CONSISTS.size() - 1)]
 	var weak_hp := WEAK_HP + WEAK_HP_PER_TRAIN * float(_trains_sent)
