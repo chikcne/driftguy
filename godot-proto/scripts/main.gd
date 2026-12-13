@@ -85,7 +85,7 @@ const TRAIN_CAR_SCRAP_PIECES := 8
 const TRAIN_CAR_SCRAP_VALUE := 1.25
 const TRAIN_SHELL_ENEMY_DAMAGE := 40.0 # the train's shells do not care who is under them
 const TRAIN_KILL_SCRAP_PIECES := 12
-const TRAIN_KILL_SCRAP_VALUE := 5.0
+const TRAIN_KILL_SCRAP_VALUE := 2.5
 # A depot's hoard is worth this many levels at the level it is found, and
 # never less than the minimum (in XP). Each depot met in a run holds more
 # than the one before: another DEPOT_HOARD_LEVELS_STEP levels' worth, and
@@ -93,6 +93,7 @@ const TRAIN_KILL_SCRAP_VALUE := 5.0
 const DEPOT_HOARD_LEVELS := 2.0
 const DEPOT_HOARD_LEVELS_STEP := 1.0
 const DEPOT_HOARD_MIN_XP := 90.0
+const DEPOT_HOARD_REWARD_SCALE := 3.0 # finding a depot pays out triple the base hoard
 const EMBER_GIB_POWER := 1.9
 const RIDER_THROW_CARRY := 0.7
 const RIDER_THROW_SIDE := 4.0
@@ -2188,7 +2189,7 @@ func _on_spawn_depot(depot: Vector3) -> void:
 		while t <= Rails.HOARD_T_MAX + 0.01:
 			spots.append(Rails.depot_point(depot, n, t))
 			t += Rails.HOARD_T_STEP
-	var hoard_xp := maxf(DEPOT_HOARD_MIN_XP, Upgrades.scrap_needed(_level) * DEPOT_HOARD_LEVELS) * levels / DEPOT_HOARD_LEVELS
+	var hoard_xp := maxf(DEPOT_HOARD_MIN_XP, Upgrades.scrap_needed(_level) * DEPOT_HOARD_LEVELS) * levels / DEPOT_HOARD_LEVELS * DEPOT_HOARD_REWARD_SCALE
 	var each := hoard_xp / Combat.SCRAP_XP_MULTIPLIER / float(spots.size())
 	for spot in spots:
 		_combat.place_pickup("scrap", spot.x, spot.y, each, false)
