@@ -312,27 +312,39 @@ static func build_bullet_model() -> ArrayMesh:
 		.build()
 
 
+static func build_player_bullet_model() -> ArrayMesh:
+	# Bright incandescent tracer core + vivid orange tail; paired with a comic-ink outline
+	# so spiral-gun rounds pop off both pale desert sand and dark smoke.
+	return ModelKit.new() \
+		.box(Vector3(0.32, 0.32, 1.35), Vector3(0.0, 0.0, 0.55), Color(1.0, 0.98, 0.78)) \
+		.box(Vector3(0.24, 0.24, 1.75), Vector3(0.0, 0.0, -0.55), Color(1.0, 0.48, 0.08)) \
+		.build()
+
+
 static func build_mine_model() -> ArrayMesh:
 	return ModelKit.new() \
-		.cylinder(1.15, 1.32, 0.24, 8, Vector3(0.0, 0.12, 0.0), Palette.METAL_DARK) \
-		.cylinder(0.86, 0.96, 0.12, 8, Vector3(0.0, 0.28, 0.0), Palette.METAL) \
-		.box(Vector3(0.95, 0.06, 0.18), Vector3(0.0, 0.34, 0.0), Palette.RAIDER_YELLOW) \
-		.box(Vector3(0.18, 0.06, 0.95), Vector3(0.0, 0.34, 0.0), Palette.RAIDER_YELLOW) \
+		.cylinder(1.26, 1.46, 0.28, 8, Vector3(0.0, 0.14, 0.0), Palette.METAL_DARK) \
+		.cylinder(0.96, 1.08, 0.14, 8, Vector3(0.0, 0.32, 0.0), Palette.METAL) \
+		.box(Vector3(1.16, 0.08, 0.24), Vector3(0.0, 0.39, 0.0), Color("#ffcb2e")) \
+		.box(Vector3(0.24, 0.08, 1.16), Vector3(0.0, 0.39, 0.0), Color("#ffcb2e")) \
 		.build()
 
 
 # A circular saw lying flat, spinning about its vertical axis.
 static func build_saw_model() -> ArrayMesh:
+	var blade_steel := Color("#eef4f8")
+	var blade_rim := Palette.METAL_DARK
 	var kit := ModelKit.new() \
-		.cylinder(1.7, 1.7, 0.07, 12, Vector3.ZERO, Palette.CONCRETE) \
-		.cylinder(0.62, 0.62, 0.13, 8, Vector3.ZERO, Palette.CAR_STRIPE) \
-		.cylinder(0.2, 0.2, 0.2, 6, Vector3.ZERO, Palette.METAL_DARK)
+		.cylinder(1.76, 1.76, 0.08, 12, Vector3.ZERO, blade_rim) \
+		.cylinder(1.38, 1.38, 0.10, 12, Vector3.ZERO, blade_steel) \
+		.cylinder(0.68, 0.68, 0.15, 8, Vector3.ZERO, Palette.CAR_STRIPE) \
+		.cylinder(0.24, 0.24, 0.22, 6, Vector3.ZERO, Palette.METAL_DARK)
 	for k in 8:
 		var angle := TAU * float(k) / 8.0
 		kit.box(
-			Vector3(0.3, 0.06, 0.42),
-			Vector3(sin(angle) * 0.9, 0.0, cos(angle) * 0.9),
-			Palette.RAIDER_BONE,
+			Vector3(0.34, 0.08, 0.48),
+			Vector3(sin(angle) * 0.94, 0.0, cos(angle) * 0.94),
+			blade_steel,
 			Vector3(0.0, angle + 0.6, 0.0),
 		)
 	return kit.build()
@@ -341,33 +353,41 @@ static func build_saw_model() -> ArrayMesh:
 # Nose along +Z (sim forward).
 static func build_rocket_model() -> ArrayMesh:
 	return ModelKit.new() \
-		.cylinder(0.26, 0.26, 1.0, 6, Vector3.ZERO, Palette.CAR_BODY, Vector3(HALF_PI, 0.0, 0.0)) \
-		.cylinder(0.0, 0.26, 0.4, 6, Vector3(0.0, 0.0, 0.7), Palette.CAR_STRIPE, Vector3(HALF_PI, 0.0, 0.0)) \
-		.cylinder(0.28, 0.28, 0.14, 6, Vector3(0.0, 0.0, 0.1), Palette.CAR_STRIPE_ALT, Vector3(HALF_PI, 0.0, 0.0)) \
-		.box(Vector3(0.66, 0.05, 0.34), Vector3(0.0, 0.0, -0.4), Palette.METAL_DARK) \
-		.box(Vector3(0.05, 0.66, 0.34), Vector3(0.0, 0.0, -0.4), Palette.METAL_DARK) \
+		.cylinder(0.42, 0.42, 1.45, 6, Vector3.ZERO, Palette.PAPER, Vector3(HALF_PI, 0.0, 0.0)) \
+		.cylinder(0.0, 0.44, 0.65, 6, Vector3(0.0, 0.0, 1.05), Palette.CAR_STRIPE, Vector3(HALF_PI, 0.0, 0.0)) \
+		.cylinder(0.45, 0.45, 0.24, 6, Vector3(0.0, 0.0, 0.22), Palette.CAR_STRIPE_ALT, Vector3(HALF_PI, 0.0, 0.0)) \
+		.box(Vector3(1.12, 0.08, 0.52), Vector3(0.0, 0.0, -0.56), Palette.METAL_DARK) \
+		.box(Vector3(0.08, 1.12, 0.52), Vector3(0.0, 0.0, -0.56), Palette.METAL_DARK) \
+		.build()
+
+
+static func build_rocket_flame_model() -> ArrayMesh:
+	# Glowing unshaded exhaust plume trailing behind the rocket along -Z.
+	return ModelKit.new() \
+		.cylinder(0.34, 0.0, 1.45, 6, Vector3(0.0, 0.0, -1.45), Color.WHITE, Vector3(HALF_PI, 0.0, 0.0)) \
 		.build()
 
 
 static func build_mine_beacon_model() -> ArrayMesh:
 	return ModelKit.new() \
-		.cylinder(0.32, 0.38, 0.14, 8, Vector3(0.0, 0.42, 0.0), Color.WHITE) \
+		.cylinder(0.48, 0.54, 0.22, 8, Vector3(0.0, 0.50, 0.0), Color.WHITE) \
 		.build()
 
 
 static func build_grenade_model() -> ArrayMesh:
 	return ModelKit.new() \
-		.cylinder(0.56, 0.56, 0.72, 8, Vector3.ZERO, Palette.CACTUS_DARK) \
-		.cylinder(0.62, 0.62, 0.16, 8, Vector3(0.0, 0.14, 0.0), Palette.METAL_DARK) \
-		.cylinder(0.62, 0.62, 0.16, 8, Vector3(0.0, -0.14, 0.0), Palette.METAL_DARK) \
-		.cylinder(0.26, 0.32, 0.22, 6, Vector3(0.0, 0.44, 0.0), Palette.RAIDER_YELLOW) \
-		.box(Vector3(0.10, 0.48, 0.16), Vector3(0.28, 0.18, 0.0), Palette.METAL) \
+		.cylinder(0.70, 0.70, 0.88, 8, Vector3.ZERO, Palette.CACTUS_DARK) \
+		.cylinder(0.76, 0.76, 0.20, 8, Vector3(0.0, 0.0, 0.0), Color("#ffbb22")) \
+		.cylinder(0.74, 0.74, 0.14, 8, Vector3(0.0, 0.26, 0.0), Palette.METAL_DARK) \
+		.cylinder(0.74, 0.74, 0.14, 8, Vector3(0.0, -0.26, 0.0), Palette.METAL_DARK) \
+		.cylinder(0.32, 0.38, 0.26, 6, Vector3(0.0, 0.54, 0.0), Color("#ffcb2e")) \
+		.box(Vector3(0.12, 0.56, 0.20), Vector3(0.36, 0.22, 0.0), Palette.METAL) \
 		.build()
 
 
 static func build_grenade_spark_model() -> ArrayMesh:
 	return ModelKit.new() \
-		.blob(0.22, Vector3(0.0, 0.58, 0.0), Color.WHITE, Vector3.ONE, 0.08) \
+		.blob(0.36, Vector3(0.0, 0.74, 0.0), Color.WHITE, Vector3.ONE, 0.08) \
 		.build()
 
 
@@ -375,12 +395,12 @@ static func build_net_pellet_model() -> ArrayMesh:
 	# Compact rope-wrapped net canister/pellet with dark-iron end weights that pops open over targets.
 	var lengthwise := Vector3(HALF_PI, 0.0, 0.0)
 	return ModelKit.new() \
-		.cylinder(0.64, 0.64, 0.86, 8, Vector3.ZERO, Palette.ROPE, lengthwise) \
-		.cylinder(0.70, 0.70, 0.14, 8, Vector3(0.0, 0.0, 0.18), Palette.ROPE_DARK, lengthwise) \
-		.cylinder(0.70, 0.70, 0.14, 8, Vector3(0.0, 0.0, -0.18), Palette.ROPE_DARK, lengthwise) \
-		.cylinder(0.46, 0.54, 0.22, 6, Vector3(0.0, 0.0, 0.48), Palette.METAL_DARK, lengthwise) \
-		.cylinder(0.46, 0.54, 0.22, 6, Vector3(0.0, 0.0, -0.48), Palette.METAL_DARK, lengthwise) \
-		.cylinder(0.58, 0.58, 0.10, 8, Vector3.ZERO, Palette.ROPE_LIGHT, lengthwise) \
+		.cylinder(0.68, 0.68, 0.90, 8, Vector3.ZERO, Palette.ROPE, lengthwise) \
+		.cylinder(0.75, 0.75, 0.16, 8, Vector3(0.0, 0.0, 0.20), Palette.TEAL, lengthwise) \
+		.cylinder(0.75, 0.75, 0.16, 8, Vector3(0.0, 0.0, -0.20), Palette.TEAL, lengthwise) \
+		.cylinder(0.50, 0.58, 0.24, 6, Vector3(0.0, 0.0, 0.52), Palette.METAL_DARK, lengthwise) \
+		.cylinder(0.50, 0.58, 0.24, 6, Vector3(0.0, 0.0, -0.52), Palette.METAL_DARK, lengthwise) \
+		.cylinder(0.72, 0.72, 0.14, 8, Vector3.ZERO, Palette.PAPER, lengthwise) \
 		.build()
 
 

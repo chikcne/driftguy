@@ -40,7 +40,7 @@ const GRENADE_SLIDE_FRICTION := 2.2
 const GRENADE_WALL_BOUNCE := 0.65
 const GRENADE_KICK_COOLDOWN := 0.12
 const GRENADE_PLAYER_GRACE := 0.28
-const GRENADE_TRAIL_INTERVAL := 0.11
+const GRENADE_TRAIL_INTERVAL := 0.055
 
 const MAX_NETS := 32
 const NET_GRID_R := 5 # Circular-clipped square rope net (ix^2 + iz^2 <= 25 -> 81 nodes)
@@ -89,13 +89,13 @@ const COIL_JUMP_SHARE := 0.55 # how far an arc jumps on, as a share of the coil'
 const COIL_RETRY := 0.1 # of a charge to build again when nothing was in reach
 const COIL_STORM_RANGE := 34.0
 const COIL_STORM_HEIGHT := 16.0
-const BOLT_SECONDS := 0.2
+const BOLT_SECONDS := 0.26
 const BOLT_STEP := 2.2 # metres between kinks
 const BOLT_JITTER := 0.75
-const BOLT_THICKNESS := 0.55 # the blue sheath; the white core is BOLT_CORE of it
-const BOLT_CORE := 0.4
-const BOLT_SHEATH_COLOR := Color(0.12, 0.42, 1.0)
-const BOLT_CORE_COLOR := Color(0.92, 0.98, 1.0)
+const BOLT_THICKNESS := 0.76 # the blue sheath; the white core is BOLT_CORE of it
+const BOLT_CORE := 0.48
+const BOLT_SHEATH_COLOR := Color(0.08, 0.58, 1.0)
+const BOLT_CORE_COLOR := Color(0.96, 0.99, 1.0)
 const MAX_BOLT_SEGMENTS := 480
 
 const MAX_ROCKETS := 48
@@ -115,7 +115,7 @@ const ROCKET_FAN := 0.5 # radians between the rockets of a volley as they leave 
 const ROCKET_RETARGET_RANGE := 16.0
 const ROCKET_RETARGET_INTERVAL := 0.15
 const ROCKET_RETRY := 0.25 # seconds before looking again when nothing was in range
-const ROCKET_TRAIL_INTERVAL := 0.05
+const ROCKET_TRAIL_INTERVAL := 0.028
 const ROCKET_BURN_SECONDS := 2.5 # Tankbuster: how long its blast leaves raiders burning
 
 # Capture Net lifecycle (Net.mode):
@@ -341,6 +341,7 @@ var _contact := World.Contact.new()
 var _bullet_batch: SimMath.InstanceBatch
 var _mine_batch: SimMath.InstanceBatch
 var _mine_beacon_batch: SimMath.InstanceBatch
+var _mine_halo_batch: SimMath.InstanceBatch
 var _grenade_batch: SimMath.InstanceBatch
 var _grenade_spark_batch: SimMath.InstanceBatch
 var _net_pellet_batch: SimMath.InstanceBatch
@@ -350,6 +351,7 @@ var _net_knot_batch: SimMath.InstanceBatch
 var _saw_batch: SimMath.InstanceBatch
 var _bolt_batch: SimMath.InstanceBatch
 var _rocket_batch: SimMath.InstanceBatch
+var _rocket_flame_batch: SimMath.InstanceBatch
 
 # Shared unit-radius rope net topology (circular-clipped square grid)
 var _net_node_count := 0
@@ -391,11 +393,41 @@ var _repair_halo_batch: SimMath.InstanceBatch
 var _repair_beacon_batch: SimMath.InstanceBatch
 
 
+static func _make_outlined_material(
+	base: StandardMaterial3D,
+	outline_shader: Shader,
+	outline_scale: float,
+	outline_pad: float,
+) -> StandardMaterial3D:
+	var mat: StandardMaterial3D = base.duplicate()
+	mat.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
+	mat.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
+	mat.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_ALWAYS
+	mat.stencil_reference = 1
+	var outline := ShaderMaterial.new()
+	outline.shader = outline_shader
+	outline.set_shader_parameter("outline_color", Palette.INK)
+	outline.set_shader_parameter("outline_scale", outline_scale)
+	outline.set_shader_parameter("outline_pad", outline_pad)
+	mat.next_pass = outline
+	return mat
+
+
 func setup(shared_material: StandardMaterial3D) -> void:
+	var sil_shader: Shader = load("res://shaders/enemy_silhouette.gdshader")
+	var outline_shader: Shader = load("res://shaders/scrap_outline.gdshader")
+	var halo_shader: Shader = load("res://shaders/scrap_halo.gdshader")
+	var beacon_shader: Shader = load("res://shaders/scrap_beacon.gdshader")
+	var scrap_halo_mesh := Models.build_scrap_halo_model()
+	var scrap_beacon_mesh := Models.build_scrap_beacon_model()
+
 	var bullet_mat := StandardMaterial3D.new()
 	bullet_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bullet_mat.albedo_color = Color(1.0, 0.86, 0.4)
-	_bullet_batch = SimMath.InstanceBatch.new(self, Models.build_bullet_model(), bullet_mat, MAX_BULLETS, false, false, "Bullets")
+	bullet_mat.vertex_color_use_as_albedo = true
+	bullet_mat.vertex_color_is_srgb = true
+	bullet_mat.albedo_color = Color.WHITE
+	bullet_mat = _make_outlined_material(bullet_mat, outline_shader, 1.0, 0.09)
+	_bullet_batch = SimMath.InstanceBatch.new(self, Models.build_player_bullet_model(), bullet_mat, MAX_BULLETS, false, false, "Bullets")
 
 	var beacon_mat := StandardMaterial3D.new()
 	beacon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -403,15 +435,34 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	beacon_mat.vertex_color_is_srgb = true
 	beacon_mat.albedo_color = Color.WHITE
 
-	_mine_batch = SimMath.InstanceBatch.new(self, Models.build_mine_model(), shared_material, MAX_MINES, false, true, "Mines")
+	var mine_mat := _make_outlined_material(shared_material, outline_shader, 1.06, 0.06)
+	_mine_batch = SimMath.InstanceBatch.new(self, Models.build_mine_model(), mine_mat, MAX_MINES, false, true, "Mines")
 	_mine_beacon_batch = SimMath.InstanceBatch.new(self, Models.build_mine_beacon_model(), beacon_mat, MAX_MINES, true, false, "MineBeacons")
-	_grenade_batch = SimMath.InstanceBatch.new(self, Models.build_grenade_model(), shared_material, MAX_GRENADES, false, true, "Grenades")
+	var mine_halo_mat := ShaderMaterial.new()
+	mine_halo_mat.shader = halo_shader
+	mine_halo_mat.set_shader_parameter("ring_color", Color(1.0, 0.22, 0.10))
+	mine_halo_mat.set_shader_parameter("core_color", Color(1.0, 0.68, 0.30))
+	mine_halo_mat.render_priority = 2
+	_mine_halo_batch = SimMath.InstanceBatch.new(self, scrap_halo_mesh, mine_halo_mat, MAX_MINES, true, false, "MineHalos")
+
+	var grenade_mat := _make_outlined_material(shared_material, outline_shader, 1.0, 0.085)
+	_grenade_batch = SimMath.InstanceBatch.new(self, Models.build_grenade_model(), grenade_mat, MAX_GRENADES, false, true, "Grenades")
 	_grenade_spark_batch = SimMath.InstanceBatch.new(self, Models.build_grenade_spark_model(), beacon_mat, MAX_GRENADES, true, false, "GrenadeSparks")
+
 	_saw_x.resize(MAX_SAWS)
 	_saw_z.resize(MAX_SAWS)
-	_saw_batch = SimMath.InstanceBatch.new(self, Models.build_saw_model(), shared_material, MAX_SAWS, false, true, "SawBlades")
+	var saw_mat := _make_outlined_material(shared_material, outline_shader, 1.05, 0.05)
+	saw_mat.emission_enabled = true
+	saw_mat.emission = Color(0.75, 0.85, 0.95)
+	saw_mat.emission_energy_multiplier = 0.22
+	_saw_batch = SimMath.InstanceBatch.new(self, Models.build_saw_model(), saw_mat, MAX_SAWS, false, true, "SawBlades")
+
 	_bolt_batch = SimMath.InstanceBatch.new(self, Models.build_net_cord_model(), beacon_mat, MAX_BOLT_SEGMENTS, true, false, "CoilBolts")
-	_rocket_batch = SimMath.InstanceBatch.new(self, Models.build_rocket_model(), shared_material, MAX_ROCKETS, false, true, "Rockets")
+
+	var rocket_mat := _make_outlined_material(shared_material, outline_shader, 1.0, 0.08)
+	_rocket_batch = SimMath.InstanceBatch.new(self, Models.build_rocket_model(), rocket_mat, MAX_ROCKETS, false, true, "Rockets")
+	_rocket_flame_batch = SimMath.InstanceBatch.new(self, Models.build_rocket_flame_model(), beacon_mat, MAX_ROCKETS, true, false, "RocketFlames")
+
 	_init_net_topology()
 	# Write stencil=1 on rope net geometry so enemy occlusion silhouettes never bleed over draped cords.
 	var net_mat: StandardMaterial3D = shared_material.duplicate()
@@ -419,15 +470,11 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	net_mat.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
 	net_mat.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_ALWAYS
 	net_mat.stencil_reference = 1
-	_net_pellet_batch = SimMath.InstanceBatch.new(self, Models.build_net_pellet_model(), net_mat, MAX_NETS, false, true, "CaptureNetPellets")
+	var net_pellet_mat := _make_outlined_material(net_mat, outline_shader, 1.0, 0.09)
+	_net_pellet_batch = SimMath.InstanceBatch.new(self, Models.build_net_pellet_model(), net_pellet_mat, MAX_NETS, false, true, "CaptureNetPellets")
 	_net_cord_batch = SimMath.InstanceBatch.new(self, Models.build_net_cord_model(), net_mat, MAX_NET_CORD_INSTANCES, true, true, "CaptureNetCords")
 	_net_weight_batch = SimMath.InstanceBatch.new(self, Models.build_net_weight_model(), net_mat, MAX_NETS * _net_weight_idx.size(), false, true, "CaptureNetWeights")
 	_net_knot_batch = SimMath.InstanceBatch.new(self, Models.build_net_knot_model(), net_mat, MAX_NETS * _net_interior_idx.size(), false, true, "CaptureNetKnots")
-
-	var sil_shader: Shader = load("res://shaders/enemy_silhouette.gdshader")
-	var outline_shader: Shader = load("res://shaders/scrap_outline.gdshader")
-	var halo_shader: Shader = load("res://shaders/scrap_halo.gdshader")
-	var beacon_shader: Shader = load("res://shaders/scrap_beacon.gdshader")
 
 	var scrap_mat := StandardMaterial3D.new()
 	scrap_mat.vertex_color_use_as_albedo = true
@@ -453,9 +500,6 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	scrap_outline_mat.next_pass = scrap_sil_mat
 	scrap_mat.next_pass = scrap_outline_mat
 	_scrap_batch = SimMath.InstanceBatch.new(self, Models.build_scrap_model(), scrap_mat, MAX_PICKUPS, false, true, "ScrapPickups")
-
-	var scrap_halo_mesh := Models.build_scrap_halo_model()
-	var scrap_beacon_mesh := Models.build_scrap_beacon_model()
 
 	var scrap_halo_mat := ShaderMaterial.new()
 	scrap_halo_mat.shader = halo_shader
@@ -998,9 +1042,9 @@ func update_rockets(
 				r.trail_timer = ROCKET_TRAIL_INTERVAL
 				smoke.emit(
 					SmokeSystem.PUFF_FIRE,
-					r.x - sin(r.heading) * 0.8, r.y, r.z - cos(r.heading) * 0.8,
+					r.x - sin(r.heading) * 1.15, r.y, r.z - cos(r.heading) * 1.15,
 					SimMath.rand_signed(0.8), randf_range(0.2, 1.0), SimMath.rand_signed(0.8),
-					0.3, 1.1, randf_range(0.22, 0.34), 0.8, 1.6,
+					0.42, 1.45, randf_range(0.28, 0.44), 0.85, 1.8,
 				)
 
 
@@ -1263,10 +1307,10 @@ func _update_grenades(
 			if g.trail_timer <= 0.0:
 				g.trail_timer = GRENADE_TRAIL_INTERVAL
 				smoke.emit(
-					SmokeSystem.PUFF_FIRE if g.fuse < 0.55 else SmokeSystem.PUFF_SOOT,
-					g.x, g.y + 0.2 * g.scale, g.z,
-					g.vx * 0.12, 1.2, g.vz * 0.12,
-					0.24 * g.scale, 0.85 * g.scale, 0.35, 0.7, 1.4,
+					SmokeSystem.PUFF_FIRE if g.fuse < 0.85 else SmokeSystem.PUFF_SOOT,
+					g.x, g.y + 0.25 * g.scale, g.z,
+					g.vx * 0.12, 1.35, g.vz * 0.12,
+					0.30 * g.scale, 1.05 * g.scale, 0.38, 0.78, 1.5,
 				)
 
 		if g.fuse <= 0.0:
@@ -2240,17 +2284,24 @@ func render_all(time_s: float) -> void:
 
 	_mine_batch.begin()
 	_mine_beacon_batch.begin()
+	_mine_halo_batch.begin()
 	for m in _mines:
 		_mine_batch.push(m.x, m.y, m.z, m.yaw, 0.0, 0.0, 1.0, 1.0, 1.0)
 		var urgency := 1.0 - clampf(m.fuse / maxf(0.01, m.max_fuse), 0.0, 1.0)
 		var rate := lerpf(4.0, 22.0, urgency * urgency)
 		var blink := 0.5 + 0.5 * sin(time_s * rate * PI)
-		var sc := 0.85 + 0.45 * blink
+		var sc := 0.95 + 0.65 * blink
 		_mine_beacon_batch.push(m.x, m.y, m.z, m.yaw, 0.0, 0.0, sc, sc, sc)
-		var col := Color(0.42, 0.08, 0.06).lerp(Color(1.0, 0.22, 0.14), blink)
+		var col := Color(0.65, 0.10, 0.06).lerp(Color(1.0, 0.58, 0.22), blink)
 		_mine_beacon_batch.tint(col)
+		var halo_diam := maxf(2.6, m.trigger * 1.45)
+		var halo_intensity := 0.92 if m.mode == MODE_GROUND else 0.45
+		var halo_y := DesertTerrain.ground_height(m.x, m.z) + 0.34
+		_mine_halo_batch.push(m.x, halo_y, m.z, 0.0, 0.0, 0.0, halo_diam, 1.0, halo_diam)
+		_mine_halo_batch.tint(Color(fposmod(m.yaw / TAU, 1.0), halo_intensity, 0.0, 1.0))
 	_mine_batch.commit()
 	_mine_beacon_batch.commit()
+	_mine_halo_batch.commit()
 
 	_grenade_batch.begin()
 	_grenade_spark_batch.begin()
@@ -2259,10 +2310,10 @@ func render_all(time_s: float) -> void:
 		_grenade_batch.push(g.x, g.y, g.z, g.yaw, g.pitch, g.roll, gs, gs, gs)
 		var urgency := 1.0 - clampf(g.fuse / maxf(0.01, g.max_fuse), 0.0, 1.0)
 		var flash := 0.5 + 0.5 * sin(time_s * lerpf(10.0, 34.0, urgency) * PI)
-		var sc := (0.7 + 0.8 * flash) * gs
+		var sc := (0.9 + 0.95 * flash) * gs
 		_grenade_spark_batch.push(g.x, g.y, g.z, g.yaw, g.pitch, g.roll, sc, sc, sc)
-		var base_col := Color(1.0, 0.28, 0.08) if g.is_submunition else Color(1.0, 0.42, 0.12)
-		var col := base_col.lerp(Color(1.0, 0.96, 0.65), flash)
+		var base_col := Color(1.0, 0.28, 0.08) if g.is_submunition else Color(1.0, 0.45, 0.12)
+		var col := base_col.lerp(Color(1.0, 0.98, 0.78), flash)
 		_grenade_spark_batch.tint(col)
 	_grenade_batch.commit()
 	_grenade_spark_batch.commit()
@@ -2276,7 +2327,7 @@ func render_all(time_s: float) -> void:
 	var weight_count := _net_weight_idx.size()
 	for n in _nets:
 		if n.mode == NET_MODE_PELLET:
-			_net_pellet_batch.push(n.x, n.y, n.z, n.pellet_yaw, n.pellet_pitch, n.pellet_roll, 1.15, 1.15, 1.15)
+			_net_pellet_batch.push(n.x, n.y, n.z, n.pellet_yaw, n.pellet_pitch, n.pellet_roll, 1.40, 1.40, 1.40)
 			continue
 
 		var scale_f := 1.0
@@ -2375,9 +2426,17 @@ func render_all(time_s: float) -> void:
 	_bolt_batch.commit()
 
 	_rocket_batch.begin()
-	for r in _rockets:
+	_rocket_flame_batch.begin()
+	for i in _rockets.size():
+		var r := _rockets[i]
 		_rocket_batch.push(r.x, r.y, r.z, r.heading, r.pitch, 0.0, 1.0, 1.0, 1.0)
+		var flicker := 0.5 + 0.5 * sin(time_s * 46.0 + float(i) * 2.3)
+		var flame_len := 0.85 + 0.55 * flicker
+		var flame_w := 0.9 + 0.25 * flicker
+		_rocket_flame_batch.push(r.x, r.y, r.z, r.heading, r.pitch, 0.0, flame_w, flame_w, flame_len)
+		_rocket_flame_batch.tint(Color(1.0, 0.48, 0.10).lerp(Color(1.0, 0.98, 0.72), flicker))
 	_rocket_batch.commit()
+	_rocket_flame_batch.commit()
 
 	_scrap_batch.begin()
 	_scrap_halo_batch.begin()
