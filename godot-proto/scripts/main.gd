@@ -994,6 +994,7 @@ func _simulate(dt: float) -> void:
 	var bar_owners: Array = _enemies.active if _train.health_bars.is_empty() else _enemies.active + _train.health_bars
 	_hud.set_enemy_indicators(_enemies.active, threats, _combat.get_pickups(), _car, _camera)
 	_hud.set_enemy_health_bars(bar_owners, _camera, _world.get_loose_bodies())
+	_hud.set_train_bars(_train.trains, _car)
 	var arcs_drifting := _last_tail_drifting or _last_handbrake or absf(_car.rear_slip_speed) > ARCS_REAR_SLIP_SPEED
 	_hud.update_car_arcs(
 		dt,

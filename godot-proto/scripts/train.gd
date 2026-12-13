@@ -5,7 +5,7 @@ extends Node3D
 #
 #   spawned when the player is near an unoccupied line --> HUNTING
 #        (comes up from behind, running the way the player is heading)
-#   HUNTING --locomotive's weak point destroyed or rammed by another train--> DYING
+#   HUNTING --overall health depleted or rammed by another train--> DYING
 #        --cars blown in turn--> removed
 #
 # Trains never despawn on their own, and multiple trains can be active at once
@@ -26,11 +26,15 @@ extends Node3D
 # the ground: a ring the size of the blast, and a second ring closing in on it
 # that meets it as the shell lands.
 #
-# Each car has one weak point, drawn as a
-# glowing band around the hull. Ramming a band damages it and costs the player
-# nothing; hitting the hull anywhere else hurts the player like a wall would.
-# Explosions and bullets that reach a band damage it too. A car whose band is
-# destroyed loses its crew. Destroying the locomotive's band kills the train.
+# Each car has one weak point, drawn as a glowing band around the hull, and the
+# train has an overall health pool. Ramming a band damages it and costs the
+# player nothing; hitting the hull anywhere else hurts the player like a wall
+# would, while still chipping away at the train's overall health. Explosions
+# and bullets damage the train anywhere they hit, and deal WEAK_DAMAGE_MULT
+# times as much overall damage when they hit a live weak point. Completely
+# destroying TRAIN_WEAK_KILL_FRAC of the weak points (e.g. 3 of 4) is enough to
+# destroy the entire train, or less when other parts of the train are damaged
+# too. A car whose band is destroyed loses its crew.
 
 const ST_HUNTING := 1
 const ST_DYING := 2
@@ -115,7 +119,8 @@ const WEAK_RAM_PER_SPEED := 2.4
 const WEAK_HIT_COOLDOWN := 0.3
 const WEAK_HP := 70.0
 const WEAK_HP_PER_TRAIN := 14.0
-const LOCO_HP_SCALE := 2.5
+const WEAK_DAMAGE_MULT := 3.0 # weak-point damage deals this much to overall train health vs 1x on the hull
+const TRAIN_WEAK_KILL_FRAC := 0.75 # fraction of weak points whose amplified damage equals overall train HP (3 of 4)
 const HULL_BOUNCE := 0.35
 const WEAK_BOUNCE := 0.6
 const ENEMY_SHOVE := 9.0
@@ -345,6 +350,9 @@ class Train:
 	var halt_pause := 0.0
 	var threat: EnemySystem.Threat = null
 	var artillery_wait := 0.0
+	var hp := 1.0
+	var max_hp := 1.0
+	var hp_flinch := 0.0
 
 
 # Callbacks set by main.
@@ -560,6 +568,7 @@ func update(
 		var t := trains[i]
 		match t.state:
 			ST_HUNTING:
+				t.hp_flinch = maxf(0.0, t.hp_flinch - dt * 5.0)
 				_drive(t, dt, car)
 				_place_cars(t)
 				_update_threat(t, car)
@@ -612,6 +621,7 @@ func _spawn_train_on_line(line: int, car: CarBody, known_s: float = NAN) -> void
 	var crew_hp := CREW_HP + CREW_HP_PER_TRAIN * float(_trains_sent)
 	_trains_sent += 1
 	var back := 0.0
+	var total_weak_hp := 0.0
 	for kind: String in consist:
 		var def: Dictionary = CAR_DEFS[kind]
 		var c := TrainCar.new()
@@ -621,8 +631,9 @@ func _spawn_train_on_line(line: int, car: CarBody, known_s: float = NAN) -> void
 		c.weak_f = def["weak"]
 		c.offset = back + c.half
 		back += c.half * 2.0 + CAR_GAP
-		c.weak_max = weak_hp * (LOCO_HP_SCALE if kind == "loco" else 1.0)
+		c.weak_max = weak_hp
 		c.weak_hp = c.weak_max
+		total_weak_hp += c.weak_max
 		for entry: Array in def["crew"]:
 			var m := Crew.new()
 			m.role = entry[0]
@@ -645,6 +656,8 @@ func _spawn_train_on_line(line: int, car: CarBody, known_s: float = NAN) -> void
 		c.bar.max_hp = c.weak_max
 		t.cars.append(c)
 	t.length = back - CAR_GAP
+	t.max_hp = total_weak_hp * WEAK_DAMAGE_MULT * TRAIN_WEAK_KILL_FRAC
+	t.hp = t.max_hp
 	t.state = ST_HUNTING
 	_place_cars(t)
 
@@ -1240,9 +1253,13 @@ func collide_car(car: CarBody, radius: float, ram_scale: float, out: Hit) -> Hit
 				out.nz = _c_nz
 				out.x = car.x - _c_nx * radius
 				out.z = car.z - _c_nz * radius
-			if weak and impact > WEAK_MIN_IMPACT and c.hit_cooldown <= 0.0:
+			if t.state == ST_HUNTING and impact > WEAK_MIN_IMPACT and c.hit_cooldown <= 0.0:
 				c.hit_cooldown = WEAK_HIT_COOLDOWN
-				_hurt_weak(t, c, (WEAK_RAM_BASE + impact * WEAK_RAM_PER_SPEED) * ram_scale)
+				var ram_damage := (WEAK_RAM_BASE + impact * WEAK_RAM_PER_SPEED) * ram_scale
+				if weak:
+					_hurt_weak(t, c, ram_damage)
+				else:
+					_hurt_train(t, ram_damage)
 	return out
 
 
@@ -1267,7 +1284,8 @@ func _shove_enemies(t: Train, enemies: EnemySystem) -> void:
 			break
 
 
-# Explosions (mines, grenades, ember blasts) damage any weak point they reach.
+# Explosions (mines, grenades, ember blasts) deal amplified damage to any weak
+# point they reach, and normal hull damage to other parts of the train.
 func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
 	if trains.is_empty() or damage <= 0.0:
 		return
@@ -1276,17 +1294,22 @@ func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
 		if t.state != ST_HUNTING:
 			continue
 		for c in t.cars:
-			if not c.alive:
-				continue
-			var dx := c.bar.x - x
-			var dz := c.bar.z - z
-			if dx * dx + dz * dz < reach * reach:
-				_hurt_weak(t, c, damage)
+			if c.alive:
+				var dx := c.bar.x - x
+				var dz := c.bar.z - z
+				if dx * dx + dz * dz < reach * reach:
+					_hurt_weak(t, c, damage)
+					if t.state != ST_HUNTING:
+						break
+					continue
+			if _box_contact(c, x, z, radius):
+				_hurt_train(t, damage)
 				if t.state != ST_HUNTING:
 					break
 
 
-# The player's bullets stop at any train; the ones that land on a weak band hurt it.
+# The player's bullets stop at any train; hits on a live weak band deal
+# amplified damage, and hits anywhere else still chip at overall train health.
 func absorb_bullets(bullets: Array) -> void:
 	if trains.is_empty() or bullets.is_empty():
 		return
@@ -1304,6 +1327,8 @@ func absorb_bullets(bullets: Array) -> void:
 					continue
 				if c.alive and absf(_c_lf - c.weak_f) < WEAK_HALF:
 					_hurt_weak(t, c, b.damage)
+				else:
+					_hurt_train(t, b.damage)
 				bullets[i] = bullets[bullets.size() - 1]
 				bullets.pop_back()
 				hit = true
@@ -1374,6 +1399,7 @@ func _crash_trains(a: Train, ca: TrainCar, b: Train, cb: TrainCar) -> void:
 	if on_sound.is_valid():
 		on_sound.call("crash", (ca.x + cb.x) * 0.5, (ca.z + cb.z) * 0.5, 1.0)
 	for t: Train in [a, b]:
+		t.hp = 0.0
 		if t.state != ST_DYING:
 			t.state = ST_DYING
 			t.death_timer = DEATH_STEP
@@ -1385,21 +1411,39 @@ func _crash_trains(a: Train, ca: TrainCar, b: Train, cb: TrainCar) -> void:
 
 
 func _hurt_weak(t: Train, c: TrainCar, damage: float) -> void:
-	if not c.alive or damage <= 0.0:
+	if t.state != ST_HUNTING or damage <= 0.0:
 		return
-	c.weak_hp -= damage
+	if not c.alive:
+		_hurt_train(t, damage)
+		return
+	var weak_dealt := minf(c.weak_hp, damage)
+	var spillover := damage - weak_dealt
+	c.weak_hp -= weak_dealt
 	c.bar.hp = maxf(0.0, c.weak_hp)
 	c.bar.flinch = 1.0
-	if c.weak_hp > 0.0:
+	if c.weak_hp <= 0.0:
+		_destroy_car(t, c)
+	_hurt_train(t, weak_dealt * WEAK_DAMAGE_MULT + spillover)
+
+
+func _hurt_train(t: Train, damage: float) -> void:
+	if t.state != ST_HUNTING or damage <= 0.0:
 		return
-	_destroy_car(t, c)
-	if c.kind == "loco" and t.state != ST_DYING:
-		# The train dies with its engine: the rest blow one after another.
-		t.state = ST_DYING
-		t.death_timer = DEATH_STEP
-		t.death_index = 1
-		t.threat = null
-		_rebuild_hud_lists()
+	t.hp = maxf(0.0, t.hp - damage)
+	t.hp_flinch = 1.0
+	if t.hp <= 0.0:
+		_kill_train(t)
+
+
+func _kill_train(t: Train) -> void:
+	if t.state == ST_DYING:
+		return
+	t.hp = 0.0
+	t.state = ST_DYING
+	t.death_timer = DEATH_STEP
+	t.death_index = 0
+	t.threat = null
+	_rebuild_hud_lists()
 
 
 func _destroy_car(t: Train, c: TrainCar) -> void:
