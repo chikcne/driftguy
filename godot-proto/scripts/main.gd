@@ -102,6 +102,7 @@ const COMPOUND_BAND_SECONDS := 0.7
 const NITROUS_MAX_TANKS := 6
 const NITROUS_STARTING_TANKS := 2
 const NITROUS_HARM_PER_TANK := 40.0
+const NITROUS_DRIFT_CHARGE_PER_SECOND := 10.0 # Full slide fills one tank in 4s
 const NITROUS_SECONDS := 1.2
 const NITROUS_ATTACK := 0.1
 const NITROUS_FADE := 0.25
@@ -954,7 +955,7 @@ func _simulate(dt: float) -> void:
 	Perf.mark("combat.new_weapons")
 	_enemies.sweep_dead(_cb_wreck, _cb_kill)
 	_update_blasts(dt)
-	_gather_nitrous()
+	_gather_nitrous(dt, slide)
 	_update_crates(dt)
 	_combat.update_pickups(dt, _car, _stats.magnet_radius, _cb_collect)
 	Perf.mark("sweep+blasts+pickups")
@@ -1190,12 +1191,15 @@ func _ignite_nitrous() -> void:
 	_haptic(220)
 
 
-func _gather_nitrous() -> void:
-	var harm := _enemies.take_harm_dealt() * _stats.nitro_charge_scale
+func _gather_nitrous(dt: float, slide: float) -> void:
+	var harm := _enemies.take_harm_dealt()
 	if _nitro_tanks >= _stats.nitro_max_tanks:
 		_nitro_harm = 0.0
 		return
-	_nitro_harm += harm
+	var drift_charge := 0.0
+	if _car.dash_state == CarBody.DASH_OFF and _car.forward_speed > 0.0 and slide > 0.0:
+		drift_charge = NITROUS_DRIFT_CHARGE_PER_SECOND * slide * dt
+	_nitro_harm += (harm + drift_charge) * _stats.nitro_charge_scale
 	while _nitro_harm >= NITROUS_HARM_PER_TANK and _nitro_tanks < _stats.nitro_max_tanks:
 		_nitro_harm -= NITROUS_HARM_PER_TANK
 		_nitro_tanks += 1
