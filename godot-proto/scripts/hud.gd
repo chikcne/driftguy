@@ -186,6 +186,12 @@ var _debug_body: VBoxContainer
 var _build_screen: ColorRect
 var _build_margin: MarginContainer
 var _build_body: VBoxContainer
+var _build_tip_panel: PanelContainer
+var _build_tip_style: StyleBoxFlat
+var _build_tip_title: Label
+var _build_tip_body: Label
+var _build_tip_pinned: Control = null
+var _build_tip_pinned_data: Array = []
 var _debug_rows: Dictionary = {}
 var _debug_levels: Dictionary = {}
 var _debug_time_s := 0.0
@@ -4096,6 +4102,95 @@ func _build_build_screen() -> void:
 	_build_body.add_theme_constant_override("separation", 12)
 	scroll.add_child(_build_body)
 
+	# Bottom inspector bar for hover/tap attribute tooltips
+	_build_tip_panel = PanelContainer.new()
+	_build_tip_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_build_tip_panel.custom_minimum_size = Vector2(0.0, 48.0)
+	_build_tip_style = StyleBoxFlat.new()
+	_build_tip_style.bg_color = Color(0.11, 0.075, 0.068, 0.96)
+	_build_tip_style.border_width_left = 3
+	_build_tip_style.border_color = Color(0.95, 0.90, 0.82, 0.28)
+	_build_tip_style.set_corner_radius_all(7)
+	_build_tip_style.content_margin_left = 12
+	_build_tip_style.content_margin_right = 12
+	_build_tip_style.content_margin_top = 7
+	_build_tip_style.content_margin_bottom = 7
+	_build_tip_panel.add_theme_stylebox_override("panel", _build_tip_style)
+	outer.add_child(_build_tip_panel)
+
+	var tip_col := VBoxContainer.new()
+	tip_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	tip_col.add_theme_constant_override("separation", 2)
+	_build_tip_panel.add_child(tip_col)
+
+	_build_tip_title = Label.new()
+	_build_tip_title.add_theme_font_size_override("font_size", 11)
+	_build_tip_title.add_theme_color_override("font_color", Palette.SCRAP)
+	_build_tip_title.visible = false
+	tip_col.add_child(_build_tip_title)
+
+	_build_tip_body = Label.new()
+	_build_tip_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_build_tip_body.add_theme_font_size_override("font_size", 12)
+	_build_tip_body.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.55))
+	_build_tip_body.text = "Tap or hover any stat, compound, or effect for details"
+	tip_col.add_child(_build_tip_body)
+
+
+func _reset_build_tip() -> void:
+	_build_tip_pinned = null
+	_build_tip_pinned_data.clear()
+	if _build_tip_title == null or _build_tip_body == null:
+		return
+	_build_tip_title.visible = false
+	_build_tip_body.text = "Tap or hover any stat, compound, or effect for details"
+	_build_tip_body.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.52))
+	if _build_tip_style != null:
+		_build_tip_style.border_color = Color(0.95, 0.90, 0.82, 0.25)
+
+
+func _show_build_tip(tip_title: String, tip_body: String, accent: Color) -> void:
+	if _build_tip_title == null or _build_tip_body == null:
+		return
+	_build_tip_title.text = tip_title.to_upper()
+	_build_tip_title.add_theme_color_override("font_color", accent)
+	_build_tip_title.visible = tip_title != ""
+	_build_tip_body.text = tip_body
+	_build_tip_body.add_theme_color_override("font_color", Palette.PAPER)
+	if _build_tip_style != null:
+		_build_tip_style.border_color = accent
+
+
+static func _ignore_child_mouse(node: Node) -> void:
+	for ch in node.get_children():
+		if ch is Control:
+			ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_ignore_child_mouse(ch)
+
+
+func _bind_build_tip(ctrl: Control, tip_title: String, tip_body: String, accent: Color) -> void:
+	_ignore_child_mouse(ctrl)
+	ctrl.mouse_filter = Control.MOUSE_FILTER_STOP
+	ctrl.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	ctrl.mouse_entered.connect(func() -> void:
+		_show_build_tip(tip_title, tip_body, accent)
+	)
+	ctrl.mouse_exited.connect(func() -> void:
+		if _build_tip_pinned != null and is_instance_valid(_build_tip_pinned) and _build_tip_pinned_data.size() == 3:
+			_show_build_tip(_build_tip_pinned_data[0], _build_tip_pinned_data[1], _build_tip_pinned_data[2])
+		else:
+			_reset_build_tip()
+	)
+	ctrl.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			if _build_tip_pinned == ctrl:
+				_reset_build_tip()
+			else:
+				_build_tip_pinned = ctrl
+				_build_tip_pinned_data = [tip_title, tip_body, accent]
+				_show_build_tip(tip_title, tip_body, accent)
+	)
+
 
 func is_build_open() -> bool:
 	return _overlay == OVERLAY_BUILD
@@ -4118,6 +4213,7 @@ func close_build_screen() -> void:
 func refresh_build_screen(levels: Dictionary) -> void:
 	if _build_body == null:
 		return
+	_reset_build_tip()
 	for child in _build_body.get_children():
 		child.queue_free()
 
@@ -4147,6 +4243,12 @@ func refresh_build_screen(levels: Dictionary) -> void:
 			var base_m := SmokeMixtures.by_puff_kind(SmokeMixtures.compound_index(cid) + 1)
 			if base_m != null:
 				swatch.comp_colors.append(base_m.color)
+	_bind_build_tip(
+		swatch,
+		mix.name if mix != null else "White Tyre Smoke",
+		mix.effect_text if mix != null else "Plain smoke blinds raiders and deals steady smoke damage.",
+		mix_accent,
+	)
 	hero.add_child(swatch)
 
 	var hero_info := VBoxContainer.new()
@@ -4167,13 +4269,17 @@ func refresh_build_screen(levels: Dictionary) -> void:
 			tier_lbl = "2-COMPOUND MIX"
 		else:
 			tier_lbl = "3-COMPOUND MIX"
-	badge_row.add_child(_make_tiny_badge(tier_lbl, mix_accent, Color(0.24, 0.16, 0.14, 0.95)))
+	var tier_badge := _make_tiny_badge(tier_lbl, mix_accent, Color(0.24, 0.16, 0.14, 0.95))
+	_bind_build_tip(tier_badge, tier_lbl, "Up to 3 compatible compounds fuse into one unique smoke type.", mix_accent)
+	badge_row.add_child(tier_badge)
 
 	var cat_lv: int = int(levels.get("catalyst", 0))
 	if cat_lv > 0:
 		var p_pct := int(round((stats.compound_power - 1.0) * 100.0))
 		var l_pct := int(round((stats.compound_linger_scale - 1.0) * 100.0))
-		badge_row.add_child(_make_tiny_badge("✦ CATALYST +%d%% PWR · +%d%% LINGER" % [p_pct, l_pct], Palette.SCRAP, Color(0.28, 0.20, 0.12, 0.95)))
+		var cat_badge := _make_tiny_badge("✦ CATALYST +%d%% PWR · +%d%% LINGER" % [p_pct, l_pct], Palette.SCRAP, Color(0.28, 0.20, 0.12, 0.95))
+		_bind_build_tip(cat_badge, "Volatile Catalyst", "All smoke compounds +%d%% potency and +%d%% linger duration." % [p_pct, l_pct], Palette.SCRAP)
+		badge_row.add_child(cat_badge)
 
 	var mix_title := Label.new()
 	mix_title.text = mix.name.to_upper() if mix != null else "WHITE TYRE SMOKE"
@@ -4203,9 +4309,13 @@ func refresh_build_screen(levels: Dictionary) -> void:
 			var c_col := (base_m.color.lerp(Palette.PAPER, 0.20)) if base_m != null else Upgrades.CATEGORY_COLORS["compound"]
 			var short_name := u.name.replace(" Compound", "").replace(" Mist", "").replace(" Dust", "").to_upper()
 			var pips := "●".repeat(lv) + "○".repeat(maxi(0, u.max_level - lv))
-			formula_row.add_child(_make_compound_slot_chip("%s %s %s" % [u.glyph, short_name, pips], c_col, true))
+			var slot_chip := _make_compound_slot_chip("%s %s %s" % [u.glyph, short_name, pips], c_col, true)
+			_bind_build_tip(slot_chip, "%s (Tier %d/%d)" % [u.name, lv, u.max_level], _tip_compound_effect(cid, stats), c_col)
+			formula_row.add_child(slot_chip)
 		else:
-			formula_row.add_child(_make_compound_slot_chip("○ EMPTY", Color(0.85, 0.80, 0.74, 0.35), false))
+			var empty_chip := _make_compound_slot_chip("○ EMPTY", Color(0.85, 0.80, 0.74, 0.35), false)
+			_bind_build_tip(empty_chip, "Open Compound Slot", "Pick a compatible compound at level-up to fuse a new smoke.", Palette.PAPER)
+			formula_row.add_child(empty_chip)
 
 	# Graphical Cloud Profile Bars (2x2)
 	var bars_grid := GridContainer.new()
@@ -4229,10 +4339,21 @@ func refresh_build_screen(levels: Dictionary) -> void:
 	elif eff_heat >= 0.45:
 		heat_tag = "LOW"
 
-	bars_grid.add_child(_make_stat_meter("DPS", "%.0f/s" % eff_dps, clampf(eff_dps / 60.0, 0.08, 1.0), mix_accent))
-	bars_grid.add_child(_make_stat_meter("SPREAD", "×%.2f" % eff_spread, clampf((eff_spread - 0.5) / 1.8, 0.08, 1.0), Color("#8fd0e6")))
-	bars_grid.add_child(_make_stat_meter("DURATION", "×%.2f" % eff_life, clampf((eff_life - 0.5) / 1.8, 0.08, 1.0), Color("#6fe08a")))
-	bars_grid.add_child(_make_stat_meter("RISE", heat_tag, clampf(eff_heat / 1.6, 0.12, 1.0), Color("#f2a03a")))
+	var m_dps := _make_stat_meter("DPS", "%.0f/s" % eff_dps, clampf(eff_dps / 60.0, 0.08, 1.0), mix_accent)
+	_bind_build_tip(m_dps, "Smoke DPS", "Base smoke damage/s at full cloud density. Scales with Caustic, Pressurized, Overtune and mix type.", mix_accent)
+	bars_grid.add_child(m_dps)
+
+	var m_spread := _make_stat_meter("SPREAD", "×%.2f" % eff_spread, clampf((eff_spread - 0.5) / 1.8, 0.08, 1.0), Color("#8fd0e6"))
+	_bind_build_tip(m_spread, "Cloud Spread", "How wide each puff billows. Scales with Turbine Fan, Pressurized and mix type.", Color("#8fd0e6"))
+	bars_grid.add_child(m_spread)
+
+	var m_life := _make_stat_meter("DURATION", "×%.2f" % eff_life, clampf((eff_life - 0.5) / 1.8, 0.08, 1.0), Color("#6fe08a"))
+	_bind_build_tip(m_life, "Cloud Duration", "How long clouds hang before fading. Scales with Heavy Oil, Pressurized and mix type.", Color("#6fe08a"))
+	bars_grid.add_child(m_life)
+
+	var m_rise := _make_stat_meter("RISE", heat_tag, clampf(eff_heat / 1.6, 0.12, 1.0), Color("#f2a03a"))
+	_bind_build_tip(m_rise, "Cloud Rise", "Low/heavy smoke hugs the ground; high/warm smoke billows upward.", Color("#f2a03a"))
+	bars_grid.add_child(m_rise)
 
 	# Active Smoke Effects (brief bullet pills)
 	var fx_flow := HFlowContainer.new()
@@ -4242,18 +4363,24 @@ func refresh_build_screen(levels: Dictionary) -> void:
 	sc.add_child(fx_flow)
 
 	if owned_comps.is_empty():
-		fx_flow.add_child(_make_effect_bullet("☁", "Blinds & chips raiders", Palette.PAPER, false))
+		var plain_fx := _make_effect_bullet("☁", "Blinds & chips raiders", Palette.PAPER, false)
+		_bind_build_tip(plain_fx, "White Smoke", "Raiders in smoke lose sight and take steady smoke damage.", Palette.PAPER)
+		fx_flow.add_child(plain_fx)
 	else:
 		# Base compound live effects
 		for cid in owned_comps:
 			var base_m := SmokeMixtures.by_puff_kind(SmokeMixtures.compound_index(cid) + 1)
 			var c_col := (base_m.color.lerp(Palette.PAPER, 0.25)) if base_m != null else Palette.PAPER
 			var u := Upgrades.find(cid)
-			fx_flow.add_child(_make_effect_bullet(u.glyph, _brief_compound_effect(cid, stats), c_col, false))
+			var fx_pill := _make_effect_bullet(u.glyph, _brief_compound_effect(cid, stats), c_col, false)
+			_bind_build_tip(fx_pill, u.name, _tip_compound_effect(cid, stats), c_col)
+			fx_flow.add_child(fx_pill)
 		# Emergent mixture bonuses
 		if mix != null and mix.tier >= 2:
-			for b_pair: Array in _brief_mix_bonuses(mix, stats):
-				fx_flow.add_child(_make_effect_bullet(b_pair[0], b_pair[1], mix_accent, true))
+			for b_row: Array in _brief_mix_bonuses(mix, stats):
+				var fx_pill := _make_effect_bullet(b_row[0], b_row[1], mix_accent, true)
+				_bind_build_tip(fx_pill, "%s · %s" % [mix.name, b_row[1]], b_row[2], mix_accent)
+				fx_flow.add_child(fx_pill)
 
 	# Blocked contradictory compounds (if any and player still has compound slots)
 	if owned_comps.size() > 0 and owned_comps.size() < SmokeMixtures.MAX_COMPOUNDS:
@@ -4277,7 +4404,8 @@ func refresh_build_screen(levels: Dictionary) -> void:
 				var b_lbl := Label.new()
 				b_lbl.text = "✕ %s %s" % [bu.glyph, short_b]
 				b_lbl.add_theme_font_size_override("font_size", 10)
-				b_lbl.add_theme_color_override("font_color", Color(0.92, 0.50, 0.42, 0.62))
+				b_lbl.add_theme_color_override("font_color", Color(0.92, 0.50, 0.42, 0.68))
+				_bind_build_tip(b_lbl, "Clashes · %s" % bu.name, "Contradicts your current compounds and won't be offered this run.", Color(0.92, 0.50, 0.42))
 				blk_row.add_child(b_lbl)
 
 	# --- 2. WEAPONS & EVOLUTIONS ---
@@ -4311,7 +4439,10 @@ func refresh_build_screen(levels: Dictionary) -> void:
 			var lv: int = int(levels.get(u.id, 0))
 			var col_u: Color = Upgrades.CATEGORY_COLORS[u.category]
 			var stat_txt := Upgrades.weapon_stat_line(u.id, lv) if not u.is_evolution() else u.evolution_text
-			w_flow.add_child(_make_upgrade_tile(u, lv, col_u, stat_txt))
+			var w_tile := _make_upgrade_tile(u, lv, col_u, stat_txt)
+			var w_tip := u.evolution_text if u.is_evolution() else u.describe(lv).replace("\n", " · ")
+			_bind_build_tip(w_tile, u.name, w_tip, col_u)
+			w_flow.add_child(w_tile)
 
 	# --- 3. ACTIVE SYNERGIES ---
 	var syns := Upgrades.active_synergies(levels)
@@ -4392,10 +4523,14 @@ func refresh_build_screen(levels: Dictionary) -> void:
 		for u in owned_mods:
 			var lv: int = int(levels.get(u.id, 0))
 			var col_u: Color = Upgrades.CATEGORY_COLORS[u.category]
-			m_flow.add_child(_make_upgrade_tile(u, lv, col_u, _brief_mod_stat(u.id, lv)))
+			var m_tile := _make_upgrade_tile(u, lv, col_u, _brief_mod_stat(u.id, lv))
+			_bind_build_tip(m_tile, "%s (Tier %d/%d)" % [u.name, lv, u.max_level], u.describe(lv), col_u)
+			m_flow.add_child(m_tile)
 		if overtunes > 0:
 			var ot_u := Upgrades.overtune_upgrade()
-			m_flow.add_child(_make_upgrade_tile(ot_u, overtunes, Upgrades.CATEGORY_COLORS["tune"], "+%d%% all dmg" % int(round(Upgrades.OVERTUNE_BONUS * float(overtunes) * 100.0))))
+			var ot_tile := _make_upgrade_tile(ot_u, overtunes, Upgrades.CATEGORY_COLORS["tune"], "+%d%% all dmg" % int(round(Upgrades.OVERTUNE_BONUS * float(overtunes) * 100.0)))
+			_bind_build_tip(ot_tile, "Overtune ×%d" % overtunes, "+%d%% weapon and smoke damage." % int(round(Upgrades.OVERTUNE_BONUS * float(overtunes) * 100.0)), Upgrades.CATEGORY_COLORS["tune"])
+			m_flow.add_child(ot_tile)
 
 
 static func _make_build_section_card(accent: Color) -> PanelContainer:
@@ -4601,32 +4736,54 @@ static func _brief_compound_effect(cid: String, stats: Upgrades.Stats) -> String
 	return ""
 
 
+static func _tip_compound_effect(cid: String, stats: Upgrades.Stats) -> String:
+	match cid:
+		"ash": return "Slows raiders by %d%% in smoke and briefly after." % int(round(stats.ash_slow * 100.0))
+		"ember": return "Raiders killed while coated burst for %d damage in %.1fm and ignite neighbours." % [int(round(stats.ember_damage)), stats.ember_radius]
+		"toxic": return "Corrodes coated raiders for %d damage/s after leaving smoke." % int(round(stats.toxic_dps))
+		"vapor": return "Cuts accel, adds +%d%% blast/ram damage taken, and chain-detonates on fire (%d dmg)." % [int(round(stats.vapor_vuln * 100.0)), int(round(stats.vapor_blast_damage))]
+		"static": return "Charges raiders in smoke until they jolt for %d damage, stagger and arc to a neighbour." % int(round(stats.static_jolt_damage))
+		"coolant": return "Chills turning and accel by %d%%; sustained exposure seizes engines for %.1fs." % [int(round(stats.coolant_chill * 100.0)), stats.coolant_seize_duration]
+		"ferro": return "Weighs raiders down %d%% and adds +%d%% knockback taken." % [int(round(stats.ferro_drag * 100.0)), int(round(stats.ferro_knockback * 100.0))]
+		"brimstone": return "Marks raiders for +%d%% damage from all sources and makes them swerve." % int(round(stats.brimstone_vuln * 100.0))
+		"resin": return "Gums raider tyres (-%d%% escape accel) and snags colliding raiders within %.1fm." % [int(round(stats.resin_drag * 100.0)), stats.resin_snag_radius]
+	return ""
+
+
 static func _brief_mix_bonuses(mix: SmokeMixtures.MixDef, stats: Upgrades.Stats) -> Array:
 	var out: Array = []
 	if mix.ignite:
-		out.append(["🔥", "Ignites on contact"])
+		out.append(["🔥", "Ignites on contact", "Sets raiders alight on contact, dealing burn damage and lighting oil."])
 	if mix.bonus_dps > 0.0:
-		out.append(["✦", "+%d/s mix burn" % int(round(mix.bonus_dps * stats.compound_power))])
+		var dps := int(round(mix.bonus_dps * stats.compound_power))
+		out.append(["✦", "+%d/s mix burn" % dps, "Deals an extra %d damage/s inside this mixture's clouds." % dps])
 	if mix.spark_interval > 0.0:
-		out.append(["⚡", "Auto-bolts %d dmg" % int(round(mix.spark_damage * stats.compound_power))])
+		var dmg := int(round(mix.spark_damage * stats.compound_power))
+		out.append(["⚡", "Auto-bolts %d dmg" % dmg, "Clouds spontaneously strike nearby raiders for %d damage and light oil." % dmg])
 	if mix.pull_force > 0.0:
-		out.append(["◎", "Pulls raiders inward"])
+		out.append(["◎", "Pulls raiders inward", "Magnetic drag yanks raiders toward the cloud's centre."])
 	if mix.seize_rate_mult > 1.01:
-		out.append(["❄", "Seize +%d%% faster" % int(round((mix.seize_rate_mult - 1.0) * 100.0))])
+		var pct := int(round((mix.seize_rate_mult - 1.0) * 100.0))
+		out.append(["❄", "Seize +%d%% faster" % pct, "Coolant buildup fills %d%% faster, seizing engines sooner." % pct])
 	if mix.charge_rate_mult > 1.01:
-		out.append(["☈", "Jolt +%d%% faster" % int(round((mix.charge_rate_mult - 1.0) * 100.0))])
+		var pct := int(round((mix.charge_rate_mult - 1.0) * 100.0))
+		out.append(["☈", "Jolt +%d%% faster" % pct, "Static charge builds %d%% faster, triggering more frequent jolts." % pct])
 	if mix.vuln_bonus > 0.0:
-		out.append(["◈", "+%d%% extra vuln" % int(round(mix.vuln_bonus * 100.0))])
+		var pct := int(round(mix.vuln_bonus * 100.0))
+		out.append(["◈", "+%d%% extra vuln" % pct, "Coated raiders take +%d%% more damage from every source." % pct])
 	if mix.drag_bonus > 0.0:
-		out.append(["▼", "+%d%% extra drag" % int(round(mix.drag_bonus * 100.0))])
+		var pct := int(round(mix.drag_bonus * 100.0))
+		out.append(["▼", "+%d%% extra drag" % pct, "Cuts raider top speed by an extra %d%% while coated." % pct])
 	if mix.blind_mult > 1.05:
-		out.append(["◉", "Blind ×%.1f" % mix.blind_mult])
+		out.append(["◉", "Blind ×%.1f" % mix.blind_mult, "Smoke blindness lasts %.1f× longer after leaving the cloud." % mix.blind_mult])
 	if mix.linger_mult > 1.01:
-		out.append(["⏳", "Linger +%d%%" % int(round((mix.linger_mult - 1.0) * 100.0))])
+		var pct := int(round((mix.linger_mult - 1.0) * 100.0))
+		out.append(["⏳", "Linger +%d%%" % pct, "All compound effects applied by this smoke last %d%% longer." % pct])
 	if mix.sway_bonus > 0.0:
-		out.append(["〰", "Wild swerve"])
+		out.append(["〰", "Wild swerve", "Throws coated raiders off their steering line."])
 	if mix.blast_radius_mult > 1.01:
-		out.append(["💥", "Blast +%d%% radius" % int(round((mix.blast_radius_mult - 1.0) * 100.0))])
+		var pct := int(round((mix.blast_radius_mult - 1.0) * 100.0))
+		out.append(["💥", "Blast +%d%% radius" % pct, "Octane Vapor detonations hit a %d%% wider blast radius." % pct])
 	return out
 
 
