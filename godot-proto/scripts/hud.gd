@@ -162,7 +162,7 @@ var _levelup_heading: Label
 var _levelup_slots: Label
 var _cards_container: BoxContainer
 var _pause_screen: Control
-var _pause_build_btn: Button
+var _pause_margin: MarginContainer
 var _pause_drift_btn: Button
 var _pause_invert_btn: Button
 var _pause_drift_size_btn: Button
@@ -171,16 +171,20 @@ var _pause_btn_opacity_btn: Button
 var _pause_buttons_btn: Button
 var _pause_mute_btn: Button
 var _gameover_screen: Control
+var _gameover_margin: MarginContainer
 var _gameover_survived: Label
 var _gameover_kills: Label
 var _gameover_level: Label
 var _retry_btn: Button
 var _gameover_drift_grid: GridContainer
 var _stats_screen: Control
+var _stats_margin: MarginContainer
 var _stats_body: VBoxContainer
 var _debug_screen: ColorRect
+var _debug_margin: MarginContainer
 var _debug_body: VBoxContainer
 var _build_screen: ColorRect
+var _build_margin: MarginContainer
 var _build_body: VBoxContainer
 var _debug_rows: Dictionary = {}
 var _debug_levels: Dictionary = {}
@@ -1799,9 +1803,25 @@ func _apply_responsive_layout() -> void:
 	var changed := landscape != _is_landscape
 	_is_landscape = landscape
 
-	var top_safe := 10.0 if landscape else 80.0
-	var side_safe := 44.0 if landscape else 16.0
-	var bottom_safe := 18.0 if landscape else 28.0
+	var safe_left := 0.0
+	var safe_right := 0.0
+	var safe_top := 0.0
+	var safe_bottom := 0.0
+	var safe_rect := DisplayServer.get_display_safe_area()
+	var win_sz := Vector2(DisplayServer.window_get_size())
+	if win_sz.x > 0.0 and win_sz.y > 0.0 and safe_rect.size.x > 0 and safe_rect.size.y > 0:
+		var sx := vp.x / win_sz.x
+		var sy := vp.y / win_sz.y
+		safe_left = maxf(0.0, float(safe_rect.position.x) * sx)
+		safe_right = maxf(0.0, float(win_sz.x - float(safe_rect.position.x + safe_rect.size.x)) * sx)
+		safe_top = maxf(0.0, float(safe_rect.position.y) * sy)
+		safe_bottom = maxf(0.0, float(win_sz.y - float(safe_rect.position.y + safe_rect.size.y)) * sy)
+
+	# Keep symmetric horizontal clearance so menus stay centered and never hit the iPhone notch / Dynamic Island.
+	var notch_side := maxf(safe_left, safe_right)
+	var top_safe := maxf(10.0 if landscape else 80.0, safe_top)
+	var side_safe := maxf(56.0 if landscape else 16.0, notch_side + 14.0)
+	var bottom_safe := maxf(18.0 if landscape else 28.0, safe_bottom + 8.0)
 
 	if _pause_btn != null:
 		var p_w := 54.0
@@ -1839,19 +1859,50 @@ func _apply_responsive_layout() -> void:
 	if _car_arcs != null:
 		_car_arcs.queue_redraw()
 
+	# Menu screens safe-area margins (clear iPhone notch / Dynamic Island & home indicator)
+	var menu_side := int(ceil(side_safe + 12.0))
+	var menu_top := int(ceil(maxf(20.0, top_safe + 10.0)))
+	var menu_bot := int(ceil(maxf(18.0, bottom_safe + 4.0)))
+
 	# Title screen spacing
-	_title_margin.add_theme_constant_override("margin_left", int(side_safe + 16.0))
-	_title_margin.add_theme_constant_override("margin_right", int(side_safe + 16.0))
-	_title_margin.add_theme_constant_override("margin_top", 24 if landscape else 76)
-	_title_margin.add_theme_constant_override("margin_bottom", 24 if landscape else 56)
+	_title_margin.add_theme_constant_override("margin_left", int(ceil(side_safe + 16.0)))
+	_title_margin.add_theme_constant_override("margin_right", int(ceil(side_safe + 16.0)))
+	_title_margin.add_theme_constant_override("margin_top", maxi(menu_top, 24 if landscape else 76))
+	_title_margin.add_theme_constant_override("margin_bottom", maxi(menu_bot, 24 if landscape else 56))
 	_title_lbl.add_theme_font_size_override("font_size", 58 if landscape else 68)
 
 	# Level-up screen orientation
-	_levelup_margin.add_theme_constant_override("margin_left", int(side_safe + 8.0))
-	_levelup_margin.add_theme_constant_override("margin_right", int(side_safe + 8.0))
-	_levelup_margin.add_theme_constant_override("margin_top", 20 if landscape else 70)
-	_levelup_margin.add_theme_constant_override("margin_bottom", 20 if landscape else 44)
+	_levelup_margin.add_theme_constant_override("margin_left", int(ceil(side_safe + 8.0)))
+	_levelup_margin.add_theme_constant_override("margin_right", int(ceil(side_safe + 8.0)))
+	_levelup_margin.add_theme_constant_override("margin_top", maxi(menu_top, 20 if landscape else 70))
+	_levelup_margin.add_theme_constant_override("margin_bottom", maxi(menu_bot, 20 if landscape else 44))
 	_levelup_heading.add_theme_font_size_override("font_size", 36 if landscape else 30)
+
+	if _pause_margin != null:
+		_pause_margin.add_theme_constant_override("margin_left", menu_side)
+		_pause_margin.add_theme_constant_override("margin_right", menu_side)
+		_pause_margin.add_theme_constant_override("margin_top", maxi(menu_top, 36))
+		_pause_margin.add_theme_constant_override("margin_bottom", maxi(menu_bot, 28))
+	if _gameover_margin != null:
+		_gameover_margin.add_theme_constant_override("margin_left", menu_side)
+		_gameover_margin.add_theme_constant_override("margin_right", menu_side)
+		_gameover_margin.add_theme_constant_override("margin_top", menu_top)
+		_gameover_margin.add_theme_constant_override("margin_bottom", menu_bot)
+	if _stats_margin != null:
+		_stats_margin.add_theme_constant_override("margin_left", menu_side)
+		_stats_margin.add_theme_constant_override("margin_right", menu_side)
+		_stats_margin.add_theme_constant_override("margin_top", maxi(menu_top, 24))
+		_stats_margin.add_theme_constant_override("margin_bottom", maxi(menu_bot, 22))
+	if _debug_margin != null:
+		_debug_margin.add_theme_constant_override("margin_left", menu_side)
+		_debug_margin.add_theme_constant_override("margin_right", menu_side)
+		_debug_margin.add_theme_constant_override("margin_top", menu_top)
+		_debug_margin.add_theme_constant_override("margin_bottom", menu_bot)
+	if _build_margin != null:
+		_build_margin.add_theme_constant_override("margin_left", menu_side)
+		_build_margin.add_theme_constant_override("margin_right", menu_side)
+		_build_margin.add_theme_constant_override("margin_top", menu_top)
+		_build_margin.add_theme_constant_override("margin_bottom", menu_bot)
 
 	if changed and _touch_layer != null:
 		_touch_layer.release_all()
@@ -2310,14 +2361,6 @@ func set_loadout(levels: Dictionary) -> void:
 		refresh_debug_upgrades(_debug_levels)
 	if _overlay == OVERLAY_BUILD:
 		refresh_build_screen(_debug_levels)
-	if _pause_build_btn != null:
-		var mix := SmokeMixtures.active_mix(levels)
-		if mix != null and mix.tier >= 2:
-			_pause_build_btn.text = "Build & Smoke  ·  %s" % mix.name.to_upper()
-		elif mix != null:
-			_pause_build_btn.text = "Build & Smoke  ·  %s" % mix.name.to_upper()
-		else:
-			_pause_build_btn.text = "Build & Smoke"
 	if _loadout_flow == null:
 		return
 	for child in _loadout_flow.get_children():
@@ -3319,21 +3362,21 @@ func _build_pause_screen() -> void:
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_pause_screen.add_child(scroll)
 
-	var margin := MarginContainer.new()
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	margin.add_theme_constant_override("margin_left", 28)
-	margin.add_theme_constant_override("margin_right", 28)
-	margin.add_theme_constant_override("margin_top", 56)
-	margin.add_theme_constant_override("margin_bottom", 40)
-	scroll.add_child(margin)
+	_pause_margin = MarginContainer.new()
+	_pause_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_pause_margin.add_theme_constant_override("margin_left", 68)
+	_pause_margin.add_theme_constant_override("margin_right", 68)
+	_pause_margin.add_theme_constant_override("margin_top", 36)
+	_pause_margin.add_theme_constant_override("margin_bottom", 28)
+	scroll.add_child(_pause_margin)
 
 	var center := VBoxContainer.new()
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
 	center.add_theme_constant_override("separation", 14)
-	margin.add_child(center)
+	_pause_margin.add_child(center)
 
 	var h2 := Label.new()
 	h2.text = "PAUSED"
@@ -3342,52 +3385,72 @@ func _build_pause_screen() -> void:
 	h2.add_theme_color_override("font_color", Palette.PAPER)
 	center.add_child(h2)
 
-
-	# Obtained Upgrades card (hidden when no upgrades obtained yet)
+	# Whole UPGRADES bar is a single pressable button that opens Build & Smoke
 	_pause_loadout_card = PanelContainer.new()
 	_pause_loadout_card.visible = false
 	_pause_loadout_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var lc_st := StyleBoxFlat.new()
-	lc_st.bg_color = Color(0.14, 0.095, 0.085, 0.88)
-	lc_st.border_width_top = 3
-	lc_st.border_color = Palette.SCRAP
-	lc_st.set_corner_radius_all(8)
-	lc_st.content_margin_left = 14
-	lc_st.content_margin_right = 14
-	lc_st.content_margin_top = 10
-	lc_st.content_margin_bottom = 12
-	_pause_loadout_card.add_theme_stylebox_override("panel", lc_st)
+	_pause_loadout_card.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	center.add_child(_pause_loadout_card)
 
+	var lc_btn := Button.new()
+	lc_btn.focus_mode = Control.FOCUS_NONE
+	lc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lc_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lc_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var lc_norm := StyleBoxFlat.new()
+	lc_norm.bg_color = Color(0.14, 0.095, 0.085, 0.90)
+	lc_norm.border_width_top = 3
+	lc_norm.border_color = Palette.SCRAP
+	lc_norm.set_corner_radius_all(8)
+	var lc_hov: StyleBoxFlat = lc_norm.duplicate()
+	lc_hov.bg_color = Color(0.20, 0.135, 0.115, 0.95)
+	var lc_prs: StyleBoxFlat = lc_norm.duplicate()
+	lc_prs.bg_color = Color(0.25, 0.165, 0.13, 0.98)
+	lc_btn.add_theme_stylebox_override("normal", lc_norm)
+	lc_btn.add_theme_stylebox_override("hover", lc_hov)
+	lc_btn.add_theme_stylebox_override("pressed", lc_prs)
+	lc_btn.pressed.connect(func() -> void: open_build_screen(_debug_levels))
+	_pause_loadout_card.add_child(lc_btn)
+
+	var lc_pad := MarginContainer.new()
+	lc_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lc_pad.add_theme_constant_override("margin_left", 14)
+	lc_pad.add_theme_constant_override("margin_right", 14)
+	lc_pad.add_theme_constant_override("margin_top", 10)
+	lc_pad.add_theme_constant_override("margin_bottom", 12)
+	_pause_loadout_card.add_child(lc_pad)
+
 	var lc_col := VBoxContainer.new()
+	lc_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lc_col.add_theme_constant_override("separation", 8)
-	_pause_loadout_card.add_child(lc_col)
+	lc_pad.add_child(lc_col)
 
 	var lc_head_row := HBoxContainer.new()
+	lc_head_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lc_head_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lc_col.add_child(lc_head_row)
 
 	var lc_head := Label.new()
 	lc_head.text = "UPGRADES"
+	lc_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lc_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lc_head.add_theme_font_size_override("font_size", 12)
 	lc_head.add_theme_color_override("font_color", Palette.SCRAP)
 	lc_head_row.add_child(lc_head)
 
-	var lc_more := _make_pill_button("INSPECT ›", Color("#4e2d20"), Palette.SCRAP)
-	lc_more.add_theme_font_size_override("font_size", 11)
-	lc_more.pressed.connect(func() -> void: open_build_screen(_debug_levels))
-	lc_head_row.add_child(lc_more)
+	var lc_chev := Label.new()
+	lc_chev.text = "›"
+	lc_chev.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lc_chev.add_theme_font_size_override("font_size", 16)
+	lc_chev.add_theme_color_override("font_color", Palette.SCRAP)
+	lc_head_row.add_child(lc_chev)
 
 	_loadout_flow = HFlowContainer.new()
+	_loadout_flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_loadout_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_loadout_flow.add_theme_constant_override("h_separation", 8)
 	_loadout_flow.add_theme_constant_override("v_separation", 6)
 	lc_col.add_child(_loadout_flow)
-
-	_pause_build_btn = _make_pause_button("Build & Smoke", Color("#56321f"), Palette.SCRAP)
-	_pause_build_btn.pressed.connect(func() -> void: open_build_screen(_debug_levels))
-	center.add_child(_pause_build_btn)
 
 	var drift_opt_row := HBoxContainer.new()
 	drift_opt_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3460,16 +3523,16 @@ func _build_gameover_screen() -> void:
 	_gameover_screen.visible = false
 	_root.add_child(_gameover_screen)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 32)
-	margin.add_theme_constant_override("margin_right", 32)
-	_gameover_screen.add_child(margin)
+	_gameover_margin = MarginContainer.new()
+	_gameover_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_gameover_margin.add_theme_constant_override("margin_left", 68)
+	_gameover_margin.add_theme_constant_override("margin_right", 68)
+	_gameover_screen.add_child(_gameover_margin)
 
 	var center := VBoxContainer.new()
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
 	center.add_theme_constant_override("separation", 18)
-	margin.add_child(center)
+	_gameover_margin.add_child(center)
 
 	var eyebrow := Label.new()
 	eyebrow.text = "THE WASTELAND TAKES ITS DUE"
@@ -3532,17 +3595,17 @@ func _build_stats_screen() -> void:
 	_stats_screen.visible = false
 	_root.add_child(_stats_screen)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_stats_margin = MarginContainer.new()
+	_stats_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side in ["margin_left", "margin_right"]:
-		margin.add_theme_constant_override(side, 16)
+		_stats_margin.add_theme_constant_override(side, 68)
 	for side in ["margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 28)
-	_stats_screen.add_child(margin)
+		_stats_margin.add_theme_constant_override(side, 28)
+	_stats_screen.add_child(_stats_margin)
 
 	var outer := VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 12)
-	margin.add_child(outer)
+	_stats_margin.add_child(outer)
 
 	var h := Label.new()
 	h.text = "ALL-TIME STATS"
@@ -3582,17 +3645,17 @@ func _build_debug_screen() -> void:
 	_debug_screen.visible = false
 	_root.add_child(_debug_screen)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 28)
-	margin.add_theme_constant_override("margin_right", 28)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 18)
-	_debug_screen.add_child(margin)
+	_debug_margin = MarginContainer.new()
+	_debug_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_debug_margin.add_theme_constant_override("margin_left", 68)
+	_debug_margin.add_theme_constant_override("margin_right", 68)
+	_debug_margin.add_theme_constant_override("margin_top", 20)
+	_debug_margin.add_theme_constant_override("margin_bottom", 18)
+	_debug_screen.add_child(_debug_margin)
 
 	var outer := VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 10)
-	margin.add_child(outer)
+	_debug_margin.add_child(outer)
 
 	var header := VBoxContainer.new()
 	header.add_theme_constant_override("separation", 2)
@@ -3988,19 +4051,19 @@ func _build_build_screen() -> void:
 	_build_screen.visible = false
 	_root.add_child(_build_screen)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 22)
-	margin.add_theme_constant_override("margin_right", 22)
-	margin.add_theme_constant_override("margin_top", 22)
-	margin.add_theme_constant_override("margin_bottom", 18)
-	_build_screen.add_child(margin)
+	_build_margin = MarginContainer.new()
+	_build_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_build_margin.add_theme_constant_override("margin_left", 68)
+	_build_margin.add_theme_constant_override("margin_right", 68)
+	_build_margin.add_theme_constant_override("margin_top", 22)
+	_build_margin.add_theme_constant_override("margin_bottom", 18)
+	_build_screen.add_child(_build_margin)
 
 	var outer := VBoxContainer.new()
 	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outer.add_theme_constant_override("separation", 12)
-	margin.add_child(outer)
+	_build_margin.add_child(outer)
 
 	var top_bar := HBoxContainer.new()
 	top_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
