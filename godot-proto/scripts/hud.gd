@@ -4095,6 +4095,11 @@ func _build_build_screen() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _reset_build_tip())
+	scroll.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			_reset_build_tip()
+	)
 	outer.add_child(scroll)
 
 	_build_body = VBoxContainer.new()
@@ -4102,63 +4107,90 @@ func _build_build_screen() -> void:
 	_build_body.add_theme_constant_override("separation", 12)
 	scroll.add_child(_build_body)
 
-	# Bottom inspector bar for hover/tap attribute tooltips
+	# Floating tooltip popover positioned next to the hovered/tapped attribute
 	_build_tip_panel = PanelContainer.new()
-	_build_tip_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_build_tip_panel.custom_minimum_size = Vector2(0.0, 48.0)
+	_build_tip_panel.visible = false
+	_build_tip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_tip_panel.custom_minimum_size = Vector2(220.0, 0.0)
 	_build_tip_style = StyleBoxFlat.new()
-	_build_tip_style.bg_color = Color(0.11, 0.075, 0.068, 0.96)
+	_build_tip_style.bg_color = Color(0.10, 0.068, 0.062, 0.97)
+	_build_tip_style.set_border_width_all(1)
 	_build_tip_style.border_width_left = 3
-	_build_tip_style.border_color = Color(0.95, 0.90, 0.82, 0.28)
+	_build_tip_style.border_color = Palette.SCRAP
 	_build_tip_style.set_corner_radius_all(7)
-	_build_tip_style.content_margin_left = 12
-	_build_tip_style.content_margin_right = 12
+	_build_tip_style.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	_build_tip_style.shadow_size = 8
+	_build_tip_style.content_margin_left = 10
+	_build_tip_style.content_margin_right = 10
 	_build_tip_style.content_margin_top = 7
 	_build_tip_style.content_margin_bottom = 7
 	_build_tip_panel.add_theme_stylebox_override("panel", _build_tip_style)
-	outer.add_child(_build_tip_panel)
+	_build_screen.add_child(_build_tip_panel)
 
 	var tip_col := VBoxContainer.new()
-	tip_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	tip_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tip_col.add_theme_constant_override("separation", 2)
 	_build_tip_panel.add_child(tip_col)
 
 	_build_tip_title = Label.new()
+	_build_tip_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_tip_title.add_theme_font_size_override("font_size", 11)
 	_build_tip_title.add_theme_color_override("font_color", Palette.SCRAP)
-	_build_tip_title.visible = false
 	tip_col.add_child(_build_tip_title)
 
 	_build_tip_body = Label.new()
+	_build_tip_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_tip_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_build_tip_body.custom_minimum_size = Vector2(240.0, 0.0)
 	_build_tip_body.add_theme_font_size_override("font_size", 12)
-	_build_tip_body.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.55))
-	_build_tip_body.text = "Tap or hover any stat, compound, or effect for details"
+	_build_tip_body.add_theme_color_override("font_color", Palette.PAPER)
 	tip_col.add_child(_build_tip_body)
 
 
 func _reset_build_tip() -> void:
 	_build_tip_pinned = null
 	_build_tip_pinned_data.clear()
-	if _build_tip_title == null or _build_tip_body == null:
-		return
-	_build_tip_title.visible = false
-	_build_tip_body.text = "Tap or hover any stat, compound, or effect for details"
-	_build_tip_body.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.52))
-	if _build_tip_style != null:
-		_build_tip_style.border_color = Color(0.95, 0.90, 0.82, 0.25)
+	if _build_tip_panel != null:
+		_build_tip_panel.visible = false
 
 
-func _show_build_tip(tip_title: String, tip_body: String, accent: Color) -> void:
-	if _build_tip_title == null or _build_tip_body == null:
+func _show_build_tip(ctrl: Control, tip_title: String, tip_body: String, accent: Color) -> void:
+	if _build_tip_panel == null or _build_tip_title == null or _build_tip_body == null or ctrl == null or not is_instance_valid(ctrl):
 		return
 	_build_tip_title.text = tip_title.to_upper()
 	_build_tip_title.add_theme_color_override("font_color", accent)
 	_build_tip_title.visible = tip_title != ""
 	_build_tip_body.text = tip_body
-	_build_tip_body.add_theme_color_override("font_color", Palette.PAPER)
 	if _build_tip_style != null:
 		_build_tip_style.border_color = accent
+	_build_tip_panel.visible = true
+	_build_tip_panel.reset_size()
+	_position_build_tip.call_deferred(ctrl)
+
+
+func _position_build_tip(ctrl: Control) -> void:
+	if _build_tip_panel == null or not _build_tip_panel.visible or ctrl == null or not is_instance_valid(ctrl):
+		return
+	var vp_ctrl := get_viewport()
+	if vp_ctrl == null:
+		return
+	var vp := vp_ctrl.get_visible_rect().size
+	var tip_sz := _build_tip_panel.get_combined_minimum_size()
+	tip_sz.x = minf(maxf(tip_sz.x, 240.0), minf(310.0, vp.x - 140.0))
+	_build_tip_panel.size = tip_sz
+	var rect := ctrl.get_global_rect()
+	var pad_x := float(_build_margin.get_theme_constant("margin_left")) if _build_margin != null else 68.0
+	var pad_top := float(_build_margin.get_theme_constant("margin_top")) if _build_margin != null else 22.0
+	var pad_bot := float(_build_margin.get_theme_constant("margin_bottom")) if _build_margin != null else 18.0
+	var gap := 8.0
+	var x := rect.position.x + (rect.size.x - tip_sz.x) * 0.5
+	x = clampf(x, pad_x, maxf(pad_x, vp.x - pad_x - tip_sz.x))
+	# Prefer above the control so a finger doesn't cover it; flip below if too close to the top.
+	var y := rect.position.y - tip_sz.y - gap
+	if y < pad_top:
+		y = rect.end.y + gap
+	y = clampf(y, pad_top, maxf(pad_top, vp.y - pad_bot - tip_sz.y))
+	_build_tip_panel.position = Vector2(x, y)
 
 
 static func _ignore_child_mouse(node: Node) -> void:
@@ -4173,11 +4205,11 @@ func _bind_build_tip(ctrl: Control, tip_title: String, tip_body: String, accent:
 	ctrl.mouse_filter = Control.MOUSE_FILTER_STOP
 	ctrl.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	ctrl.mouse_entered.connect(func() -> void:
-		_show_build_tip(tip_title, tip_body, accent)
+		_show_build_tip(ctrl, tip_title, tip_body, accent)
 	)
 	ctrl.mouse_exited.connect(func() -> void:
 		if _build_tip_pinned != null and is_instance_valid(_build_tip_pinned) and _build_tip_pinned_data.size() == 3:
-			_show_build_tip(_build_tip_pinned_data[0], _build_tip_pinned_data[1], _build_tip_pinned_data[2])
+			_show_build_tip(_build_tip_pinned, _build_tip_pinned_data[0], _build_tip_pinned_data[1], _build_tip_pinned_data[2])
 		else:
 			_reset_build_tip()
 	)
@@ -4188,7 +4220,7 @@ func _bind_build_tip(ctrl: Control, tip_title: String, tip_body: String, accent:
 			else:
 				_build_tip_pinned = ctrl
 				_build_tip_pinned_data = [tip_title, tip_body, accent]
-				_show_build_tip(tip_title, tip_body, accent)
+				_show_build_tip(ctrl, tip_title, tip_body, accent)
 	)
 
 
