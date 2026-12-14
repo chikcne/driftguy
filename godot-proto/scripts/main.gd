@@ -99,7 +99,6 @@ const RIDER_THROW_CARRY := 0.7
 const RIDER_THROW_SIDE := 4.0
 const HEARING_RANGE := 110.0
 const TRACK_SLIP_SPEED := 2.5
-const COMPOUND_BAND_SECONDS := 0.7
 const NITROUS_MAX_TANKS := 6
 const NITROUS_STARTING_TANKS := 2
 const NITROUS_DRIFT_SECONDS_PER_TANK := 4.0
@@ -1512,30 +1511,8 @@ func _remember_wheels() -> void:
 		_prev_wheel[w * 2 + 1] = p.y
 
 
-func _pick_smoke_kind() -> int:
-	var owned: Array[int] = []
-	if int(_levels.get("ash", 0)) > 0:
-		owned.append(SmokeSystem.PUFF_ASH)
-	if int(_levels.get("ember", 0)) > 0:
-		owned.append(SmokeSystem.PUFF_EMBER)
-	if int(_levels.get("toxic", 0)) > 0:
-		owned.append(SmokeSystem.PUFF_TOXIC)
-	if int(_levels.get("vapor", 0)) > 0:
-		owned.append(SmokeSystem.PUFF_VAPOR)
-	if int(_levels.get("static", 0)) > 0:
-		owned.append(SmokeSystem.PUFF_STATIC)
-	if int(_levels.get("coolant", 0)) > 0:
-		owned.append(SmokeSystem.PUFF_COOLANT)
-	if int(_levels.get("ferro", 0)) > 0:
-		owned.append(SmokeSystem.PUFF_FERRO)
-	if int(_levels.get("brimstone", 0)) > 0:
-		owned.append(SmokeSystem.PUFF_BRIMSTONE)
-	if int(_levels.get("resin", 0)) > 0:
-		owned.append(SmokeSystem.PUFF_RESIN)
-	if owned.is_empty():
-		return SmokeSystem.PUFF_WHITE
-	var band := COMPOUND_BAND_SECONDS if owned.size() <= 2 else maxf(0.42, COMPOUND_BAND_SECONDS * 2.0 / float(owned.size()))
-	return owned[int(floor(_time / band)) % owned.size()]
+func _active_smoke_mix() -> SmokeMixtures.MixDef:
+	return SmokeMixtures.active_mix(_levels)
 
 
 func _emit_tyre_smoke(dt: float) -> void:
@@ -1544,7 +1521,11 @@ func _emit_tyre_smoke(dt: float) -> void:
 	_smoke_output = SimMath.damp(_smoke_output, minf(1.5, _car.slide_intensity() + 0.7 * _car.burnout * _car.burnout) / 1.2, 8.0, dt)
 	var fx := sin(_car.heading)
 	var fz := cos(_car.heading)
-	var smoke_kind := _pick_smoke_kind()
+	var mix := _active_smoke_mix()
+	var smoke_kind := mix.puff_kind if mix != null else SmokeSystem.PUFF_WHITE
+	var mix_spread := mix.spread_mult if mix != null else 1.0
+	var mix_life := mix.life_mult if mix != null else 1.0
+	var mix_heat := mix.heat_mult if mix != null else 1.0
 
 	for w in 4:
 		var spot := _wheel_pos(w)
@@ -1581,9 +1562,9 @@ func _emit_tyre_smoke(dt: float) -> void:
 					randf_range(1.0, 2.6),
 					_car.vz * SMOKE_CARRY - fz * fling - fx * spill + SimMath.rand_signed(0.6),
 					randf_range(0.7, 1.0) * size_scale,
-					SMOKE_GROWTH * _stats.smoke_spread * size_scale * randf_range(0.85, 1.15),
-					SMOKE_LIFE_SECONDS * _stats.smoke_life * life_scale * randf_range(0.8, 1.2),
-					0.9 * puff_density, 1.0,
+					SMOKE_GROWTH * _stats.smoke_spread * mix_spread * size_scale * randf_range(0.85, 1.15),
+					SMOKE_LIFE_SECONDS * _stats.smoke_life * mix_life * life_scale * randf_range(0.8, 1.2),
+					0.9 * puff_density, mix_heat,
 				)
 		_prev_wheel[w * 2] = spot.x
 		_prev_wheel[w * 2 + 1] = spot.y
@@ -1755,6 +1736,9 @@ func _resolve_flashovers() -> void:
 
 func _resolve_compound_reactions() -> void:
 	var any_damage := false
+	var active_mix := _active_smoke_mix()
+	var mix_blast_scale := active_mix.blast_radius_mult if active_mix != null else 1.0
+	var mix_spark_dmg := (active_mix.spark_damage * _stats.compound_power) if (active_mix != null and active_mix.spark_damage > 0.0) else 0.0
 	# Fuel-Air Detonation: rolling chain-blast through connected Octane Vapor clouds.
 	var vapor_budget := 6
 	for spot in _smoke.vapor_blasts:
@@ -1762,7 +1746,7 @@ func _resolve_compound_reactions() -> void:
 			break
 		vapor_budget -= 1
 		var dmg := maxf(_stats.vapor_blast_damage, 26.0)
-		var rad := maxf(_stats.vapor_blast_radius, 4.2)
+		var rad := maxf(_stats.vapor_blast_radius, 4.2) * mix_blast_scale
 		_pending_blasts.append(PendingBlast.new(spot.x, spot.y, 0.0, dmg, rad, 1.5))
 	_smoke.vapor_blasts.clear()
 
@@ -1799,7 +1783,8 @@ func _resolve_compound_reactions() -> void:
 			_audio.zap(_loudness_at(spot.x, spot.y) * 0.7)
 	_smoke.static_surges.clear()
 
-	# Dry Lightning: spontaneous bolts in overlapping Ash + Static clouds.
+	# Spontaneous cloud lightning bolts (Dry Lightning, Pyroclastic Storm, Solar Flare, etc.).
+	var bolt_dmg := maxf(_stats.dry_lightning_damage, mix_spark_dmg)
 	for spot in _smoke.dry_lightning_bolts:
 		var gy := DesertTerrain.ground_height(spot.x, spot.y)
 		var sky := Vector3(spot.x + SimMath.rand_signed(2.0), gy + 11.0, spot.y + SimMath.rand_signed(2.0))
@@ -1808,8 +1793,8 @@ func _resolve_compound_reactions() -> void:
 		_effects.spawn_ring(spot.x, spot.y, Upgrades.DRY_LIGHTNING_RADIUS)
 		_gibs.sparks(spot.x, gy + 0.8, spot.y, 6, 18.0, 0.0, 0.0)
 		_audio.zap(_loudness_at(spot.x, spot.y) * 0.8)
-		if _stats.dry_lightning_damage > 0.0:
-			_enemies.hurt_area(spot.x, spot.y, Upgrades.DRY_LIGHTNING_RADIUS, _stats.dry_lightning_damage)
+		if bolt_dmg > 0.0:
+			_enemies.hurt_area(spot.x, spot.y, Upgrades.DRY_LIGHTNING_RADIUS, bolt_dmg)
 			any_damage = true
 		_smoke.ignite_oil_at(spot.x, spot.y, 2.2)
 	_smoke.dry_lightning_bolts.clear()

@@ -2297,6 +2297,10 @@ func set_loadout(levels: Dictionary) -> void:
 	var overtunes := int(levels.get("overtune", 0))
 	if overtunes > 0:
 		_loadout_flow.add_child(_make_loadout_note("OVERTUNE ×%d" % overtunes, Upgrades.CATEGORY_COLORS["tune"]))
+	var active_mix := SmokeMixtures.active_mix(levels)
+	if active_mix != null and active_mix.tier >= 2:
+		var mix_col := active_mix.color.lerp(Palette.PAPER, 0.28)
+		_loadout_flow.add_child(_make_loadout_note("☁ %s" % active_mix.name.to_upper(), mix_col))
 	for synergy in Upgrades.active_synergies(levels):
 		_loadout_flow.add_child(_make_loadout_note("⚡ %s" % synergy.name.to_upper(), Palette.SCRAP))
 	if _pause_loadout_card != null:

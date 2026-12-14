@@ -330,7 +330,7 @@ const SYNERGIES := [
 	["fuel_air", "Fuel-Air Blast", ["vapor"], ["flamethrower", "ember", "mines", "grenades", "rockets"], "Fire and blasts chain-detonate Octane Vapor clouds"],
 	["arc_conduit", "Arc Conduit", ["static"], ["coil"], "Coil arcs surge through connected Static Dust clouds"],
 	["dry_lightning", "Dry Lightning", ["static"], ["ash"], "Overlapping Ash and Static clouds spark lightning bolts"],
-	["thermal_shock", "Thermal Shock", ["coolant"], ["flamethrower", "ember", "oil"], "Fire flashes Coolant clouds into scalding, blinding steam"],
+	["thermal_shock", "Thermal Shock", ["coolant"], ["flamethrower", "oil"], "Fire flashes Coolant clouds into scalding, blinding steam"],
 	["black_ice", "Black Ice", ["coolant"], ["oil"], "Coolant freezes Oil Slicks into zero-grip black ice"],
 	["shatter", "Brittle Shatter", ["coolant"], ["ram", "saws", "gun"], "Seized raiders shatter into shrapnel on heavy hits or death"],
 	["em_implosion", "EM Implosion", ["ferro"], ["coil"], "Coil arcs yank nearby Ferro-coated raiders together"],
@@ -421,6 +421,9 @@ class UpgradeDef:
 		var owned: int = int(levels.get(id, 0))
 		if owned >= max_level or not is_unlocked(levels):
 			return false
+		if owned == 0 and category == "compound" and SmokeMixtures.is_compound(id):
+			if not SmokeMixtures.can_add_compound(id, levels):
+				return false
 		var kind := slot()
 		if owned > 0 or kind == SLOT_NONE:
 			return true
@@ -525,6 +528,7 @@ class Stats:
 	var brimstone_sway: float = 0.0
 	var resin_drag: float = 0.0
 	var resin_snag_radius: float = 0.0
+	var compound_power: float = 1.0
 	var compound_linger_scale: float = 1.0
 	var nitro_max_tanks: int = BASE_NITROUS_MAX_TANKS
 	var nitro_charge_scale: float = 1.0
@@ -751,6 +755,10 @@ static func card_hints(upgrade: UpgradeDef, levels: Dictionary, limit: int = 2) 
 	if upgrade.is_evolution() or int(levels.get(upgrade.id, 0)) >= upgrade.max_level:
 		return hints
 	if int(levels.get(upgrade.id, 0)) == 0:
+		if upgrade.category == "compound" and SmokeMixtures.is_compound(upgrade.id) and SmokeMixtures.owned_count(levels) > 0:
+			var mix := SmokeMixtures.preview_mix_with(upgrade.id, levels)
+			if mix != null:
+				hints.append("MIXTURE · %s: %s" % [mix.name.to_upper(), mix.effect_text])
 		for s in all_synergies():
 			if s.completed_by(upgrade.id, levels):
 				hints.append("SYNERGY · %s: %s" % [s.name.to_upper(), s.text])
@@ -923,6 +931,7 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	s.brimstone_sway = BRIMSTONE_SWAY[brimstone] * comp_power
 	s.resin_drag = minf(0.85, RESIN_DRAG[resin] * comp_power) if resin > 0 else 0.0
 	s.resin_snag_radius = RESIN_SNAG_RADIUS[resin] * (1.0 + (comp_power - 1.0) * 0.3) if resin > 0 else 0.0
+	s.compound_power = comp_power
 	s.compound_linger_scale = CATALYST_LINGER[catalyst]
 
 	s.drift_haste = DYNAMO_HASTE * float(int(levels.get("dynamo", 0)))

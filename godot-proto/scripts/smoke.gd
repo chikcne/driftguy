@@ -15,19 +15,20 @@ const PUFF_FERRO := 7
 const PUFF_BRIMSTONE := 8
 const PUFF_RESIN := 9
 const PUFF_STEAM := 10
-const PUFF_BLISTER := 11
-const SMOKE_DAMAGE_KINDS := 12 # Airborne damaging smoke kinds (0..11)
+const PUFF_MIX_START := 11 # 11..62: 52 unique 2- and 3-compound amalgamations (SmokeMixtures)
+const SMOKE_DAMAGE_KINDS := 63 # Airborne damaging smoke kinds (0..62)
 
-const PUFF_OIL := 12
-const PUFF_BURNING_OIL := 13
-const PUFF_BLACK_ICE := 14
-const PUFF_PITCH := 15
-const DAMAGING_KINDS := 16 # All gameplay-sampled kinds stored in the spatial grid (0..15)
+const PUFF_OIL := 63
+const PUFF_BURNING_OIL := 64
+const PUFF_BLACK_ICE := 65
+const PUFF_PITCH := 66
+const DAMAGING_KINDS := 67 # All gameplay-sampled kinds stored in the spatial grid (0..66)
 
-const PUFF_DUST := 16
-const PUFF_FIRE := 17
-const PUFF_SOOT := 18
-const PUFF_SPARK := 19
+const PUFF_DUST := 67
+const PUFF_FIRE := 68
+const PUFF_SOOT := 69
+const PUFF_SPARK := 70
+const TOTAL_KINDS := 71
 
 const REACT_NONE := 0
 const REACT_VAPOR_POP := 1
@@ -41,34 +42,11 @@ const STATIC_SPREAD_REACH := 2.6
 const STATIC_SURGE_COOLDOWN := 0.55
 const DRY_LIGHTNING_INTERVAL := 0.45
 
-const LOOK_COLORS := [
-	Color(0.98, 0.97, 0.95), # 0 white
-	Color(0.50, 0.51, 0.55), # 1 ash
-	Color(0.95, 0.34, 0.24), # 2 ember
-	Color(0.58, 0.86, 0.36), # 3 toxic
-	Color(0.76, 0.28, 0.88), # 4 octane vapor (violet-magenta)
-	Color(0.24, 0.72, 1.00), # 5 static dust (electric blue)
-	Color(0.70, 0.94, 1.00), # 6 coolant mist (icy cyan-white)
-	Color(0.32, 0.28, 0.56), # 7 ferro dust (metallic indigo)
-	Color(0.96, 0.88, 0.22), # 8 brimstone (acid yellow)
-	Color(0.62, 0.34, 0.14), # 9 slag resin (rusty amber)
-	Color(0.92, 0.98, 1.00), # 10 scalding steam (bright white-cyan)
-	Color(0.78, 0.92, 0.20), # 11 blister cloud (yellow-green)
-	Color(0.04, 0.04, 0.06), # 12 oil slick (deep jet black)
-	Color(1.00, 0.42, 0.08), # 13 burning oil slick
-	Color(0.38, 0.76, 0.96), # 14 black ice slick (glazed cyan-black)
-	Color(0.24, 0.12, 0.06), # 15 pitch pit slick (thick dark amber)
-	Color(0.98, 0.86, 0.70), # 16 dust
-	Color(1.00, 0.60, 0.18), # 17 fire
-	Color(0.16, 0.14, 0.15), # 18 soot
-	Color(0.55, 0.88, 1.00), # 19 electric spark
-]
-const LOOK_GLOWS := [
-	0.0, 0.0, 0.18, 0.12,
-	0.10, 0.24, 0.12, 0.06, 0.16, 0.0, 0.22, 0.18,
-	0.0, 0.95, 0.20, 0.0,
-	0.0, 0.95, 0.0, 0.95,
-]
+var _look_colors := PackedColorArray()
+var _look_glows := PackedFloat32Array()
+var _kind_mask := PackedInt32Array()
+var _kind_spark_interval := PackedFloat32Array()
+var _kind_pull_force := PackedFloat32Array()
 
 const OIL_SETTLE_SECONDS := 0.22
 const OIL_MAX_RADIUS := 3.1
@@ -139,10 +117,15 @@ class SmokeSample:
 	var burning_oil: float = 0.0
 	var black_ice: float = 0.0
 	var pitch: float = 0.0
-	var by_kind: PackedFloat32Array = PackedFloat32Array()
+	var steam: float = 0.0
+	var dominant_kind: int = 0
+	var dominant_strength: float = 0.0
+	var pull_x: float = 0.0
+	var pull_z: float = 0.0
+	var by_comp: PackedFloat32Array = PackedFloat32Array()
 
 	func _init() -> void:
-		by_kind.resize(DAMAGING_KINDS)
+		by_comp.resize(SmokeMixtures.COMP_COUNT)
 
 
 var count := 0
@@ -214,7 +197,49 @@ func set_prewarm(active: bool, sim_x: float = 0.0, y: float = 0.0, sim_z: float 
 	_prewarm_pos = Vector3(sim_x, y, -sim_z)
 
 
+func _init_kind_tables() -> void:
+	SmokeMixtures.ensure_init()
+	_look_colors.resize(TOTAL_KINDS)
+	_look_glows.resize(TOTAL_KINDS)
+	_kind_mask.resize(TOTAL_KINDS)
+	_kind_spark_interval.resize(TOTAL_KINDS)
+	_kind_pull_force.resize(TOTAL_KINDS)
+	for i in TOTAL_KINDS:
+		_look_colors[i] = Color(0.98, 0.97, 0.95)
+		_look_glows[i] = 0.0
+		_kind_mask[i] = 0
+		_kind_spark_interval[i] = 0.0
+		_kind_pull_force[i] = 0.0
+	# 0 white, 10 scalding steam
+	_look_colors[PUFF_WHITE] = Color(0.98, 0.97, 0.95)
+	_look_colors[PUFF_STEAM] = Color(0.92, 0.98, 1.00)
+	_look_glows[PUFF_STEAM] = 0.22
+	# 1..9 base compounds & 11..62 amalgamated mixtures
+	for m in SmokeMixtures.all_mixes():
+		var k := m.puff_kind
+		_look_colors[k] = m.color
+		_look_glows[k] = m.glow
+		_kind_mask[k] = m.mask
+		_kind_spark_interval[k] = m.spark_interval
+		_kind_pull_force[k] = m.pull_force
+	# Slicks
+	_look_colors[PUFF_OIL] = Color(0.04, 0.04, 0.06)
+	_look_colors[PUFF_BURNING_OIL] = Color(1.00, 0.42, 0.08)
+	_look_glows[PUFF_BURNING_OIL] = 0.95
+	_look_colors[PUFF_BLACK_ICE] = Color(0.38, 0.76, 0.96)
+	_look_glows[PUFF_BLACK_ICE] = 0.20
+	_look_colors[PUFF_PITCH] = Color(0.24, 0.12, 0.06)
+	# Visuals
+	_look_colors[PUFF_DUST] = Color(0.98, 0.86, 0.70)
+	_look_colors[PUFF_FIRE] = Color(1.00, 0.60, 0.18)
+	_look_glows[PUFF_FIRE] = 0.95
+	_look_colors[PUFF_SOOT] = Color(0.16, 0.14, 0.15)
+	_look_colors[PUFF_SPARK] = Color(0.55, 0.88, 1.00)
+	_look_glows[PUFF_SPARK] = 0.95
+
+
 func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Vector3) -> void:
+	_init_kind_tables()
 	px.resize(MAX_PUFFS)
 	py.resize(MAX_PUFFS)
 	pz.resize(MAX_PUFFS)
@@ -679,7 +704,7 @@ func update_smoke(
 				var ry := ph * 0.65
 				var xform := Transform3D(Basis.from_scale(Vector3(rx, ry, rx)), Vector3(x, y, -z))
 				_dust_mm.set_instance_transform(dust_count, xform)
-				_dust_mm.set_instance_color(dust_count, LOOK_COLORS[k])
+				_dust_mm.set_instance_color(dust_count, _look_colors[k])
 				_dust_mm.set_instance_custom_data(dust_count, Color(minf(0.42, str_val * 0.9), 0.0, 0.0, 1.0))
 				dust_count += 1
 		else:
@@ -696,8 +721,8 @@ func update_smoke(
 					var disc := Basis(Vector3(c_y * rx, 0.0, s_y * rx), Vector3(0.0, ry, 0.0), Vector3(-s_y * rx, 0.0, c_y * rx))
 					var slope_b := Basis.from_euler(Vector3(-_slope_pitch[i] * oil_settle, 0.0, _slope_roll[i] * oil_settle), EULER_ORDER_YXZ)
 					_dense_mm.set_instance_transform(dense_count, Transform3D(slope_b * disc, Vector3(x, y, -z)))
-					_dense_mm.set_instance_color(dense_count, LOOK_COLORS[k])
-					var glow_v: float = LOOK_GLOWS[k] * (1.0 - life_frac * 0.25) if (k == PUFF_BURNING_OIL or k == PUFF_BLACK_ICE) else 0.0
+					_dense_mm.set_instance_color(dense_count, _look_colors[k])
+					var glow_v: float = _look_glows[k] * (1.0 - life_frac * 0.25) if (k == PUFF_BURNING_OIL or k == PUFF_BLACK_ICE) else 0.0
 					# INSTANCE_CUSTOM.a encodes (1.0 - slick_factor): < 1.0 signals dark glossy oil / burning oil in smoke_lump.gdshader
 					var slick_code := 1.0 - (0.76 + 0.23 * oil_settle)
 					_dense_mm.set_instance_custom_data(dense_count, Color(glow_v, life_frac, seed_arr[i], slick_code))
@@ -706,8 +731,8 @@ func update_smoke(
 					var ry := ph * 0.96 * s_vis
 					var b := Basis(Vector3(c_y * rx, 0.0, s_y * rx), Vector3(0.0, ry, 0.0), Vector3(-s_y * rx, 0.0, c_y * rx))
 					_dense_mm.set_instance_transform(dense_count, Transform3D(b, Vector3(x, y, -z)))
-					_dense_mm.set_instance_color(dense_count, LOOK_COLORS[k])
-					var glow_v: float = LOOK_GLOWS[k] * (1.0 - life_frac)
+					_dense_mm.set_instance_color(dense_count, _look_colors[k])
+					var glow_v: float = _look_glows[k] * (1.0 - life_frac)
 					_dense_mm.set_instance_custom_data(dense_count, Color(glow_v, life_frac, seed_arr[i], 1.0))
 				dense_count += 1
 		i -= 1
@@ -722,7 +747,7 @@ func update_smoke(
 		var tiny := Transform3D(Basis.from_scale(Vector3(0.001, 0.001, 0.001)), _prewarm_pos)
 		if dense_count == 0:
 			_dense_mm.set_instance_transform(0, tiny)
-			_dense_mm.set_instance_color(0, LOOK_COLORS[PUFF_FIRE])
+			_dense_mm.set_instance_color(0, _look_colors[PUFF_FIRE])
 			_dense_mm.set_instance_custom_data(0, Color(0.0, 1.0, 0.0, 1.0))
 			dense_count = 1
 		if dust_count == 0:
@@ -738,14 +763,20 @@ func update_smoke(
 
 
 func sample(x: float, z: float, out: SmokeSample, stir_vx: float, stir_vz: float, stir_gain: float) -> SmokeSample:
-	var by_kind := out.by_kind
-	for k in DAMAGING_KINDS:
-		by_kind[k] = 0.0
+	var by_comp := out.by_comp
+	for c in SmokeMixtures.COMP_COUNT:
+		by_comp[c] = 0.0
 	var total := 0.0
 	var oil := 0.0
 	var burning_oil := 0.0
 	var black_ice := 0.0
 	var pitch := 0.0
+	var steam := 0.0
+	var dominant_kind := 0
+	var dominant_strength := 0.0
+	var pull_x := 0.0
+	var pull_z := 0.0
+	var pull_w := 0.0
 	var reach := _grid_reach
 	var min_x := maxi(0, int(floor((x - reach) / GRID_CELL)) - _grid_origin_x)
 	var max_x := mini(GRID_SPAN - 1, int(floor((x + reach) / GRID_CELL)) - _grid_origin_x)
@@ -763,9 +794,25 @@ func sample(x: float, z: float, out: SmokeSample, stir_vx: float, stir_vz: float
 				if dist_sq < r * r:
 					var contribution := strength[idx] * (1.0 - dist_sq / (r * r))
 					var k := kind[idx]
-					by_kind[k] += contribution
 					if k < SMOKE_DAMAGE_KINDS:
 						total += contribution
+						var cm := _kind_mask[k]
+						if cm != 0:
+							for c in SmokeMixtures.COMP_COUNT:
+								if (cm & (1 << c)) != 0:
+									by_comp[c] += contribution
+						if k == PUFF_STEAM:
+							steam += contribution
+						if contribution > dominant_strength and k != PUFF_WHITE:
+							dominant_strength = contribution
+							dominant_kind = k
+						var pf := _kind_pull_force[k]
+						if pf > 0.0 and dist_sq > 0.04:
+							var inv_d := 1.0 / sqrt(dist_sq)
+							var w := contribution * pf
+							pull_x += dx * inv_d * w
+							pull_z += dz * inv_d * w
+							pull_w += contribution
 						if stir_gain > 0.0:
 							var dvx := stir_vx - vx[idx]
 							var dvz := stir_vz - vz[idx]
@@ -787,6 +834,15 @@ func sample(x: float, z: float, out: SmokeSample, stir_vx: float, stir_vz: float
 	out.burning_oil = burning_oil
 	out.black_ice = black_ice
 	out.pitch = pitch
+	out.steam = steam
+	out.dominant_kind = dominant_kind
+	out.dominant_strength = dominant_strength
+	if pull_w > 0.01:
+		out.pull_x = pull_x / pull_w
+		out.pull_z = pull_z / pull_w
+	else:
+		out.pull_x = 0.0
+		out.pull_z = 0.0
 	return out
 
 
@@ -837,14 +893,14 @@ func trigger_heat_at(x: float, z: float, reach_pad: float, allow_vapor: bool, al
 					if dx * dx + dz * dz <= r * r:
 						_ignite_puff(idx, k == PUFF_PITCH)
 						ignited += 1
-				elif allow_vapor and k == PUFF_VAPOR and _react_kind[idx] == REACT_NONE:
+				elif allow_vapor and (_kind_mask[k] & SmokeMixtures.BIT_VAPOR) != 0 and _react_kind[idx] == REACT_NONE:
 					var dx := px[idx] - x
 					var dz := pz[idx] - z
 					var r := radius[idx] + reach_pad
 					if dx * dx + dz * dz <= r * r:
 						_react_kind[idx] = REACT_VAPOR_POP
 						_react_age[idx] = 0.0
-				elif allow_steam and k == PUFF_COOLANT:
+				elif allow_steam and (_kind_mask[k] & SmokeMixtures.BIT_COOLANT) != 0:
 					var dx := px[idx] - x
 					var dz := pz[idx] - z
 					var r := radius[idx] + reach_pad
@@ -867,7 +923,7 @@ func trigger_arc_at(x: float, z: float, reach_pad: float, allow_conduit: bool, a
 			var idx := _grid_head[row + gx]
 			while idx >= 0:
 				var k := kind[idx]
-				if allow_conduit and k == PUFF_STATIC and _react_kind[idx] == REACT_NONE:
+				if allow_conduit and (_kind_mask[k] & SmokeMixtures.BIT_STATIC) != 0 and _react_kind[idx] == REACT_NONE:
 					var dx := px[idx] - x
 					var dz := pz[idx] - z
 					var r := radius[idx] + reach_pad
@@ -1002,7 +1058,6 @@ func _propagate_reactions(dt: float) -> void:
 	_dry_lightning_cd = maxf(0.0, _dry_lightning_cd - dt)
 	var n := count
 	var phase_slice := _frame & 3
-	var any_mix := _mix_dry_lightning or _mix_black_ice or _mix_blister_cloud or _mix_pitch_pit
 	for i in n:
 		var rk := _react_kind[i]
 		if rk == REACT_VAPOR_POP:
@@ -1022,7 +1077,7 @@ func _propagate_reactions(dt: float) -> void:
 					for gx in range(min_x, max_x + 1):
 						var j := _grid_head[row + gx]
 						while j >= 0:
-							if kind[j] == PUFF_VAPOR and _react_kind[j] == REACT_NONE:
+							if (_kind_mask[kind[j]] & SmokeMixtures.BIT_VAPOR) != 0 and _react_kind[j] == REACT_NONE:
 								var dx := px[j] - x
 								var dz := pz[j] - z
 								var bridge := r_self + radius[j] + VAPOR_SPREAD_REACH
@@ -1057,7 +1112,7 @@ func _propagate_reactions(dt: float) -> void:
 					for gx in range(min_x, max_x + 1):
 						var j := _grid_head[row + gx]
 						while j >= 0:
-							if kind[j] == PUFF_STATIC and _react_kind[j] == REACT_NONE:
+							if (_kind_mask[kind[j]] & SmokeMixtures.BIT_STATIC) != 0 and _react_kind[j] == REACT_NONE:
 								var dx := px[j] - x
 								var dz := pz[j] - z
 								var bridge := r_self + radius[j] + STATIC_SPREAD_REACH
@@ -1087,11 +1142,24 @@ func _propagate_reactions(dt: float) -> void:
 			if ra >= STATIC_SURGE_COOLDOWN:
 				_react_kind[i] = REACT_NONE
 
-		# Passive cloud-to-cloud overlap mixes (1/4 of puffs per frame, local cell lookup).
-		if not any_mix or (i & 3) != phase_slice:
+		# Passive cloud reactions & oil-slick mixes (1/4 of puffs per frame).
+		if (i & 3) != phase_slice:
 			continue
 		var k := kind[i]
-		if k != PUFF_OIL and k != PUFF_BRIMSTONE and k != PUFF_STATIC:
+		# Spontaneous lightning bolts from storm/plasma mixtures (Dry Lightning, Pyroclastic Storm, etc.)
+		var spark_int := _kind_spark_interval[k]
+		if spark_int > 0.0 and _dry_lightning_cd <= 0.0 and strength[i] > 0.18:
+			_dry_lightning_cd = spark_int
+			_append_spaced(dry_lightning_bolts, px[i], pz[i], 3.5)
+			if count < MAX_PUFFS - 60 and SimMath.in_view(px[i], pz[i], radius[i] + 3.0):
+				emit(
+					PUFF_SPARK,
+					px[i], py[i] + 0.5, pz[i],
+					SimMath.rand_signed(2.0), randf_range(2.5, 4.5), SimMath.rand_signed(2.0),
+					0.65, 1.5, 0.26, 1.0, 1.2,
+				)
+			continue
+		if not (_mix_black_ice or _mix_pitch_pit) or k != PUFF_OIL:
 			continue
 		var gx := int(floor(px[i] / GRID_CELL)) - _grid_origin_x
 		var gz := int(floor(pz[i] / GRID_CELL)) - _grid_origin_z
@@ -1100,50 +1168,22 @@ func _propagate_reactions(dt: float) -> void:
 		var j := _grid_head[gz * GRID_SPAN + gx]
 		while j >= 0:
 			if j != i:
-				var kj := kind[j]
-				if k == PUFF_OIL:
-					if _mix_black_ice and kj == PUFF_COOLANT:
-						var dx := px[j] - px[i]
-						var dz := pz[j] - pz[i]
-						var r := radius[i] + radius[j]
-						if dx * dx + dz * dz <= r * r:
-							kind[i] = PUFF_BLACK_ICE
-							life[i] = maxf(life[i], age[i] + 6.5)
-							break
-					elif _mix_pitch_pit and kj == PUFF_RESIN:
-						var dx := px[j] - px[i]
-						var dz := pz[j] - pz[i]
-						var r := radius[i] + radius[j]
-						if dx * dx + dz * dz <= r * r:
-							kind[i] = PUFF_PITCH
-							life[i] = maxf(life[i], age[i] + 8.5)
-							break
-				elif k == PUFF_BRIMSTONE and _mix_blister_cloud and kj == PUFF_TOXIC:
+				var kj_mask := _kind_mask[kind[j]]
+				if _mix_black_ice and (kj_mask & SmokeMixtures.BIT_COOLANT) != 0:
 					var dx := px[j] - px[i]
 					var dz := pz[j] - pz[i]
 					var r := radius[i] + radius[j]
 					if dx * dx + dz * dz <= r * r:
-						kind[i] = PUFF_BLISTER
-						kind[j] = PUFF_BLISTER
-						life[i] = maxf(life[i], age[i] + (life[i] - age[i]) * 1.45)
-						life[j] = maxf(life[j], age[j] + (life[j] - age[j]) * 1.45)
-						heat[i] *= 0.35
-						heat[j] *= 0.35
+						kind[i] = PUFF_BLACK_ICE
+						life[i] = maxf(life[i], age[i] + 6.5)
 						break
-				elif k == PUFF_STATIC and _mix_dry_lightning and _dry_lightning_cd <= 0.0 and kj == PUFF_ASH:
+				elif _mix_pitch_pit and (kj_mask & SmokeMixtures.BIT_RESIN) != 0:
 					var dx := px[j] - px[i]
 					var dz := pz[j] - pz[i]
 					var r := radius[i] + radius[j]
 					if dx * dx + dz * dz <= r * r:
-						_dry_lightning_cd = DRY_LIGHTNING_INTERVAL
-						_append_spaced(dry_lightning_bolts, px[i], pz[i], 3.5)
-						if count < MAX_PUFFS - 60 and SimMath.in_view(px[i], pz[i], radius[i] + 3.0):
-							emit(
-								PUFF_SPARK,
-								px[i], py[i] + 0.5, pz[i],
-								SimMath.rand_signed(2.0), randf_range(2.5, 4.5), SimMath.rand_signed(2.0),
-								0.65, 1.5, 0.26, 1.0, 1.2,
-							)
+						kind[i] = PUFF_PITCH
+						life[i] = maxf(life[i], age[i] + 8.5)
 						break
 			j = _grid_next[j]
 

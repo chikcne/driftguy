@@ -390,6 +390,10 @@ class Enemy:
 	var phosphorus_timer: float = 0.0
 	var phosphorus_fx_timer: float = 0.0
 	var resin_timer: float = 0.0
+	var mix_timer: float = 0.0
+	var mix_drag: float = 0.0
+	var mix_vuln: float = 0.0
+	var mix_sway: float = 0.0
 	var black_ice_timer: float = 0.0
 	var pitch_timer: float = 0.0
 	var oil_timer: float = 0.0
@@ -1166,6 +1170,8 @@ func hurt(enemy: Enemy, amount: float, is_impact: bool = false) -> void:
 		amount *= 1.0 + _net_vuln
 	if enemy.brimstone_timer > 0.0 and _brimstone_vuln > 0.0:
 		amount *= 1.0 + _brimstone_vuln
+	if enemy.mix_timer > 0.0 and enemy.mix_vuln > 0.0:
+		amount *= 1.0 + enemy.mix_vuln
 	if is_impact and enemy.vapor_timer > 0.0 and _vapor_vuln > 0.0:
 		amount *= 1.0 + _vapor_vuln
 	var landed := minf(amount, enemy.hp)
@@ -1455,6 +1461,12 @@ func update_enemies(
 		enemy.brimstone_timer = maxf(0.0, enemy.brimstone_timer - dt)
 		enemy.phosphorus_timer = maxf(0.0, enemy.phosphorus_timer - dt)
 		enemy.resin_timer = maxf(0.0, enemy.resin_timer - dt)
+		if enemy.mix_timer > 0.0:
+			enemy.mix_timer = maxf(0.0, enemy.mix_timer - dt)
+			if enemy.mix_timer <= 0.0:
+				enemy.mix_drag = 0.0
+				enemy.mix_vuln = 0.0
+				enemy.mix_sway = 0.0
 		enemy.black_ice_timer = maxf(0.0, enemy.black_ice_timer - dt)
 		enemy.pitch_timer = maxf(0.0, enemy.pitch_timer - dt)
 		enemy.oil_timer = maxf(0.0, enemy.oil_timer - dt)
@@ -1477,42 +1489,59 @@ func update_enemies(
 		var cloud := smoke.sample(enemy.x, enemy.z, _sample, enemy.vx, enemy.vz, stir)
 		if cloud.total > SMOKE_THRESHOLD:
 			var density := minf(SMOKE_DENSITY_CAP, cloud.total / SMOKE_FULL_DENSITY)
-			hurt(enemy, stats.smoke_damage * density * dt)
+			var mix: SmokeMixtures.MixDef = SmokeMixtures.by_puff_kind(cloud.dominant_kind)
+			var mix_dmg_mult := mix.damage_mult if mix != null else 1.0
+			var mix_linger := (mix.linger_mult if mix != null else 1.0) * stats.compound_linger_scale
+			var mix_blind := mix.blind_mult if mix != null else 1.0
+			hurt(enemy, stats.smoke_damage * mix_dmg_mult * density * dt)
 			enemy.flinch = maxf(enemy.flinch, 0.6)
-			enemy.blind_timer = BLINDED_LINGER
+			enemy.blind_timer = maxf(enemy.blind_timer, BLINDED_LINGER * mix_blind)
 			var share := cloud.total * KIND_SHARE_THRESHOLD
-			if cloud.by_kind[SmokeSystem.PUFF_ASH] > share:
-				enemy.slow_timer = ASH_LINGER * stats.compound_linger_scale
-			if cloud.by_kind[SmokeSystem.PUFF_EMBER] > share:
-				enemy.ember_timer = EMBER_LINGER * stats.compound_linger_scale
-			if cloud.by_kind[SmokeSystem.PUFF_TOXIC] > share:
-				enemy.toxic_timer = TOXIC_LINGER * stats.compound_linger_scale
-			if cloud.by_kind[SmokeSystem.PUFF_VAPOR] > share:
-				enemy.vapor_timer = VAPOR_LINGER * stats.compound_linger_scale
-			if cloud.by_kind[SmokeSystem.PUFF_STATIC] > share and stats.static_charge_rate > 0.0:
+			if cloud.by_comp[SmokeMixtures.COMP_ASH] > share:
+				enemy.slow_timer = maxf(enemy.slow_timer, ASH_LINGER * mix_linger)
+			if cloud.by_comp[SmokeMixtures.COMP_EMBER] > share:
+				enemy.ember_timer = maxf(enemy.ember_timer, EMBER_LINGER * mix_linger)
+			if cloud.by_comp[SmokeMixtures.COMP_TOXIC] > share:
+				enemy.toxic_timer = maxf(enemy.toxic_timer, TOXIC_LINGER * mix_linger)
+			if cloud.by_comp[SmokeMixtures.COMP_VAPOR] > share:
+				enemy.vapor_timer = maxf(enemy.vapor_timer, VAPOR_LINGER * mix_linger)
+			if cloud.by_comp[SmokeMixtures.COMP_STATIC] > share and stats.static_charge_rate > 0.0:
 				in_static = true
-				enemy.static_charge += stats.static_charge_rate * dt
-			if cloud.by_kind[SmokeSystem.PUFF_COOLANT] > share and stats.coolant_chill > 0.0:
+				var charge_mult := mix.charge_rate_mult if mix != null else 1.0
+				enemy.static_charge += stats.static_charge_rate * charge_mult * dt
+			if cloud.by_comp[SmokeMixtures.COMP_COOLANT] > share and stats.coolant_chill > 0.0:
 				in_coolant = true
-				enemy.chill_timer = COOLANT_LINGER * stats.compound_linger_scale
-				enemy.chill_buildup += dt
+				enemy.chill_timer = maxf(enemy.chill_timer, COOLANT_LINGER * mix_linger)
+				var seize_mult := mix.seize_rate_mult if mix != null else 1.0
+				enemy.chill_buildup += dt * seize_mult
 				if enemy.chill_buildup >= COOLANT_SEIZE_BUILDUP and enemy.seize_timer <= 0.0:
 					enemy.chill_buildup = 0.0
-					enemy.seize_timer = stats.coolant_seize_duration * stats.compound_linger_scale
-			if cloud.by_kind[SmokeSystem.PUFF_FERRO] > share:
-				enemy.ferro_timer = FERRO_LINGER * stats.compound_linger_scale
-			if cloud.by_kind[SmokeSystem.PUFF_BRIMSTONE] > share:
-				enemy.brimstone_timer = BRIMSTONE_LINGER * stats.compound_linger_scale
-			if cloud.by_kind[SmokeSystem.PUFF_RESIN] > share:
-				enemy.resin_timer = RESIN_LINGER * stats.compound_linger_scale
-			if cloud.by_kind[SmokeSystem.PUFF_STEAM] > share:
+					enemy.seize_timer = stats.coolant_seize_duration * mix_linger
+			if cloud.by_comp[SmokeMixtures.COMP_FERRO] > share:
+				enemy.ferro_timer = maxf(enemy.ferro_timer, FERRO_LINGER * mix_linger)
+			if cloud.by_comp[SmokeMixtures.COMP_BRIMSTONE] > share:
+				enemy.brimstone_timer = maxf(enemy.brimstone_timer, BRIMSTONE_LINGER * mix_linger)
+			if cloud.by_comp[SmokeMixtures.COMP_RESIN] > share:
+				enemy.resin_timer = maxf(enemy.resin_timer, RESIN_LINGER * mix_linger)
+			if cloud.steam > share:
 				enemy.blind_timer = maxf(enemy.blind_timer, BLINDED_LINGER * 2.0)
 				hurt(enemy, STEAM_DPS * dt)
-			if cloud.by_kind[SmokeSystem.PUFF_BLISTER] > share:
-				enemy.toxic_timer = maxf(enemy.toxic_timer, TOXIC_LINGER * stats.compound_linger_scale)
-				enemy.brimstone_timer = maxf(enemy.brimstone_timer, BRIMSTONE_LINGER * stats.compound_linger_scale)
-				if stats.blister_dps > 0.0:
-					hurt(enemy, stats.blister_dps * dt)
+			if mix != null and mix.tier >= 2:
+				if mix.bonus_dps > 0.0:
+					hurt(enemy, mix.bonus_dps * stats.compound_power * density * dt)
+				if mix.ignite:
+					enemy.burn_timer = maxf(enemy.burn_timer, BURN_LINGER * mix_linger)
+				if mix.drag_bonus > 0.0 or mix.vuln_bonus > 0.0 or mix.sway_bonus > 0.0:
+					enemy.mix_timer = maxf(enemy.mix_timer, 2.0 * mix_linger)
+					enemy.mix_drag = maxf(enemy.mix_drag, mix.drag_bonus)
+					enemy.mix_vuln = maxf(enemy.mix_vuln, mix.vuln_bonus)
+					enemy.mix_sway = maxf(enemy.mix_sway, mix.sway_bonus)
+				if cloud.pull_x != 0.0 or cloud.pull_z != 0.0:
+					var inv_mass := 1.0 / maxf(0.5, spec.mass)
+					enemy.vx += cloud.pull_x * inv_mass * dt
+					enemy.vz += cloud.pull_z * inv_mass * dt
+			if stats.blister_dps > 0.0 and cloud.by_comp[SmokeMixtures.COMP_TOXIC] > share and cloud.by_comp[SmokeMixtures.COMP_BRIMSTONE] > share:
+				hurt(enemy, stats.blister_dps * dt)
 		if not in_static:
 			enemy.static_charge = maxf(0.0, enemy.static_charge - 0.35 * dt)
 		elif enemy.static_charge >= 1.0:
@@ -2544,6 +2573,8 @@ func _drive_toward(
 	var desired := base_desired + sin(enemy.sway_phase) * SWAY_ANGLE * loose
 	if enemy.brimstone_timer > 0.0 and stats.brimstone_sway > 0.0:
 		desired += sin(enemy.sway_phase * 1.9) * 0.42 * stats.brimstone_sway
+	if enemy.mix_timer > 0.0 and enemy.mix_sway > 0.0:
+		desired += sin(enemy.sway_phase * 2.3) * 0.36 * enemy.mix_sway
 	var err := SimMath.wrap_angle(desired - enemy.heading)
 	var turn_boost := 1.25 if is_avoiding and sight > SIGHT_SHARP else 1.0
 	var chill_factor := (1.0 - stats.coolant_chill) if enemy.chill_timer > 0.0 else 1.0
@@ -2559,6 +2590,8 @@ func _drive_toward(
 		cap *= 1.0 - stats.ash_slow
 	if enemy.ferro_timer > 0.0:
 		cap *= 1.0 - stats.ferro_drag
+	if enemy.mix_timer > 0.0 and enemy.mix_drag > 0.0:
+		cap *= 1.0 - minf(0.45, enemy.mix_drag)
 	if enemy.pitch_timer > 0.0:
 		cap *= 0.45
 	if absf(err) > 1.2:
