@@ -507,6 +507,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if code == KEY_ESCAPE or code == KEY_QUOTELEFT or code == KEY_F1:
 			_hud.close_debug_screen()
 		return
+	if _hud.is_build_open():
+		if code == KEY_ESCAPE or code == KEY_P:
+			_hud.close_build_screen()
+		return
 	if code == KEY_M:
 		_toggle_mute()
 		return
@@ -620,6 +624,10 @@ func _poll_gamepad_menus() -> void:
 	if _hud.is_debug_open():
 		if pause_edge:
 			_hud.close_debug_screen()
+		return
+	if _hud.is_build_open():
+		if pause_edge:
+			_hud.close_build_screen()
 		return
 
 	match _phase:

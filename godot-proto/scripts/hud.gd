@@ -76,6 +76,7 @@ const OVERLAY_NONE := 0
 const OVERLAY_LAYOUT_EDIT := 1
 const OVERLAY_STATS := 2
 const OVERLAY_DEBUG := 3
+const OVERLAY_BUILD := 4
 var _overlay := OVERLAY_NONE
 
 # Overlays
@@ -161,6 +162,7 @@ var _levelup_heading: Label
 var _levelup_slots: Label
 var _cards_container: BoxContainer
 var _pause_screen: Control
+var _pause_build_btn: Button
 var _pause_drift_btn: Button
 var _pause_invert_btn: Button
 var _pause_drift_size_btn: Button
@@ -178,6 +180,8 @@ var _stats_screen: Control
 var _stats_body: VBoxContainer
 var _debug_screen: ColorRect
 var _debug_body: VBoxContainer
+var _build_screen: ColorRect
+var _build_body: VBoxContainer
 var _debug_rows: Dictionary = {}
 var _debug_levels: Dictionary = {}
 var _debug_time_s := 0.0
@@ -1688,6 +1692,55 @@ class ThreatMarker:
 	var shown_kind: String = ""
 
 
+class SmokeSwatch:
+	extends Control
+	var cloud_color: Color = Color(0.96, 0.95, 0.92)
+	var glow_amount: float = 0.0
+	var comp_colors: Array[Color] = []
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(72.0, 72.0)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.34
+		# Emissive glow halo behind the smoke lump
+		if glow_amount > 0.02:
+			var halo_col := Color(cloud_color.r, cloud_color.g, cloud_color.b, clampf(glow_amount * 0.65, 0.10, 0.34))
+			draw_circle(c, r * 1.48, halo_col)
+			draw_circle(c, r * 1.24, Color(cloud_color.r, cloud_color.g, cloud_color.b, halo_col.a * 0.8))
+		# Soft dark base ring
+		var shadow_col := cloud_color.darkened(0.42)
+		var mid_col := cloud_color.darkened(0.14)
+		var hi_col := cloud_color.lightened(0.28)
+		var puffs := [
+			[Vector2(-r * 0.52, r * 0.22), r * 0.64],
+			[Vector2(r * 0.54, r * 0.20), r * 0.62],
+			[Vector2(0.0, r * 0.26), r * 0.72],
+			[Vector2(-r * 0.26, -r * 0.24), r * 0.68],
+			[Vector2(r * 0.28, -r * 0.20), r * 0.62],
+			[Vector2(0.0, -r * 0.04), r * 0.76],
+		]
+		for p in puffs:
+			draw_circle(c + p[0] + Vector2(0.0, 3.0), p[1], shadow_col)
+		for p in puffs:
+			draw_circle(c + p[0], p[1] * 0.94, mid_col)
+		draw_circle(c + Vector2(-r * 0.14, -r * 0.22), r * 0.54, cloud_color)
+		draw_circle(c + Vector2(r * 0.22, -r * 0.16), r * 0.44, cloud_color)
+		draw_circle(c + Vector2(-r * 0.20, -r * 0.32), r * 0.28, hi_col)
+		# Small ingredient color dots orbiting the bottom edge
+		if comp_colors.size() >= 2:
+			var n := comp_colors.size()
+			var spacing := 14.0
+			var start_x := c.x - float(n - 1) * spacing * 0.5
+			var dot_y := size.y - 7.0
+			for i in n:
+				var pos := Vector2(start_x + float(i) * spacing, dot_y)
+				draw_circle(pos, 5.2, Color(0.12, 0.08, 0.07, 0.95))
+				draw_circle(pos, 3.8, comp_colors[i])
+
+
 func setup() -> void:
 	layer = 10
 
@@ -1706,6 +1759,7 @@ func setup() -> void:
 	_build_gameover_screen()
 	_build_stats_screen()
 	_build_debug_screen()
+	_build_build_screen()
 	_root.add_child(_pause_btn)
 
 	get_viewport().size_changed.connect(_apply_responsive_layout)
@@ -2009,7 +2063,7 @@ func show_phase(phase: int) -> void:
 	_levelup_screen.visible = phase == GamePhase.LEVELUP
 	_pause_screen.visible = phase == GamePhase.PAUSED
 	_gameover_screen.visible = phase == GamePhase.GAMEOVER
-	if _overlay == OVERLAY_STATS or (_overlay == OVERLAY_DEBUG and phase != GamePhase.PAUSED):
+	if _overlay == OVERLAY_STATS or ((_overlay == OVERLAY_DEBUG or _overlay == OVERLAY_BUILD) and phase != GamePhase.PAUSED):
 		_set_overlay(OVERLAY_NONE)
 	if _pause_btn != null:
 		_refresh_pause_btn()
@@ -2035,6 +2089,8 @@ func _set_overlay(next: int) -> void:
 	_overlay = next
 	_stats_screen.visible = next == OVERLAY_STATS
 	_debug_screen.visible = next == OVERLAY_DEBUG
+	if _build_screen != null:
+		_build_screen.visible = next == OVERLAY_BUILD
 	if editing:
 		# The editor works on the bare playing HUD, whatever the phase.
 		_title_screen.visible = false
@@ -2252,6 +2308,16 @@ func set_loadout(levels: Dictionary) -> void:
 	_debug_levels = levels.duplicate()
 	if _overlay == OVERLAY_DEBUG:
 		refresh_debug_upgrades(_debug_levels)
+	if _overlay == OVERLAY_BUILD:
+		refresh_build_screen(_debug_levels)
+	if _pause_build_btn != null:
+		var mix := SmokeMixtures.active_mix(levels)
+		if mix != null and mix.tier >= 2:
+			_pause_build_btn.text = "Build & Smoke  ·  %s" % mix.name.to_upper()
+		elif mix != null:
+			_pause_build_btn.text = "Build & Smoke  ·  %s" % mix.name.to_upper()
+		else:
+			_pause_build_btn.text = "Build & Smoke"
 	if _loadout_flow == null:
 		return
 	for child in _loadout_flow.get_children():
@@ -3297,17 +3363,31 @@ func _build_pause_screen() -> void:
 	lc_col.add_theme_constant_override("separation", 8)
 	_pause_loadout_card.add_child(lc_col)
 
+	var lc_head_row := HBoxContainer.new()
+	lc_head_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lc_col.add_child(lc_head_row)
+
 	var lc_head := Label.new()
 	lc_head.text = "UPGRADES"
+	lc_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lc_head.add_theme_font_size_override("font_size", 12)
 	lc_head.add_theme_color_override("font_color", Palette.SCRAP)
-	lc_col.add_child(lc_head)
+	lc_head_row.add_child(lc_head)
+
+	var lc_more := _make_pill_button("INSPECT ›", Color("#4e2d20"), Palette.SCRAP)
+	lc_more.add_theme_font_size_override("font_size", 11)
+	lc_more.pressed.connect(func() -> void: open_build_screen(_debug_levels))
+	lc_head_row.add_child(lc_more)
 
 	_loadout_flow = HFlowContainer.new()
 	_loadout_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_loadout_flow.add_theme_constant_override("h_separation", 8)
 	_loadout_flow.add_theme_constant_override("v_separation", 6)
 	lc_col.add_child(_loadout_flow)
+
+	_pause_build_btn = _make_pause_button("Build & Smoke", Color("#56321f"), Palette.SCRAP)
+	_pause_build_btn.pressed.connect(func() -> void: open_build_screen(_debug_levels))
+	center.add_child(_pause_build_btn)
 
 	var drift_opt_row := HBoxContainer.new()
 	drift_opt_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3900,6 +3980,613 @@ func open_debug_screen(levels: Dictionary = {}) -> void:
 func close_debug_screen() -> void:
 	if _overlay == OVERLAY_DEBUG:
 		_set_overlay(OVERLAY_NONE)
+
+
+func _build_build_screen() -> void:
+	_build_screen = _make_screen_backdrop()
+	_build_screen.color = Color(0.145, 0.098, 0.088, 0.96)
+	_build_screen.visible = false
+	_root.add_child(_build_screen)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 22)
+	margin.add_theme_constant_override("margin_right", 22)
+	margin.add_theme_constant_override("margin_top", 22)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	_build_screen.add_child(margin)
+
+	var outer := VBoxContainer.new()
+	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_theme_constant_override("separation", 12)
+	margin.add_child(outer)
+
+	var top_bar := HBoxContainer.new()
+	top_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_theme_constant_override("separation", 10)
+	outer.add_child(top_bar)
+
+	var title := Label.new()
+	title.text = "BUILD & SMOKE"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", Palette.SCRAP)
+	title.add_theme_color_override("font_shadow_color", Palette.INK)
+	title.add_theme_constant_override("shadow_offset_x", 2)
+	title.add_theme_constant_override("shadow_offset_y", 2)
+	top_bar.add_child(title)
+
+	var back_btn := _make_pill_button("BACK", Color("#4e2d20"), Palette.PAPER)
+	back_btn.pressed.connect(close_build_screen)
+	top_bar.add_child(back_btn)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	outer.add_child(scroll)
+
+	_build_body = VBoxContainer.new()
+	_build_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_build_body.add_theme_constant_override("separation", 12)
+	scroll.add_child(_build_body)
+
+
+func is_build_open() -> bool:
+	return _overlay == OVERLAY_BUILD
+
+
+func open_build_screen(levels: Dictionary = {}) -> void:
+	if _build_screen == null or _overlay == OVERLAY_LAYOUT_EDIT:
+		return
+	if not levels.is_empty():
+		_debug_levels = levels.duplicate()
+	refresh_build_screen(_debug_levels)
+	_set_overlay(OVERLAY_BUILD)
+
+
+func close_build_screen() -> void:
+	if _overlay == OVERLAY_BUILD:
+		_set_overlay(OVERLAY_NONE)
+
+
+func refresh_build_screen(levels: Dictionary) -> void:
+	if _build_body == null:
+		return
+	for child in _build_body.get_children():
+		child.queue_free()
+
+	var stats := Upgrades.derive_stats(levels)
+	var mix := SmokeMixtures.active_mix(levels)
+	var owned_comps := SmokeMixtures.owned_compound_ids(levels)
+
+	# --- 1. SMOKE MIXTURE HERO CARD ---
+	var mix_accent := (mix.color.lerp(Palette.PAPER, 0.22)) if mix != null else Palette.PAPER
+	var smoke_card := _make_build_section_card(mix_accent)
+	_build_body.add_child(smoke_card)
+
+	var sc := VBoxContainer.new()
+	sc.add_theme_constant_override("separation", 10)
+	smoke_card.add_child(sc)
+
+	# Header row: custom SmokeSwatch + Name / Tier / Catalyst badge
+	var hero := HBoxContainer.new()
+	hero.add_theme_constant_override("separation", 12)
+	sc.add_child(hero)
+
+	var swatch := SmokeSwatch.new()
+	if mix != null:
+		swatch.cloud_color = mix.color
+		swatch.glow_amount = mix.glow
+		for cid in owned_comps:
+			var base_m := SmokeMixtures.by_puff_kind(SmokeMixtures.compound_index(cid) + 1)
+			if base_m != null:
+				swatch.comp_colors.append(base_m.color)
+	hero.add_child(swatch)
+
+	var hero_info := VBoxContainer.new()
+	hero_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hero_info.alignment = BoxContainer.ALIGNMENT_CENTER
+	hero_info.add_theme_constant_override("separation", 4)
+	hero.add_child(hero_info)
+
+	var badge_row := HBoxContainer.new()
+	badge_row.add_theme_constant_override("separation", 6)
+	hero_info.add_child(badge_row)
+
+	var tier_lbl := "PLAIN SMOKE"
+	if mix != null:
+		if mix.tier == 1:
+			tier_lbl = "BASE COMPOUND"
+		elif mix.tier == 2:
+			tier_lbl = "2-COMPOUND MIX"
+		else:
+			tier_lbl = "3-COMPOUND MIX"
+	badge_row.add_child(_make_tiny_badge(tier_lbl, mix_accent, Color(0.24, 0.16, 0.14, 0.95)))
+
+	var cat_lv: int = int(levels.get("catalyst", 0))
+	if cat_lv > 0:
+		var p_pct := int(round((stats.compound_power - 1.0) * 100.0))
+		var l_pct := int(round((stats.compound_linger_scale - 1.0) * 100.0))
+		badge_row.add_child(_make_tiny_badge("✦ CATALYST +%d%% PWR · +%d%% LINGER" % [p_pct, l_pct], Palette.SCRAP, Color(0.28, 0.20, 0.12, 0.95)))
+
+	var mix_title := Label.new()
+	mix_title.text = mix.name.to_upper() if mix != null else "WHITE TYRE SMOKE"
+	mix_title.add_theme_font_size_override("font_size", 22)
+	mix_title.add_theme_color_override("font_color", mix_accent)
+	hero_info.add_child(mix_title)
+
+	# 3-Slot Compound Formula Strip
+	var formula_row := HFlowContainer.new()
+	formula_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	formula_row.add_theme_constant_override("h_separation", 6)
+	formula_row.add_theme_constant_override("v_separation", 6)
+	hero_info.add_child(formula_row)
+
+	for slot_i in SmokeMixtures.MAX_COMPOUNDS:
+		if slot_i > 0:
+			var plus := Label.new()
+			plus.text = "+"
+			plus.add_theme_font_size_override("font_size", 13)
+			plus.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.45))
+			formula_row.add_child(plus)
+		if slot_i < owned_comps.size():
+			var cid := owned_comps[slot_i]
+			var u := Upgrades.find(cid)
+			var lv: int = int(levels.get(cid, 0))
+			var base_m := SmokeMixtures.by_puff_kind(SmokeMixtures.compound_index(cid) + 1)
+			var c_col := (base_m.color.lerp(Palette.PAPER, 0.20)) if base_m != null else Upgrades.CATEGORY_COLORS["compound"]
+			var short_name := u.name.replace(" Compound", "").replace(" Mist", "").replace(" Dust", "").to_upper()
+			var pips := "●".repeat(lv) + "○".repeat(maxi(0, u.max_level - lv))
+			formula_row.add_child(_make_compound_slot_chip("%s %s %s" % [u.glyph, short_name, pips], c_col, true))
+		else:
+			formula_row.add_child(_make_compound_slot_chip("○ EMPTY", Color(0.85, 0.80, 0.74, 0.35), false))
+
+	# Graphical Cloud Profile Bars (2x2)
+	var bars_grid := GridContainer.new()
+	bars_grid.columns = 2
+	bars_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bars_grid.add_theme_constant_override("h_separation", 12)
+	bars_grid.add_theme_constant_override("v_separation", 6)
+	sc.add_child(bars_grid)
+
+	var eff_dps := stats.smoke_damage * (mix.damage_mult if mix != null else 1.0)
+	var eff_spread := stats.smoke_spread * (mix.spread_mult if mix != null else 1.0)
+	var eff_life := stats.smoke_life * (mix.life_mult if mix != null else 1.0)
+	var eff_heat := mix.heat_mult if mix != null else 1.0
+	var heat_tag := "HEAVY"
+	if eff_heat >= 1.35:
+		heat_tag = "RISING"
+	elif eff_heat >= 1.05:
+		heat_tag = "WARM"
+	elif eff_heat >= 0.75:
+		heat_tag = "STEADY"
+	elif eff_heat >= 0.45:
+		heat_tag = "LOW"
+
+	bars_grid.add_child(_make_stat_meter("DPS", "%.0f/s" % eff_dps, clampf(eff_dps / 60.0, 0.08, 1.0), mix_accent))
+	bars_grid.add_child(_make_stat_meter("SPREAD", "×%.2f" % eff_spread, clampf((eff_spread - 0.5) / 1.8, 0.08, 1.0), Color("#8fd0e6")))
+	bars_grid.add_child(_make_stat_meter("DURATION", "×%.2f" % eff_life, clampf((eff_life - 0.5) / 1.8, 0.08, 1.0), Color("#6fe08a")))
+	bars_grid.add_child(_make_stat_meter("RISE", heat_tag, clampf(eff_heat / 1.6, 0.12, 1.0), Color("#f2a03a")))
+
+	# Active Smoke Effects (brief bullet pills)
+	var fx_flow := HFlowContainer.new()
+	fx_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fx_flow.add_theme_constant_override("h_separation", 6)
+	fx_flow.add_theme_constant_override("v_separation", 6)
+	sc.add_child(fx_flow)
+
+	if owned_comps.is_empty():
+		fx_flow.add_child(_make_effect_bullet("☁", "Blinds & chips raiders", Palette.PAPER, false))
+	else:
+		# Base compound live effects
+		for cid in owned_comps:
+			var base_m := SmokeMixtures.by_puff_kind(SmokeMixtures.compound_index(cid) + 1)
+			var c_col := (base_m.color.lerp(Palette.PAPER, 0.25)) if base_m != null else Palette.PAPER
+			var u := Upgrades.find(cid)
+			fx_flow.add_child(_make_effect_bullet(u.glyph, _brief_compound_effect(cid, stats), c_col, false))
+		# Emergent mixture bonuses
+		if mix != null and mix.tier >= 2:
+			for b_pair: Array in _brief_mix_bonuses(mix, stats):
+				fx_flow.add_child(_make_effect_bullet(b_pair[0], b_pair[1], mix_accent, true))
+
+	# Blocked contradictory compounds (if any and player still has compound slots)
+	if owned_comps.size() > 0 and owned_comps.size() < SmokeMixtures.MAX_COMPOUNDS:
+		var blocked := SmokeMixtures.blocked_compound_ids(levels)
+		if not blocked.is_empty():
+			var blk_row := HFlowContainer.new()
+			blk_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			blk_row.add_theme_constant_override("h_separation", 6)
+			blk_row.add_theme_constant_override("v_separation", 4)
+			sc.add_child(blk_row)
+
+			var blk_lbl := Label.new()
+			blk_lbl.text = "CLASHES:"
+			blk_lbl.add_theme_font_size_override("font_size", 10)
+			blk_lbl.add_theme_color_override("font_color", Color(0.95, 0.85, 0.78, 0.50))
+			blk_row.add_child(blk_lbl)
+
+			for bid in blocked:
+				var bu := Upgrades.find(bid)
+				var short_b := bu.name.replace(" Compound", "").replace(" Mist", "").replace(" Dust", "")
+				var b_lbl := Label.new()
+				b_lbl.text = "✕ %s %s" % [bu.glyph, short_b]
+				b_lbl.add_theme_font_size_override("font_size", 10)
+				b_lbl.add_theme_color_override("font_color", Color(0.92, 0.50, 0.42, 0.62))
+				blk_row.add_child(b_lbl)
+
+	# --- 2. WEAPONS & EVOLUTIONS ---
+	var owned_weapons: Array[Upgrades.UpgradeDef] = []
+	for u in Upgrades.all_upgrades():
+		if (u.category == "weapon" or u.is_evolution()) and int(levels.get(u.id, 0)) > 0:
+			owned_weapons.append(u)
+
+	var w_used := Upgrades.slots_used(levels, Upgrades.SLOT_WEAPON)
+	var w_card := _make_build_section_card(Upgrades.CATEGORY_COLORS["weapon"])
+	_build_body.add_child(w_card)
+
+	var w_col := VBoxContainer.new()
+	w_col.add_theme_constant_override("separation", 8)
+	w_card.add_child(w_col)
+	w_col.add_child(_make_section_header("WEAPONS", "%d / %d SLOTS" % [w_used, Upgrades.WEAPON_SLOTS], Upgrades.CATEGORY_COLORS["weapon"]))
+
+	if owned_weapons.is_empty():
+		var none_w := Label.new()
+		none_w.text = "No weapons mounted yet"
+		none_w.add_theme_font_size_override("font_size", 12)
+		none_w.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.50))
+		w_col.add_child(none_w)
+	else:
+		var w_flow := HFlowContainer.new()
+		w_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		w_flow.add_theme_constant_override("h_separation", 8)
+		w_flow.add_theme_constant_override("v_separation", 8)
+		w_col.add_child(w_flow)
+		for u in owned_weapons:
+			var lv: int = int(levels.get(u.id, 0))
+			var col_u: Color = Upgrades.CATEGORY_COLORS[u.category]
+			var stat_txt := Upgrades.weapon_stat_line(u.id, lv) if not u.is_evolution() else u.evolution_text
+			w_flow.add_child(_make_upgrade_tile(u, lv, col_u, stat_txt))
+
+	# --- 3. ACTIVE SYNERGIES ---
+	var syns := Upgrades.active_synergies(levels)
+	if not syns.is_empty():
+		var syn_card := _make_build_section_card(Palette.SCRAP)
+		_build_body.add_child(syn_card)
+
+		var syn_col := VBoxContainer.new()
+		syn_col.add_theme_constant_override("separation", 8)
+		syn_card.add_child(syn_col)
+		syn_col.add_child(_make_section_header("SYNERGIES", "%d ACTIVE" % syns.size(), Palette.SCRAP))
+
+		var syn_flow := HFlowContainer.new()
+		syn_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		syn_flow.add_theme_constant_override("h_separation", 8)
+		syn_flow.add_theme_constant_override("v_separation", 6)
+		syn_col.add_child(syn_flow)
+
+		for s in syns:
+			var sp := PanelContainer.new()
+			var sst := StyleBoxFlat.new()
+			sst.bg_color = Color(0.24, 0.17, 0.12, 0.92)
+			sst.border_width_left = 3
+			sst.border_color = Palette.SCRAP
+			sst.set_corner_radius_all(6)
+			sst.content_margin_left = 9
+			sst.content_margin_right = 9
+			sst.content_margin_top = 5
+			sst.content_margin_bottom = 5
+			sp.add_theme_stylebox_override("panel", sst)
+
+			var sv := VBoxContainer.new()
+			sv.add_theme_constant_override("separation", 2)
+			sp.add_child(sv)
+
+			var sn := Label.new()
+			sn.text = "⚡ %s" % s.name.to_upper()
+			sn.add_theme_font_size_override("font_size", 11)
+			sn.add_theme_color_override("font_color", Palette.SCRAP)
+			sv.add_child(sn)
+
+			var sd := Label.new()
+			sd.text = s.text
+			sd.add_theme_font_size_override("font_size", 10)
+			sd.add_theme_color_override("font_color", Color(0.96, 0.92, 0.86, 0.85))
+			sv.add_child(sd)
+
+			syn_flow.add_child(sp)
+
+	# --- 4. MODS (Smoke, Armory, Chassis, Overtune) ---
+	var owned_mods: Array[Upgrades.UpgradeDef] = []
+	for u in Upgrades.all_upgrades():
+		if u.category in ["smoke", "armory", "car"] and int(levels.get(u.id, 0)) > 0:
+			owned_mods.append(u)
+	var overtunes := int(levels.get("overtune", 0))
+
+	var m_used := Upgrades.slots_used(levels, Upgrades.SLOT_MOD)
+	var m_card := _make_build_section_card(Upgrades.CATEGORY_COLORS["armory"])
+	_build_body.add_child(m_card)
+
+	var m_col := VBoxContainer.new()
+	m_col.add_theme_constant_override("separation", 8)
+	m_card.add_child(m_col)
+	m_col.add_child(_make_section_header("MODS", "%d / %d SLOTS" % [m_used, Upgrades.MOD_SLOTS], Upgrades.CATEGORY_COLORS["armory"]))
+
+	if owned_mods.is_empty() and overtunes == 0:
+		var none_m := Label.new()
+		none_m.text = "No chassis, smoke, or armory mods yet"
+		none_m.add_theme_font_size_override("font_size", 12)
+		none_m.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.50))
+		m_col.add_child(none_m)
+	else:
+		var m_flow := HFlowContainer.new()
+		m_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		m_flow.add_theme_constant_override("h_separation", 8)
+		m_flow.add_theme_constant_override("v_separation", 6)
+		m_col.add_child(m_flow)
+		for u in owned_mods:
+			var lv: int = int(levels.get(u.id, 0))
+			var col_u: Color = Upgrades.CATEGORY_COLORS[u.category]
+			m_flow.add_child(_make_upgrade_tile(u, lv, col_u, _brief_mod_stat(u.id, lv)))
+		if overtunes > 0:
+			var ot_u := Upgrades.overtune_upgrade()
+			m_flow.add_child(_make_upgrade_tile(ot_u, overtunes, Upgrades.CATEGORY_COLORS["tune"], "+%d%% all dmg" % int(round(Upgrades.OVERTUNE_BONUS * float(overtunes) * 100.0))))
+
+
+static func _make_build_section_card(accent: Color) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.18, 0.125, 0.11, 0.92)
+	st.border_width_top = 3
+	st.border_color = accent
+	st.set_corner_radius_all(9)
+	st.content_margin_left = 14
+	st.content_margin_right = 14
+	st.content_margin_top = 12
+	st.content_margin_bottom = 12
+	panel.add_theme_stylebox_override("panel", st)
+	return panel
+
+
+static func _make_section_header(title: String, right_text: String, accent: Color) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var l := Label.new()
+	l.text = title
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", accent)
+	row.add_child(l)
+	var r := Label.new()
+	r.text = right_text
+	r.add_theme_font_size_override("font_size", 11)
+	r.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.60))
+	row.add_child(r)
+	return row
+
+
+static func _make_tiny_badge(txt: String, fg: Color, bg: Color) -> PanelContainer:
+	var p := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = bg
+	st.set_border_width_all(1)
+	st.border_color = Color(fg.r, fg.g, fg.b, 0.65)
+	st.set_corner_radius_all(4)
+	st.content_margin_left = 6
+	st.content_margin_right = 6
+	st.content_margin_top = 2
+	st.content_margin_bottom = 2
+	p.add_theme_stylebox_override("panel", st)
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_size_override("font_size", 10)
+	l.add_theme_color_override("font_color", fg)
+	p.add_child(l)
+	return p
+
+
+static func _make_compound_slot_chip(txt: String, col: Color, filled: bool) -> PanelContainer:
+	var p := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.24, 0.17, 0.15, 0.92) if filled else Color(0.14, 0.10, 0.09, 0.55)
+	st.set_border_width_all(1)
+	st.border_color = col if filled else Color(0.80, 0.74, 0.68, 0.25)
+	st.set_corner_radius_all(5)
+	st.content_margin_left = 7
+	st.content_margin_right = 7
+	st.content_margin_top = 3
+	st.content_margin_bottom = 3
+	p.add_theme_stylebox_override("panel", st)
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_size_override("font_size", 11)
+	l.add_theme_color_override("font_color", col if filled else Color(0.85, 0.80, 0.74, 0.42))
+	p.add_child(l)
+	return p
+
+
+static func _make_stat_meter(label: String, value_txt: String, frac: float, col: Color) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 3)
+
+	var top := HBoxContainer.new()
+	top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(top)
+
+	var l := Label.new()
+	l.text = label
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.add_theme_font_size_override("font_size", 10)
+	l.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.65))
+	top.add_child(l)
+
+	var v := Label.new()
+	v.text = value_txt
+	v.add_theme_font_size_override("font_size", 11)
+	v.add_theme_color_override("font_color", col)
+	top.add_child(v)
+
+	var bar := _make_bar(5.0, col)
+	bar["fill"].anchor_right = clampf(frac, 0.05, 1.0)
+	box.add_child(bar["root"])
+	return box
+
+
+static func _make_effect_bullet(glyph: String, text: String, accent: Color, highlighted: bool) -> PanelContainer:
+	var p := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(accent.r * 0.28, accent.g * 0.24, accent.b * 0.22, 0.92) if highlighted else Color(0.22, 0.155, 0.135, 0.92)
+	st.border_width_left = 3
+	if highlighted:
+		st.border_width_top = 1
+		st.border_width_right = 1
+		st.border_width_bottom = 1
+	st.border_color = accent
+	st.set_corner_radius_all(5)
+	st.content_margin_left = 8
+	st.content_margin_right = 8
+	st.content_margin_top = 4
+	st.content_margin_bottom = 4
+	p.add_theme_stylebox_override("panel", st)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	p.add_child(row)
+
+	var g := Label.new()
+	g.text = glyph
+	g.add_theme_font_size_override("font_size", 12)
+	g.add_theme_color_override("font_color", accent)
+	row.add_child(g)
+
+	var t := Label.new()
+	t.text = text
+	t.add_theme_font_size_override("font_size", 11)
+	t.add_theme_color_override("font_color", Palette.PAPER)
+	row.add_child(t)
+	return p
+
+
+static func _make_upgrade_tile(u: Upgrades.UpgradeDef, lv: int, accent: Color, stat_txt: String) -> PanelContainer:
+	var p := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.23, 0.16, 0.14, 0.92)
+	st.border_width_left = 3
+	st.border_color = accent
+	st.set_corner_radius_all(6)
+	st.content_margin_left = 9
+	st.content_margin_right = 10
+	st.content_margin_top = 5
+	st.content_margin_bottom = 5
+	p.add_theme_stylebox_override("panel", st)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	p.add_child(col)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 5)
+	col.add_child(top)
+
+	var g := Label.new()
+	g.text = u.glyph
+	g.add_theme_font_size_override("font_size", 13)
+	g.add_theme_color_override("font_color", accent)
+	top.add_child(g)
+
+	var nm := Label.new()
+	nm.text = u.name.to_upper()
+	nm.add_theme_font_size_override("font_size", 11)
+	nm.add_theme_color_override("font_color", Palette.PAPER)
+	top.add_child(nm)
+
+	var pips := Label.new()
+	if u.is_evolution():
+		pips.text = "✦"
+	elif u.max_level >= 999:
+		pips.text = "×%d" % lv
+	else:
+		pips.text = "●".repeat(lv) + "○".repeat(maxi(0, u.max_level - lv))
+	pips.add_theme_font_size_override("font_size", 11)
+	pips.add_theme_color_override("font_color", accent)
+	top.add_child(pips)
+
+	if stat_txt != "":
+		var s := Label.new()
+		s.text = stat_txt
+		s.add_theme_font_size_override("font_size", 10)
+		s.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.72))
+		col.add_child(s)
+	return p
+
+
+static func _brief_compound_effect(cid: String, stats: Upgrades.Stats) -> String:
+	match cid:
+		"ash": return "Slow -%d%%" % int(round(stats.ash_slow * 100.0))
+		"ember": return "Kill blast %d dmg (%.1fm)" % [int(round(stats.ember_damage)), stats.ember_radius]
+		"toxic": return "Corrode %d/s" % int(round(stats.toxic_dps))
+		"vapor": return "+%d%% blast/ram · %d pop" % [int(round(stats.vapor_vuln * 100.0)), int(round(stats.vapor_blast_damage))]
+		"static": return "Jolt %d dmg + arc" % int(round(stats.static_jolt_damage))
+		"coolant": return "Chill -%d%% · %.1fs seize" % [int(round(stats.coolant_chill * 100.0)), stats.coolant_seize_duration]
+		"ferro": return "Drag -%d%% · +%d%% KB" % [int(round(stats.ferro_drag * 100.0)), int(round(stats.ferro_knockback * 100.0))]
+		"brimstone": return "+%d%% all dmg · swerve" % int(round(stats.brimstone_vuln * 100.0))
+		"resin": return "Tyre drag -%d%% · %.1fm snag" % [int(round(stats.resin_drag * 100.0)), stats.resin_snag_radius]
+	return ""
+
+
+static func _brief_mix_bonuses(mix: SmokeMixtures.MixDef, stats: Upgrades.Stats) -> Array:
+	var out: Array = []
+	if mix.ignite:
+		out.append(["🔥", "Ignites on contact"])
+	if mix.bonus_dps > 0.0:
+		out.append(["✦", "+%d/s mix burn" % int(round(mix.bonus_dps * stats.compound_power))])
+	if mix.spark_interval > 0.0:
+		out.append(["⚡", "Auto-bolts %d dmg" % int(round(mix.spark_damage * stats.compound_power))])
+	if mix.pull_force > 0.0:
+		out.append(["◎", "Pulls raiders inward"])
+	if mix.seize_rate_mult > 1.01:
+		out.append(["❄", "Seize +%d%% faster" % int(round((mix.seize_rate_mult - 1.0) * 100.0))])
+	if mix.charge_rate_mult > 1.01:
+		out.append(["☈", "Jolt +%d%% faster" % int(round((mix.charge_rate_mult - 1.0) * 100.0))])
+	if mix.vuln_bonus > 0.0:
+		out.append(["◈", "+%d%% extra vuln" % int(round(mix.vuln_bonus * 100.0))])
+	if mix.drag_bonus > 0.0:
+		out.append(["▼", "+%d%% extra drag" % int(round(mix.drag_bonus * 100.0))])
+	if mix.blind_mult > 1.05:
+		out.append(["◉", "Blind ×%.1f" % mix.blind_mult])
+	if mix.linger_mult > 1.01:
+		out.append(["⏳", "Linger +%d%%" % int(round((mix.linger_mult - 1.0) * 100.0))])
+	if mix.sway_bonus > 0.0:
+		out.append(["〰", "Wild swerve"])
+	if mix.blast_radius_mult > 1.01:
+		out.append(["💥", "Blast +%d%% radius" % int(round((mix.blast_radius_mult - 1.0) * 100.0))])
+	return out
+
+
+static func _brief_mod_stat(id: String, lv: int) -> String:
+	match id:
+		"engine": return "+%d%% accel" % (lv * 12)
+		"gearing": return "+%d%% top speed" % (lv * 8)
+		"steering": return "Tier %d handling" % lv
+		"armor": return "+%d max hull" % int(Upgrades.ARMOR_HP * float(lv))
+		"magnet": return "+%d%% pickup range" % (lv * 40)
+		"sifter": return "+%d%% scrap XP" % int(round(Upgrades.SIFTER_XP * float(lv) * 100.0))
+		"overdrive": return "+%d tanks · +%d%% spd" % [int(Upgrades.OVERDRIVE_TANKS[lv]), int(round(float(Upgrades.OVERDRIVE_SPEED[lv]) * 100.0))]
+		"rich": return "+%d%% smoke vol" % (lv * 35)
+		"fan": return "+%d%% spread + fan" % (lv * 16)
+		"linger": return "+%d%% duration" % (lv * 25)
+		"caustic": return "+%d%% smoke dmg" % (lv * 25)
+		"pressurized": return "+%d%% all smoke" % int(round(float(Upgrades.PRESSURIZED_BONUS[lv]) * 100.0))
+		"hotloads": return "+%d%% weapon dmg" % int(round(Upgrades.HOTLOADS_DAMAGE * float(lv) * 100.0))
+		"beltfeed": return "-%d%% reload" % int(round(Upgrades.BELTFEED_COOLDOWN * float(lv) * 100.0))
+		"overbore": return "+%d%% radius/reach" % int(round(Upgrades.OVERBORE_AREA * float(lv) * 100.0))
+		"dynamo": return "+%d%% drift haste" % int(round(Upgrades.DYNAMO_HASTE * float(lv) * 100.0))
+		"salvo": return "+%d count/jumps" % int(Upgrades.SALVO_EXTRA[mini(lv, 2)])
+	return ""
 
 
 func refresh_debug_time(seconds: float) -> void:

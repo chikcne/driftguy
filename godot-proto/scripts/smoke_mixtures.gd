@@ -505,6 +505,26 @@ static func owned_count(levels: Dictionary) -> int:
 	return _popcount(owned_mask(levels))
 
 
+static func owned_compound_ids(levels: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	for i in COMP_COUNT:
+		var cid := COMPOUND_IDS[i]
+		if int(levels.get(cid, 0)) > 0:
+			out.append(cid)
+	return out
+
+
+static func blocked_compound_ids(levels: Dictionary) -> Array[String]:
+	var mask := owned_mask(levels)
+	var out: Array[String] = []
+	if mask == 0:
+		return out
+	for i in COMP_COUNT:
+		if (mask & (1 << i)) == 0 and (mask & CONTRADICTS_MASK[i]) != 0:
+			out.append(COMPOUND_IDS[i])
+	return out
+
+
 static func can_add_compound(id: String, levels: Dictionary) -> bool:
 	var idx := compound_index(id)
 	if idx < 0:
