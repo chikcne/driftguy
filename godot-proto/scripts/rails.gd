@@ -32,10 +32,15 @@ const WAVE_A1 := 0.24
 const WAVE_L1 := 260.0
 const WAVE_A2 := 0.16
 const WAVE_L2 := 97.0
-# How far from the spawn point a line passes.
-const APPROACH_MIN := 260.0
-const APPROACH_MAX := 420.0
-const APPROACH_TRIES := 16
+# How far from the spawn point the first line passes, and how much further out
+# each additional line is placed so tracks stay well separated.
+const APPROACH_MIN := 320.0
+const APPROACH_MAX := 500.0
+const LINE_OFFSET_STEP := 650.0
+const APPROACH_TRIES := 32
+const PARALLEL_CLEARANCE := 700.0 # two lines cannot run nearly parallel within this distance
+const PARALLEL_MIN_SIN := 0.5 # |sin(h1 - h2)| >= 0.5 (~30 deg) required inside PARALLEL_CLEARANCE
+const COARSE_STEP := 8 # stored points between coarse checks in generate()
 const CELL := 64.0
 const NO_CELL := Vector2i(999999, 999999) # no update_around() yet this run
 # Points are numbered from 0 at a line's middle, negative one way. A cell
@@ -127,41 +132,101 @@ static func generate() -> void:
 	_next_depot.clear()
 	_cells.clear()
 	_depot_list.clear()
-	var first_bearing := randf() * TAU
+	var base_angle := randf() * TAU
+	var sector_angles := PackedFloat64Array()
+	sector_angles.resize(LINE_COUNT * 2)
+	for s in LINE_COUNT * 2:
+		sector_angles[s] = base_angle + float(s) * (TAU / float(LINE_COUNT * 2)) + SimMath.rand_signed(0.14)
+
+	# Pair the 6 distinct sectors into 3 lines so no two arms ever share a
+	# heading. Either 3 straight lines (~60 deg crossings) or 1 straight line
+	# cutting across 2 sweeping bends on opposite sides of the origin.
+	var use_bends := randf() < 0.5
+	var pairs: Array = []
+	if use_bends:
+		pairs = [[0, 3], [1, 5], [2, 4]]
+	else:
+		pairs = [[0, 3], [1, 4], [2, 5]]
+		pairs.shuffle()
+
+	var placed_coarse: Array = [] # per placed line: Array of Vector4(x, z, sin(h), cos(h))
+	var near := int(3200.0 / POINT_STEP)
+	var par_sq := PARALLEL_CLEARANCE * PARALLEL_CLEARANCE
+
 	for k in LINE_COUNT:
-		# Cardinals: 0 north (+z), 1 east, 2 south, 3 west. The line arrives
-		# from one, so it is heading away from it, and leaves toward another.
-		var from_card := randi() % 4
-		var to_card := (from_card + 1 + randi() % 3) % 4
-		var h_in := float(from_card) * PI * 0.5 + PI
-		var turn := SimMath.wrap_angle(float(to_card) * PI * 0.5 - h_in)
+		var from_sec: int = pairs[k][0]
+		var to_sec: int = pairs[k][1]
+		var a_from := sector_angles[from_sec]
+		var a_to := sector_angles[to_sec]
+		var h_in := SimMath.wrap_angle(a_from + PI)
+		var turn := SimMath.wrap_angle(a_to - h_in)
 		_shape.append(Vector4(h_in, turn, randf() * TAU, randf() * TAU))
 
-		# Trace the stretch near the middle to find where to put it: somewhere
-		# out from the spawn point, on a bearing of the line's own, such that
-		# no part of it comes closer than APPROACH_MIN.
-		var near := int(2400.0 / POINT_STEP)
+		# Trace the stretch near the middle to find where to put it: well clear
+		# of the spawn point and never running closely parallel to an earlier
+		# line (clean crossings are allowed).
 		var trace := PackedVector2Array()
+		var coarse: Array[Vector4] = []
 		for way: float in [-1.0, 1.0]:
 			var at := Vector2.ZERO
 			for i in near:
 				var h := heading(k, way * (float(i) + 0.5) * POINT_STEP)
 				at += Vector2(sin(h), cos(h)) * (POINT_STEP * way)
 				trace.append(at)
+				if i % COARSE_STEP == 0:
+					coarse.append(Vector4(at.x, at.y, sin(h), cos(h)))
+
+		var min_dist := APPROACH_MIN + float(k) * LINE_OFFSET_STEP
+		var max_dist := APPROACH_MAX + float(k) * LINE_OFFSET_STEP
+		var is_bent := use_bends and k > 0
+		var bend_bisector := base_angle if k == 1 else base_angle + PI
 		var best_off := Vector2.ZERO
-		var best_gap := -1.0
+		var best_score := -INF
 		for _try in APPROACH_TRIES:
-			var bearing := first_bearing + float(k) * TAU / float(LINE_COUNT) + SimMath.rand_signed(0.7)
-			var dist := randf_range(APPROACH_MIN, APPROACH_MAX)
+			var bearing: float
+			if is_bent:
+				bearing = bend_bisector + SimMath.rand_signed(0.45)
+			else:
+				var side := 1.0 if randf() < 0.5 else -1.0
+				bearing = a_from + side * PI * 0.5 + SimMath.rand_signed(0.4)
+			var dist := randf_range(min_dist, max_dist)
 			var off := Vector2(sin(bearing) * dist, cos(bearing) * dist)
-			var gap := off.length_squared()
+			var gap_sq := off.length_squared()
 			for at in trace:
-				gap = minf(gap, (at + off).length_squared())
-			if gap > best_gap:
-				best_gap = gap
+				gap_sq = minf(gap_sq, (at + off).length_squared())
+
+			var par_min_sq := par_sq
+			var parallel_hit := false
+			for other_coarse: Array in placed_coarse:
+				for pt: Vector4 in coarse:
+					var ax := pt.x + off.x
+					var az := pt.y + off.y
+					for opt: Vector4 in other_coarse:
+						var dx := ax - opt.x
+						var dz := az - opt.y
+						var d_sq := dx * dx + dz * dz
+						if d_sq < par_sq:
+							var sin_ang := absf(pt.z * opt.w - pt.w * opt.z)
+							if sin_ang < PARALLEL_MIN_SIN:
+								parallel_hit = true
+								par_min_sq = minf(par_min_sq, d_sq)
+
+			var target_gap := min_dist * 0.8
+			var ok_spawn := gap_sq >= target_gap * target_gap
+			if ok_spawn and not parallel_hit:
 				best_off = off
-			if gap >= APPROACH_MIN * APPROACH_MIN:
 				break
+			var score := minf(gap_sq, target_gap * target_gap) + (par_min_sq if parallel_hit else par_sq * 2.0)
+			if score > best_score:
+				best_score = score
+				best_off = off
+
+		var shifted: Array[Vector4] = []
+		shifted.resize(coarse.size())
+		for i in coarse.size():
+			var pt := coarse[i]
+			shifted[i] = Vector4(pt.x + best_off.x, pt.y + best_off.y, pt.z, pt.w)
+		placed_coarse.append(shifted)
 
 		_xs.append(PackedFloat64Array([best_off.x]))
 		_zs.append(PackedFloat64Array([best_off.y]))

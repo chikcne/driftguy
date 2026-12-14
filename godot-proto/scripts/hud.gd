@@ -102,7 +102,6 @@ var _pause_icon: Control
 var _loadout_flow: HFlowContainer
 var _pause_loadout_card: PanelContainer
 var _enemy_health_bars: EnemyHealthBarsLayer
-var _train_health_bars: TrainHealthBarsLayer
 var _enemy_arrows: Control
 var _arrow_pool: Array[IndicatorArrow] = []
 var _arrows_used := 0
@@ -284,6 +283,12 @@ class EnemyHealthBarsLayer:
 						bar_w = 40.0
 						bar_h = 5.0
 						style = STYLE_BOSS
+					"train_overall":
+						# Overall War Train health, floating above the train.
+						height_offset = 8.4
+						bar_w = 84.0
+						bar_h = 8.0
+						style = STYLE_BOSS
 					"camel":
 						height_offset = 6.6
 						bar_w = 42.0
@@ -375,109 +380,6 @@ class EnemyHealthBarsLayer:
 			draw_rect(rect, BOSS_BORDER_COLOR, false, 1.2)
 		else:
 			draw_rect(rect, BORDER_COLOR, false, 1.2)
-
-
-class TrainHealthBarsLayer:
-	extends Control
-
-	const BG_COLOR := Color(0.168, 0.114, 0.102, 0.85)
-	const FILL_COLOR := Palette.CAR_STRIPE
-	const BORDER_COLOR := Color(Palette.INK.r, Palette.INK.g, Palette.INK.b, 0.94)
-	const BOSS_BORDER_COLOR := Palette.SCRAP
-	const FLASH_COLOR := Palette.PAPER
-	const WEAK_ALIVE_COLOR := Color(1.0, 0.56, 0.14, 1.0)
-	const WEAK_DEAD_COLOR := Color(0.24, 0.19, 0.17, 0.72)
-	const ENGAGE_SHOW_DIST := 110.0
-
-	var top_y := 80.0
-	var _fracs := PackedFloat32Array()
-	var _flinches := PackedFloat32Array()
-	var _weak_alive := PackedInt32Array()
-	var _weak_total := PackedInt32Array()
-	var _count := 0
-	var _had_bars := false
-
-	func clear_bars() -> void:
-		_count = 0
-		if _had_bars:
-			_had_bars = false
-			queue_redraw()
-
-	func update_bars(trains: Array, car: CarBody) -> void:
-		_count = 0
-		if car != null and not trains.is_empty():
-			var show_dist_sq := ENGAGE_SHOW_DIST * ENGAGE_SHOW_DIST
-			for t: TrainSystem.Train in trains:
-				if t.state != TrainSystem.ST_HUNTING or t.max_hp <= 0.0 or t.hp <= 0.0:
-					continue
-				var show := t.threat == null or t.hp < t.max_hp
-				if not show:
-					for c in t.cars:
-						var dx := c.x - car.x
-						var dz := c.z - car.z
-						if dx * dx + dz * dz <= show_dist_sq:
-							show = true
-							break
-				if not show:
-					continue
-				if _count >= _fracs.size():
-					var cap := maxi(4, _fracs.size() * 2)
-					_fracs.resize(cap)
-					_flinches.resize(cap)
-					_weak_alive.resize(cap)
-					_weak_total.resize(cap)
-				var alive := 0
-				for c in t.cars:
-					if c.alive:
-						alive += 1
-				_fracs[_count] = clampf(t.hp / t.max_hp, 0.0, 1.0)
-				_flinches[_count] = clampf(t.hp_flinch, 0.0, 1.0)
-				_weak_alive[_count] = alive
-				_weak_total[_count] = t.cars.size()
-				_count += 1
-		if _count > 0 or _had_bars:
-			_had_bars = _count > 0
-			queue_redraw()
-
-	func _draw() -> void:
-		if _count <= 0:
-			return
-		var vp := size
-		if vp.x < 10.0:
-			return
-		var font := ThemeDB.fallback_font
-		var bar_w := minf(vp.x * 0.56, 260.0)
-		var bar_h := 10.0
-		var x := (vp.x - bar_w) * 0.5
-		var y := top_y
-		for i in _count:
-			# Header: WAR TRAIN on left, weak-point status pips on right.
-			var title := "WAR TRAIN"
-			draw_string(font, Vector2(x + 1.0, y + 11.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, BORDER_COLOR)
-			draw_string(font, Vector2(x, y + 10.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Palette.PAPER)
-			var total := _weak_total[i]
-			var alive := _weak_alive[i]
-			var pip_w := 8.0
-			var pip_h := 5.0
-			var pip_gap := 3.0
-			var pips_x := x + bar_w - float(total) * pip_w - float(maxi(0, total - 1)) * pip_gap
-			var pip_y := y + 4.0
-			for p in total:
-				var px := pips_x + float(p) * (pip_w + pip_gap)
-				var pr := Rect2(px, pip_y, pip_w, pip_h)
-				var pcol := WEAK_ALIVE_COLOR if p < alive else WEAK_DEAD_COLOR
-				draw_rect(pr, pcol, true)
-				draw_rect(pr, BORDER_COLOR, false, 1.0)
-			# Overall health bar.
-			var by := y + 14.0
-			var rect := Rect2(x, by, bar_w, bar_h)
-			draw_rect(rect, BG_COLOR, true)
-			var fill_w := clampf(bar_w * _fracs[i], 2.0, bar_w)
-			var fill_col := FILL_COLOR.lerp(FLASH_COLOR, _flinches[i] * 0.45)
-			draw_rect(Rect2(x, by, fill_w, bar_h), fill_col, true)
-			draw_rect(rect.grow(1.5), BORDER_COLOR, false, 1.5)
-			draw_rect(rect, BOSS_BORDER_COLOR, false, 1.2)
-			y += 34.0
 
 
 class IndicatorArrow:
@@ -1880,10 +1782,6 @@ func _apply_responsive_layout() -> void:
 	_layout_edit_bar.offset_top = top_safe + 10.0
 	_layout_edit_bar.offset_bottom = top_safe + 228.0
 
-	if _train_health_bars != null:
-		_train_health_bars.top_y = 78.0 if landscape else maxf(78.0, top_safe + 54.0)
-		_train_health_bars.queue_redraw()
-
 	if _car_arcs != null:
 		_car_arcs.queue_redraw()
 
@@ -2124,7 +2022,6 @@ func show_phase(phase: int) -> void:
 		set_threats([])
 		clear_enemy_indicators()
 		clear_enemy_health_bars()
-		clear_train_bars()
 		if _car_arcs != null:
 			_car_arcs.clear_anchor()
 
@@ -2147,8 +2044,6 @@ func _set_overlay(next: int) -> void:
 		_hud_layer.visible = true
 	if editing != was_editing:
 		_enemy_health_bars.visible = not editing
-		if _train_health_bars != null:
-			_train_health_bars.visible = not editing
 		if _car_arcs != null:
 			_car_arcs.visible = not editing
 		_layout_edit_bar.visible = editing
@@ -2442,17 +2337,6 @@ func set_enemy_health_bars(enemies: Array, camera: Camera3D, loose_bodies: Array
 	if vp_size.x < 10.0 or vp_size.y < 10.0:
 		return
 	_enemy_health_bars.update_bars(enemies, camera, vp_size, loose_bodies)
-
-
-func clear_train_bars() -> void:
-	if _train_health_bars != null:
-		_train_health_bars.clear_bars()
-
-
-func set_train_bars(trains: Array, car: CarBody) -> void:
-	if _train_health_bars == null:
-		return
-	_train_health_bars.update_bars(trains, car)
 
 
 func clear_enemy_indicators() -> void:
@@ -2962,12 +2846,6 @@ func _build_playing_hud() -> void:
 	_enemy_health_bars.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_enemy_health_bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_enemy_health_bars)
-
-	_train_health_bars = TrainHealthBarsLayer.new()
-	_train_health_bars.name = "TrainHealthBars"
-	_train_health_bars.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_train_health_bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_layer.add_child(_train_health_bars)
 
 	_car_arcs = CarHugArcsLayer.new()
 	_car_arcs.name = "CarHugArcs"

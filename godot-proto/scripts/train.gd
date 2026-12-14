@@ -8,9 +8,10 @@ extends Node3D
 #   HUNTING --overall health depleted or rammed by another train--> DYING
 #        --cars blown in turn--> removed
 #
-# Trains never despawn on their own, and multiple trains can be active at once
-# on different lines (even intersecting ones). If two trains ram into each
-# other at a crossing, both are completely destroyed.
+# Trains despawn once the player stays more than DESPAWN_SCREENS away from the
+# nearest car for DESPAWN_SECONDS. Multiple trains can be active at once on
+# different lines (even intersecting ones). If two trains ram into each other at
+# a crossing, both are completely destroyed.
 #
 # It looks like a steam locomotive but burns petrol. Its crew ride on top:
 # turret gunners, molotov throwers and wrench throwers. They aim by sight, so
@@ -84,6 +85,8 @@ const TRACK_COUNTDOWN_MARGIN := 5.0 # a seen track's timer counts down while on 
 const TRIGGER_RANGE := 240.0 # locate reach for finding track position (and debug send_now)
 const HEADING_MIN_SPEED := 3.0 # slower than this along the line, the car's facing decides
 const SPAWN_DISTANCE := 300.0
+const DESPAWN_SCREENS := 2.5 # despawn once nearest car stays beyond this many screens...
+const DESPAWN_SECONDS := 12.0 # ...for this many consecutive seconds
 
 # Driving
 # The train runs the player down at CHASE_SPEED, brakes early as it draws
@@ -352,7 +355,8 @@ class Train:
 	var artillery_wait := 0.0
 	var hp := 1.0
 	var max_hp := 1.0
-	var hp_flinch := 0.0
+	var far_timer := 0.0
+	var bar: EnemySystem.Enemy # stands in for overall train health on the HUD health bars
 
 
 # Callbacks set by main.
@@ -373,6 +377,7 @@ var _line_timers := PackedFloat32Array()
 var _concurrent_timer := 0.0 # delays spawning another train while one is already active
 var _trains_sent := 0
 var _bar_spec: EnemySystem.EnemySpec
+var _train_bar_spec: EnemySystem.EnemySpec
 var _crew_bar_spec: EnemySystem.EnemySpec
 var _shots: Array[Shot] = []
 var _molotovs: Array[Molotov] = []
@@ -456,6 +461,7 @@ func setup(base_material: StandardMaterial3D) -> void:
 		_target_mats.append(mat)
 
 	_bar_spec = EnemySystem.EnemySpec.new("train", HALF_WIDTH, WEAK_HP, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.7, HALF_WIDTH, 10.0, 0.0, 1.0, 0.0)
+	_train_bar_spec = EnemySystem.EnemySpec.new("train_overall", HALF_WIDTH, WEAK_HP, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.7, HALF_WIDTH, 10.0, 0.0, 1.0, 0.0)
 	_crew_bar_spec = EnemySystem.EnemySpec.new("train_crew", 0.5, CREW_HP, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 1.0, 0.0, 1.0, 0.0)
 	clear()
 
@@ -492,6 +498,8 @@ func _rebuild_hud_lists() -> void:
 	for t in trains:
 		if t.threat != null:
 			threats.append(t.threat)
+		if t.bar != null:
+			health_bars.append(t.bar)
 		for c in t.cars:
 			health_bars.append(c.bar)
 			for m in c.crew:
@@ -564,13 +572,22 @@ func update(
 			_spawn_train_on_line(k, car, found.y)
 			_force_train = false
 
+	var screen := SimMath.view_half_u + SimMath.view_half_v if SimMath.view_active else ARTILLERY_SCREEN_FALLBACK
+	var despawn_dist := screen * DESPAWN_SCREENS
 	for i in range(trains.size() - 1, -1, -1):
 		var t := trains[i]
 		match t.state:
 			ST_HUNTING:
-				t.hp_flinch = maxf(0.0, t.hp_flinch - dt * 5.0)
 				_drive(t, dt, car)
 				_place_cars(t)
+				if _nearest_car_distance(t, car) > despawn_dist:
+					t.far_timer += dt
+					if t.far_timer >= DESPAWN_SECONDS:
+						trains.remove_at(i)
+						_rebuild_hud_lists()
+						continue
+				else:
+					t.far_timer = 0.0
 				_update_threat(t, car)
 				_update_crew(t, dt, car, smoke, damage_scale, smoke_damage)
 				_update_artillery(t, dt, car, smoke, damage_scale)
@@ -658,6 +675,10 @@ func _spawn_train_on_line(line: int, car: CarBody, known_s: float = NAN) -> void
 	t.length = back - CAR_GAP
 	t.max_hp = total_weak_hp * WEAK_DAMAGE_MULT * TRAIN_WEAK_KILL_FRAC
 	t.hp = t.max_hp
+	t.bar = EnemySystem.Enemy.new()
+	t.bar.spec = _train_bar_spec
+	t.bar.hp = t.hp
+	t.bar.max_hp = t.max_hp
 	t.state = ST_HUNTING
 	_place_cars(t)
 
@@ -778,6 +799,11 @@ func _place_cars(t: Train) -> void:
 			m.bar.x = m.x
 			m.bar.z = m.z
 			m.bar.flinch = maxf(0.0, m.bar.flinch - 0.05)
+	if t.bar != null and not t.cars.is_empty():
+		var mid := t.cars[t.cars.size() / 2]
+		t.bar.x = mid.x
+		t.bar.z = mid.z
+		t.bar.flinch = maxf(0.0, t.bar.flinch - 0.05)
 
 
 func _update_crew(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float, smoke_damage: float) -> void:
@@ -853,17 +879,22 @@ func send_now() -> void:
 	_force_train = true
 
 
+func _nearest_car_distance(t: Train, car: CarBody) -> float:
+	var nearest := INF
+	for c in t.cars:
+		var dx := c.x - car.x
+		var dz := c.z - car.z
+		nearest = minf(nearest, sqrt(dx * dx + dz * dz) - c.half)
+	return nearest
+
+
 # The locomotive's gun. Too far for the crew to see the car, so it is laid on
 # where the car is going, with some scatter, and smoke does nothing to it.
 func _update_artillery(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:
 	t.artillery_wait -= dt
 	if t.artillery_wait > 0.0 or _shells.size() >= MAX_SHELLS:
 		return
-	var nearest := INF
-	for c in t.cars:
-		var dx := c.x - car.x
-		var dz := c.z - car.z
-		nearest = minf(nearest, sqrt(dx * dx + dz * dz) - c.half)
+	var nearest := _nearest_car_distance(t, car)
 	var screen := SimMath.view_half_u + SimMath.view_half_v if SimMath.view_active else ARTILLERY_SCREEN_FALLBACK
 	if nearest < ARTILLERY_MIN_RANGE or nearest > screen * ARTILLERY_MAX_SCREENS:
 		# Back in the crew's reach: the gun has to be laid afresh afterwards.
@@ -1400,6 +1431,8 @@ func _crash_trains(a: Train, ca: TrainCar, b: Train, cb: TrainCar) -> void:
 		on_sound.call("crash", (ca.x + cb.x) * 0.5, (ca.z + cb.z) * 0.5, 1.0)
 	for t: Train in [a, b]:
 		t.hp = 0.0
+		if t.bar != null:
+			t.bar.hp = 0.0
 		if t.state != ST_DYING:
 			t.state = ST_DYING
 			t.death_timer = DEATH_STEP
@@ -1430,7 +1463,9 @@ func _hurt_train(t: Train, damage: float) -> void:
 	if t.state != ST_HUNTING or damage <= 0.0:
 		return
 	t.hp = maxf(0.0, t.hp - damage)
-	t.hp_flinch = 1.0
+	if t.bar != null:
+		t.bar.hp = t.hp
+		t.bar.flinch = 1.0
 	if t.hp <= 0.0:
 		_kill_train(t)
 
@@ -1439,6 +1474,8 @@ func _kill_train(t: Train) -> void:
 	if t.state == ST_DYING:
 		return
 	t.hp = 0.0
+	if t.bar != null:
+		t.bar.hp = 0.0
 	t.state = ST_DYING
 	t.death_timer = DEATH_STEP
 	t.death_index = 0
