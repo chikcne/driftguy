@@ -128,11 +128,12 @@ mkdir -p build
 touch build/.gdignore  # keep Godot from scanning Xcode archives/derived data
 
 echo "==> Linking the $FLAVOR engine library"
-TEMPLATES="$HOME/Library/Application Support/Godot/export_templates/$(godot --version | sed -E 's/^([0-9]+\.[0-9]+(\.[0-9]+)?)\.([a-z0-9]+)\..*/\1.\3/')/ios.zip"
-ENGINE_LIB="build/engine/$FLAVOR/libgodot.a"
+GODOT_VER="$(godot --version | sed -E 's/^([0-9]+\.[0-9]+(\.[0-9]+)?)\.([a-z0-9]+)\..*/\1.\3/')"
+TEMPLATES="$HOME/Library/Application Support/Godot/export_templates/$GODOT_VER/ios.zip"
+ENGINE_LIB="build/engine/$GODOT_VER/$FLAVOR/libgodot.a"
 if [ ! -f "$ENGINE_LIB" ]; then
   [ -f "$TEMPLATES" ] || { echo "Missing iOS export templates: $TEMPLATES" >&2; exit 1; }
-  mkdir -p "build/engine/$FLAVOR"
+  mkdir -p "$(dirname "$ENGINE_LIB")"
   unzip -p "$TEMPLATES" "libgodot.ios.$FLAVOR.xcframework/ios-arm64/libgodot.a" > "$ENGINE_LIB.tmp"
   mv "$ENGINE_LIB.tmp" "$ENGINE_LIB"
 fi
