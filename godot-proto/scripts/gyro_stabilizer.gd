@@ -13,7 +13,7 @@ extends RefCounted
 # phone is held flat. With no IMU (desktop), A/D or Left/Right simulate turning
 # the phone so steering and counter-rotation can be previewed.
 
-const COUNTER_ROTATE_SCALE := 1.0 # Fraction of the phone's roll the camera cancels.
+const COUNTER_ROTATE_SCALE := 0.85 # Fraction of the phone's roll the camera cancels.
 const MAX_STEER_DEG := 38.0
 const DEADZONE_DEG := 2.5
 const STEER_CURVE := 1.25
