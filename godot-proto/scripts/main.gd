@@ -137,6 +137,20 @@ const PLOW_HAPTIC_MAX_AMP := 1.0
 const PLOW_HAPTIC_ECHO_DELAY := 0.055
 const PLOW_HAPTIC_ECHO_MS := 18
 const PLOW_HAPTIC_ECHO_AMP := 0.55
+# Gyro steering detents: a soft click leaving and re-entering the straight-ahead
+# dead zone, a firm one at full lock, so the wrists learn the range by feel.
+# Edges have hysteresis so a hand resting on a boundary doesn't buzz.
+const GYRO_DETENT_HYST_RAD := deg_to_rad(0.8)
+const GYRO_DETENT_COOLDOWN := 0.09
+const GYRO_LEAVE_CENTER_MS := 9
+const GYRO_LEAVE_CENTER_AMP := 0.35
+const GYRO_CENTER_MS := 12
+const GYRO_CENTER_AMP := 0.55
+const GYRO_FULL_LOCK_MS := 22
+const GYRO_FULL_LOCK_AMP := 0.95
+const GYRO_ZONE_CENTER := 0
+const GYRO_ZONE_TURNING := 1
+const GYRO_ZONE_FULL_LOCK := 2
 const DRIFT_STICK_DEADZONE := 0.06
 
 # "Drifting" has no single owner. Each system below asks its own question about
@@ -269,6 +283,8 @@ var _is_landscape := true
 var _stabilizer := GyroStabilizer.new()
 var _gyro_was_on := false
 var _view_roll := 0.0
+var _gyro_zone := GYRO_ZONE_CENTER
+var _gyro_detent_cd := 0.0
 var _dust_acc := 0.0
 var _oil_leak_acc := 0.0
 var _napalm_timer := 0.0
@@ -677,6 +693,7 @@ func _set_phase(new_phase: int) -> void:
 		if _hud.is_gyro_steering():
 			_stabilizer.recenter()
 			_gyro_was_on = true
+			_gyro_zone = GYRO_ZONE_CENTER
 	if new_phase != GamePhase.PLAYING and _dashing():
 		_end_reverse_dash()
 	if new_phase == GamePhase.DYING:
@@ -1036,6 +1053,7 @@ func _apply_gyro_steer(dt: float, steer: float, key_left: bool, key_right: bool)
 	var gyro_on := _hud.is_gyro_steering()
 	if gyro_on and not _gyro_was_on:
 		_stabilizer.recenter()
+		_gyro_zone = GYRO_ZONE_CENTER
 	_gyro_was_on = gyro_on
 	if not gyro_on:
 		_view_roll = SimMath.damp(_view_roll, 0.0, 8.0, dt)
@@ -1045,7 +1063,46 @@ func _apply_gyro_steer(dt: float, steer: float, key_left: bool, key_right: bool)
 	_view_roll = _stabilizer.display_roll
 	if absf(steer) > 0.01 or not _stabilizer.has_hardware_imu:
 		return steer
+	_update_gyro_detents(dt)
 	return _stabilizer.steer_output
+
+
+func _update_gyro_detents(dt: float) -> void:
+	_gyro_detent_cd = maxf(0.0, _gyro_detent_cd - dt)
+	var mag := absf(_stabilizer.roll)
+	var dead := deg_to_rad(GyroStabilizer.DEADZONE_DEG)
+	var lock := deg_to_rad(GyroStabilizer.MAX_STEER_DEG)
+	var h := GYRO_DETENT_HYST_RAD
+	var zone := _gyro_zone
+	match _gyro_zone:
+		GYRO_ZONE_CENTER:
+			if mag > dead + h:
+				zone = GYRO_ZONE_FULL_LOCK if mag >= lock else GYRO_ZONE_TURNING
+		GYRO_ZONE_TURNING:
+			if mag < dead - h * 0.5:
+				zone = GYRO_ZONE_CENTER
+			elif mag >= lock:
+				zone = GYRO_ZONE_FULL_LOCK
+		GYRO_ZONE_FULL_LOCK:
+			if mag < dead - h * 0.5:
+				zone = GYRO_ZONE_CENTER
+			elif mag < lock - h:
+				zone = GYRO_ZONE_TURNING
+	if zone == _gyro_zone:
+		return
+	var prev := _gyro_zone
+	_gyro_zone = zone
+	if _gyro_detent_cd > 0.0:
+		return
+	if zone == GYRO_ZONE_FULL_LOCK:
+		_haptic(GYRO_FULL_LOCK_MS, GYRO_FULL_LOCK_AMP)
+	elif zone == GYRO_ZONE_CENTER:
+		_haptic(GYRO_CENTER_MS, GYRO_CENTER_AMP)
+	elif prev == GYRO_ZONE_CENTER:
+		_haptic(GYRO_LEAVE_CENTER_MS, GYRO_LEAVE_CENTER_AMP)
+	else:
+		return # Backing off full lock: silent.
+	_gyro_detent_cd = GYRO_DETENT_COOLDOWN
 
 
 func _sample_touch_drive(dt: float) -> Vector3:

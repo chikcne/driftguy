@@ -35,6 +35,7 @@ var has_hardware_imu := false
 var fused_roll := 0.0
 var zero_offset := 0.0
 var steer_output := 0.0 # -1..1, + = steer right
+var roll := 0.0 # Unfiltered roll from straight ahead, radians (+ = clockwise)
 var display_roll := 0.0 # Radians to counter-rotate the camera (+ = phone turned clockwise)
 
 var _gravity_roll := 0.0
@@ -68,6 +69,7 @@ func recenter() -> void:
 		zero_offset = 0.0
 		_pending_recenter = false
 	steer_output = 0.0
+	roll = 0.0
 	display_roll = 0.0
 	_view_roll = 0.0
 	_view_speed = 0.0
@@ -84,7 +86,7 @@ func update(dt: float, sim_left: bool, sim_right: bool) -> void:
 	else:
 		_update_desktop_sim(dt, sim_left, sim_right)
 
-	var roll := _wrap_angle(fused_roll - zero_offset)
+	roll = _wrap_angle(fused_roll - zero_offset)
 	var max_rad := deg_to_rad(MAX_STEER_DEG)
 	var dead_rad := deg_to_rad(DEADZONE_DEG)
 	var mag := absf(roll)
