@@ -264,6 +264,11 @@ var _cam_drift_zoom := 0.0
 var _cam_yaw := 0.0
 var _cam_foreshortening := 0.8
 var _is_landscape := true
+# Gyro steering (pause-menu toggle): tilting the phone steers, and the camera
+# rolls back by 75% of the tilt so the desert stays nearly level.
+var _stabilizer := GyroStabilizer.new()
+var _gyro_was_on := false
+var _view_roll := 0.0
 var _dust_acc := 0.0
 var _oil_leak_acc := 0.0
 var _napalm_timer := 0.0
@@ -668,6 +673,10 @@ func _set_phase(new_phase: int) -> void:
 		# nitro) has to be let go and pressed again.
 		_prev_nitro_key = true
 		_prev_reverse_dash_input = true
+		# However the phone is held now becomes straight ahead.
+		if _hud.is_gyro_steering():
+			_stabilizer.recenter()
+			_gyro_was_on = true
 	if new_phase != GamePhase.PLAYING and _dashing():
 		_end_reverse_dash()
 	if new_phase == GamePhase.DYING:
@@ -768,6 +777,7 @@ func _idle(dt: float) -> void:
 	_gibs.update_gibs(dt, _smoke)
 	_update_smoke(dt)
 	_update_car_visuals(dt)
+	_view_roll = SimMath.damp(_view_roll, 0.0, 4.0, dt)
 	_update_camera(dt)
 	_enemies.render_all(_clock)
 	_train.render(_clock)
@@ -848,6 +858,7 @@ func _simulate(dt: float) -> void:
 		throttle = touch_in.y
 		brake = maxf(brake, touch_in.z)
 		handbrake_amount = maxf(handbrake_amount, _sample_touch_handbrake(drift_is_1d))
+	steer = _apply_gyro_steer(dt, steer, key_left, key_right)
 	_hud.set_drive_feedback(throttle, brake)
 
 	var drift_sign := -1.0 if _hud.is_drift_inverted() else 1.0
@@ -1013,7 +1024,7 @@ func _simulate(dt: float) -> void:
 	)
 	_hud.update_xp_popups(dt, Vector3(_car.x, DesertTerrain.ground_height(_car.x, _car.z) + 0.85, -_car.z), _camera)
 	Perf.mark("hud.frame+indicators")
-	_hud.set_threats(threats, _cam_foreshortening, _cam_yaw)
+	_hud.set_threats(threats, _cam_foreshortening, _cam_yaw, _view_roll)
 	# The gauge shows the burn draining, else a full bank, else the next tank charging.
 	var nitro_burning := _nitro_state == NITRO_BURNING
 	var nitro_fill := 0.0
@@ -1036,6 +1047,23 @@ func _simulate(dt: float) -> void:
 		_hud.open_level_up(Upgrades.roll_choices(_levels, 3, _level), _levels)
 		_pick_guard = LEVEL_UP_PICK_GUARD
 		_set_phase(GamePhase.LEVELUP)
+
+
+# Blends tilt steering in under any stick/key steer and drives the camera roll.
+func _apply_gyro_steer(dt: float, steer: float, key_left: bool, key_right: bool) -> float:
+	var gyro_on := _hud.is_gyro_steering()
+	if gyro_on and not _gyro_was_on:
+		_stabilizer.recenter()
+	_gyro_was_on = gyro_on
+	if not gyro_on:
+		_view_roll = SimMath.damp(_view_roll, 0.0, 8.0, dt)
+		return steer
+	# Without an IMU (desktop) A/D tilt a virtual phone, previewing the counter-rotation.
+	_stabilizer.update(dt, key_left, key_right)
+	_view_roll = _stabilizer.display_roll
+	if absf(steer) > 0.01 or not _stabilizer.has_hardware_imu:
+		return steer
+	return _stabilizer.steer_output
 
 
 func _sample_touch_drive(dt: float, drift_is_1d: bool) -> Vector3:
@@ -2444,6 +2472,9 @@ func _update_camera(dt: float) -> void:
 	_camera.fov = _cam_fov + NITROUS_FOV_DEG * _nitro_view + NITROUS_FOV_KICK_DEG * _nitro_kick * _nitro_kick
 	_camera.position = _cam_target + cam_dir * dist + shake_vec
 	_camera.look_at(_cam_target + shake_vec, Vector3.UP)
+	# Counter-rotate around the view axis so the desert stays level with gravity.
+	if absf(_view_roll) > 0.0001:
+		_camera.rotate_object_local(Vector3.BACK, -_view_roll)
 	SimMath.update_view(_camera)
 
 

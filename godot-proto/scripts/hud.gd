@@ -170,6 +170,7 @@ var _pause_pad_opacity_btn: Button
 var _pause_btn_opacity_btn: Button
 var _pause_buttons_btn: Button
 var _pause_mute_btn: Button
+var _pause_gyro_btn: Button
 var _gameover_screen: Control
 var _gameover_margin: MarginContainer
 var _gameover_survived: Label
@@ -494,6 +495,7 @@ class TwinStickTouchLayer:
 
 	var edit_mode := false
 	var show_action_buttons := true
+	var gyro_steering := false
 	var drift_style := "thumb_1d"
 	var drift_inverted := false
 	var drift_scale := DRIFT_SCALE_DEFAULT
@@ -612,6 +614,7 @@ class TwinStickTouchLayer:
 		cfg.set_value("settings", "pad_opacity", pad_opacity)
 		cfg.set_value("settings", "button_opacity", button_opacity)
 		cfg.set_value("settings", "show_action_buttons", show_action_buttons)
+		cfg.set_value("settings", "gyro_steering", gyro_steering)
 		cfg.save(LAYOUT_SAVE_PATH)
 
 	func load_layout() -> void:
@@ -643,6 +646,9 @@ class TwinStickTouchLayer:
 		var saved_btns: Variant = cfg.get_value("settings", "show_action_buttons", true)
 		if saved_btns is bool:
 			show_action_buttons = saved_btns
+		var saved_gyro: Variant = cfg.get_value("settings", "gyro_steering", false)
+		if saved_gyro is bool:
+			gyro_steering = saved_gyro
 
 	func set_drift_scale(scale_val: float, save_now: bool = true) -> void:
 		var next_scale := clampf(scale_val, DRIFT_SCALE_MIN, DRIFT_SCALE_MAX)
@@ -681,6 +687,13 @@ class TwinStickTouchLayer:
 		if save_now:
 			save_layout()
 		queue_redraw()
+
+	func set_gyro_steering(enabled: bool, save_now: bool = true) -> void:
+		if gyro_steering == enabled:
+			return
+		gyro_steering = enabled
+		if save_now:
+			save_layout()
 
 	func set_show_action_buttons(enabled: bool, save_now: bool = true) -> void:
 		if show_action_buttons == enabled:
@@ -1780,6 +1793,7 @@ func setup() -> void:
 	_sync_pad_opacity_ui()
 	_sync_button_opacity_ui()
 	_sync_action_buttons_ui()
+	_sync_gyro_ui()
 
 
 func _process(delta: float) -> void:
@@ -1971,6 +1985,22 @@ func set_show_action_buttons(enabled: bool) -> void:
 
 func toggle_action_buttons() -> void:
 	set_show_action_buttons(not are_action_buttons_shown())
+
+
+# Tilt-the-phone steering with the view counter-rotated by 75% of the tilt.
+func is_gyro_steering() -> bool:
+	return _touch_layer.gyro_steering if _touch_layer != null else false
+
+
+func toggle_gyro_steering() -> void:
+	if _touch_layer != null:
+		_touch_layer.set_gyro_steering(not _touch_layer.gyro_steering, true)
+	_sync_gyro_ui()
+
+
+func _sync_gyro_ui() -> void:
+	if _pause_gyro_btn != null:
+		_pause_gyro_btn.text = "Gyro Steer: ON" if is_gyro_steering() else "Gyro Steer: OFF"
 
 
 func _sync_action_buttons_ui() -> void:
@@ -2646,7 +2676,7 @@ func _place_arrow(pos: Vector2, angle: float, sc: float, alpha: float, pack: boo
 	arrow.visible = true
 
 
-func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING, cam_yaw: float = 0.0) -> void:
+func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING, cam_yaw: float = 0.0, view_roll: float = 0.0) -> void:
 	var vp_size := _root.get_viewport_rect().size
 	if vp_size.x < 10.0 or vp_size.y < 10.0:
 		return
@@ -2666,8 +2696,9 @@ func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING, 
 		var m := _threat_markers[i]
 		var incoming := threat.stage == EnemySystem.THREAT_WARNING
 		var rel_bearing := threat.bearing - cam_yaw
-		var raw_x := sin(rel_bearing)
-		var raw_y := -cos(rel_bearing) * foreshortening
+		var raw := Vector2(sin(rel_bearing), -cos(rel_bearing) * foreshortening).rotated(-view_roll)
+		var raw_x := raw.x
+		var raw_y := raw.y
 		var length := sqrt(raw_x * raw_x + raw_y * raw_y)
 		if length < 0.001:
 			length = 1.0
@@ -3470,6 +3501,10 @@ func _build_pause_screen() -> void:
 	_pause_invert_btn = _make_pause_button("Invert Drift: OFF", Color("#3c2823"), Palette.PAPER)
 	_pause_invert_btn.pressed.connect(toggle_drift_inverted)
 	drift_opt_row.add_child(_pause_invert_btn)
+
+	_pause_gyro_btn = _make_pause_button("Gyro Steer: OFF", Color("#213f47"), Palette.NITRO_CYAN)
+	_pause_gyro_btn.pressed.connect(toggle_gyro_steering)
+	center.add_child(_pause_gyro_btn)
 
 	var tune_row := HBoxContainer.new()
 	tune_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
