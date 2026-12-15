@@ -11,6 +11,7 @@ signal start_pressed
 signal retry_pressed
 signal pause_pressed
 signal resume_pressed
+signal smoke_creator_pressed
 signal mute_pressed
 signal upgrade_picked(upgrade: Upgrades.UpgradeDef)
 signal debug_upgrade_changed(upgrade: Upgrades.UpgradeDef, target_level: int)
@@ -2049,10 +2050,12 @@ func consume_touch_reverse_dash() -> bool:
 
 func show_phase(phase: int) -> void:
 	_current_phase = phase
-	if _overlay == OVERLAY_LAYOUT_EDIT:
+	if phase == GamePhase.CREATOR:
+		_set_overlay(OVERLAY_NONE)
+	elif _overlay == OVERLAY_LAYOUT_EDIT:
 		return
 	_title_screen.visible = phase == GamePhase.TITLE
-	_hud_layer.visible = phase != GamePhase.TITLE
+	_hud_layer.visible = phase != GamePhase.TITLE and phase != GamePhase.CREATOR
 	_levelup_screen.visible = phase == GamePhase.LEVELUP
 	_pause_screen.visible = phase == GamePhase.PAUSED
 	_gameover_screen.visible = phase == GamePhase.GAMEOVER
@@ -2065,7 +2068,7 @@ func show_phase(phase: int) -> void:
 		touch_nitro_queued = false
 		touch_reverse_dash_queued = false
 		_touch_layer.release_all()
-	if phase == GamePhase.DYING or phase == GamePhase.GAMEOVER or phase == GamePhase.TITLE:
+	if phase in [GamePhase.DYING, GamePhase.GAMEOVER, GamePhase.TITLE, GamePhase.CREATOR]:
 		set_threats([])
 		clear_enemy_indicators()
 		clear_enemy_health_bars()
@@ -3250,6 +3253,11 @@ func _build_title_screen() -> void:
 	stats_btn.pressed.connect(open_stats_screen)
 	move_row.add_child(stats_btn)
 
+	if not OS.has_feature("mobile"):
+		var creator_btn := _make_pill_button("SMOKE CREATOR", Color("#1f4550"), Palette.NITRO_CYAN)
+		creator_btn.pressed.connect(func() -> void: smoke_creator_pressed.emit())
+		move_row.add_child(creator_btn)
+
 
 func _build_levelup_screen() -> void:
 	_levelup_screen = _make_screen_backdrop()
@@ -3448,6 +3456,11 @@ func _build_pause_screen() -> void:
 	var debug_btn := _make_pause_button("Debug Menu", Color("#213f47"), Palette.NITRO_CYAN)
 	debug_btn.pressed.connect(func() -> void: open_debug_screen(_debug_levels))
 	layout_row.add_child(debug_btn)
+
+	if not OS.has_feature("mobile"):
+		var creator_btn := _make_pause_button("Smoke Creator", Color("#1f4550"), Palette.NITRO_CYAN)
+		creator_btn.pressed.connect(func() -> void: smoke_creator_pressed.emit())
+		layout_row.add_child(creator_btn)
 
 	var row := HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4347,7 +4360,7 @@ func refresh_build_screen(levels: Dictionary) -> void:
 			_bind_build_tip(fx_pill, u.name, _tip_compound_effect(cid, stats), c_col)
 			fx_flow.add_child(fx_pill)
 		# Emergent mixture bonuses
-		if mix != null and mix.tier >= 2:
+		if mix != null:
 			for b_row: Array in _brief_mix_bonuses(mix, stats):
 				var fx_pill := _make_effect_bullet(b_row[0], b_row[1], mix_accent, true)
 				_bind_build_tip(fx_pill, "%s · %s" % [mix.name, b_row[1]], b_row[2], mix_accent)

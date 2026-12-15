@@ -870,6 +870,13 @@ func add_coil_charge(amount: float) -> void:
 	_coil_charge = minf(1.0, _coil_charge + amount)
 
 
+func update_bolts(dt: float) -> void:
+	for i in range(_bolts.size() - 1, -1, -1):
+		_bolts[i].life -= dt
+		if _bolts[i].life <= 0.0:
+			_bolts.remove_at(i)
+
+
 # Static Coil: charges over stats.coil_interval, faster the harder the car is
 # sliding (`slide`, 0..1), then arcs to the nearest raider and on from raider
 # to raider for stats.coil_jumps strikes. on_arc(x, y, z) is called for each
@@ -882,10 +889,7 @@ func update_coil(
 	slide: float,
 	on_arc: Callable,
 ) -> void:
-	for i in range(_bolts.size() - 1, -1, -1):
-		_bolts[i].life -= dt
-		if _bolts[i].life <= 0.0:
-			_bolts.remove_at(i)
+	update_bolts(dt)
 	if stats.coil_interval <= 0.0:
 		_coil_charge = 0.0
 		return

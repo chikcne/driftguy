@@ -260,6 +260,8 @@ var _camera: Camera3D
 var _sun: DirectionalLight3D
 var _env: Environment
 var _hud: GameHud
+var _creator: Node = null
+var _saved_emulate_touch := true
 var _player_stats := PlayerStats.new()
 
 var _contact := World.Contact.new()
@@ -457,6 +459,7 @@ func _ready() -> void:
 	_hud.start_pressed.connect(_start_run)
 	_hud.retry_pressed.connect(_start_run)
 	_hud.pause_pressed.connect(_toggle_pause)
+	_hud.smoke_creator_pressed.connect(_open_smoke_creator)
 	_hud.resume_pressed.connect(func() -> void: _set_phase(GamePhase.PLAYING))
 	_hud.mute_pressed.connect(_toggle_mute)
 	_hud.upgrade_picked.connect(_apply_upgrade)
@@ -508,6 +511,64 @@ func _ready() -> void:
 	_snap_camera()
 	_set_phase(GamePhase.TITLE)
 	_begin_prewarm()
+	if is_desktop_creator_available() and OS.get_cmdline_user_args().has("--smoke-creator"):
+		call_deferred("_open_smoke_creator")
+
+
+static func is_desktop_creator_available() -> bool:
+	return not OS.has_feature("mobile")
+
+
+func open_smoke_creator(initial_mask: int = -1) -> void:
+	_open_smoke_creator(initial_mask)
+
+
+func _open_smoke_creator(initial_mask: int = -1) -> void:
+	if not is_desktop_creator_available():
+		return
+	if _creator == null:
+		var creator_script := load("res://scripts/smoke_creator_mode.gd") as Script
+		_creator = creator_script.new()
+		_creator.name = "SmokeCreatorMode"
+		add_child(_creator)
+		_creator.call("setup", _smoke, _car, _car_model, _enemies, _combat, _effects,
+			_gibs, _tracks, _enemy_tracks, _world, _rails, _camera, _audio)
+		_creator.connect("exit_requested", _close_smoke_creator)
+		_creator.connect("test_drive_requested", _test_drive_from_creator)
+
+	var mask := initial_mask
+	if mask < 0:
+		var owned := SmokeMixtures.owned_mask(_levels)
+		mask = owned if owned > 0 else -1
+	if _phase != GamePhase.CREATOR:
+		_saved_emulate_touch = Input.emulate_touch_from_mouse
+		Input.emulate_touch_from_mouse = false
+	_set_phase(GamePhase.CREATOR)
+	_creator.call("enter", mask, _levels)
+
+
+func _close_smoke_creator() -> void:
+	if _creator != null:
+		_creator.call("exit")
+	Input.emulate_touch_from_mouse = _saved_emulate_touch
+	_reset_run()
+	_snap_camera()
+	_set_phase(GamePhase.TITLE)
+
+
+func _test_drive_from_creator(custom_levels: Dictionary) -> void:
+	if _creator != null:
+		_creator.call("exit")
+	Input.emulate_touch_from_mouse = _saved_emulate_touch
+	_start_run()
+	for k: String in custom_levels.keys():
+		_levels[k] = int(custom_levels[k])
+	_smoke.sync_mix_tables()
+	_stats = Upgrades.derive_stats(_levels)
+	Upgrades.apply_to_car(_car, _stats)
+	_hp = _stats.max_hp
+	_sync_car_attachments()
+	_hud.set_loadout(_levels)
 
 
 func _begin_prewarm() -> void:
@@ -533,11 +594,17 @@ func _end_prewarm() -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
+	if _phase == GamePhase.CREATOR and _creator != null:
+		_creator.call("handle_key_input", event)
+		return
+	var code: Key = event.keycode
+	if code == KEY_F2 and is_desktop_creator_available() and _phase in [GamePhase.TITLE, GamePhase.PLAYING, GamePhase.PAUSED]:
+		_open_smoke_creator()
+		return
 	if _hud.is_editing_layout():
 		if event.keycode == KEY_ESCAPE:
 			_hud.end_layout_edit()
 		return
-	var code: Key = event.keycode
 	if _hud.is_debug_open():
 		if code == KEY_ESCAPE or code == KEY_QUOTELEFT or code == KEY_F1:
 			_hud.close_debug_screen()
@@ -597,6 +664,9 @@ func _process(delta: float) -> void:
 				_set_phase(GamePhase.GAMEOVER)
 		GamePhase.GAMEOVER:
 			_idle(dt)
+		GamePhase.CREATOR:
+			if _creator != null:
+				_creator.call("step", dt, _clock)
 
 	var driving := _phase == GamePhase.PLAYING
 	_audio.drive(
@@ -633,6 +703,8 @@ func _sync_orientation_camera() -> void:
 
 
 func _poll_gamepad_menus() -> void:
+	if _phase == GamePhase.CREATOR:
+		return
 	if not _controller_connected():
 		return
 	var pad_confirm := Input.is_joy_button_pressed(0, JOY_BUTTON_A)
@@ -1627,6 +1699,8 @@ func _emit_tyre_smoke(dt: float) -> void:
 	var mix_spread := mix.spread_mult if mix != null else 1.0
 	var mix_life := mix.life_mult if mix != null else 1.0
 	var mix_heat := mix.heat_mult if mix != null else 1.0
+	var mix_scale := mix.scale_mult if mix != null else 1.0
+	var mix_density := mix.density_mult if mix != null else 1.0
 
 	for w in 4:
 		var spot := _wheel_pos(w)
@@ -1662,10 +1736,10 @@ func _emit_tyre_smoke(dt: float) -> void:
 					_car.vx * SMOKE_CARRY - fx * fling + fz * spill + SimMath.rand_signed(0.6),
 					randf_range(1.0, 2.6),
 					_car.vz * SMOKE_CARRY - fz * fling - fx * spill + SimMath.rand_signed(0.6),
-					randf_range(0.7, 1.0) * size_scale,
+					randf_range(0.7, 1.0) * size_scale * mix_scale,
 					SMOKE_GROWTH * _stats.smoke_spread * mix_spread * size_scale * randf_range(0.85, 1.15),
 					SMOKE_LIFE_SECONDS * _stats.smoke_life * mix_life * life_scale * randf_range(0.8, 1.2),
-					0.9 * puff_density, mix_heat,
+					0.9 * puff_density * mix_density, mix_heat,
 				)
 		_prev_wheel[w * 2] = spot.x
 		_prev_wheel[w * 2 + 1] = spot.y
