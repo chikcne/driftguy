@@ -62,7 +62,23 @@ const CONTRADICTS_MASK: Array[int] = [
 ]
 
 const MIX_START_KIND := 11 # 0=white, 1..9=base compounds, 10=steam, 11..62=52 mixtures
-const MIX_TOTAL_KINDS := 63 # Exclusive upper bound for airborne damaging kinds (0..62)
+const CUSTOM_START_KIND := 63
+const MIX_TOTAL_KINDS := 160 # Exclusive upper bound for airborne damaging kinds
+
+const FX_NONE := 0
+const FX_CINDERS := 1 << 0
+const FX_SPARKS := 1 << 1
+const FX_SOOT := 1 << 2
+const FX_FROST_MIST := 1 << 3
+const FX_VORTEX_SWIRL := 1 << 4
+const FX_OIL_DROPLETS := 1 << 5
+
+const COLOR_MODE_SOLID := 0
+const COLOR_MODE_AGE_FADE := 1
+const COLOR_MODE_SWIRL := 2
+
+const OVERRIDES_RES_PATH := "res://data/smoke_mixtures_overrides.json"
+const OVERRIDES_USER_PATH := "user://smoke_mixtures_overrides.json"
 
 
 class MixDef:
@@ -93,12 +109,113 @@ class MixDef:
 	var sway_bonus: float = 0.0
 	var pull_force: float = 0.0
 	var blast_radius_mult: float = 1.0
+	var secondary_color: Color = Color(1.0, 1.0, 1.0)
+	var secondary_mix: float = 0.0
+	var color_mode: int = COLOR_MODE_SOLID
+	var scale_mult: float = 1.0
+	var density_mult: float = 1.0
+	var turbulence_mult: float = 1.0
+	var ambient_fx: int = FX_NONE
+	var ambient_fx_rate: float = 0.0
+	var is_custom: bool = false
+
+	# Keep the editable numeric fields in sync across copy, persistence and comparison.
+	const FLOAT_FIELDS: Array[String] = [
+		"glow", "secondary_mix", "scale_mult", "density_mult", "turbulence_mult",
+		"ambient_fx_rate", "life_mult", "spread_mult", "heat_mult", "damage_mult",
+		"bonus_dps", "spark_interval", "spark_damage", "drag_bonus", "vuln_bonus",
+		"seize_rate_mult", "charge_rate_mult", "linger_mult", "blind_mult",
+		"sway_bonus", "pull_force", "blast_radius_mult",
+	]
+
+	func clone() -> MixDef:
+		var result := MixDef.new()
+		result.puff_kind = puff_kind
+		result.mask = mask
+		result.tier = tier
+		result.id = id
+		result.is_custom = is_custom
+		result.copy_from(self)
+		return result
+
+	func copy_from(other: MixDef) -> void:
+		name = other.name
+		effect_text = other.effect_text
+		color = other.color
+		secondary_color = other.secondary_color
+		color_mode = other.color_mode
+		ambient_fx = other.ambient_fx
+		ignite = other.ignite
+		for field in FLOAT_FIELDS:
+			set(field, float(other.get(field)))
+
+	func to_dict() -> Dictionary:
+		var data := {
+			"mask": mask, "id": id, "is_custom": is_custom,
+			"name": name, "effect_text": effect_text,
+			"color": [color.r, color.g, color.b],
+			"secondary_color": [secondary_color.r, secondary_color.g, secondary_color.b],
+			"color_mode": color_mode, "ambient_fx": ambient_fx, "ignite": ignite,
+		}
+		for field in FLOAT_FIELDS:
+			data[field] = float(get(field))
+		return data
+
+	static func _number(value: Variant, fallback: float) -> float:
+		if value is float or value is int or (value is String and str(value).is_valid_float()):
+			var number := float(value)
+			if is_finite(number):
+				return number
+		return fallback
+
+	static func _read_color(value: Variant, fallback: Color) -> Color:
+		if not value is Array or value.size() < 3:
+			return fallback
+		return Color(_number(value[0], fallback.r), _number(value[1], fallback.g), _number(value[2], fallback.b))
+
+	func apply_dict(d: Dictionary) -> void:
+		# Only detached definitions can take their identity from a file. Registered
+		# definitions must retain their slot, mask and built-in/custom status.
+		if puff_kind == 0:
+			mask = maxi(0, int(_number(d.get("mask"), mask)))
+			tier = SmokeMixtures._popcount(mask)
+			id = str(d.get("id", id))
+			if d.get("is_custom") is bool:
+				is_custom = bool(d["is_custom"])
+		name = str(d.get("name", name))
+		effect_text = str(d.get("effect_text", effect_text))
+		color = _read_color(d.get("color"), color)
+		secondary_color = _read_color(d.get("secondary_color"), secondary_color)
+		color_mode = int(_number(d.get("color_mode"), color_mode))
+		ambient_fx = int(_number(d.get("ambient_fx"), ambient_fx))
+		if d.get("ignite") is bool:
+			ignite = bool(d["ignite"])
+		for field in FLOAT_FIELDS:
+			if d.has(field):
+				set(field, _number(d[field], float(get(field))))
+
+	static func _colors_equal(a: Color, b: Color) -> bool:
+		return absf(a.r - b.r) <= 0.002 and absf(a.g - b.g) <= 0.002 and absf(a.b - b.b) <= 0.002
+
+	func equals_values(other: MixDef) -> bool:
+		if other == null or name != other.name or effect_text != other.effect_text:
+			return false
+		if color_mode != other.color_mode or ambient_fx != other.ambient_fx or ignite != other.ignite:
+			return false
+		if not _colors_equal(color, other.color) or not _colors_equal(secondary_color, other.secondary_color):
+			return false
+		for field in FLOAT_FIELDS:
+			if absf(float(get(field)) - float(other.get(field))) > 0.001:
+				return false
+		return true
 
 
 static var _initialized := false
 static var _all: Array[MixDef] = []
 static var _by_mask: Dictionary = {} # int mask -> MixDef
-static var _by_kind: Array[MixDef] = [] # indexed by puff_kind (0..62)
+static var _by_kind: Array[MixDef] = [] # indexed by puff_kind
+static var _defaults_by_mask: Dictionary = {}
+static var _effective_contradicts: Array[int] = []
 static var _id_to_index: Dictionary = {
 	"ash": COMP_ASH,
 	"ember": COMP_EMBER,
@@ -438,6 +555,11 @@ static func ensure_init() -> void:
 	m.linger_mult = 1.34
 	m.vuln_bonus = 0.18
 
+	for builtin in _all:
+		_defaults_by_mask[builtin.mask] = builtin.clone()
+	_rebuild_effective_contradicts()
+	load_overrides()
+
 
 static func _reg(
 	puff_kind: int,
@@ -480,20 +602,248 @@ static func _popcount(mask: int) -> int:
 	return c
 
 
+static func _rebuild_effective_contradicts() -> void:
+	_effective_contradicts.assign(CONTRADICTS_MASK)
+	for m in _all:
+		if m.is_custom:
+			# Clear every partner from each member's row, in both directions.
+			for i in COMP_COUNT:
+				if m.mask & (1 << i):
+					_effective_contradicts[i] &= ~m.mask
+
+
+static func by_mask(mask: int) -> MixDef:
+	ensure_init()
+	return _by_mask.get(mask, null)
+
+
+static func get_default_for_mask(mask: int) -> MixDef:
+	ensure_init()
+	return _defaults_by_mask.get(mask, null)
+
+
+static func mask_to_compound_ids(mask: int) -> Array[String]:
+	ensure_init()
+	var ids: Array[String] = []
+	for i in COMP_COUNT:
+		if mask & (1 << i):
+			ids.append(COMPOUND_IDS[i])
+	return ids
+
+
+static func mask_has_default_clash(mask: int) -> bool:
+	ensure_init()
+	for i in COMP_COUNT:
+		if (mask & (1 << i)) != 0 and (mask & CONTRADICTS_MASK[i]) != 0:
+			return true
+	return false
+
+
+static func blended_color_for_mask(mask: int) -> Color:
+	ensure_init()
+	var total := Color(0.0, 0.0, 0.0, 0.0)
+	var count := 0
+	for i in COMP_COUNT:
+		if mask & (1 << i):
+			var base: MixDef = _by_mask[1 << i]
+			total += base.color
+			count += 1
+	return total / float(count) if count > 0 else Color(0.95, 0.94, 0.90)
+
+
+static func get_or_create_mix_for_mask(mask: int) -> MixDef:
+	ensure_init()
+	if mask <= 0:
+		return null
+	if _by_mask.has(mask):
+		return _by_mask[mask]
+	for slot in range(CUSTOM_START_KIND, MIX_TOTAL_KINDS):
+		if _by_kind[slot] != null:
+			continue
+		var ids := mask_to_compound_ids(mask)
+		var names: Array[String] = []
+		for cid in ids:
+			names.append(cid.capitalize())
+		var m := _reg(slot, mask, "_".join(ids), " + ".join(names),
+			"Custom amalgamated smoke mixture.", blended_color_for_mask(mask),
+			0.18, 1.0, 1.0, 1.0, 1.0)
+		m.is_custom = true
+		_rebuild_effective_contradicts()
+		return m
+	return null
+
+
+static func remove_custom_mix(mask: int) -> bool:
+	ensure_init()
+	var m: MixDef = _by_mask.get(mask, null)
+	if m == null or not m.is_custom:
+		return false
+	_by_mask.erase(mask)
+	_by_kind[m.puff_kind] = null
+	_all.erase(m)
+	_rebuild_effective_contradicts()
+	return true
+
+
+static func reset_mix_to_default(mask: int) -> bool:
+	ensure_init()
+	if not _defaults_by_mask.has(mask):
+		return remove_custom_mix(mask)
+	var m: MixDef = _by_mask[mask]
+	m.copy_from(_defaults_by_mask[mask])
+	return true
+
+
+static func is_mix_modified(m: MixDef) -> bool:
+	ensure_init()
+	if m == null:
+		return false
+	return m.is_custom or not m.equals_values(_defaults_by_mask.get(m.mask, null))
+
+
+static func modified_mixes() -> Array[MixDef]:
+	ensure_init()
+	var modified: Array[MixDef] = []
+	for m in _all:
+		if is_mix_modified(m):
+			modified.append(m)
+	return modified
+
+
+static func auto_effect_text(m: MixDef) -> String:
+	ensure_init()
+	var effects: Array[String] = []
+	if m.ignite:
+		effects.append("Ignites raiders")
+	if m.bonus_dps > 0.0:
+		effects.append("+%s DPS" % str(m.bonus_dps))
+	if m.spark_interval > 0.0:
+		effects.append("%s damage every %ss from sparks" % [m.spark_damage, m.spark_interval])
+	if m.pull_force > 0.0:
+		effects.append("pulls raiders inward")
+	if m.drag_bonus > 0.0:
+		effects.append("+%d%% drag" % roundi(m.drag_bonus * 100.0))
+	if m.vuln_bonus > 0.0:
+		effects.append("+%d%% vulnerability" % roundi(m.vuln_bonus * 100.0))
+	if m.sway_bonus > 0.0:
+		effects.append("increases swerving")
+	var multipliers := {
+		"seize rate": m.seize_rate_mult, "charge rate": m.charge_rate_mult,
+		"blindness": m.blind_mult, "status duration": m.linger_mult,
+		"blast radius": m.blast_radius_mult, "damage": m.damage_mult,
+		"lifetime": m.life_mult, "spread": m.spread_mult,
+	}
+	for label: String in multipliers:
+		var factor := float(multipliers[label])
+		if absf(factor - 1.0) > 0.001:
+			effects.append("%+d%% %s" % [roundi((factor - 1.0) * 100.0), label])
+	if effects.is_empty():
+		return "Custom smoke blend."
+	var description := ", ".join(effects)
+	return description.left(1).to_upper() + description.substr(1) + "."
+
+
+static func to_gdscript_snippet(m: MixDef) -> String:
+	ensure_init()
+	var data := JSON.stringify(m.to_dict(), "\t")
+	return "SmokeMixtures.get_or_create_mix_for_mask(%d).apply_dict(%s)" % [m.mask, data]
+
+
+static func all_modified_gdscript() -> String:
+	ensure_init()
+	var snippets: Array[String] = []
+	for m in modified_mixes():
+		snippets.append(to_gdscript_snippet(m))
+	return "\n\n".join(snippets)
+
+
+static func save_overrides(target_path: String = "") -> Dictionary:
+	ensure_init()
+	var entries: Array[Dictionary] = []
+	for m in modified_mixes():
+		entries.append(m.to_dict())
+	var payload := JSON.stringify({"version": 1, "mixes": entries}, "\t")
+	var path := target_path if target_path != "" else OVERRIDES_RES_PATH
+	var directory := path.get_base_dir()
+	if directory != "":
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory))
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null and target_path == "":
+		path = OVERRIDES_USER_PATH
+		file = FileAccess.open(path, FileAccess.WRITE)
+	var error := FileAccess.get_open_error()
+	if file != null:
+		file.store_string(payload)
+		file.flush()
+		error = file.get_error()
+		file.close()
+	return {"ok": error == OK, "path": path, "error": "" if error == OK else error_string(error), "count": entries.size()}
+
+
+static func load_overrides(path_override: String = "") -> void:
+	ensure_init()
+	var path := path_override
+	if path == "":
+		if FileAccess.file_exists(OVERRIDES_RES_PATH):
+			path = OVERRIDES_RES_PATH
+		elif not OS.has_feature("mobile"):
+			path = OVERRIDES_USER_PATH
+	if path == "" or not FileAccess.file_exists(path):
+		return
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return
+	var payload: Variant = JSON.parse_string(file.get_as_text())
+	file.close()
+	if not payload is Dictionary or not payload.get("mixes") is Array:
+		return
+	var entries: Array = payload["mixes"]
+	for entry: Variant in entries:
+		if not entry is Dictionary:
+			continue
+		var mask := int(MixDef._number(entry.get("mask", 0), 0.0))
+		if mask > 0:
+			var m := get_or_create_mix_for_mask(mask)
+			if m != null:
+				m.apply_dict(entry)
+	_rebuild_effective_contradicts()
+
+
+static func reset_all_overrides(delete_files: bool = false) -> void:
+	ensure_init()
+	for i in range(_all.size() - 1, -1, -1):
+		var m := _all[i]
+		if m.is_custom:
+			_by_mask.erase(m.mask)
+			_by_kind[m.puff_kind] = null
+			_all.remove_at(i)
+		else:
+			m.copy_from(_defaults_by_mask[m.mask])
+	_rebuild_effective_contradicts()
+	if delete_files:
+		for path: String in [OVERRIDES_RES_PATH, OVERRIDES_USER_PATH]:
+			if FileAccess.file_exists(path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
 static func is_compound(id: String) -> bool:
+	ensure_init()
 	return _id_to_index.has(id)
 
 
 static func compound_index(id: String) -> int:
+	ensure_init()
 	return int(_id_to_index.get(id, -1))
 
 
 static func compound_bit(id: String) -> int:
+	ensure_init()
 	var idx := compound_index(id)
 	return (1 << idx) if idx >= 0 else 0
 
 
 static func owned_mask(levels: Dictionary) -> int:
+	ensure_init()
 	var mask := 0
 	for i in COMP_COUNT:
 		if int(levels.get(COMPOUND_IDS[i], 0)) > 0:
@@ -502,30 +852,29 @@ static func owned_mask(levels: Dictionary) -> int:
 
 
 static func owned_count(levels: Dictionary) -> int:
+	ensure_init()
 	return _popcount(owned_mask(levels))
 
 
 static func owned_compound_ids(levels: Dictionary) -> Array[String]:
-	var out: Array[String] = []
-	for i in COMP_COUNT:
-		var cid := COMPOUND_IDS[i]
-		if int(levels.get(cid, 0)) > 0:
-			out.append(cid)
-	return out
+	ensure_init()
+	return mask_to_compound_ids(owned_mask(levels))
 
 
 static func blocked_compound_ids(levels: Dictionary) -> Array[String]:
+	ensure_init()
 	var mask := owned_mask(levels)
 	var out: Array[String] = []
 	if mask == 0:
 		return out
 	for i in COMP_COUNT:
-		if (mask & (1 << i)) == 0 and (mask & CONTRADICTS_MASK[i]) != 0:
+		if (mask & (1 << i)) == 0 and (mask & _effective_contradicts[i]) != 0:
 			out.append(COMPOUND_IDS[i])
 	return out
 
 
 static func can_add_compound(id: String, levels: Dictionary) -> bool:
+	ensure_init()
 	var idx := compound_index(id)
 	if idx < 0:
 		return true
@@ -534,7 +883,7 @@ static func can_add_compound(id: String, levels: Dictionary) -> bool:
 	var mask := owned_mask(levels)
 	if _popcount(mask) >= MAX_COMPOUNDS:
 		return false
-	return (mask & CONTRADICTS_MASK[idx]) == 0
+	return (mask & _effective_contradicts[idx]) == 0
 
 
 static func active_mix(levels: Dictionary) -> MixDef:
@@ -565,6 +914,7 @@ static func by_puff_kind(k: int) -> MixDef:
 
 
 static func mask_for_puff_kind(k: int) -> int:
+	ensure_init()
 	var m := by_puff_kind(k)
 	return m.mask if m != null else 0
 

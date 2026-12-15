@@ -1526,7 +1526,7 @@ func update_enemies(
 			if cloud.steam > share:
 				enemy.blind_timer = maxf(enemy.blind_timer, BLINDED_LINGER * 2.0)
 				hurt(enemy, STEAM_DPS * dt)
-			if mix != null and mix.tier >= 2:
+			if mix != null:
 				if mix.bonus_dps > 0.0:
 					hurt(enemy, mix.bonus_dps * stats.compound_power * density * dt)
 				if mix.ignite:
