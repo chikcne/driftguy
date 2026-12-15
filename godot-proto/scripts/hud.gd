@@ -1220,6 +1220,8 @@ class CarHugArcsLayer:
 
 	var _kmh := 0
 	var _rush_tinted := false
+	# Gyro counter-rotation of the 3D view; the visor turns with it about the car.
+	var _view_roll := 0.0
 
 	var _nitro_tanks := 2
 	var _nitro_max_tanks := 2
@@ -1298,6 +1300,12 @@ class CarHugArcsLayer:
 	func set_speed(kmh: int) -> void:
 		if kmh != _kmh:
 			_kmh = kmh
+			if _on_screen:
+				queue_redraw()
+
+	func set_view_roll(roll: float) -> void:
+		if absf(roll - _view_roll) > 0.0005:
+			_view_roll = roll
 			if _on_screen:
 				queue_redraw()
 
@@ -1404,6 +1412,12 @@ class CarHugArcsLayer:
 		var short_side := minf(size.x, size.y)
 		if short_side < 10.0:
 			short_side = 590.0
+		# Turn the arcs, speedometer and health bar with the counter-rotated
+		# world (same sense as the threat markers), pivoting on the car.
+		if absf(_view_roll) > 0.0005:
+			draw_set_transform_matrix(Transform2D(-_view_roll, _car_screen) * Transform2D(0.0, -_car_screen))
+		else:
+			draw_set_transform_matrix(Transform2D.IDENTITY)
 
 		# Compact, sleek visor arcs closely framing the car
 		var radius := clampf(short_side * 0.115, 58.0, 74.0)
@@ -2147,6 +2161,11 @@ func clear_xp_popups() -> void:
 func update_xp_popups(dt: float, car_world: Vector3, camera: Camera3D) -> void:
 	if _xp_popups != null:
 		_xp_popups.update_follow(dt, car_world, camera)
+
+
+func set_view_roll(roll: float) -> void:
+	if _car_arcs != null:
+		_car_arcs.set_view_roll(roll)
 
 
 func reset_car_arcs(car_world: Vector3, camera: Camera3D) -> void:

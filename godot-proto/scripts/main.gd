@@ -2458,6 +2458,8 @@ func _update_camera(dt: float) -> void:
 	if absf(_view_roll) > 0.0001:
 		_camera.rotate_object_local(Vector3.BACK, -_view_roll)
 	SimMath.update_view(_camera)
+	if _hud != null:
+		_hud.set_view_roll(_view_roll)
 
 
 func _haptic(ms: int, amplitude: float = -1.0) -> void:
