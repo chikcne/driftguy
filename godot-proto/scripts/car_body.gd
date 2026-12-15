@@ -109,10 +109,6 @@ const ARCADE_DRIFT_DRIVE_BONUS := 0.18
 const ARCADE_EXIT_YAW_DAMP := 8.0
 const ARCADE_EXIT_VEL_ALIGN_RATE := 4.2
 const TAIL_DRIFT_MIN_REAR_GRIP := 0.32
-const TAIL_DRIFT_LAT_PUSH := 5.2
-const TAIL_DRIFT_YAW_TORQUE := 10.5
-const TAIL_DRIFT_YAW_DAMP := 2.0
-const TAIL_DRIFT_FULL_ERR_RAD := deg_to_rad(50.0)
 const TAIL_1D_MAX_SLIP_RAD := deg_to_rad(64.0)
 const TAIL_1D_SLIP_STIFFNESS := 14.0
 const TAIL_1D_YAW_DAMP := 2.4
@@ -250,18 +246,18 @@ func get_drift_angle() -> float:
 	return atan2(lateral_speed, absf(forward_speed) + 0.5)
 
 
-func step(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_tail_drift: Vector2 = Vector2.ZERO, in_tail_drift_1d: float = 0.0, in_handbrake_amount: float = -1.0) -> void:
+func step(dt: float, in_throttle: float, in_brake: float, in_steer: float, in_handbrake: bool, in_boost: float, in_tail_drift_1d: float = 0.0, in_handbrake_amount: float = -1.0) -> void:
 	var hb := clampf(in_handbrake_amount, 0.0, 1.0) if in_handbrake_amount >= 0.0 else (1.0 if in_handbrake else 0.0)
 	_last_throttle = clampf(maxf(in_throttle, in_boost), 0.0, 1.0)
 	_last_hb_amount = hb
 	_leftover += minf(dt, 0.05)
 	while _leftover >= SUBSTEP:
-		_substep(SUBSTEP, in_throttle, in_brake, in_steer, hb, in_boost, in_tail_drift, in_tail_drift_1d)
+		_substep(SUBSTEP, in_throttle, in_brake, in_steer, hb, in_boost, in_tail_drift_1d)
 		_leftover -= SUBSTEP
 	_update_tyre_heat(dt, hb)
 
 
-func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, hb: float, in_boost: float, in_tail_drift: Vector2, in_tail_drift_1d: float) -> void:
+func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, hb: float, in_boost: float, in_tail_drift_1d: float) -> void:
 	var in_handbrake := hb > 0.02
 	var fx := sin(heading)
 	var fz := cos(heading)
@@ -297,10 +293,8 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, h
 	var tail_1d := clampf(in_tail_drift_1d, -1.0, 1.0)
 	var tail_1d_mag := absf(tail_1d)
 	var tail_1d_active := tail_1d_mag > 0.05
-	var tail_mag := 0.0 if tail_1d_active else clampf(in_tail_drift.length(), 0.0, 1.0)
-	var tail_2d_active := tail_mag > 0.05
-	var tail_any_active := tail_1d_active or tail_2d_active
-	var tail_any_mag := tail_1d_mag if tail_1d_active else tail_mag
+	var tail_any_active := tail_1d_active
+	var tail_any_mag := tail_1d_mag
 
 	var spd_now := sqrt(v_f * v_f + v_r * v_r)
 	var slip_now := atan2(v_r, maxf(v_f, 1.0)) if spd_now > 1.0 else 0.0
@@ -374,21 +368,9 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, h
 	else:
 		_auto_drift = lerpf(_auto_drift, 0.0, 1.0 - exp(-6.0 * dt))
 
-	var tail_lat := 0.0
-	var tail_err := 0.0
 	var tail_speed_gate := 0.0
 	if tail_any_active:
 		tail_speed_gate = _saturate((spd_now - 1.2) / 5.5)
-	if tail_2d_active:
-		var tx := in_tail_drift.x / tail_mag
-		var tz := in_tail_drift.y / tail_mag
-		tail_lat = tx * rx + tz * rz
-		var desired_tail := atan2(tx, tz)
-		tail_err = SimMath.wrap_angle(desired_tail - (heading + PI))
-		if absf(tail_err) > 2.95:
-			var tie_sign := signf(w) if absf(w) > 0.3 else (-signf(in_steer) if absf(in_steer) > 0.1 else 1.0)
-			tail_err = tie_sign * absf(tail_err)
-
 	var traction_use := minf(0.75, absf(engine) / (TRACTION_LIMIT * 1.35)) if arcade_drift else minf(0.97, absf(engine) / TRACTION_LIMIT)
 	var rear_grip_factor := sqrt(1.0 - traction_use * traction_use)
 	rear_grip_factor *= 1.0 - BRAKE_REAR_UNLOAD * brake * speed_load
@@ -431,18 +413,11 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, h
 
 	var arcade_yaw := 0.0
 	if tail_1d_active:
-		# Thumb Drift 1D car-relative (gamepad right-stick fallback)
+		# Thumb drift: car-relative tail slip
 		var desired_slip := tail_1d * (TAIL_1D_MAX_SLIP_RAD + TRAIL_BRAKE_SLIP_BONUS_RAD * brake)
 		var slip_err := clampf(desired_slip - slip_now, -1.4, 1.4)
 		force_lat += clampf(slip_err / 0.75, -1.0, 1.0) * TAIL_1D_LAT_PUSH * tail_speed_gate
 		arcade_yaw += (-slip_err * TAIL_1D_SLIP_STIFFNESS - tail_1d * TAIL_1D_TURN_BIAS - w * TAIL_1D_YAW_DAMP) * tail_speed_gate
-		if brake > 0.02:
-			arcade_yaw += in_steer * brake * TRAIL_BRAKE_YAW_ASSIST * tail_speed_gate
-	elif tail_2d_active:
-		# 2D screen-relative joystick fallback
-		force_lat += tail_lat * tail_mag * TAIL_DRIFT_LAT_PUSH * tail_speed_gate
-		var tail_cmd := clampf(tail_err / TAIL_DRIFT_FULL_ERR_RAD, -1.0, 1.0)
-		arcade_yaw += (tail_cmd * TAIL_DRIFT_YAW_TORQUE - w * TAIL_DRIFT_YAW_DAMP) * tail_mag * tail_speed_gate
 		if brake > 0.02:
 			arcade_yaw += in_steer * brake * TRAIL_BRAKE_YAW_ASSIST * tail_speed_gate
 	elif arcade_drift and spd_now > 2.5:
