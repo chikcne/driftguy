@@ -1,0 +1,24 @@
+; Core Haptics (intensity + sharpness) for iOS. Built by native/haptics/build.sh.
+; One template_release build serves both iOS export flavours; macOS is a no-op
+; stub so the editor and headless tools load cleanly.
+[configuration]
+
+entry_symbol = "haptics_library_init"
+compatibility_minimum = "4.5"
+reloadable = false
+
+[libraries]
+
+macos.debug = "res://addons/haptics/bin/libhaptics.macos.template_debug.framework"
+macos.release = "res://addons/haptics/bin/libhaptics.macos.template_debug.framework"
+ios.debug = "res://addons/haptics/bin/libhaptics.ios.template_release.xcframework"
+ios.release = "res://addons/haptics/bin/libhaptics.ios.template_release.xcframework"
+
+[dependencies]
+
+ios.debug = {
+	"res://addons/haptics/bin/libgodot-cpp.ios.template_release.xcframework": ""
+}
+ios.release = {
+	"res://addons/haptics/bin/libgodot-cpp.ios.template_release.xcframework": ""
+}

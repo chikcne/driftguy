@@ -31,16 +31,14 @@ Full Godot 4.7 (Metal / `Mobile` renderer) port of **Driftguy**, complete with g
 ## Controls
 
 ### iPhone (Gyro + Touch)
-- **Tilt phone** — Steer (world rotates around the player so you always drive toward the top of the screen; switch to `Rotate: CAR` in the GYRO drawer for fixed-north horizon-locked counter-rotation)
+- **Tilt phone** (Gyro Steer, toggled in the pause menu, off by default) — tilt works like the drift bar laid along the phone's roll (48° = full width): light tilt steers (full steer ~27°), past ~23° the handbrake ramps in to drift, and ~45° is the tightest drift (drift lock). The view counter-rotates by 85% of the tilt; it recentres when gyro is switched on, a run starts, or play resumes. Haptics: crisp ticks leaving/returning to straight, a deep thud when the drift begins, a heavy clunk at the drift lock
 - **Swipe on the left half** — Up to accelerate (forward only); each touch locks its own swipe axis (capped to ±45° from screen vertical, ignoring gyroscope rotation). The swipe length along that axis sets how hard (full throttle at about 18 mm up, 2 mm dead zone), holding keeps the level and lifting the thumb coasts
 - **BRAKE** — Left thumb pad (brakes to a stop, never reverses)
 - **BACK DASH** — Right thumb pad to the left of Nitro (hold for a powerful backwards dash up to ~half a screen that kills forward momentum, knocks enemy vehicles aside, halves collision damage, and ends early on release; 2 s cooldown)
 - **NITRO** — Right thumb pad (ignites banked nitrous tank)
 - **DRIFT** — Right thumb handbrake pad
-- **GYRO** (top-right) — Live tuning drawer (Gyro Steer, Rotate `WORLD / CAR`, Screen Lock `100% / 75% / 50% / 0%`, Max Tilt, IMU Fusion, Tilt Zoom Comp, Horizon Bar, Invert Roll, Zero Tilt)
-- **Defaults** — On phones gyro steering is on, `Rotate: WORLD` is enabled, and Screen Lock starts at `0%` (automatically switching to `75%` if you switch to `Rotate: CAR` unless you've set Screen Lock manually); on iPad-sized screens, or whenever a controller is connected, all three start off until you change them in the drawer
 
-### macOS Desktop Preview / Controller
+## macOS Desktop Preview / Controller
 - `W` / `S` or `↑` / `↓` (or `RT` / `LT`) — Throttle / Brake (stop only)
 - `A` / `D` or `←` / `→` (or Left Stick) — Steer
 - `Space` / `Shift` (or `B` / `X` / `RB`) — Handbrake (Drift)
@@ -80,7 +78,8 @@ godot --path . --headless --fixed-fps 60 -s res://tools/census.gd -- [minutes] [
 
 1. **Preview on macOS:** Open `godot-proto/project.godot` in Godot 4.7+ and press **Play** (`Cmd+B`).
 2. **Deploy to iPhone:** with the Xcode project exported once (below), `./deploy-ios.sh` repacks the game, builds, and installs and launches it on the connected iPhone. It links Godot's release engine library; pass `--debug` for the debug library, whose script errors carry backtraces.
-3. **First export:**
+3. **Native haptics (`addons/haptics`):** a small GDExtension drives Core Haptics so gyro detents can set sharpness (thud vs tick). Its iOS libraries aren't committed: run `native/haptics/build.sh` (clones godot-cpp, builds iOS + the macOS editor stub), then re-export the Xcode project (`godot --headless --path . --export-debug iOS ./DriftguyProto.xcodeproj`) so it's linked. Redo both after changing `native/haptics/src`. Without it the game falls back to plain vibration.
+4. **First export:**
    - Open `godot-proto/project.godot` in Godot 4.7+ with iOS Export Templates installed.
    - Go to **Project → Export → iOS**, set **Application → App Store Team ID**, and export `build/ios/DriftguyProto.xcodeproj`.
    - Open the generated `.xcodeproj` in Xcode, enable automatic signing, connect your iPhone, and hit **Run** (`Cmd+R`).

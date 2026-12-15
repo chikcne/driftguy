@@ -11,3 +11,9 @@ build/
 DriftguyProto/
 PrivacyInfo.xcprivacy
 
+
+# godot-cpp is cloned by native/haptics/build.sh
+native/godot-cpp/
+native/haptics/.sconsign*.dblite
+native/haptics/src/*.o
+native/haptics/src/*.os

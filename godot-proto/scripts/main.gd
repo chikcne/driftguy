@@ -147,14 +147,15 @@ const DRIFT_PAD_LOCK := 0.94
 # (in bar units, ~1 deg) so a hand resting on a boundary doesn't buzz.
 const GYRO_DETENT_HYST := 0.02
 const GYRO_DETENT_COOLDOWN := 0.09
-const GYRO_LEAVE_CENTER_MS := 9
-const GYRO_LEAVE_CENTER_AMP := 0.35
-const GYRO_CENTER_MS := 12
-const GYRO_CENTER_AMP := 0.55
-const GYRO_DRIFT_MS := 18
-const GYRO_DRIFT_AMP := 0.8
-const GYRO_LOCK_MS := 30
-const GYRO_LOCK_AMP := 1.0
+# Each detent: [intensity, sharpness, fallback ms, fallback amplitude].
+# With the Haptics extension (iOS Core Haptics) sharpness sets the feel:
+# centre ticks are crisp and light, drift is a deep thud, the lock a heavy
+# clunk. Elsewhere Input.vibrate_handheld uses the fallback ms/amplitude.
+const GYRO_HAPTIC_LEAVE_CENTER := [0.35, 0.9, 9, 0.35]
+const GYRO_HAPTIC_CENTER := [0.55, 0.85, 12, 0.55]
+const GYRO_HAPTIC_DRIFT := [0.85, 0.2, 18, 0.8]
+const GYRO_HAPTIC_LOCK := [1.0, 0.05, 30, 1.0]
+const GYRO_LOCK_RUMBLE_SECONDS := 0.07 # Low, short body under the lock clunk.
 const GYRO_ZONE_CENTER := 0
 const GYRO_ZONE_TURNING := 1
 const GYRO_ZONE_DRIFT := 2
@@ -253,6 +254,7 @@ var _gibs: GibSystem
 var _tracks: SkidTracks
 var _enemy_tracks: SkidTracks
 var _audio: GameAudio
+var _haptics: Object # "Haptics" engine singleton (addons/haptics), null if absent.
 var _car_model: CarModel
 var _camera: Camera3D
 var _sun: DirectionalLight3D
@@ -377,6 +379,10 @@ func _ready() -> void:
 	_setup_camera()
 
 	_audio = GameAudio.new()
+	if Engine.has_singleton("Haptics"):
+		var h := Engine.get_singleton("Haptics")
+		if h.call("is_supported"):
+			_haptics = h
 	_audio.name = "GameAudio"
 	add_child(_audio)
 	_audio.setup()
@@ -1103,15 +1109,17 @@ func _update_gyro_detents(dt: float, mag: float) -> void:
 		# Stepping out: each threshold reached gets its own click (drift and lock
 		# always fire; the light centre tick respects the cooldown).
 		if zone == GYRO_ZONE_LOCK:
-			_haptic(GYRO_LOCK_MS, GYRO_LOCK_AMP)
+			_haptic_detent(GYRO_HAPTIC_LOCK)
+			if _haptics != null:
+				_haptics.call("play", 0.7, 0.0, GYRO_LOCK_RUMBLE_SECONDS)
 		elif zone == GYRO_ZONE_DRIFT:
-			_haptic(GYRO_DRIFT_MS, GYRO_DRIFT_AMP)
+			_haptic_detent(GYRO_HAPTIC_DRIFT)
 		elif _gyro_detent_cd <= 0.0:
-			_haptic(GYRO_LEAVE_CENTER_MS, GYRO_LEAVE_CENTER_AMP)
+			_haptic_detent(GYRO_HAPTIC_LEAVE_CENTER)
 		else:
 			return
 	elif zone == GYRO_ZONE_CENTER and _gyro_detent_cd <= 0.0:
-		_haptic(GYRO_CENTER_MS, GYRO_CENTER_AMP)
+		_haptic_detent(GYRO_HAPTIC_CENTER)
 	else:
 		return # Easing out of drift or lock: silent.
 	_gyro_detent_cd = GYRO_DETENT_COOLDOWN
@@ -2535,6 +2543,14 @@ func _update_camera(dt: float) -> void:
 	SimMath.update_view(_camera)
 	if _hud != null:
 		_hud.set_view_roll(_view_roll)
+
+
+# A single tap with a chosen feel: Core Haptics when available, else a plain vibration.
+func _haptic_detent(spec: Array) -> void:
+	if _haptics != null:
+		_haptics.call("play", spec[0], spec[1], 0.0)
+	else:
+		_haptic(spec[2], spec[3])
 
 
 func _haptic(ms: int, amplitude: float = -1.0) -> void:
