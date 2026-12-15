@@ -13,11 +13,20 @@ extends RefCounted
 # phone is held flat. With no IMU (desktop), A/D or Left/Right simulate turning
 # the phone so steering and counter-rotation can be previewed.
 
-const COUNTER_ROTATE_SCALE := 0.85 # Fraction of the phone's roll the camera cancels.
+const COUNTER_ROTATE_SCALE := 1.0 # Fraction of the phone's roll the camera cancels.
 const MAX_STEER_DEG := 38.0
 const DEADZONE_DEG := 2.5
 const STEER_CURVE := 1.25
-const GRAVITY_CORRECTION := 0.035 # Gravity anchor weight per 60 Hz tick.
+# Gravity anchor weight per 60 Hz tick. CoreMotion's gravity is already
+# gyro-fused, so leaning on it harder keeps the horizon from creeping during
+# fast wheel turns or frame-rate dips without adding noise.
+const GRAVITY_CORRECTION := 0.08
+# One-euro filter on the displayed roll: heavy smoothing when the phone is
+# held steady (kills hand tremor and sensor jitter), opening up as it turns
+# so fast turns aren't lagged. Steering uses the unfiltered roll.
+const VIEW_MIN_CUTOFF_HZ := 1.6
+const VIEW_BETA := 1.2 # Cutoff Hz added per rad/s of roll speed.
+const VIEW_DERIV_CUTOFF_HZ := 2.0
 # A gravity-roll jump this large in one sample is the screen flipping between
 # landscape-left and landscape-right, not the phone turning.
 const ORIENTATION_FLIP_RAD := deg_to_rad(140.0)
@@ -33,6 +42,8 @@ var _plane_gravity := 0.0
 var _initialized := false
 var _pending_recenter := true
 var _sim_roll := 0.0
+var _view_roll := 0.0
+var _view_speed := 0.0
 
 
 # Makes the phone's current roll the new "straight ahead".
@@ -58,6 +69,8 @@ func recenter() -> void:
 		_pending_recenter = false
 	steer_output = 0.0
 	display_roll = 0.0
+	_view_roll = 0.0
+	_view_speed = 0.0
 
 
 func update(dt: float, sim_left: bool, sim_right: bool) -> void:
@@ -80,8 +93,23 @@ func update(dt: float, sim_left: bool, sim_right: bool) -> void:
 	else:
 		var norm := clampf((mag - dead_rad) / (max_rad - dead_rad), 0.0, 1.0)
 		steer_output = signf(roll) * pow(norm, STEER_CURVE)
-	# Counter-rotation follows the true roll so the desert stays (mostly) level with gravity.
-	display_roll = roll * COUNTER_ROTATE_SCALE
+	# Counter-rotation follows the true roll so the desert stays level with gravity.
+	_filter_view(roll, dt)
+	display_roll = _view_roll * COUNTER_ROTATE_SCALE
+
+
+func _filter_view(roll: float, dt: float) -> void:
+	if dt <= 0.0:
+		return
+	var raw_speed := _wrap_angle(roll - _view_roll) / dt
+	_view_speed = lerpf(_view_speed, raw_speed, _smoothing_alpha(VIEW_DERIV_CUTOFF_HZ, dt))
+	var cutoff := VIEW_MIN_CUTOFF_HZ + VIEW_BETA * absf(_view_speed)
+	_view_roll = _lerp_angle(_view_roll, roll, _smoothing_alpha(cutoff, dt))
+
+
+static func _smoothing_alpha(cutoff_hz: float, dt: float) -> float:
+	var tau := 1.0 / (TAU * cutoff_hz)
+	return 1.0 / (1.0 + tau / dt)
 
 
 func _update_imu(dt: float, g: Vector3, w: Vector3) -> void:

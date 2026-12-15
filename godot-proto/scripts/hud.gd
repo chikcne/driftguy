@@ -227,6 +227,8 @@ class EnemyHealthBarsLayer:
 	var _styles := PackedByteArray()
 	var _count := 0
 	var _had_bars := false
+	# Gyro counter-rotation: each bar turns about its anchor to stay level with the world.
+	var view_roll := 0.0
 
 	func clear_bars() -> void:
 		_count = 0
@@ -368,6 +370,11 @@ class EnemyHealthBarsLayer:
 					_draw_bar(i, STYLE_BOSS)
 
 	func _draw_bar(i: int, style: int) -> void:
+		if absf(view_roll) > 0.0005:
+			var anchor := Vector2(_xs[i], _ys[i])
+			draw_set_transform_matrix(Transform2D(-view_roll, anchor) * Transform2D(0.0, -anchor))
+		else:
+			draw_set_transform_matrix(Transform2D.IDENTITY)
 		var w := _ws[i]
 		var h := _hs[i]
 		var x := _xs[i] - w * 0.5
@@ -1412,12 +1419,13 @@ class CarHugArcsLayer:
 		var short_side := minf(size.x, size.y)
 		if short_side < 10.0:
 			short_side = 590.0
-		# Turn the arcs, speedometer and health bar with the counter-rotated
-		# world (same sense as the threat markers), pivoting on the car.
+		# Turn the arcs and health bar with the counter-rotated world (same
+		# sense as the threat markers), pivoting on the car. The speedometer
+		# stays upright on screen.
+		var roll_xf := Transform2D.IDENTITY
 		if absf(_view_roll) > 0.0005:
-			draw_set_transform_matrix(Transform2D(-_view_roll, _car_screen) * Transform2D(0.0, -_car_screen))
-		else:
-			draw_set_transform_matrix(Transform2D.IDENTITY)
+			roll_xf = Transform2D(-_view_roll, _car_screen) * Transform2D(0.0, -_car_screen)
+		draw_set_transform_matrix(roll_xf)
 
 		# Compact, sleek visor arcs closely framing the car
 		var radius := clampf(short_side * 0.115, 58.0, 74.0)
@@ -1497,7 +1505,8 @@ class CarHugArcsLayer:
 		var r_glyph_a := right_bot + 0.16
 		_draw_chevron_glyph(c + Vector2(cos(r_glyph_a), sin(r_glyph_a)) * radius, right_alpha, DASH_READY_COL if dash_ready else Palette.PAPER)
 
-		# === TOP-RIGHT PROJECTED SPEEDOMETER: 30^KM/H (moves as one with visor arcs) ===
+		# === TOP-RIGHT PROJECTED SPEEDOMETER: 30^KM/H (follows the visor, always upright) ===
+		draw_set_transform_matrix(Transform2D.IDENTITY)
 		var font := ThemeDB.fallback_font
 		var spd_txt := str(_kmh)
 		var font_sz := 19
@@ -1516,6 +1525,7 @@ class CarHugArcsLayer:
 		var unit_pos := spd_pos + Vector2(num_w + 1.5, -float(font_sz) * 0.44)
 		draw_string(font, unit_pos + Vector2(0.0, 1.0), "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_sz, spd_shadow)
 		draw_string(font, unit_pos, "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_sz, unit_col)
+		draw_set_transform_matrix(roll_xf)
 
 		# === FLOATING PLAYER HEALTH BAR (shown only when damaged, matching enemy bars) ===
 		if _hp > 0.0 and _hp < _max_hp - 0.01:
@@ -1551,6 +1561,7 @@ class XpPopupLayer:
 	var _anchor := Vector2.ZERO
 	var _on_screen := false
 	var _items: Array[Dictionary] = [] # { text, age, stack }
+	var view_roll := 0.0 # Popups rise along the counter-rotated world's "up".
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1585,6 +1596,10 @@ class XpPopupLayer:
 	func _draw() -> void:
 		if not _on_screen or _items.is_empty():
 			return
+		if absf(view_roll) > 0.0005:
+			draw_set_transform_matrix(Transform2D(-view_roll, _anchor) * Transform2D(0.0, -_anchor))
+		else:
+			draw_set_transform_matrix(Transform2D.IDENTITY)
 		var font := ThemeDB.fallback_font
 		for item in _items:
 			var age: float = item["age"]
@@ -2166,6 +2181,10 @@ func update_xp_popups(dt: float, car_world: Vector3, camera: Camera3D) -> void:
 func set_view_roll(roll: float) -> void:
 	if _car_arcs != null:
 		_car_arcs.set_view_roll(roll)
+	if _enemy_health_bars != null:
+		_enemy_health_bars.view_roll = roll
+	if _xp_popups != null:
+		_xp_popups.view_roll = roll
 
 
 func reset_car_arcs(car_world: Vector3, camera: Camera3D) -> void:
