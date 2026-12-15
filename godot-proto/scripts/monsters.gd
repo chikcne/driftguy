@@ -143,6 +143,14 @@ class Spit:
 	var flight: float
 	var age := 0.0
 	var damage: float
+	var trail: Trail3D = null
+
+	func position_at(u: float) -> Vector3:
+		return Vector3(
+			lerpf(x0, tx, u),
+			lerpf(y0, ty, u) + arc * 4.0 * u * (1.0 - u),
+			lerpf(z0, tz, u),
+		)
 
 
 class Pool:
@@ -160,6 +168,7 @@ var burrowed: Array[EnemySystem.Enemy] = []
 
 var _enemies: EnemySystem
 var _spits: Array[Spit] = []
+var _spit_trails: TrailPool
 var _pools: Array[Pool] = []
 var _contact := World.Contact.new()
 var _camel_bodies: SimMath.InstanceBatch
@@ -194,6 +203,13 @@ func setup(base_material: StandardMaterial3D, enemies: EnemySystem) -> void:
 	_mounds = SimMath.InstanceBatch.new(self, models["mound"], base_material, MAX_WORMS, false, false, "MonsterMounds")
 	_globs = SimMath.InstanceBatch.new(self, models["glob"], glow_mat, MAX_SPITS, false, false, "MonsterSpit")
 	_pool_batch = SimMath.InstanceBatch.new(self, models["pool"], glow_mat, MAX_POOLS, false, false, "MonsterBile")
+	_spit_trails = TrailPool.new()
+	_spit_trails.setup(
+		"SpitTrails", MAX_SPITS, 0.42, 0.32, 0.25,
+		TrailPool.make_gradient([0.0, 0.45, 1.0], [BILE, BILE_DARK, Color(BILE_DARK, 0.0)]),
+		TrailPool.make_taper_curve(1.0, 0.65, 0.0),
+	)
+	add_child(_spit_trails)
 
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.95
@@ -218,7 +234,12 @@ func setup(base_material: StandardMaterial3D, enemies: EnemySystem) -> void:
 		_mark_mats.append(mat)
 
 
+func set_trails_paused(paused: bool) -> void:
+	_spit_trails.set_paused(paused)
+
+
 func clear() -> void:
+	_spit_trails.clear_all()
 	burrowed.clear()
 	_spits.clear()
 	_pools.clear()
@@ -279,6 +300,7 @@ func steer(
 
 
 func update(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:
+	_spit_trails.step(dt)
 	var active := _enemies.active
 	for i in range(active.size() - 1, -1, -1):
 		var e := active[i]
@@ -397,6 +419,7 @@ func _spit(e: EnemySystem.Enemy, car: CarBody, smoke: SmokeSystem, damage_scale:
 	s.arc = SPIT_ARC + reach * SPIT_ARC_PER_METRE
 	s.flight = flight
 	s.damage = e.spec.damage * damage_scale
+	s.trail = _spit_trails.acquire(s.x0, s.y0, s.z0)
 	_spits.append(s)
 	if on_fx.is_valid():
 		on_fx.call("spit", sx, sz, 1.0)
@@ -407,7 +430,11 @@ func _update_spits(dt: float, car: CarBody, smoke: SmokeSystem) -> void:
 		var s := _spits[i]
 		s.age += dt
 		if s.age < s.flight:
+			var pos := s.position_at(s.age / s.flight)
+			_spit_trails.move(s.trail, pos.x, pos.y, pos.z)
 			continue
+		_spit_trails.release(s.trail)
+		s.trail = null
 		_spits.remove_at(i)
 		if _pools.size() >= MAX_POOLS:
 			_pools.pop_front()
@@ -703,8 +730,9 @@ func finish_render(time_s: float) -> void:
 
 	for s in _spits:
 		var u := s.age / s.flight
+		var pos := s.position_at(u)
 		_globs.push(
-			lerpf(s.x0, s.tx, u), lerpf(s.y0, s.ty, u) + s.arc * 4.0 * u * (1.0 - u), lerpf(s.z0, s.tz, u),
+			pos.x, pos.y, pos.z,
 			time_s * 9.0, time_s * 6.0, 0.0,
 			1.0 + 0.2 * sin(time_s * 31.0), 1.0, 1.0 - 0.2 * sin(time_s * 31.0),
 		)

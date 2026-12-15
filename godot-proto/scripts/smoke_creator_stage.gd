@@ -144,7 +144,7 @@ func enter(levels: Dictionary, mix: SmokeMixtures.MixDef) -> void:
 		_world.on_spawn_cache = Callable()
 		_world.on_spawn_depot = Callable()
 	_active = true
-	_paused = false
+	set_paused(false)
 	_time_scale = 1.0
 	_sim_clock = 0.0
 	_bolts = 0
@@ -166,7 +166,7 @@ func exit() -> void:
 	if not _active:
 		return
 	_active = false
-	_paused = false
+	set_paused(false)
 	_tether_raiders = true
 	_time_scale = 1.0
 	_clear_systems()
@@ -182,6 +182,7 @@ func _clear_systems() -> void:
 	clear_smoke()
 	clear_test_raiders()
 	_combat.clear()
+	_car_model.clear_trails()
 	_effects.clear()
 	_gibs.clear()
 	_tracks.set_time(0.0)
@@ -190,6 +191,7 @@ func _clear_systems() -> void:
 
 func _reset_car() -> void:
 	_car.reset()
+	_car_model.clear_trails()
 	_tracks.clear_tracks()
 	_handbrake = false
 	_nitro_down = false
@@ -307,6 +309,8 @@ func get_time_scale() -> float:
 
 func set_paused(paused: bool) -> void:
 	_paused = paused
+	_car_model.set_trails_paused(paused)
+	_combat.set_trails_paused(paused)
 
 
 func is_paused() -> bool:
@@ -469,8 +473,11 @@ func _drive(dt: float) -> void:
 	_rails.update_around(_car.x, _car.z)
 	_emit_tyres(dt, _car.smoke_intensity())
 	if _nitro_left > 0.0:
-		_flame_acc += 36.0 * minf(dt, _nitro_left)
+		var burn_time := minf(dt, _nitro_left)
 		_nitro_left = maxf(0.0, _nitro_left - dt)
+		if _stats.afterburner_dps <= 0.0:
+			return
+		_flame_acc += 36.0 * burn_time
 		var forward := Vector2(sin(_car.heading), cos(_car.heading))
 		var right := Vector2(forward.y, -forward.x)
 		while _flame_acc >= 1.0:

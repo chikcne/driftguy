@@ -57,6 +57,7 @@ var touch_nitro_queued := false
 var touch_reverse_dash_queued := false
 
 var _root: Control
+var _ui_theme: Theme
 var _current_phase := GamePhase.TITLE # Mirror of main.gd's phase; picks the screen
 var _is_landscape := true
 
@@ -1705,6 +1706,8 @@ func setup() -> void:
 	layer = 10
 
 	_root = Control.new()
+	if _ui_theme != null:
+		_root.theme = _ui_theme
 	_root.name = "HudRoot"
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1730,6 +1733,22 @@ func setup() -> void:
 	_sync_button_opacity_ui()
 	_sync_action_buttons_ui()
 	_sync_gyro_ui()
+
+
+func apply_ui_theme(ui_theme: Theme) -> void:
+	_ui_theme = ui_theme
+	if _root != null:
+		_root.theme = ui_theme
+
+
+func play_ui_confirm() -> void:
+	if _root != null:
+		_root.play_theme_sound(_root.get_theme_sound(&"pressed_sound", &"CtaButton"))
+
+
+func play_ui_back() -> void:
+	if _root != null:
+		_root.play_theme_sound(_root.get_theme_sound(&"pressed_sound", &"BackButton"))
 
 
 func _process(delta: float) -> void:
@@ -2681,6 +2700,7 @@ func open_level_up(choices: Array[Upgrades.UpgradeDef], levels: Dictionary) -> v
 		var is_rare := u.rarity == Upgrades.RARITY_RARE
 		var accent: Color = Upgrades.CATEGORY_COLORS[u.category]
 		var card := Button.new()
+		card.theme_type_variation = &"UpgradeCard"
 		card.focus_mode = Control.FOCUS_NONE
 
 		var margin := MarginContainer.new()
@@ -2833,13 +2853,22 @@ func open_level_up(choices: Array[Upgrades.UpgradeDef], levels: Dictionary) -> v
 
 
 func move_selection(direction: int) -> void:
-	if _choices.is_empty():
+	if _choices.size() <= 1:
 		return
-	_select_card((_selected_card + direction + _choices.size()) % _choices.size())
+	var next_card := posmod(_selected_card + direction, _choices.size())
+	if next_card == _selected_card:
+		return
+	_select_card(next_card)
+	if _selected_card >= 0 and _selected_card < _card_buttons.size():
+		var card := _card_buttons[_selected_card]
+		card.play_theme_sound(card.get_theme_sound(&"focus_sound"))
 
 
 func confirm_selection() -> void:
 	if _selected_card >= 0 and _selected_card < _choices.size():
+		if _selected_card < _card_buttons.size():
+			var card := _card_buttons[_selected_card]
+			card.play_theme_sound(card.get_theme_sound(&"pressed_sound"))
 		upgrade_picked.emit(_choices[_selected_card])
 
 
@@ -3159,10 +3188,12 @@ func _build_layout_edit_bar() -> void:
 	col.add_child(row)
 
 	_edit_buttons_btn = _make_pill_button("BUTTONS: OFF", Color("#3c2823"), Palette.PAPER)
+	_edit_buttons_btn.theme_type_variation = &"ToggleButton"
 	_edit_buttons_btn.pressed.connect(toggle_action_buttons)
 	row.add_child(_edit_buttons_btn)
 
 	var reset_btn := _make_pill_button("RESET DEFAULT", Color("#5a241d"), Palette.PAPER)
+	reset_btn.theme_type_variation = &"BackButton"
 	reset_btn.pressed.connect(func() -> void:
 		_touch_layer.reset_current_layout(true)
 		_sync_drift_scale_ui()
@@ -3172,6 +3203,7 @@ func _build_layout_edit_bar() -> void:
 	row.add_child(reset_btn)
 
 	var done_btn := _make_pill_button("DONE", Palette.SCRAP, Palette.INK)
+	done_btn.theme_type_variation = &"CtaButton"
 	done_btn.pressed.connect(end_layout_edit)
 	row.add_child(done_btn)
 
@@ -3242,6 +3274,7 @@ func _build_title_screen() -> void:
 	center.add_child(move_row)
 
 	_title_invert_btn = _make_pill_button("INVERT DRIFT: OFF", Color("#3c2823"), Palette.PAPER)
+	_title_invert_btn.theme_type_variation = &"ToggleButton"
 	_title_invert_btn.pressed.connect(toggle_drift_inverted)
 	move_row.add_child(_title_invert_btn)
 
@@ -3411,10 +3444,12 @@ func _build_pause_screen() -> void:
 	center.add_child(drift_opt_row)
 
 	_pause_gyro_btn = _make_pause_button("Gyro Steer: OFF", Color("#4e2d20"), Palette.SCRAP)
+	_pause_gyro_btn.theme_type_variation = &"ToggleButton"
 	_pause_gyro_btn.pressed.connect(toggle_gyro_steering)
 	drift_opt_row.add_child(_pause_gyro_btn)
 
 	_pause_invert_btn = _make_pause_button("Invert Drift: OFF", Color("#3c2823"), Palette.PAPER)
+	_pause_invert_btn.theme_type_variation = &"ToggleButton"
 	_pause_invert_btn.pressed.connect(toggle_drift_inverted)
 	drift_opt_row.add_child(_pause_invert_btn)
 
@@ -3424,10 +3459,12 @@ func _build_pause_screen() -> void:
 	center.add_child(tune_row)
 
 	_pause_drift_size_btn = _make_pause_button("Drift Bar: 100%", Color("#3c2823"), Palette.PAPER)
+	_pause_drift_size_btn.theme_type_variation = &"ToggleButton"
 	_pause_drift_size_btn.pressed.connect(cycle_drift_scale)
 	tune_row.add_child(_pause_drift_size_btn)
 
 	_pause_pad_opacity_btn = _make_pause_button("Pad Opacity: 100%", Color("#3c2823"), Palette.PAPER)
+	_pause_pad_opacity_btn.theme_type_variation = &"ToggleButton"
 	_pause_pad_opacity_btn.pressed.connect(cycle_pad_opacity)
 	tune_row.add_child(_pause_pad_opacity_btn)
 
@@ -3437,10 +3474,12 @@ func _build_pause_screen() -> void:
 	center.add_child(btn_row)
 
 	_pause_buttons_btn = _make_pause_button("Action Buttons: OFF", Color("#3c2823"), Palette.PAPER)
+	_pause_buttons_btn.theme_type_variation = &"ToggleButton"
 	_pause_buttons_btn.pressed.connect(toggle_action_buttons)
 	btn_row.add_child(_pause_buttons_btn)
 
 	_pause_btn_opacity_btn = _make_pause_button("Button Opacity: 50%", Color("#3c2823"), Palette.PAPER)
+	_pause_btn_opacity_btn.theme_type_variation = &"ToggleButton"
 	_pause_btn_opacity_btn.pressed.connect(cycle_button_opacity)
 	btn_row.add_child(_pause_btn_opacity_btn)
 
@@ -3468,10 +3507,12 @@ func _build_pause_screen() -> void:
 	center.add_child(row)
 
 	_pause_mute_btn = _make_pause_button("Audio: ON", Color("#3c2823"), Palette.PAPER)
+	_pause_mute_btn.theme_type_variation = &"ToggleButton"
 	_pause_mute_btn.pressed.connect(func() -> void: mute_pressed.emit())
 	row.add_child(_pause_mute_btn)
 
 	var restart_btn := _make_pause_button("Restart Run", Color("#5a241d"), Palette.PAPER)
+	restart_btn.theme_type_variation = &"BackButton"
 	restart_btn.pressed.connect(func() -> void: retry_pressed.emit())
 	row.add_child(restart_btn)
 
@@ -3593,6 +3634,7 @@ func _build_stats_screen() -> void:
 	btn_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
 	outer.add_child(btn_wrap)
 	var back := _make_cta_button("BACK")
+	back.theme_type_variation = &"BackButton"
 	back.pressed.connect(close_stats_screen)
 	btn_wrap.add_child(back)
 
@@ -3704,18 +3746,21 @@ func _build_debug_screen() -> void:
 	outer.add_child(btn_wrap)
 
 	var reset_btn := _make_pill_button("RESET ALL", Color("#5a241d"), Palette.PAPER)
+	reset_btn.theme_type_variation = &"BackButton"
 	reset_btn.custom_minimum_size = Vector2(108.0, 38.0)
 	reset_btn.add_theme_font_size_override("font_size", 13)
 	reset_btn.pressed.connect(func() -> void: debug_upgrades_reset.emit())
 	btn_wrap.add_child(reset_btn)
 
 	var back_btn := _make_pill_button("BACK", Color("#3c2823"), Palette.PAPER)
+	back_btn.theme_type_variation = &"BackButton"
 	back_btn.custom_minimum_size = Vector2(96.0, 38.0)
 	back_btn.add_theme_font_size_override("font_size", 13)
 	back_btn.pressed.connect(close_debug_screen)
 	btn_wrap.add_child(back_btn)
 
 	var resume_btn := _make_pill_button("RESUME", Palette.SCRAP, Palette.INK)
+	resume_btn.theme_type_variation = &"CtaButton"
 	resume_btn.custom_minimum_size = Vector2(124.0, 38.0)
 	resume_btn.add_theme_font_size_override("font_size", 13)
 	resume_btn.pressed.connect(func() -> void:
@@ -4039,6 +4084,7 @@ func _build_build_screen() -> void:
 	top_bar.add_child(title)
 
 	var back_btn := _make_pill_button("BACK", Color("#4e2d20"), Palette.PAPER)
+	back_btn.theme_type_variation = &"BackButton"
 	back_btn.pressed.connect(close_build_screen)
 	top_bar.add_child(back_btn)
 
@@ -4157,6 +4203,7 @@ func _bind_build_tip(ctrl: Control, tip_title: String, tip_body: String, accent:
 	ctrl.mouse_filter = Control.MOUSE_FILTER_STOP
 	ctrl.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	ctrl.mouse_entered.connect(func() -> void:
+		ctrl.play_theme_sound(ctrl.get_theme_sound(&"hover_sound", &"BaseButton"))
 		_show_build_tip(ctrl, tip_title, tip_body, accent)
 	)
 	ctrl.mouse_exited.connect(func() -> void:
@@ -4167,6 +4214,7 @@ func _bind_build_tip(ctrl: Control, tip_title: String, tip_body: String, accent:
 	)
 	ctrl.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			ctrl.play_theme_sound(ctrl.get_theme_sound(&"pressed_sound", &"BaseButton"))
 			if _build_tip_pinned == ctrl:
 				_reset_build_tip()
 			else:
@@ -5080,6 +5128,7 @@ static func _make_result_cell(caption: String) -> Dictionary:
 
 static func _make_cta_button(label: String) -> Button:
 	var btn := Button.new()
+	btn.theme_type_variation = &"CtaButton"
 	btn.text = label
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.add_theme_font_size_override("font_size", 17)

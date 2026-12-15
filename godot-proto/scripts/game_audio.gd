@@ -34,6 +34,7 @@ var _flame_filter: AudioEffectBandPassFilter
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_cursor := 0
 var _streams: Dictionary = {}
+var _ui_theme: Theme
 
 var _clock := 0.0
 var _last_shot := -1.0
@@ -61,7 +62,12 @@ var _flame_cutoff := 560.0
 func setup() -> void:
 	_setup_buses()
 	_generate_all_streams()
+	_build_ui_theme()
 	_setup_players()
+
+
+func get_ui_theme() -> Theme:
+	return _ui_theme
 
 
 func _process(delta: float) -> void:
@@ -349,6 +355,9 @@ func _ensure_bus(bus_name: String) -> int:
 func _setup_buses() -> void:
 	AudioServer.set_bus_volume_db(0, MASTER_VOLUME_DB)
 
+	var ui_idx := _ensure_bus("UI")
+	AudioServer.set_bus_volume_db(ui_idx, -2.0)
+
 	var eng_idx := _ensure_bus("Engine")
 	_engine_filter = AudioEffectLowPassFilter.new()
 	_engine_filter.cutoff_hz = 500.0
@@ -379,6 +388,62 @@ func _setup_buses() -> void:
 	comp.attack_us = 2000.0
 	comp.release_ms = 220.0
 	AudioServer.add_bus_effect(imp_idx, comp)
+
+
+static func _make_ui_randomizer(stream: AudioStream, pitch_spread: float, vol_db: float) -> AudioStreamRandomizer:
+	var sound := AudioStreamRandomizer.new()
+	sound.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+	sound.random_pitch = pitch_spread
+	sound.random_volume_offset_db = vol_db
+	sound.add_stream(0, stream, 1.0)
+	return sound
+
+
+func _build_ui_theme() -> void:
+	_ui_theme = Theme.new()
+	var hover := _make_ui_randomizer(_streams["ui_hover"], 1.08, 0.8)
+	var focus := _make_ui_randomizer(_streams["ui_focus"], 1.05, 0.6)
+	var click := _make_ui_randomizer(_streams["ui_click"], 1.06, 0.8)
+	var toggle := _make_ui_randomizer(_streams["ui_toggle"], 1.05, 0.7)
+	var disabled := _make_ui_randomizer(_streams["ui_disabled"], 1.04, 0.5)
+	var grab := _make_ui_randomizer(_streams["ui_slider_grab"], 1.05, 0.6)
+	var release := _make_ui_randomizer(_streams["ui_slider_release"], 1.05, 0.6)
+	var step := _make_ui_randomizer(_streams["ui_slider_step"], 1.09, 1.0)
+
+	for control_type in [&"BaseButton", &"CheckBox", &"TabBar"]:
+		_ui_theme.set_sound(&"hover_sound", control_type, hover)
+		_ui_theme.set_sound(&"pressed_sound", control_type, toggle if control_type == &"CheckBox" else click)
+		_ui_theme.set_sound(&"pressed_disabled_sound", control_type, disabled)
+	for control_type in [&"BaseButton", &"CheckBox", &"Slider", &"LineEdit", &"TabBar", &"SpinBox", &"ItemList"]:
+		_ui_theme.set_sound(&"focus_sound", control_type, focus)
+
+	for variation in [&"CtaButton", &"BackButton", &"UpgradeCard", &"ToggleButton"]:
+		_ui_theme.set_type_variation(variation, &"Button")
+	_ui_theme.set_sound(&"pressed_sound", &"CtaButton", _make_ui_randomizer(_streams["ui_cta"], 1.015, 0.4))
+	_ui_theme.set_sound(&"pressed_sound", &"BackButton", _make_ui_randomizer(_streams["ui_back"], 1.05, 0.6))
+	_ui_theme.set_sound(&"pressed_sound", &"UpgradeCard", _make_ui_randomizer(_streams["ui_card_pick"], 1.015, 0.4))
+	_ui_theme.set_sound(&"hover_sound", &"UpgradeCard", focus)
+	_ui_theme.set_sound(&"focus_sound", &"UpgradeCard", focus)
+	_ui_theme.set_sound(&"pressed_sound", &"ToggleButton", toggle)
+
+	for control_type in [&"Slider", &"TabBar"]:
+		_ui_theme.set_sound(&"drag_started_sound", control_type, grab)
+		_ui_theme.set_sound(&"drag_ended_sound", control_type, release)
+	_ui_theme.set_sound(&"value_changed_sound", &"Slider", step)
+	_ui_theme.set_sound(&"value_change_rejected_sound", &"Slider", disabled)
+	_ui_theme.set_sound(&"caret_moved_sound", &"LineEdit", _make_ui_randomizer(_streams["ui_caret"], 1.06, 0.8))
+	_ui_theme.set_sound(&"caret_move_rejected_sound", &"LineEdit", disabled)
+	_ui_theme.set_sound(&"text_changed_sound", &"LineEdit", _make_ui_randomizer(_streams["ui_type"], 1.09, 1.0))
+	_ui_theme.set_sound(&"text_change_rejected_sound", &"LineEdit", disabled)
+	_ui_theme.set_sound(&"text_submitted_sound", &"LineEdit", _make_ui_randomizer(_streams["ui_submit"], 1.02, 0.4))
+	_ui_theme.set_sound(&"item_hovered_sound", &"PopupMenu", hover)
+	_ui_theme.set_sound(&"item_activated_sound", &"PopupMenu", click)
+	_ui_theme.set_sound(&"item_activated_disabled_sound", &"PopupMenu", disabled)
+	_ui_theme.set_sound(&"pressed_sound", &"SpinBox", step)
+	_ui_theme.set_sound(&"pressed_disabled_sound", &"SpinBox", disabled)
+	_ui_theme.set_sound(&"item_hovered_sound", &"ItemList", hover)
+	_ui_theme.set_sound(&"item_selected_sound", &"ItemList", click)
+	_ui_theme.set_sound(&"item_selected_disabled_sound", &"ItemList", disabled)
 
 
 func _setup_players() -> void:
@@ -709,6 +774,78 @@ func _generate_all_streams() -> void:
 	_mix_sine_drop(mp_buf, 0.0, 0.2, 150.0, 55.0, 0.6)
 	_mix_sweep(mp_buf, 0.0, 0.32, 1500.0, 180.0, 0.7, true, rng)
 	_streams["monster_splat"] = _make_wav(mp_buf, false)
+
+	_generate_ui_streams(rng)
+
+
+func _generate_ui_streams(rng: RandomNumberGenerator) -> void:
+	# Keep frequent ticks dry and quiet. Give the relay a second contact.
+	_streams["ui_hover"] = _make_ui_wav(_ui_strike(0.022, 1850.0, 930.0, 0.085, rng))
+	var focus := _ui_strike(0.030, 1480.0, 820.0, 0.16, rng)
+	_mix_notes_into(focus, [[2140.0, 0.008, 0.018, 0.075, 0]])
+	_streams["ui_focus"] = _make_ui_wav(focus)
+
+	var click := _ui_strike(0.055, 590.0, 160.0, 0.34, rng)
+	_mix_notes_into(click, [[2280.0, 0.0, 0.012, 0.14, 0], [940.0, 0.013, 0.031, 0.17, 0]])
+	_streams["ui_click"] = _make_ui_wav(click)
+
+	# The latch lands first, then a staggered major chord rings out.
+	var latch := _ui_strike(0.130, 270.0, 74.0, 0.46, rng)
+	_mix_notes_into(latch, [
+		[1560.0, 0.0, 0.023, 0.18, 0],
+		[330.0, 0.014, 0.112, 0.22, 0],
+		[415.3, 0.032, 0.098, 0.18, 0],
+		[495.0, 0.050, 0.080, 0.16, 0],
+	])
+	_streams["ui_cta"] = _make_ui_wav(latch)
+
+	var back := _ui_strike(0.065, 720.0, 135.0, 0.22, rng)
+	_mix_sweep(back, 0.004, 0.061, 3700.0, 320.0, 0.24, false, rng)
+	_streams["ui_back"] = _make_ui_wav(back)
+
+	var pick := _ui_strike(0.150, 325.0, 85.0, 0.45, rng)
+	_mix_clatter(pick, 0.003, 3, 0.020, 0.075, rng)
+	_mix_notes_into(pick, [
+		[660.0, 0.024, 0.120, 0.20, 0],
+		[990.0, 0.055, 0.095, 0.17, 0],
+		[1320.0, 0.080, 0.070, 0.095, 0],
+	])
+	_streams["ui_card_pick"] = _make_ui_wav(pick)
+
+	var toggle := _ui_strike(0.045, 1050.0, 370.0, 0.24, rng)
+	_mix_notes_into(toggle, [[1770.0, 0.011, 0.034, 0.14, 0], [680.0, 0.012, 0.023, 0.13, 0]])
+	_streams["ui_toggle"] = _make_ui_wav(toggle)
+	var disabled := _zero_buf(0.070)
+	_mix_sine_drop(disabled, 0.0, 0.070, 185.0, 80.0, 0.26)
+	_mix_sweep(disabled, 0.0, 0.045, 740.0, 190.0, 0.18, false, rng)
+	_streams["ui_disabled"] = _make_ui_wav(disabled)
+
+	_streams["ui_slider_grab"] = _make_ui_wav(_ui_strike(0.030, 710.0, 1350.0, 0.15, rng))
+	_streams["ui_slider_release"] = _make_ui_wav(_ui_strike(0.035, 880.0, 285.0, 0.20, rng))
+	_streams["ui_slider_step"] = _make_ui_wav(_ui_strike(0.020, 1630.0, 675.0, 0.065, rng))
+	_streams["ui_type"] = _make_ui_wav(_ui_strike(0.022, 1130.0, 375.0, 0.14, rng))
+	_streams["ui_caret"] = _make_ui_wav(_ui_strike(0.016, 1360.0, 820.0, 0.048, rng))
+	var submit := _ui_strike(0.075, 810.0, 250.0, 0.20, rng)
+	_mix_notes_into(submit, [[880.0, 0.005, 0.064, 0.14, 0], [1320.0, 0.025, 0.050, 0.10, 0]])
+	_streams["ui_submit"] = _make_ui_wav(submit)
+
+
+static func _ui_strike(dur_s: float, f0: float, f1: float, amp: float, rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var buf := _zero_buf(dur_s)
+	_mix_sine_drop(buf, 0.0, dur_s, f0, f1, amp)
+	_mix_sweep(buf, 0.0, minf(0.024, dur_s), 5100.0, 850.0, amp * 0.95, false, rng)
+	return buf
+
+
+static func _make_ui_wav(buf: PackedFloat32Array) -> AudioStreamWAV:
+	# Round off the PCM edges without losing the initial impact.
+	var attack := int(SAMPLE_RATE * 0.0004)
+	var release := int(SAMPLE_RATE * 0.003)
+	for i in attack:
+		buf[i] *= float(i) / attack
+	for i in release:
+		buf[-1 - i] *= float(i) / release
+	return _make_wav(buf, false)
 
 
 static func _zero_buf(seconds: float) -> PackedFloat32Array:

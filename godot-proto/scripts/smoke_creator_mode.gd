@@ -41,6 +41,8 @@ func setup(
 	_stage.bind_systems(smoke, car, car_model, enemies, combat, effects, gibs, tracks,
 		enemy_tracks, world, rails, camera, audio)
 	_ui.setup()
+	if audio != null:
+		_ui.apply_ui_theme(audio.get_ui_theme())
 	_ui.compound_toggled.connect(_toggle_compound)
 	_ui.unlock_clashes_changed.connect(_set_unlock_clashes)
 	_ui.mix_selected.connect(_select_mix)

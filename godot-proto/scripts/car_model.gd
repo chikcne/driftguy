@@ -25,6 +25,10 @@ var flamethrower: Node3D
 var steer_pivots: Array[Node3D] = []
 var wheels: Array[MeshInstance3D] = []
 var _flames: Array[Node3D] = []
+var _exhaust_trails_root := Node3D.new()
+var _exhaust_trails: Array[Trail3D] = []
+var _exhaust_emitting := false
+var _exhaust_fade_timer := 0.0
 var _flame_jet: Node3D
 var _prewarm_flames := false
 var _material: StandardMaterial3D
@@ -245,6 +249,7 @@ func update_visuals(
 		fan.rotation.z += 26.0 * dt
 
 	var lit := nitro_level > 0.02
+	_update_exhaust_trails(nitro_level, dt)
 	for i in _flames.size():
 		var flame := _flames[i]
 		if not lit and _prewarm_flames and i == 0:
@@ -260,7 +265,48 @@ func update_visuals(
 			flame.scale = Vector3(width, width, length)
 
 
+func _update_exhaust_trails(nitro_level: float, dt: float) -> void:
+	if _prewarm_flames or _exhaust_trails_root.process_mode == Node.PROCESS_MODE_DISABLED:
+		return
+	if nitro_level > 0.05:
+		if not _exhaust_emitting:
+			_exhaust_emitting = true
+			_exhaust_fade_timer = 0.0
+			for trail in _exhaust_trails:
+				trail.visible = true
+				trail.process_mode = Node.PROCESS_MODE_INHERIT
+				trail.emitting = false
+				trail.clear()
+				trail.emitting = true
+		return
+	if _exhaust_emitting:
+		_exhaust_emitting = false
+		_exhaust_fade_timer = 0.28
+		for trail in _exhaust_trails:
+			trail.emitting = false
+	if _exhaust_fade_timer > 0.0:
+		_exhaust_fade_timer -= dt
+		if _exhaust_fade_timer <= 0.0:
+			clear_trails()
+
+
+func clear_trails() -> void:
+	_exhaust_emitting = false
+	_exhaust_fade_timer = 0.0
+	for trail in _exhaust_trails:
+		trail.emitting = false
+		trail.clear()
+		trail.visible = false
+		trail.process_mode = Node.PROCESS_MODE_DISABLED
+
+
+func set_trails_paused(paused: bool) -> void:
+	_exhaust_trails_root.process_mode = Node.PROCESS_MODE_DISABLED if paused else Node.PROCESS_MODE_INHERIT
+
+
 func set_prewarm_flames(active: bool) -> void:
+	if active != _prewarm_flames:
+		clear_trails()
 	_prewarm_flames = active
 	if active and not _flames.is_empty():
 		_flames[0].visible = true
@@ -477,6 +523,13 @@ func _build_flamethrower_jet() -> void:
 
 
 func _build_exhaust_flames() -> void:
+	_exhaust_trails_root.name = "ExhaustTrails"
+	lean.add_child(_exhaust_trails_root)
+	var taper := TrailPool.make_taper_curve(1.0, 0.55, 0.0)
+	var gradient := TrailPool.make_gradient([0.0, 0.4, 1.0], [
+		Palette.NITRO_CORE, Palette.NITRO_GLOW, Color(Palette.NITRO_GLOW, 0.0),
+	])
+
 	var glow_mat := StandardMaterial3D.new()
 	glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	glow_mat.albedo_color = Palette.NITRO_GLOW
@@ -495,6 +548,23 @@ func _build_exhaust_flames() -> void:
 	cone.rings = 1
 
 	for side in [-1.0, 1.0]:
+		var trail := Trail3D.new()
+		trail.position = Vector3(side * EXHAUST_HALF_SPAN, EXHAUST_HEIGHT, EXHAUST_REAR + 0.35)
+		trail.material_mode = LineBase3D.MATERIAL_MODE_ADD
+		trail.mesh_alignment = LineBase3D.MESH_ALIGNMENT_BILLBOARD
+		trail.limit_mode = Trail3D.LIMIT_MODE_LIFETIME
+		trail.lifetime = 0.24
+		trail.width = 0.56
+		trail.min_section_length = 0.25
+		trail.width_curve = taper
+		trail.color_gradient = gradient
+		trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		trail.emitting = false
+		trail.visible = false
+		trail.process_mode = Node.PROCESS_MODE_DISABLED
+		_exhaust_trails_root.add_child(trail)
+		_exhaust_trails.append(trail)
+
 		var holder := Node3D.new()
 		holder.position = Vector3(side * EXHAUST_HALF_SPAN, EXHAUST_HEIGHT, EXHAUST_REAR)
 		holder.visible = false

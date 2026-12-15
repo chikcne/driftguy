@@ -43,6 +43,7 @@ const FX := {
 }
 
 var _root: Control
+var _ui_theme: Theme
 var _viewport_catcher: Control
 var _telemetry_layer: _RaiderOverlay
 var _chrome: Control
@@ -162,6 +163,8 @@ func setup() -> void:
 	layer = 20
 	_syncing = true
 	_root = Control.new()
+	if _ui_theme != null:
+		_root.theme = _ui_theme
 	add_child(_root)
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -206,6 +209,12 @@ func setup() -> void:
 	_toast.hide()
 	_syncing = false
 	set_creator_visible(false)
+
+
+func apply_ui_theme(ui_theme: Theme) -> void:
+	_ui_theme = ui_theme
+	if _root != null:
+		_root.theme = ui_theme
 
 
 func _fit_chrome() -> void:
@@ -357,6 +366,7 @@ func _pills(parent: Control, captions: Array[String], action: Callable, expand: 
 	var buttons: Array[Button] = []
 	for i in captions.size():
 		var button := _button(row, captions[i], action.bind(i), expand)
+		button.theme_type_variation = &"ToggleButton"
 		button.toggle_mode = true
 		button.button_group = group
 		buttons.append(button)
@@ -402,11 +412,12 @@ func _build_top() -> void:
 	_time_buttons = _pills(row, ["0.25×", "0.5×", "1×", "2×"],
 		func(i: int) -> void: time_scale_changed.emit(TIMES[i]))
 	_pause = _button(row, "Pause", Callable())
+	_pause.theme_type_variation = &"ToggleButton"
 	_pause.toggle_mode = true
 	_pause.toggled.connect(pause_toggled.emit)
 	row.add_spacer(false)
 	_button(row, "Hide UI [Tab]", toggle_chrome_hidden)
-	_button(row, "Exit [Esc]", exit_requested.emit)
+	_button(row, "Exit [Esc]", exit_requested.emit).theme_type_variation = &"BackButton"
 
 
 func _build_bottom() -> void:
@@ -418,14 +429,15 @@ func _build_bottom() -> void:
 	bar.offset_bottom = -6
 	var row := _row(bar, 3)
 	_button(row, "+ Raiders", spawn_raiders_requested.emit, true)
-	_button(row, "Clear Raiders", clear_raiders_requested.emit, true)
+	_button(row, "Clear Raiders", clear_raiders_requested.emit, true).theme_type_variation = &"BackButton"
 	_tether = _button(row, "Tether", Callable(), true)
+	_tether.theme_type_variation = &"ToggleButton"
 	_tether.toggle_mode = true
 	_tether.toggled.connect(tether_toggled.emit)
 	_button(row, "Heat/Blast", heat_blast_requested.emit, true)
 	_button(row, "Coil Arc", coil_arc_requested.emit, true)
 	_button(row, "Lay Oil", oil_slick_requested.emit, true)
-	_button(row, "Clear Smoke", clear_smoke_requested.emit, true)
+	_button(row, "Clear Smoke", clear_smoke_requested.emit, true).theme_type_variation = &"BackButton"
 	_telemetry = _label(_chrome, "", Palette.PAPER)
 	_telemetry.add_theme_stylebox_override("normal", _style(PANEL, EDGE, 9, 4))
 	_telemetry.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -458,6 +470,7 @@ func _build_mixer(parent: Control) -> void:
 	var grid := _grid(parent, 3)
 	for cid in SmokeMixtures.COMPOUND_IDS:
 		var button := _button(grid, "", compound_toggled.emit.bind(cid), true)
+		button.theme_type_variation = &"ToggleButton"
 		button.custom_minimum_size.y = 39
 		var content := _column(button, 0)
 		content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -484,6 +497,7 @@ func _build_mixer(parent: Control) -> void:
 	var compare := _row(parent)
 	_snapshot = _button(compare, "Snapshot A", ab_store_requested.emit, true)
 	_compare = _button(compare, "Preview A", Callable(), true)
+	_compare.theme_type_variation = &"ToggleButton"
 	_compare.toggle_mode = true
 	_compare.toggled.connect(ab_toggle_requested.emit)
 
@@ -693,16 +707,18 @@ func _build_save(parent: Control) -> void:
 	_save_status = _label(card, "")
 	_save_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var save := _button(parent, "SAVE TO GAME", save_requested.emit)
+	save.theme_type_variation = &"CtaButton"
 	save.custom_minimum_size.y = 36
 	save.add_theme_stylebox_override("normal", _style(Palette.SCRAP, Palette.SCRAP))
 	save.add_theme_color_override("font_color", Palette.INK)
-	_button(parent, "TEST DRIVE IN GAME", test_drive_requested.emit)
+	_button(parent, "TEST DRIVE IN GAME", test_drive_requested.emit).theme_type_variation = &"CtaButton"
 	_label(parent, "EXPORT", MUTED, 10)
 	_copy_one = _button(parent, "COPY MIX GDSCRIPT", copy_snippet_requested.emit.bind(false))
 	_button(parent, "COPY ALL MODIFIED", copy_snippet_requested.emit.bind(true))
 	_label(parent, "RESET", MUTED, 10)
 	_reset_one = _button(parent, "RESET THIS MIX", reset_mix_requested.emit)
-	_button(parent, "RESET ALL OVERRIDES", reset_all_requested.emit)
+	_reset_one.theme_type_variation = &"BackButton"
+	_button(parent, "RESET ALL OVERRIDES", reset_all_requested.emit).theme_type_variation = &"BackButton"
 	var tip := _label(parent, "Reset removes custom mixes. Save to Game writes the current changes to disk.", MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 

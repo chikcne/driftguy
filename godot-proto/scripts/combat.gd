@@ -40,7 +40,6 @@ const GRENADE_SLIDE_FRICTION := 2.2
 const GRENADE_WALL_BOUNCE := 0.65
 const GRENADE_KICK_COOLDOWN := 0.12
 const GRENADE_PLAYER_GRACE := 0.28
-const GRENADE_TRAIL_INTERVAL := 0.055
 
 const MAX_NETS := 32
 const NET_GRID_R := 5 # Circular-clipped square rope net (ix^2 + iz^2 <= 25 -> 81 nodes)
@@ -115,7 +114,6 @@ const ROCKET_FAN := 0.5 # radians between the rockets of a volley as they leave 
 const ROCKET_RETARGET_RANGE := 16.0
 const ROCKET_RETARGET_INTERVAL := 0.15
 const ROCKET_RETRY := 0.25 # seconds before looking again when nothing was in range
-const ROCKET_TRAIL_INTERVAL := 0.028
 const ROCKET_BURN_SECONDS := 2.5 # Tankbuster: how long its blast leaves raiders burning
 
 # Capture Net lifecycle (Net.mode):
@@ -213,7 +211,7 @@ class Grenade:
 	var radius: float
 	var damage: float
 	var kick_cooldown: float
-	var trail_timer: float
+	var trail: Trail3D = null
 	var is_submunition: bool = false
 	var scale: float = 1.0
 	var cluster_count: int = 0
@@ -286,7 +284,7 @@ class Rocket:
 	var target: EnemySystem.Enemy = null
 	var last_dist: float = INF
 	var retarget_timer: float = 0.0
-	var trail_timer: float = 0.0
+	var trail: Trail3D = null
 	var radius: float
 	var damage: float
 	var direct: float = 1.0
@@ -325,6 +323,10 @@ var _saw_angle := 0.0
 var _saw_x := PackedFloat32Array()
 var _saw_z := PackedFloat32Array()
 var _saw_live := 0 # blades placed this frame
+var _saw_trails_active: Array[Trail3D] = []
+var _saw_trails: TrailPool
+var _rocket_trails: TrailPool
+var _grenade_trails: TrailPool
 var _coil_charge := 0.0 # 0..1; the coil discharges at 1
 var _rocket_cooldown := 0.0
 var _bolts: Array[Bolt] = []
@@ -451,6 +453,7 @@ func setup(shared_material: StandardMaterial3D) -> void:
 
 	_saw_x.resize(MAX_SAWS)
 	_saw_z.resize(MAX_SAWS)
+	_saw_trails_active.resize(MAX_SAWS)
 	var saw_mat := _make_outlined_material(shared_material, outline_shader, 1.05, 0.05)
 	saw_mat.emission_enabled = true
 	saw_mat.emission = Color(0.75, 0.85, 0.95)
@@ -462,6 +465,35 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	var rocket_mat := _make_outlined_material(shared_material, outline_shader, 1.0, 0.08)
 	_rocket_batch = SimMath.InstanceBatch.new(self, Models.build_rocket_model(), rocket_mat, MAX_ROCKETS, false, true, "Rockets")
 	_rocket_flame_batch = SimMath.InstanceBatch.new(self, Models.build_rocket_flame_model(), beacon_mat, MAX_ROCKETS, true, false, "RocketFlames")
+
+	_rocket_trails = TrailPool.new()
+	_rocket_trails.setup(
+		"RocketTrails", 32, 0.52, 0.36, 0.25,
+		TrailPool.make_gradient([0.0, 0.32, 0.72, 1.0], [
+			Color(1.0, 0.98, 0.76), Color(1.0, 0.46, 0.08, 0.92),
+			Color(0.43, 0.34, 0.29, 0.38), Color(0.28, 0.26, 0.25, 0.0),
+		]),
+		TrailPool.make_taper_curve(1.0, 0.65, 0.0),
+	)
+	add_child(_rocket_trails)
+	_grenade_trails = TrailPool.new()
+	_grenade_trails.setup(
+		"GrenadeTrails", 32, 0.24, 0.28, 0.22,
+		TrailPool.make_gradient([0.0, 0.4, 1.0], [
+			Color(1.0, 0.86, 0.32), Color(1.0, 0.32, 0.06, 0.82), Color(0.16, 0.12, 0.1, 0.0),
+		]),
+		TrailPool.make_taper_curve(1.0, 0.6, 0.0),
+	)
+	add_child(_grenade_trails)
+	_saw_trails = TrailPool.new()
+	_saw_trails.setup(
+		"SawTrails", MAX_SAWS, 0.55, 0.14, 0.20,
+		TrailPool.make_gradient([0.0, 0.42, 1.0], [
+			Color(0.89, 0.96, 1.0, 0.9), Color(1.0, 0.8, 0.36, 0.58), Color(1.0, 0.5, 0.08, 0.0),
+		]),
+		TrailPool.make_taper_curve(0.95, 0.7, 0.0), LineBase3D.MATERIAL_MODE_ADD,
+	)
+	add_child(_saw_trails)
 
 	_init_net_topology()
 	# Write stencil=1 on rope net geometry so enemy occlusion silhouettes never bleed over draped cords.
@@ -556,7 +588,29 @@ func get_pickups() -> Array[Pickup]:
 	return _pickups
 
 
+func set_trails_paused(paused: bool) -> void:
+	_rocket_trails.set_paused(paused)
+	_grenade_trails.set_paused(paused)
+	_saw_trails.set_paused(paused)
+
+
+func prewarm_trails(sim_x: float, y: float, sim_z: float) -> void:
+	_rocket_trails.prewarm(sim_x, y, sim_z)
+	_grenade_trails.prewarm(sim_x, y, sim_z)
+	_saw_trails.prewarm(sim_x, y, sim_z)
+
+
+func end_prewarm_trails() -> void:
+	_rocket_trails.end_prewarm()
+	_grenade_trails.end_prewarm()
+	_saw_trails.end_prewarm()
+
+
 func clear() -> void:
+	_rocket_trails.clear_all()
+	_grenade_trails.clear_all()
+	_saw_trails.clear_all()
+	_saw_trails_active.fill(null)
 	_bullets.clear()
 	_mines.clear()
 	_grenades.clear()
@@ -826,12 +880,18 @@ func update_explosives(
 # cut every raider they pass through. Whirlwind adds a second ring further
 # out, turning the other way.
 func update_saws(dt: float, car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem, on_saw_hit: Callable) -> void:
+	_saw_trails.step(dt)
+	var rings := 2 if stats.saw_outer_ring else 1
+	var next_live := clampi(stats.saw_count * rings, 0, MAX_SAWS)
+	for i in range(next_live, _saw_live):
+		_saw_trails.release(_saw_trails_active[i])
+		_saw_trails_active[i] = null
 	_saw_live = 0
 	if stats.saw_count <= 0:
 		return
 	_saw_angle = fposmod(_saw_angle + stats.saw_speed * cycle_scale * dt, TAU)
 	var step := TAU / float(stats.saw_count)
-	for ring in (2 if stats.saw_outer_ring else 1):
+	for ring in rings:
 		var orbit := stats.saw_orbit * (SAW_OUTER_ORBIT if ring == 1 else 1.0)
 		var base := step * 0.5 - _saw_angle if ring == 1 else _saw_angle
 		for k in stats.saw_count:
@@ -842,6 +902,11 @@ func update_saws(dt: float, car: CarBody, stats: Upgrades.Stats, enemies: EnemyS
 			var bz := car.z + cos(angle) * orbit
 			_saw_x[_saw_live] = bx
 			_saw_z[_saw_live] = bz
+			var by := DesertTerrain.ground_height(bx, bz) + SAW_HEIGHT
+			if _saw_trails_active[_saw_live] == null:
+				_saw_trails_active[_saw_live] = _saw_trails.acquire(bx, by, bz)
+			else:
+				_saw_trails.move(_saw_trails_active[_saw_live], bx, by, bz)
 			_saw_live += 1
 			enemies.all_within(bx, bz, SAW_BLADE_RADIUS, _touched)
 			for enemy in _touched:
@@ -1022,6 +1087,7 @@ func update_rockets(
 	on_explode: Callable,
 	on_launch: Callable,
 ) -> void:
+	_rocket_trails.step(dt)
 	if stats.rocket_interval > 0.0:
 		_rocket_cooldown = minf(_rocket_cooldown - dt * cycle_scale, stats.rocket_interval)
 		if _rocket_cooldown <= 0.0:
@@ -1065,6 +1131,8 @@ func update_rockets(
 			want_y += minf(ROCKET_LOFT_MAX, dist * ROCKET_LOFT)
 
 		if blown:
+			_rocket_trails.release(r.trail)
+			r.trail = null
 			_rockets[i] = _rockets[_rockets.size() - 1]
 			_rockets.pop_back()
 			_blow_rocket(r, enemies, on_explode)
@@ -1078,16 +1146,7 @@ func update_rockets(
 		r.z += cos(r.heading) * step
 		r.pitch = atan2(r.y - prev_y, maxf(0.01, step))
 
-		if smoke != null:
-			r.trail_timer -= dt
-			if r.trail_timer <= 0.0:
-				r.trail_timer = ROCKET_TRAIL_INTERVAL
-				smoke.emit(
-					SmokeSystem.PUFF_FIRE,
-					r.x - sin(r.heading) * 1.15, r.y, r.z - cos(r.heading) * 1.15,
-					SimMath.rand_signed(0.8), randf_range(0.2, 1.0), SimMath.rand_signed(0.8),
-					0.42, 1.45, randf_range(0.28, 0.44), 0.85, 1.8,
-				)
+		_rocket_trails.move(r.trail, r.x - sin(r.heading) * 1.15, r.y, r.z - cos(r.heading) * 1.15)
 
 
 # Picks a raider for each rocket of the volley, toughest first, and fires.
@@ -1121,7 +1180,7 @@ func _launch_rockets(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) 
 		r.speed = ROCKET_LAUNCH_SPEED + car.speed * 0.5
 		r.life = ROCKET_LIFE
 		r.target = raider
-		r.trail_timer = randf() * ROCKET_TRAIL_INTERVAL
+		r.trail = _rocket_trails.acquire(r.x - sin(r.heading) * 1.15, r.y, r.z - cos(r.heading) * 1.15)
 		r.radius = stats.rocket_radius
 		r.damage = stats.rocket_damage
 		r.direct = stats.rocket_direct
@@ -1259,6 +1318,7 @@ func _update_grenades(
 	on_grenade_toss: Callable,
 	on_grenade_kick: Callable,
 ) -> void:
+	_grenade_trails.step(dt)
 	if stats.grenade_interval > 0.0:
 		_grenade_cooldown = minf(_grenade_cooldown - dt * cycle_scale, stats.grenade_interval)
 		if _grenade_cooldown <= 0.0:
@@ -1344,19 +1404,10 @@ func _update_grenades(
 				if not kicked and g.age > GRENADE_PLAYER_GRACE:
 					_try_kick_grenade_by_circle(g, car.x, car.z, car.vx, car.vz, 1.45, on_grenade_kick)
 
-		# Subtle fuse spark/soot trail so bouncing grenades stay readable
-		if smoke != null:
-			g.trail_timer -= dt
-			if g.trail_timer <= 0.0:
-				g.trail_timer = GRENADE_TRAIL_INTERVAL
-				smoke.emit(
-					SmokeSystem.PUFF_FIRE if g.fuse < 0.85 else SmokeSystem.PUFF_SOOT,
-					g.x, g.y + 0.25 * g.scale, g.z,
-					g.vx * 0.12, 1.35, g.vz * 0.12,
-					0.30 * g.scale, 1.05 * g.scale, 0.38, 0.78, 1.5,
-				)
-
+		_grenade_trails.move(g.trail, g.x, g.y + 0.25 * g.scale, g.z)
 		if g.fuse <= 0.0:
+			_grenade_trails.release(g.trail)
+			g.trail = null
 			_grenades[i] = _grenades[_grenades.size() - 1]
 			_grenades.pop_back()
 			if on_explode.is_valid():
@@ -1402,12 +1453,12 @@ func _spawn_grenades(car: CarBody, stats: Upgrades.Stats) -> void:
 		g.radius = stats.grenade_radius
 		g.damage = stats.grenade_damage
 		g.kick_cooldown = 0.0
-		g.trail_timer = randf() * GRENADE_TRAIL_INTERVAL
 		g.is_submunition = false
 		g.cluster_count = stats.cluster_count
 		g.cluster_radius = stats.cluster_radius
 		g.cluster_damage = stats.cluster_damage
 		g.scale = CLUSTER_PARENT_SCALE if stats.cluster_count > 0 else 1.0
+		g.trail = _grenade_trails.acquire(g.x, g.y + 0.25 * g.scale, g.z, g.scale)
 		_grenades.append(g)
 
 
@@ -1442,9 +1493,9 @@ func _spawn_cluster_bomblets(parent: Grenade) -> void:
 		b.radius = parent.cluster_radius
 		b.damage = parent.cluster_damage
 		b.kick_cooldown = 0.14
-		b.trail_timer = randf() * GRENADE_TRAIL_INTERVAL
 		b.is_submunition = true
 		b.scale = CLUSTER_BOMBLET_SCALE
+		b.trail = _grenade_trails.acquire(b.x, b.y + 0.25 * b.scale, b.z, b.scale)
 		b.cluster_count = 0
 		b.cluster_radius = 0.0
 		b.cluster_damage = 0.0

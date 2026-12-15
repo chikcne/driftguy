@@ -455,6 +455,7 @@ func _ready() -> void:
 	_hud.name = "GameHud"
 	add_child(_hud)
 	_hud.setup()
+	_hud.apply_ui_theme(_audio.get_ui_theme())
 	_hud.set_player_stats(_player_stats)
 	_hud.start_pressed.connect(_start_run)
 	_hud.retry_pressed.connect(_start_run)
@@ -543,6 +544,8 @@ func _open_smoke_creator(initial_mask: int = -1) -> void:
 	if _phase != GamePhase.CREATOR:
 		_saved_emulate_touch = Input.emulate_touch_from_mouse
 		Input.emulate_touch_from_mouse = false
+		# The preview shares the world but never steps the train or its trails.
+		_train.clear()
 	_set_phase(GamePhase.CREATOR)
 	_creator.call("enter", mask, _levels)
 
@@ -577,6 +580,7 @@ func _begin_prewarm() -> void:
 	var y := DesertTerrain.ground_height(_car.x, _car.z) + 0.5
 	_hud.set_prewarm_shaders(true)
 	_effects.prewarm(_car.x, y, _car.z)
+	_combat.prewarm_trails(_car.x, y, _car.z)
 	_gibs.prewarm(_car.x, y, _car.z)
 	_car_model.set_prewarm_flames(true)
 	_smoke.set_prewarm(true, _car.x, y, _car.z)
@@ -586,6 +590,7 @@ func _begin_prewarm() -> void:
 func _end_prewarm() -> void:
 	_hud.set_prewarm_shaders(false)
 	_effects.end_prewarm()
+	_combat.end_prewarm_trails()
 	_gibs.end_prewarm()
 	_car_model.set_prewarm_flames(false)
 	_smoke.set_prewarm(false)
@@ -596,40 +601,51 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if _phase == GamePhase.CREATOR and _creator != null:
 		_creator.call("handle_key_input", event)
+		if _phase != GamePhase.CREATOR:
+			_hud.play_ui_back()
 		return
 	var code: Key = event.keycode
 	if code == KEY_F2 and is_desktop_creator_available() and _phase in [GamePhase.TITLE, GamePhase.PLAYING, GamePhase.PAUSED]:
+		_hud.play_ui_confirm()
 		_open_smoke_creator()
 		return
 	if _hud.is_editing_layout():
 		if event.keycode == KEY_ESCAPE:
+			_hud.play_ui_back()
 			_hud.end_layout_edit()
 		return
 	if _hud.is_debug_open():
 		if code == KEY_ESCAPE or code == KEY_QUOTELEFT or code == KEY_F1:
+			_hud.play_ui_back()
 			_hud.close_debug_screen()
 		return
 	if _hud.is_build_open():
 		if code == KEY_ESCAPE or code == KEY_P:
+			_hud.play_ui_back()
 			_hud.close_build_screen()
 		return
 	if code == KEY_M:
 		_toggle_mute()
 		return
 	match _phase:
-		GamePhase.TITLE:
+		GamePhase.TITLE, GamePhase.GAMEOVER:
 			if code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_SPACE:
+				_hud.play_ui_confirm()
 				_start_run()
 		GamePhase.PLAYING:
 			if code == KEY_ESCAPE or code == KEY_P:
+				_hud.play_ui_back()
 				_set_phase(GamePhase.PAUSED)
 			elif code == KEY_QUOTELEFT or code == KEY_F1:
+				_hud.play_ui_confirm()
 				_set_phase(GamePhase.PAUSED)
 				_hud.open_debug_screen(_levels)
 		GamePhase.PAUSED:
 			if code == KEY_QUOTELEFT or code == KEY_F1:
+				_hud.play_ui_confirm()
 				_hud.open_debug_screen(_levels)
 			elif code == KEY_ESCAPE or code == KEY_P or code == KEY_ENTER or code == KEY_KP_ENTER:
+				_hud.play_ui_confirm()
 				_set_phase(GamePhase.PLAYING)
 		GamePhase.LEVELUP:
 			if code == KEY_A or code == KEY_LEFT or code == KEY_W or code == KEY_UP:
@@ -638,9 +654,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_hud.move_selection(1)
 			elif code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_SPACE:
 				_hud.confirm_selection()
-		GamePhase.GAMEOVER:
-			if code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_SPACE:
-				_start_run()
 
 
 func _process(delta: float) -> void:
@@ -726,26 +739,32 @@ func _poll_gamepad_menus() -> void:
 	if _hud.is_editing_layout():
 		# The menus are hidden behind the editor. Start closes it, as Escape does.
 		if pause_edge:
+			_hud.play_ui_back()
 			_hud.end_layout_edit()
 		return
 	if _hud.is_debug_open():
 		if pause_edge:
+			_hud.play_ui_back()
 			_hud.close_debug_screen()
 		return
 	if _hud.is_build_open():
 		if pause_edge:
+			_hud.play_ui_back()
 			_hud.close_build_screen()
 		return
 
 	match _phase:
 		GamePhase.TITLE, GamePhase.GAMEOVER:
 			if confirm_edge:
+				_hud.play_ui_confirm()
 				_start_run()
 		GamePhase.PLAYING:
 			if pause_edge:
+				_hud.play_ui_back()
 				_set_phase(GamePhase.PAUSED)
 		GamePhase.PAUSED:
 			if pause_edge or confirm_edge:
+				_hud.play_ui_confirm()
 				_set_phase(GamePhase.PLAYING)
 		GamePhase.LEVELUP:
 			if dir_edge != 0:
@@ -769,6 +788,11 @@ func _toggle_mute() -> void:
 # The only writer of _phase. See GamePhase for the transitions.
 func _set_phase(new_phase: int) -> void:
 	_phase = new_phase
+	var trails_paused := new_phase == GamePhase.PAUSED or new_phase == GamePhase.LEVELUP
+	_combat.set_trails_paused(trails_paused)
+	_car_model.set_trails_paused(trails_paused)
+	_train.set_trails_paused(trails_paused)
+	_monsters.set_trails_paused(trails_paused)
 	if new_phase == GamePhase.PLAYING:
 		# Nitro and dash fire on a press seen during play. A button already down
 		# when play starts or resumes (gamepad A confirms menus and is also
@@ -839,6 +863,7 @@ func _reset_run() -> void:
 	_smoke_acc.fill(0.0)
 
 	_car.reset()
+	_car_model.clear_trails()
 	_enemies.clear()
 	_spawner.reset()
 	_train.clear()
@@ -1379,7 +1404,7 @@ func _gather_nitrous(dt: float, slide: float) -> void:
 
 
 func _emit_exhaust_flames(dt: float) -> void:
-	if _nitro_level <= 0.0:
+	if _nitro_level <= 0.0 or _stats.afterburner_dps <= 0.0:
 		return
 	var fx := sin(_car.heading)
 	var fz := cos(_car.heading)

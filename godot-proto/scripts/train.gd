@@ -296,7 +296,7 @@ class Molotov:
 	var vy: float
 	var vz: float
 	var spin: float
-	var trail: float
+	var trail: Trail3D = null
 	var damage: float
 
 
@@ -316,6 +316,10 @@ class Shell:
 	var left: float # seconds until it does
 	var damage: float
 	var state := SHELL_AIMED
+	var trail: Trail3D = null
+
+	func height(ground: float) -> float:
+		return ground + ARTILLERY_FALL_HEIGHT * maxf(left, 0.0) / ARTILLERY_FALL_SECONDS
 
 
 # What collide_car() found, for main to turn into damage, sparks and sound.
@@ -383,6 +387,8 @@ var _shots: Array[Shot] = []
 var _molotovs: Array[Molotov] = []
 var _fires: Array[Fire] = []
 var _shells: Array[Shell] = []
+var _molotov_trails: TrailPool
+var _shell_trails: TrailPool
 var _force_train := false # debug: the next train comes at once
 
 # Scratch results of _box_contact().
@@ -438,6 +444,25 @@ func setup(base_material: StandardMaterial3D) -> void:
 	_molotov_batch = SimMath.InstanceBatch.new(self, models["molotov"], glow_mat, MAX_MOLOTOVS, false, false, "TrainMolotovs")
 
 	_shell_batch = SimMath.InstanceBatch.new(self, models["shell"], glow_mat, MAX_SHELLS, false, false, "TrainShells")
+	_molotov_trails = TrailPool.new()
+	_molotov_trails.setup(
+		"MolotovTrails", 20, 0.36, 0.28, 0.22,
+		TrailPool.make_gradient([0.0, 0.38, 1.0], [
+			Color(1.0, 0.78, 0.18), Color(1.0, 0.24, 0.04, 0.84), Color(0.18, 0.13, 0.11, 0.0),
+		]),
+		TrailPool.make_taper_curve(1.0, 0.6, 0.0),
+	)
+	add_child(_molotov_trails)
+	_shell_trails = TrailPool.new()
+	_shell_trails.setup(
+		"ShellTrails", MAX_SHELLS, 0.65, 0.26, 0.35,
+		TrailPool.make_gradient([0.0, 0.34, 1.0], [
+			Color(1.0, 0.98, 0.9), Color(1.0, 0.42, 0.06, 0.9), Color(0.21, 0.18, 0.16, 0.0),
+		]),
+		TrailPool.make_taper_curve(1.0, 0.65, 0.0),
+	)
+	add_child(_shell_trails)
+
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.95
 	torus.outer_radius = 1.05
@@ -466,7 +491,14 @@ func setup(base_material: StandardMaterial3D) -> void:
 	clear()
 
 
+func set_trails_paused(paused: bool) -> void:
+	_molotov_trails.set_paused(paused)
+	_shell_trails.set_paused(paused)
+
+
 func clear() -> void:
+	_molotov_trails.clear_all()
+	_shell_trails.clear_all()
 	trains.clear()
 	health_bars.clear()
 	threats.clear()
@@ -517,6 +549,8 @@ func update(
 	damage_scale: float,
 	smoke_damage: float,
 ) -> void:
+	_molotov_trails.step(dt)
+	_shell_trails.step(dt)
 	_update_shots(dt, car, smoke)
 	_update_molotovs(dt, smoke)
 	_update_fires(dt, car, smoke)
@@ -932,9 +966,16 @@ func _update_shells(dt: float) -> void:
 			shell.state = SHELL_WHISTLING
 			if on_sound.is_valid():
 				on_sound.call("whistle", shell.x, shell.z, 1.0)
-		if shell.state == SHELL_WHISTLING and shell.left < ARTILLERY_FALL_SECONDS:
-			shell.state = SHELL_FALLING
+		if shell.left < ARTILLERY_FALL_SECONDS:
+			var y := shell.height(DesertTerrain.ground_height(shell.x, shell.z))
+			if shell.state == SHELL_WHISTLING:
+				shell.state = SHELL_FALLING
+				shell.trail = _shell_trails.acquire(shell.x, y, shell.z)
+			else:
+				_shell_trails.move(shell.trail, shell.x, y, shell.z)
 		if shell.left <= 0.0:
+			_shell_trails.release(shell.trail)
+			shell.trail = null
 			_shells.remove_at(i)
 			if on_shell_landed.is_valid():
 				on_shell_landed.call(shell.x, shell.z, ARTILLERY_RADIUS, shell.damage)
@@ -1025,7 +1066,7 @@ func _throw_molotov(m: Crew, car: CarBody, damage_scale: float) -> void:
 	b.vz = (aim.y - b.z) / flight
 	b.vy = (DesertTerrain.ground_height(aim.x, aim.y) - b.y) / flight + 0.5 * MOLOTOV_GRAVITY * flight
 	b.spin = randf() * TAU
-	b.trail = 0.0
+	b.trail = _molotov_trails.acquire(b.x, b.y, b.z)
 	b.damage = FIRE_DAMAGE * damage_scale
 	_molotovs.append(b)
 	m.aim = atan2(b.vx, b.vz)
@@ -1050,7 +1091,7 @@ func lob_molotov(x: float, y: float, z: float, aim_x: float, aim_z: float, damag
 	b.vz = dz / flight
 	b.vy = (DesertTerrain.ground_height(aim_x, aim_z) - y) / flight + 0.5 * MOLOTOV_GRAVITY * flight
 	b.spin = randf() * TAU
-	b.trail = 0.0
+	b.trail = _molotov_trails.acquire(b.x, b.y, b.z)
 	b.damage = damage
 	_molotovs.append(b)
 	if on_sound.is_valid():
@@ -1120,13 +1161,12 @@ func _update_molotovs(dt: float, smoke: SmokeSystem) -> void:
 		b.y += b.vy * dt
 		b.z += b.vz * dt
 		b.spin += dt * 11.0
-		b.trail -= dt
-		if b.trail <= 0.0:
-			b.trail = 0.06
-			smoke.emit(SmokeSystem.PUFF_FIRE, b.x, b.y, b.z, b.vx * 0.2, 0.4, b.vz * 0.2, 0.22, 0.5, 0.22, 0.7, 1.0)
+		_molotov_trails.move(b.trail, b.x, b.y, b.z)
 		var gnd := DesertTerrain.ground_height(b.x, b.z)
 		if b.y > gnd + 0.2:
 			continue
+		_molotov_trails.release(b.trail)
+		b.trail = null
 		_molotovs[i] = _molotovs[_molotovs.size() - 1]
 		_molotovs.pop_back()
 		if _fires.size() >= MAX_FIRES:
@@ -1595,7 +1635,7 @@ func render(time_s: float) -> void:
 		closing_ring.scale = Vector3(closing, 0.6, closing)
 		_target_mats[i * 2 + 1].albedo_color = Color(1.0, 0.85, 0.3, lerpf(0.95, 0.35, u))
 		if shell.state == SHELL_FALLING:
-			_shell_batch.push(shell.x, ground + ARTILLERY_FALL_HEIGHT * shell.left / ARTILLERY_FALL_SECONDS, shell.z, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+			_shell_batch.push(shell.x, shell.height(ground), shell.z, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
 	_shell_batch.commit()
 
 
