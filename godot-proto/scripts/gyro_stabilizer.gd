@@ -14,9 +14,7 @@ extends RefCounted
 # the phone so steering and counter-rotation can be previewed.
 
 const COUNTER_ROTATE_SCALE := 0.85 # Fraction of the phone's roll the camera cancels.
-const MAX_STEER_DEG := 38.0
-const DEADZONE_DEG := 2.5
-const STEER_CURVE := 1.25
+const SIM_TILT_DEG := 27.0 # Desktop A/D virtual tilt (about full steer).
 # Gravity anchor weight per 60 Hz tick. CoreMotion's gravity is already
 # gyro-fused, so leaning on it harder keeps the horizon from creeping during
 # fast wheel turns or frame-rate dips without adding noise.
@@ -34,7 +32,6 @@ const ORIENTATION_FLIP_RAD := deg_to_rad(140.0)
 var has_hardware_imu := false
 var fused_roll := 0.0
 var zero_offset := 0.0
-var steer_output := 0.0 # -1..1, + = steer right
 var roll := 0.0 # Unfiltered roll from straight ahead, radians (+ = clockwise)
 var display_roll := 0.0 # Radians to counter-rotate the camera (+ = phone turned clockwise)
 
@@ -68,7 +65,6 @@ func recenter() -> void:
 		fused_roll = 0.0
 		zero_offset = 0.0
 		_pending_recenter = false
-	steer_output = 0.0
 	roll = 0.0
 	display_roll = 0.0
 	_view_roll = 0.0
@@ -87,14 +83,6 @@ func update(dt: float, sim_left: bool, sim_right: bool) -> void:
 		_update_desktop_sim(dt, sim_left, sim_right)
 
 	roll = _wrap_angle(fused_roll - zero_offset)
-	var max_rad := deg_to_rad(MAX_STEER_DEG)
-	var dead_rad := deg_to_rad(DEADZONE_DEG)
-	var mag := absf(roll)
-	if mag <= dead_rad:
-		steer_output = 0.0
-	else:
-		var norm := clampf((mag - dead_rad) / (max_rad - dead_rad), 0.0, 1.0)
-		steer_output = signf(roll) * pow(norm, STEER_CURVE)
 	# Counter-rotation follows the true roll so the desert stays level with gravity.
 	_filter_view(roll, dt)
 	display_roll = _view_roll * COUNTER_ROTATE_SCALE
@@ -146,7 +134,7 @@ func _update_imu(dt: float, g: Vector3, w: Vector3) -> void:
 
 
 func _update_desktop_sim(dt: float, left: bool, right: bool) -> void:
-	var target := ((1.0 if right else 0.0) - (1.0 if left else 0.0)) * deg_to_rad(MAX_STEER_DEG)
+	var target := ((1.0 if right else 0.0) - (1.0 if left else 0.0)) * deg_to_rad(SIM_TILT_DEG)
 	_sim_roll = lerpf(_sim_roll, target, 1.0 - exp(-9.0 * dt))
 	fused_roll = _sim_roll
 
