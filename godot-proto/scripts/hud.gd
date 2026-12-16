@@ -261,97 +261,28 @@ class EnemyHealthBarsLayer:
 		_count = 0
 		if camera != null and (not enemies.is_empty() or not loose_bodies.is_empty()):
 			var inv_cam := camera.global_transform.affine_inverse()
-			for enemy: EnemySystem.Enemy in enemies:
-				if enemy.hp <= 0.0 or enemy.max_hp <= 0.0 or enemy.hp >= enemy.max_hp:
-					continue
-				var height_offset := 2.5
-				var bar_w := 30.0
-				var bar_h := 4.5
-				var style := STYLE_ENEMY
-				match enemy.spec.kind:
-					"bike":
-						height_offset = 2.4
-						bar_w = 24.0
-						bar_h = 4.0
-					"buggy":
-						height_offset = 2.5
-						bar_w = 30.0
-						bar_h = 4.5
-					"interceptor":
-						height_offset = 2.2
-						bar_w = 32.0
-						bar_h = 4.5
-					"truck":
-						height_offset = 3.7
-						bar_w = 38.0
-						bar_h = 5.0
-					"rig":
-						height_offset = 5.3
-						bar_w = 56.0
-						bar_h = 7.0
-						style = STYLE_BOSS
-					"train":
-						# A War Train weak point (TrainSystem.health_bars).
-						height_offset = 6.2
-						bar_w = 40.0
-						bar_h = 5.0
-						style = STYLE_BOSS
-					"train_overall":
-						# Overall War Train health, floating above the train.
-						height_offset = 8.4
-						bar_w = 84.0
-						bar_h = 8.0
-						style = STYLE_BOSS
-					"camel":
-						height_offset = 6.6
-						bar_w = 42.0
-						bar_h = 5.5
-					"worm":
-						# Above the top of the tower; the Elder Worm gets the wider bar.
-						height_offset = enemy.spec.height * enemy.mon_anim + 2.0
-						bar_w = 72.0 if enemy.spec.radius > 3.0 else 50.0
-						bar_h = 7.0 if enemy.spec.radius > 3.0 else 6.0
-						style = STYLE_BOSS
-					"scarab":
-						height_offset = 1.9
-						bar_w = 18.0
-						bar_h = 3.5
-					"train_crew":
-						# One of the War Train's crew, up on a car.
-						height_offset = 2.6 + enemy.bar_lift
-						bar_w = 20.0
-						bar_h = 3.5
-
-				var world_pos := Vector3(enemy.x, DesertTerrain.ground_height(enemy.x, enemy.z) + height_offset, -enemy.z)
-				var cam_local := inv_cam * world_pos
-				if cam_local.z >= -0.5:
-					continue
-				var proj := camera.unproject_position(world_pos)
-				if (
-					proj.x < -OFFSCREEN_PAD
-					or proj.x > vp_size.x + OFFSCREEN_PAD
-					or proj.y < -OFFSCREEN_PAD
-					or proj.y > vp_size.y + OFFSCREEN_PAD
-				):
-					continue
-				_push_bar(proj.x, proj.y, bar_w, bar_h, clampf(enemy.hp / enemy.max_hp, 0.0, 1.0), clampf(enemy.flinch, 0.0, 1.0), style)
-
-			for body: LooseSystem.LooseBody in loose_bodies:
-				if body.state == LooseSystem.BODY_DEAD or body.max_hp <= 0.0 or body.hp <= 0.0 or body.hp >= body.max_hp:
-					continue
-				var world_pos := Vector3(body.x, body.y + 1.85, -body.z)
-				var cam_local := inv_cam * world_pos
-				if cam_local.z >= -0.5:
-					continue
-				var proj := camera.unproject_position(world_pos)
-				if (
-					proj.x < -OFFSCREEN_PAD
-					or proj.x > vp_size.x + OFFSCREEN_PAD
-					or proj.y < -OFFSCREEN_PAD
-					or proj.y > vp_size.y + OFFSCREEN_PAD
-				):
-					continue
-				_push_bar(proj.x, proj.y, 38.0, 5.0, clampf(body.hp / body.max_hp, 0.0, 1.0), clampf(body.flinch, 0.0, 1.0), STYLE_WRECK)
+			var cam_proj := camera.get_camera_projection()
+			var packed := FastHud.compute_health_bars(enemies, loose_bodies, inv_cam, cam_proj, vp_size)
+			var n := packed.size() / 7
+			if n > _xs.size():
+				var next_cap := maxi(32, n)
+				_xs.resize(next_cap)
+				_ys.resize(next_cap)
+				_ws.resize(next_cap)
+				_hs.resize(next_cap)
+				_fracs.resize(next_cap)
+				_flinches.resize(next_cap)
+				_styles.resize(next_cap)
+			for i in n:
+				var base := i * 7
+				_xs[i] = packed[base]
+				_ys[i] = packed[base + 1]
+				_ws[i] = packed[base + 2]
+				_hs[i] = packed[base + 3]
+				_fracs[i] = packed[base + 4]
+				_flinches[i] = packed[base + 5]
+				_styles[i] = int(packed[base + 6])
+			_count = n
 
 		if _count > 0 or _had_bars:
 			_had_bars = _count > 0
@@ -360,23 +291,24 @@ class EnemyHealthBarsLayer:
 	func _draw() -> void:
 		if _count <= 0:
 			return
+		var rolled := absf(view_roll) > 0.0005
+		if not rolled:
+			draw_set_transform_matrix(Transform2D.IDENTITY)
 		var has_boss := false
 		for i in _count:
 			if _styles[i] == STYLE_BOSS:
 				has_boss = true
 				continue
-			_draw_bar(i, _styles[i])
+			_draw_bar(i, _styles[i], rolled)
 		if has_boss:
 			for i in _count:
 				if _styles[i] == STYLE_BOSS:
-					_draw_bar(i, STYLE_BOSS)
+					_draw_bar(i, STYLE_BOSS, rolled)
 
-	func _draw_bar(i: int, style: int) -> void:
-		if absf(view_roll) > 0.0005:
+	func _draw_bar(i: int, style: int, rolled: bool) -> void:
+		if rolled:
 			var anchor := Vector2(_xs[i], _ys[i])
 			draw_set_transform_matrix(Transform2D(-view_roll, anchor) * Transform2D(0.0, -anchor))
-		else:
-			draw_set_transform_matrix(Transform2D.IDENTITY)
 		var w := _ws[i]
 		var h := _hs[i]
 		var x := _xs[i] - w * 0.5
@@ -2438,10 +2370,10 @@ func set_enemy_indicators(enemies: Array, threats: Array, pickups: Array, car: C
 	if vp_size.x < 10.0 or vp_size.y < 10.0:
 		return
 
-	var tracked := {}
+	var tracked_members: Array = []
 	for threat: EnemySystem.Threat in threats:
 		for member in threat.members:
-			tracked[member] = true
+			tracked_members.append(member)
 
 	var min_x := 30.0 if _is_landscape else 20.0
 	var max_x := vp_size.x - min_x
@@ -2452,6 +2384,7 @@ func set_enemy_indicators(enemies: Array, threats: Array, pickups: Array, car: C
 	var reach_x := maxf(1.0, (max_x - min_x) * 0.5)
 	var reach_y := maxf(1.0, (max_y - min_y) * 0.5)
 	var inv_cam := camera.global_transform.affine_inverse()
+	var cam_proj := camera.get_camera_projection()
 
 	_pts_scrap.clear()
 	_pts_repair.clear()
@@ -2465,18 +2398,12 @@ func set_enemy_indicators(enemies: Array, threats: Array, pickups: Array, car: C
 			_pts_repair.append(item.x)
 			_pts_repair.append(item.z)
 
-	_pts_enemy.clear()
-	var skip_tracked := not tracked.is_empty()
-	for enemy: EnemySystem.Enemy in enemies:
-		if skip_tracked and tracked.has(enemy):
-			continue
-		_pts_enemy.append(enemy.x)
-		_pts_enemy.append(enemy.z)
+	_pts_enemy = FastHud.gather_enemy_points(enemies, tracked_members)
 
 	_arrows_used = 0
-	_append_indicator_arrows(_pts_scrap, false, Palette.SCRAP_PICKUP, car, camera, inv_cam, vp_size, cx, cy, reach_x, reach_y, 0.80)
-	_append_indicator_arrows(_pts_repair, false, Palette.REPAIR, car, camera, inv_cam, vp_size, cx, cy, reach_x, reach_y, 0.72)
-	_append_indicator_arrows(_pts_enemy, true, Palette.CAR_STRIPE, car, camera, inv_cam, vp_size, cx, cy, reach_x, reach_y)
+	_append_indicator_arrows(_pts_scrap, false, Palette.SCRAP_PICKUP, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y, 0.80)
+	_append_indicator_arrows(_pts_repair, false, Palette.REPAIR, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y, 0.72)
+	_append_indicator_arrows(_pts_enemy, true, Palette.CAR_STRIPE, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y)
 	for i in range(_arrows_used, _arrows_shown):
 		_arrow_pool[i].visible = false
 	_arrows_shown = _arrows_used
@@ -2487,8 +2414,8 @@ func _append_indicator_arrows(
 	allow_pack: bool,
 	color: Color,
 	car: CarBody,
-	camera: Camera3D,
 	inv_cam: Transform3D,
+	cam_proj: Projection,
 	vp_size: Vector2,
 	cx: float,
 	cy: float,
@@ -2498,101 +2425,20 @@ func _append_indicator_arrows(
 ) -> void:
 	if points.is_empty():
 		return
-	_cand_key.clear()
-	_cand_dist.clear()
-	_cand_ux.clear()
-	_cand_uy.clear()
-	_cand_angle.clear()
-	var car_x := car.x
-	var car_z := car.z
-	var p := 0
-	var point_count := points.size()
-	while p < point_count:
-		var px := points[p]
-		var pz := points[p + 1]
-		p += 2
-		var ddx := px - car_x
-		var ddz := pz - car_z
-		var dist := sqrt(ddx * ddx + ddz * ddz)
-		if dist > INDICATOR_MAX_RANGE:
-			continue
-
-		var world_pos := Vector3(px, DesertTerrain.ground_height(px, pz) + 1.0, -pz)
-		var cam_local := inv_cam * world_pos
-		var sx := 0.0
-		var sy := 0.0
-		if cam_local.z >= -0.5:
-			sx = cam_local.x
-			sy = -cam_local.y
-		else:
-			var proj := camera.unproject_position(world_pos)
-			if (
-				proj.x >= -INDICATOR_ONSCREEN_PAD
-				and proj.x <= vp_size.x + INDICATOR_ONSCREEN_PAD
-				and proj.y >= -INDICATOR_ONSCREEN_PAD
-				and proj.y <= vp_size.y + INDICATOR_ONSCREEN_PAD
-			):
-				continue
-			sx = proj.x - cx
-			sy = proj.y - cy
-
-		var slen := sqrt(sx * sx + sy * sy)
-		if slen < 0.0001:
-			continue
-		var ux := sx / slen
-		var uy := sy / slen
-		_cand_key.append(roundf(dist * 1024.0) * 4096.0 + float(_cand_dist.size()))
-		_cand_dist.append(dist)
-		_cand_ux.append(ux)
-		_cand_uy.append(uy)
-		_cand_angle.append(atan2(uy, ux))
-
-	if _cand_key.is_empty():
-		return
-	_cand_key.sort()
-
-	_cl_x.clear()
-	_cl_y.clear()
-	_cl_angle.clear()
-	_cl_dist.clear()
-	_cl_count.clear()
-	for key in _cand_key:
-		var c := int(fmod(key, 4096.0))
-		var dist := _cand_dist[c]
-		var ux := _cand_ux[c]
-		var uy := _cand_uy[c]
-		var angle := _cand_angle[c]
-		var weight := 1.0 / maxf(20.0, dist)
-		var best_idx := -1
-		var best_diff := INDICATOR_CLUSTER_ANGLE
-		for i in _cl_angle.size():
-			var diff := absf(SimMath.wrap_angle(angle - _cl_angle[i]))
-			if diff < best_diff:
-				best_diff = diff
-				best_idx = i
-		if best_idx >= 0:
-			_cl_x[best_idx] += ux * weight
-			_cl_y[best_idx] += uy * weight
-			_cl_angle[best_idx] = atan2(_cl_y[best_idx], _cl_x[best_idx])
-			_cl_dist[best_idx] = minf(_cl_dist[best_idx], dist)
-			_cl_count[best_idx] += 1
-		elif _cl_angle.size() < INDICATOR_MAX_COUNT:
-			_cl_x.append(ux * weight)
-			_cl_y.append(uy * weight)
-			_cl_angle.append(angle)
-			_cl_dist.append(dist)
-			_cl_count.append(1)
-
-	for i in _cl_angle.size():
-		var angle := _cl_angle[i]
-		var dir_x := cos(angle)
-		var dir_y := sin(angle)
-		var reach := minf(reach_x / maxf(absf(dir_x), 0.0001), reach_y / maxf(absf(dir_y), 0.0001))
-		var closeness := SimMath.saturate((INDICATOR_MAX_RANGE - _cl_dist[i]) / (INDICATOR_MAX_RANGE - INDICATOR_CLOSE_RANGE))
-		var pack := allow_pack and _cl_count[i] >= 3
-		var sc := lerpf(min_scale, 1.45, closeness) * (1.12 if pack else 1.0)
-		var min_alpha := 0.78 if min_scale > 0.6 else 0.62
-		_place_arrow(Vector2(cx + dir_x * reach, cy + dir_y * reach), angle, sc, lerpf(min_alpha, 0.98, closeness), pack, color)
+	var arrows := FastHud.compute_indicator_arrows(
+		points, allow_pack, car.x, car.z, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y, min_scale
+	)
+	var n := arrows.size() / 6
+	for i in n:
+		var base := i * 6
+		_place_arrow(
+			Vector2(arrows[base], arrows[base + 1]),
+			arrows[base + 2],
+			arrows[base + 3],
+			arrows[base + 4],
+			arrows[base + 5] > 0.5,
+			color,
+		)
 
 
 func _place_arrow(pos: Vector2, angle: float, sc: float, alpha: float, pack: bool, color: Color) -> void:

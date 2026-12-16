@@ -1060,7 +1060,7 @@ func _simulate(dt: float) -> void:
 	var slide := SimMath.saturate(_car.slide_intensity())
 	_combat.cycle_scale = 1.0 + _stats.drift_haste * slide
 	_combat.update_gun(dt, _car, _stats, _enemies, _cb_shot)
-	_train.absorb_bullets(_combat._bullets)
+	_train.absorb_bullets(_combat._fast)
 	Perf.mark("combat.gun")
 	_combat.update_explosives(
 		dt,
@@ -2231,13 +2231,7 @@ func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 		_effects.spawn_blast(enemy.x, y, enemy.z, spec.radius * 1.6)
 		_gibs.sparks(enemy.x, y, enemy.z, (14 if ember else 5) + int(round(spec.radius * 2.0)), 24.0 if ember else 15.0, enemy.vx, enemy.vz)
 		var puff_count := 3 + int(round(spec.radius * 2.0))
-		for i in puff_count:
-			_smoke.emit(
-				SmokeSystem.PUFF_FIRE if i % 3 == 0 else SmokeSystem.PUFF_SOOT,
-				enemy.x + SimMath.rand_signed(spec.radius), y, enemy.z + SimMath.rand_signed(spec.radius),
-				enemy.vx * 0.3 + SimMath.rand_signed(3.0), randf_range(2.0, 5.0), enemy.vz * 0.3 + SimMath.rand_signed(3.0),
-				randf_range(0.6, 1.1) * (0.7 + spec.radius * 0.3), 1.6, randf_range(0.9, 1.8), 0.85, 2.0,
-			)
+		_smoke.emit_kill_puffs(enemy.x, y, enemy.z, enemy.vx, enemy.vz, spec.radius, puff_count)
 	if ember:
 		_pending_blasts.append(PendingBlast.new(enemy.x, enemy.z, BLAST_CHAIN_DELAY, _stats.ember_damage, _stats.ember_radius, EMBER_BLAST_BURN_SECONDS))
 	elif enemy.burn_timer > 0.0 and _stats.burn_blast_damage > 0.0:
@@ -2298,20 +2292,7 @@ func _fireball(x: float, z: float, radius: float) -> void:
 	_effects.spawn_ring(x, z, radius * 1.7)
 	_gibs.sparks(x, y, z, 16, 30.0, 0.0, 0.0)
 	_smoke.shockwave(x, z, radius * 2.4, 16.0)
-	for _i in 9:
-		_smoke.emit(
-			SmokeSystem.PUFF_FIRE,
-			x + SimMath.rand_signed(radius * 0.5), y, z + SimMath.rand_signed(radius * 0.5),
-			SimMath.rand_signed(7.0), randf_range(2.0, 7.0), SimMath.rand_signed(7.0),
-			randf_range(1.0, 1.8), 3.0, randf_range(0.4, 0.8), 0.9, 2.5,
-		)
-	for _i in 4:
-		_smoke.emit(
-			SmokeSystem.PUFF_SOOT,
-			x + SimMath.rand_signed(radius * 0.3), y + 1.0, z + SimMath.rand_signed(radius * 0.3),
-			SimMath.rand_signed(2.0), randf_range(5.0, 9.0), SimMath.rand_signed(2.0),
-			randf_range(1.0, 1.5), 2.2, randf_range(1.4, 2.2), 0.85, 2.5,
-		)
+	_smoke.emit_fireball_puffs(x, y, z, radius)
 	_audio.explosion(SimMath.saturate(radius / 10.0), _loudness_at(x, z))
 	_shake = maxf(_shake, 0.75 * near)
 	if near > 0.25:

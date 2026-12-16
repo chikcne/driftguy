@@ -285,37 +285,7 @@ const GRID_SLACK := 2.0
 
 
 class EnemySpec:
-	extends RefCounted
-	var kind: String
-	var id: String # key in `specs`, the spawn table and the model batches; the kind unless it is a variant
-	var molotov := false # a bike that lobs molotovs instead of pipes
-	var monster := false # steered and drawn by MonsterSystem; never skids out as a wreck
-	var fragile := false # wrecked outright by any real collision with the car (bikes, scarabs)
-	var recycles := true # brought back to the spawn ring when the car leaves it far behind
-	var anchored := false # rooted to the spot: a collision moves the car, not this (a surfaced sandworm)
-	var hit_scale := 1.0 # scales what a collision with it does to the car
-	var radius: float
-	var hp: float
-	var speed: float
-	var accel: float
-	var turn: float
-	var grip: float
-	var damage: float
-	var scrap: float
-	var half_length: float
-	var half_width: float
-	var height: float
-	var mass: float
-	var sway: float
-	var wreck_seconds: float
-	var wreck_spin: float
-	var front_armor: float
-	var side_armor: float
-	var rear_armor: float
-	var front_bonus: float
-	var side_bonus: float
-	var rear_bonus: float
-	var ram_arc: float
+	extends FastEnemySpec
 
 	func _init(
 		p_kind: String, p_radius: float, p_hp: float, p_speed: float, p_accel: float,
@@ -350,119 +320,10 @@ class EnemySpec:
 		rear_bonus = p_rear_bonus
 		ram_arc = p_ram_arc
 
-	func armor_for_face(face: int) -> float:
-		match face:
-			FACE_FRONT: return front_armor
-			FACE_SIDE: return side_armor
-			_: return rear_armor
-
-	func bonus_for_face(face: int) -> float:
-		match face:
-			FACE_FRONT: return front_bonus
-			FACE_SIDE: return side_bonus
-			_: return rear_bonus
-
 
 class Enemy:
-	extends RefCounted
-	var spec: EnemySpec
-	var x: float = 0.0
-	var z: float = 0.0
-	var bar_lift: float = 0.0 # extra height of the health bar (War Train crew ride high)
-	var heading: float = 0.0
-	var vx: float = 0.0
-	var vz: float = 0.0
-	var hp: float = 10.0
-	var max_hp: float = 10.0
-	var life: int = LIFE_ACTIVE
-	var hit_cooldown: float = 0.0
-	var blind_timer: float = 0.0
-	var slow_timer: float = 0.0
-	var ember_timer: float = 0.0
-	var toxic_timer: float = 0.0
-	var vapor_timer: float = 0.0
-	var static_charge: float = 0.0
-	var chill_timer: float = 0.0
-	var chill_buildup: float = 0.0
-	var seize_timer: float = 0.0
-	var ferro_timer: float = 0.0
-	var brimstone_timer: float = 0.0
-	var phosphorus_timer: float = 0.0
-	var phosphorus_fx_timer: float = 0.0
-	var resin_timer: float = 0.0
-	var mix_timer: float = 0.0
-	var mix_drag: float = 0.0
-	var mix_vuln: float = 0.0
-	var mix_sway: float = 0.0
-	var black_ice_timer: float = 0.0
-	var pitch_timer: float = 0.0
-	var oil_timer: float = 0.0
-	var oil_slip: float = 0.0
-	var oil_spin_dir: float = 1.0
-	var burn_timer: float = 0.0
-	var burn_fx_timer: float = 0.0
-	var net_timer: float = 0.0
-	var saw_cooldown: float = 0.0 # until a saw blade can cut this raider again
-	var flash_cooldown: float = 0.0 # until this raider can flash over again
-	var flinch: float = 0.0
-	var dust_timer: float = 0.0
-	var flank: float = 0.0
-	var knock_x: float = 0.0
-	var knock_z: float = 0.0
-	var blind: float = 0.0
-	var reel: float = 0.0
-	var spin: float = 0.0
-	var sway_phase: float = 0.0
-	var sway_rate: float = 6.0
-	var bump_cooldown: float = 0.0
-	var wall_hit_cooldown: float = 0.0
-	var wreck: float = 0.0
-	var wreck_age: float = 0.0
-	var wreck_side: float = 1.0
-	var tilt: float = 0.0
-	var fx_timer: float = 0.0
-	var ai_state: int = AI_SETUP
-	var ai_timer: float = 0.0
-	var ai_side: float = 1.0
-	var avoid_state: int = AVOID_FREE
-	var avoid_side: float = 0.0
-	var avoid_timer: float = 0.0
-	var pipe_state: int = PIPE_IDLE
-	var pipe_timer: float = 0.0
-	var pipe_cooldown: float = 0.0
-	var pipe_side: float = 1.0
-	var akira_state: int = AKIRA_OFF
-	var akira_timer: float = 0.0
-	var akira_duration: float = 0.85
-	var akira_dir: float = 1.0
-	var akira_blend: float = 0.0
-	var akira_cooldown: float = 0.0
-	var akira_dust_timer: float = 0.0
-	var akira_spark_timer: float = 0.0
-	var track_heads: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
-	var track_times: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
-	var track_intensities: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
-	var track_active: PackedByteArray = PackedByteArray([0, 0, 0, 0])
-	var track_any: bool = false # some slot in track_active may be set
-	# Obstacle avoidance is re-run on alternate frames (avoid_phase picks
-	# which) and its answer reused in between, as an offset from the goal.
-	var avoid_phase: int = 0
-	var avoid_cached: bool = false
-	var avoid_hit: bool = false
-	var avoid_delta: float = 0.0
-	var avoid_speed: float = 1.0
-	var avoid_bias: float = 0.0
-	var torch_timer: float = 0.0 # a molotov bike's next torch flame
-	# Monsters only (MonsterSystem): what it is doing, the clock for that, the
-	# wait before its next attack, the spot it is attacking or rooted to, how
-	# far it has risen or reared (0..1), and its gait.
-	var mon_state: int = 0
-	var mon_timer: float = 0.0
-	var mon_cooldown: float = 0.0
-	var mon_x: float = 0.0
-	var mon_z: float = 0.0
-	var mon_anim: float = 0.0
-	var mon_phase: float = 0.0
+	extends FastEnemy
+	pass
 
 
 class Threat:
@@ -728,7 +589,7 @@ class Spawner:
 			enemy.oil_timer = 0.0
 			enemy.oil_slip = 0.0
 			enemy.burn_timer = 0.0
-			enemy.track_active.fill(0)
+			enemy.clear_tracks()
 
 		_update_waves(dt, time_s, desired, car, enemies, hp_scale)
 		_update_stragglers(dt, time_s, desired, car, enemies, hp_scale)
@@ -1059,7 +920,24 @@ var _grid_head := PackedInt32Array()
 var _grid_next := PackedInt32Array()
 var _grid_ox := -GRID_HALF
 var _grid_oz := -GRID_HALF
-var _grid_valid := false
+var _fast: FastEnemySystem = FastEnemySystem.new()
+var _batch_nodes: Array[MultiMeshInstance3D] = []
+var _wreck_batch_nodes: Array[MultiMeshInstance3D] = []
+var _stats_buf := PackedFloat64Array()
+var _monsters_draw := []
+var _mix_rev := -1
+var _cb_monster_steer: Callable
+var _mon_dt := 0.0
+var _mon_car: CarBody
+var _mon_stats: Upgrades.Stats
+var _mon_world: World
+var _mon_smoke: SmokeSystem
+var _mon_damage_scale := 1.0
+var _grid_valid: bool = false:
+	set(v):
+		_grid_valid = v
+		if not v:
+			_fast.invalidate_grid()
 var _grid_max_radius := 0.0
 var _near := PackedInt32Array()
 # Positions, radii and masses copied out of `active` for the separation pass,
@@ -1142,9 +1020,18 @@ func setup(base_material: StandardMaterial3D) -> void:
 	wreck_mat.next_pass = wreck_flash_mat
 
 	var models := Models.build_enemy_models()
+	_batch_nodes.clear()
+	_wreck_batch_nodes.clear()
+	var slot := 0
 	for kind: String in models.keys():
-		_batches[kind] = SimMath.InstanceBatch.new(self, models[kind], enemy_mat, MAX_ENEMIES, false, true, "Enemy_" + kind)
-		_wreck_batches[kind] = SimMath.InstanceBatch.new(self, models[kind], wreck_mat, MAX_ENEMIES, false, true, "EnemyWreck_" + kind, true)
+		var ab := SimMath.InstanceBatch.new(self, models[kind], enemy_mat, MAX_ENEMIES, false, true, "Enemy_" + kind)
+		var wb := SimMath.InstanceBatch.new(self, models[kind], wreck_mat, MAX_ENEMIES, false, true, "EnemyWreck_" + kind, true)
+		_batches[kind] = ab
+		_wreck_batches[kind] = wb
+		_batch_nodes.append(ab.node)
+		_wreck_batch_nodes.append(wb.node)
+		_fast.setup_vehicle_batch(slot, ab.multimesh.get_rid(), wb.multimesh.get_rid(), specs[kind])
+		slot += 1
 
 	var rider_models := Models.build_rider_models()
 	_riders = SimMath.InstanceBatch.new(self, rider_models["body"], enemy_mat, MAX_ENEMIES, false, true, "EnemyRiders")
@@ -1152,6 +1039,87 @@ func setup(base_material: StandardMaterial3D) -> void:
 	_arms = SimMath.InstanceBatch.new(self, rider_models["arm"], enemy_mat, MAX_ENEMIES * 2, false, true, "EnemyRiderArms")
 	_pipes = SimMath.InstanceBatch.new(self, rider_models["pipe"], enemy_mat, MAX_ENEMIES, false, true, "EnemyRiderPipes")
 	_bottles = SimMath.InstanceBatch.new(self, rider_models["bottle"], enemy_mat, MAX_ENEMIES, false, true, "EnemyRiderBottles")
+	_fast.setup_rider_batches(
+		_riders.multimesh.get_rid(),
+		_legs.multimesh.get_rid(),
+		_arms.multimesh.get_rid(),
+		_pipes.multimesh.get_rid(),
+		_bottles.multimesh.get_rid(),
+	)
+	_stats_buf.resize(44)
+	_cb_monster_steer = Callable(self, "_steer_monster_trampoline")
+	_sync_mix_table()
+
+
+func _sync_mix_table() -> void:
+	SmokeMixtures.ensure_init()
+	var n := SmokeSystem.SMOKE_DAMAGE_KINDS
+	var valid := PackedByteArray()
+	var damage_mult := PackedFloat32Array()
+	var linger_mult := PackedFloat32Array()
+	var blind_mult := PackedFloat32Array()
+	var charge_rate_mult := PackedFloat32Array()
+	var seize_rate_mult := PackedFloat32Array()
+	var bonus_dps := PackedFloat32Array()
+	var ignite := PackedByteArray()
+	var drag_bonus := PackedFloat32Array()
+	var vuln_bonus := PackedFloat32Array()
+	var sway_bonus := PackedFloat32Array()
+	valid.resize(n)
+	damage_mult.resize(n)
+	linger_mult.resize(n)
+	blind_mult.resize(n)
+	charge_rate_mult.resize(n)
+	seize_rate_mult.resize(n)
+	bonus_dps.resize(n)
+	ignite.resize(n)
+	drag_bonus.resize(n)
+	vuln_bonus.resize(n)
+	sway_bonus.resize(n)
+	damage_mult.fill(1.0)
+	linger_mult.fill(1.0)
+	blind_mult.fill(1.0)
+	charge_rate_mult.fill(1.0)
+	seize_rate_mult.fill(1.0)
+	for m in SmokeMixtures.all_mixes():
+		var k := m.puff_kind
+		if k < 0 or k >= n:
+			continue
+		valid[k] = 1
+		damage_mult[k] = m.damage_mult
+		linger_mult[k] = m.linger_mult
+		blind_mult[k] = m.blind_mult
+		charge_rate_mult[k] = m.charge_rate_mult
+		seize_rate_mult[k] = m.seize_rate_mult
+		bonus_dps[k] = m.bonus_dps
+		ignite[k] = 1 if m.ignite else 0
+		drag_bonus[k] = m.drag_bonus
+		vuln_bonus[k] = m.vuln_bonus
+		sway_bonus[k] = m.sway_bonus
+	_fast.set_mix_table(
+		valid, damage_mult, linger_mult, blind_mult,
+		charge_rate_mult, seize_rate_mult, bonus_dps,
+		ignite, drag_bonus, vuln_bonus, sway_bonus,
+	)
+	_mix_rev = SmokeSystem.mix_table_rev
+
+
+func _steer_monster_trampoline(enemy: Enemy) -> void:
+	monsters.steer(enemy, _mon_dt, _mon_car, _mon_stats, _mon_world, _mon_smoke, _mon_damage_scale)
+
+
+func _sync_events() -> void:
+	if not _fast.has_events():
+		return
+	var fo := _fast.drain_flashovers()
+	if not fo.is_empty():
+		flashovers.append_array(fo)
+	var sj := _fast.drain_static_jolts()
+	if not sj.is_empty():
+		static_jolts.append_array(sj)
+	var sh := _fast.drain_shatters()
+	if not sh.is_empty():
+		shatters.append_array(sh)
 
 
 func clear() -> void:
@@ -1161,26 +1129,15 @@ func clear() -> void:
 	flashovers.clear()
 	static_jolts.clear()
 	shatters.clear()
+	_fast.clear_state()
 	_grid_valid = false
 	render_all(0.0)
 
 
 func hurt(enemy: Enemy, amount: float, is_impact: bool = false) -> void:
-	if enemy.net_timer > 0.0:
-		amount *= 1.0 + _net_vuln
-	if enemy.brimstone_timer > 0.0 and _brimstone_vuln > 0.0:
-		amount *= 1.0 + _brimstone_vuln
-	if enemy.mix_timer > 0.0 and enemy.mix_vuln > 0.0:
-		amount *= 1.0 + enemy.mix_vuln
-	if is_impact and enemy.vapor_timer > 0.0 and _vapor_vuln > 0.0:
-		amount *= 1.0 + _vapor_vuln
-	var landed := minf(amount, enemy.hp)
-	if landed <= 0.0:
-		return
-	enemy.hp -= amount
-	if enemy.seize_timer > 0.0 and _shatter_damage > 0.0 and (amount >= 20.0 or enemy.hp <= 0.0):
-		enemy.seize_timer = 0.0
-		shatters.append(Vector2(enemy.x, enemy.z))
+	_fast.hurt_enemy(enemy, amount, is_impact)
+	if _fast.has_events():
+		_sync_events()
 
 
 func spawn(kind: String, x: float, z: float, hp_scale: float, facing: float) -> Enemy:
@@ -1228,23 +1185,9 @@ func count_kind(id: String) -> int:
 
 
 func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
-	for enemy in active:
-		var reach := radius + enemy.spec.radius
-		var dx := enemy.x - x
-		var dz := enemy.z - z
-		var dist_sq := dx * dx + dz * dz
-		if dist_sq > reach * reach:
-			continue
-		hurt(enemy, damage, true)
-		enemy.flinch = 1.0
-		var dist := sqrt(dist_sq)
-		if dist < 0.001:
-			dist = 1.0
-		var knock := BLAST_KNOCK * (1.0 - (0.6 * dist) / reach)
-		if enemy.ferro_timer > 0.0:
-			knock *= 1.45
-		enemy.knock_x = (dx / dist) * knock
-		enemy.knock_z = (dz / dist) * knock
+	_fast.hurt_area(active, x, z, radius, damage)
+	if _fast.has_events():
+		_sync_events()
 
 
 func snare_enemy(enemy: Enemy, duration: float, initial_impact: bool = false) -> bool:
@@ -1269,12 +1212,7 @@ func ignite_enemy(enemy: Enemy, duration: float) -> void:
 
 
 func ignite_area(x: float, z: float, radius: float, duration: float) -> void:
-	for enemy in active:
-		var reach := radius + enemy.spec.radius
-		var dx := enemy.x - x
-		var dz := enemy.z - z
-		if dx * dx + dz * dz <= reach * reach:
-			ignite_enemy(enemy, duration)
+	_fast.ignite_area(active, x, z, radius, duration)
 
 
 # Knocks a raider off its line: it loses most of its steering for a moment
@@ -1288,18 +1226,7 @@ func stagger(enemy: Enemy, strength: float) -> void:
 
 
 func snare_area(x: float, z: float, radius: float, duration: float, initial_impact: bool = false) -> int:
-	if duration <= 0.0:
-		return 0
-	var caught := 0
-	for enemy in active:
-		var reach := radius + enemy.spec.radius
-		var dx := enemy.x - x
-		var dz := enemy.z - z
-		if dx * dx + dz * dz > reach * reach:
-			continue
-		if snare_enemy(enemy, duration, initial_impact):
-			caught += 1
-	return caught
+	return _fast.snare_area(active, x, z, radius, duration, initial_impact)
 
 
 func _rebuild_grid(center_x: float, center_z: float) -> void:
@@ -1344,21 +1271,7 @@ func _gather_near(x: float, z: float, reach: float) -> void:
 
 
 func first_within(x: float, z: float, pad: float) -> Enemy:
-	# The first enemy in `active` whose body circle, grown by `pad`, covers the
-	# point. Same enemy a front-to-back scan of `active` would pick.
-	if active.is_empty():
-		return null
-	if not _grid_valid:
-		_rebuild_grid(x, z)
-	_gather_near(x, z, pad + _grid_max_radius)
-	for index in _near:
-		var enemy := active[index]
-		var reach := enemy.spec.radius + pad
-		var dx := enemy.x - x
-		var dz := enemy.z - z
-		if dx * dx + dz * dz <= reach * reach:
-			return enemy
-	return null
+	return _fast.first_within(active, x, z, pad)
 
 
 # Fills `out` with every active enemy whose body circle, grown by `pad`,
@@ -1367,37 +1280,13 @@ func all_within(x: float, z: float, pad: float, out: Array[Enemy]) -> void:
 	out.clear()
 	if active.is_empty():
 		return
-	if not _grid_valid:
-		_rebuild_grid(x, z)
-	_gather_near(x, z, pad + _grid_max_radius)
-	for index in _near:
-		var enemy := active[index]
-		var reach := enemy.spec.radius + pad
-		var dx := enemy.x - x
-		var dz := enemy.z - z
-		if dx * dx + dz * dz <= reach * reach:
-			out.append(enemy)
+	var hits := _fast.all_within(active, x, z, pad)
+	for h in hits:
+		out.append(h)
 
 
 func sweep_dead(on_wreck: Callable, on_kill: Callable) -> void:
-	for i in range(active.size() - 1, -1, -1):
-		var enemy := active[i]
-		if enemy.hp > 0.0:
-			continue
-		active[i] = active[active.size() - 1]
-		active.pop_back()
-		_grid_valid = false
-		# Only a raider that dies blinded by smoke (or spinning out on oil) loses
-		# control and skids out as a wreck; a clear-sighted one blows up on the spot.
-		# Monsters have nothing to skid out in.
-		if enemy.spec.monster or (enemy.blind_timer <= 0.0 and enemy.oil_slip < 0.4):
-			enemy.life = LIFE_GONE
-			on_kill.call(enemy)
-			continue
-		enemy.life = LIFE_WRECK
-		_begin_wreck(enemy)
-		wrecks.append(enemy)
-		on_wreck.call(enemy)
+	_fast.sweep_dead(active, wrecks, on_wreck, on_kill)
 
 
 func _begin_wreck(enemy: Enemy) -> void:
@@ -1434,1376 +1323,143 @@ func update_enemies(
 	on_akira: Callable = Callable(),
 	on_throw_molotov: Callable = Callable(), # TrainSystem.lob_molotov
 ) -> void:
-	_on_throw_molotov = on_throw_molotov
+	if _mix_rev != SmokeSystem.mix_table_rev:
+		_sync_mix_table()
 	_net_vuln = stats.net_vuln
 	_brimstone_vuln = stats.brimstone_vuln
 	_vapor_vuln = stats.vapor_vuln
 	_shatter_damage = stats.shatter_damage
 	_frame += 1
-	var stir := minf(1.0, STIR_RATE * dt)
-	var knock_fade := exp(-KNOCK_FADE * dt)
-	var spin_fade := exp(-SPIN_FADE * dt)
-	var net_drag := exp(-NET_HOLD_DRAG * dt)
 
-	for enemy in active:
-		var spec := enemy.spec
-		enemy.knock_x *= knock_fade
-		enemy.knock_z *= knock_fade
-		enemy.hit_cooldown -= dt
-		enemy.blind_timer -= dt
-		enemy.slow_timer -= dt
-		enemy.ember_timer -= dt
-		enemy.toxic_timer -= dt
-		enemy.vapor_timer = maxf(0.0, enemy.vapor_timer - dt)
-		enemy.chill_timer = maxf(0.0, enemy.chill_timer - dt)
-		enemy.seize_timer = maxf(0.0, enemy.seize_timer - dt)
-		enemy.ferro_timer = maxf(0.0, enemy.ferro_timer - dt)
-		enemy.brimstone_timer = maxf(0.0, enemy.brimstone_timer - dt)
-		enemy.phosphorus_timer = maxf(0.0, enemy.phosphorus_timer - dt)
-		enemy.resin_timer = maxf(0.0, enemy.resin_timer - dt)
-		if enemy.mix_timer > 0.0:
-			enemy.mix_timer = maxf(0.0, enemy.mix_timer - dt)
-			if enemy.mix_timer <= 0.0:
-				enemy.mix_drag = 0.0
-				enemy.mix_vuln = 0.0
-				enemy.mix_sway = 0.0
-		enemy.black_ice_timer = maxf(0.0, enemy.black_ice_timer - dt)
-		enemy.pitch_timer = maxf(0.0, enemy.pitch_timer - dt)
-		enemy.oil_timer = maxf(0.0, enemy.oil_timer - dt)
-		enemy.burn_timer = maxf(0.0, enemy.burn_timer - dt)
-		enemy.net_timer = maxf(0.0, enemy.net_timer - dt)
-		enemy.saw_cooldown -= dt
-		enemy.flash_cooldown -= dt
-		enemy.flinch = maxf(0.0, enemy.flinch - dt * 4.0)
-		enemy.bump_cooldown -= dt
-		enemy.wall_hit_cooldown -= dt
-		enemy.reel = maxf(0.0, enemy.reel - REEL_FADE * dt)
-		var eff_spin_fade := exp(-SPIN_FADE * (1.0 - 0.72 * enemy.oil_slip) * dt) if enemy.oil_slip > 0.01 else spin_fade
-		enemy.spin *= eff_spin_fade
-		enemy.heading += enemy.spin * dt
-		enemy.sway_phase += enemy.sway_rate * dt
-		enemy.akira_cooldown = maxf(0.0, enemy.akira_cooldown - dt)
+	var sa := _stats_buf
+	sa[0] = stats.smoke_damage
+	sa[1] = stats.compound_linger_scale
+	sa[2] = stats.compound_power
+	sa[3] = stats.static_charge_rate
+	sa[4] = stats.static_jolt_damage
+	sa[5] = stats.coolant_chill
+	sa[6] = stats.coolant_seize_duration
+	sa[7] = stats.blister_dps
+	sa[8] = stats.oil_spin_torque
+	sa[9] = stats.oil_slip
+	sa[10] = stats.burning_oil_dps
+	sa[11] = stats.flame_burn_dps
+	sa[12] = stats.flame_dps
+	sa[13] = stats.vapor_blast_damage
+	sa[14] = stats.toxic_dps
+	sa[15] = stats.flashover_damage
+	sa[16] = stats.net_dps
+	sa[17] = stats.brimstone_sway
+	sa[18] = stats.ash_slow
+	sa[19] = stats.ferro_drag
+	sa[20] = stats.ferro_knockback
+	sa[21] = stats.resin_drag
+	sa[22] = stats.ram_front_armor
+	sa[23] = stats.ram_front_bonus
+	sa[24] = stats.ram_plow_mass
+	sa[25] = stats.ram_plow_wedge
+	sa[26] = stats.sandblast
+	sa[27] = stats.net_vuln
+	sa[28] = stats.brimstone_vuln
+	sa[29] = stats.vapor_vuln
+	sa[30] = stats.shatter_damage
+	sa[31] = 1.0 if stats.fuel_air else 0.0
+	sa[32] = 1.0 if stats.thermal_shock else 0.0
+	sa[33] = 1.0 if stats.white_phosphorus else 0.0
+	sa[34] = 1.0 if stats.slag_coat else 0.0
+	sa[35] = 1.0 if stats.ram_immune else 0.0
+	sa[36] = car.x
+	sa[37] = car.z
+	sa[38] = car.vx
+	sa[39] = car.vz
+	sa[40] = car.heading
+	sa[41] = car.speed
+	sa[42] = car.yaw_rate
+	sa[43] = 1.0 if car.has_dash_momentum() else 0.0
 
-		var in_static := false
-		var in_coolant := false
-		var cloud := smoke.sample(enemy.x, enemy.z, _sample, enemy.vx, enemy.vz, stir)
-		if cloud.total > SMOKE_THRESHOLD:
-			var density := minf(SMOKE_DENSITY_CAP, cloud.total / SMOKE_FULL_DENSITY)
-			var mix: SmokeMixtures.MixDef = SmokeMixtures.by_puff_kind(cloud.dominant_kind)
-			var mix_dmg_mult := mix.damage_mult if mix != null else 1.0
-			var mix_linger := (mix.linger_mult if mix != null else 1.0) * stats.compound_linger_scale
-			var mix_blind := mix.blind_mult if mix != null else 1.0
-			hurt(enemy, stats.smoke_damage * mix_dmg_mult * density * dt)
-			enemy.flinch = maxf(enemy.flinch, 0.6)
-			enemy.blind_timer = maxf(enemy.blind_timer, BLINDED_LINGER * mix_blind)
-			var share := cloud.total * KIND_SHARE_THRESHOLD
-			if cloud.by_comp[SmokeMixtures.COMP_ASH] > share:
-				enemy.slow_timer = maxf(enemy.slow_timer, ASH_LINGER * mix_linger)
-			if cloud.by_comp[SmokeMixtures.COMP_EMBER] > share:
-				enemy.ember_timer = maxf(enemy.ember_timer, EMBER_LINGER * mix_linger)
-			if cloud.by_comp[SmokeMixtures.COMP_TOXIC] > share:
-				enemy.toxic_timer = maxf(enemy.toxic_timer, TOXIC_LINGER * mix_linger)
-			if cloud.by_comp[SmokeMixtures.COMP_VAPOR] > share:
-				enemy.vapor_timer = maxf(enemy.vapor_timer, VAPOR_LINGER * mix_linger)
-			if cloud.by_comp[SmokeMixtures.COMP_STATIC] > share and stats.static_charge_rate > 0.0:
-				in_static = true
-				var charge_mult := mix.charge_rate_mult if mix != null else 1.0
-				enemy.static_charge += stats.static_charge_rate * charge_mult * dt
-			if cloud.by_comp[SmokeMixtures.COMP_COOLANT] > share and stats.coolant_chill > 0.0:
-				in_coolant = true
-				enemy.chill_timer = maxf(enemy.chill_timer, COOLANT_LINGER * mix_linger)
-				var seize_mult := mix.seize_rate_mult if mix != null else 1.0
-				enemy.chill_buildup += dt * seize_mult
-				if enemy.chill_buildup >= COOLANT_SEIZE_BUILDUP and enemy.seize_timer <= 0.0:
-					enemy.chill_buildup = 0.0
-					enemy.seize_timer = stats.coolant_seize_duration * mix_linger
-			if cloud.by_comp[SmokeMixtures.COMP_FERRO] > share:
-				enemy.ferro_timer = maxf(enemy.ferro_timer, FERRO_LINGER * mix_linger)
-			if cloud.by_comp[SmokeMixtures.COMP_BRIMSTONE] > share:
-				enemy.brimstone_timer = maxf(enemy.brimstone_timer, BRIMSTONE_LINGER * mix_linger)
-			if cloud.by_comp[SmokeMixtures.COMP_RESIN] > share:
-				enemy.resin_timer = maxf(enemy.resin_timer, RESIN_LINGER * mix_linger)
-			if cloud.steam > share:
-				enemy.blind_timer = maxf(enemy.blind_timer, BLINDED_LINGER * 2.0)
-				hurt(enemy, STEAM_DPS * dt)
-			if mix != null:
-				if mix.bonus_dps > 0.0:
-					hurt(enemy, mix.bonus_dps * stats.compound_power * density * dt)
-				if mix.ignite:
-					enemy.burn_timer = maxf(enemy.burn_timer, BURN_LINGER * mix_linger)
-				if mix.drag_bonus > 0.0 or mix.vuln_bonus > 0.0 or mix.sway_bonus > 0.0:
-					enemy.mix_timer = maxf(enemy.mix_timer, 2.0 * mix_linger)
-					enemy.mix_drag = maxf(enemy.mix_drag, mix.drag_bonus)
-					enemy.mix_vuln = maxf(enemy.mix_vuln, mix.vuln_bonus)
-					enemy.mix_sway = maxf(enemy.mix_sway, mix.sway_bonus)
-				if cloud.pull_x != 0.0 or cloud.pull_z != 0.0:
-					var inv_mass := 1.0 / maxf(0.5, spec.mass)
-					enemy.vx += cloud.pull_x * inv_mass * dt
-					enemy.vz += cloud.pull_z * inv_mass * dt
-			if stats.blister_dps > 0.0 and cloud.by_comp[SmokeMixtures.COMP_TOXIC] > share and cloud.by_comp[SmokeMixtures.COMP_BRIMSTONE] > share:
-				hurt(enemy, stats.blister_dps * dt)
-		if not in_static:
-			enemy.static_charge = maxf(0.0, enemy.static_charge - 0.35 * dt)
-		elif enemy.static_charge >= 1.0:
-			enemy.static_charge = 0.0
-			hurt(enemy, stats.static_jolt_damage)
-			enemy.reel = maxf(enemy.reel, 0.7)
-			enemy.flinch = 1.0
-			static_jolts.append(Vector2(enemy.x, enemy.z))
-			smoke.ignite_oil_at(enemy.x, enemy.z, spec.radius + 1.5)
-		if not in_coolant:
-			enemy.chill_buildup = maxf(0.0, enemy.chill_buildup - 0.5 * dt)
-		if cloud.black_ice > OIL_THRESHOLD:
-			enemy.black_ice_timer = OIL_LINGER * stats.compound_linger_scale
-			enemy.oil_slip = 1.0
-		if cloud.pitch > OIL_THRESHOLD:
-			enemy.pitch_timer = OIL_LINGER * stats.compound_linger_scale
-		if cloud.oil + cloud.burning_oil + cloud.black_ice + cloud.pitch > OIL_THRESHOLD:
-			if enemy.oil_timer <= 0.0:
-				var cur_side := enemy.vx * cos(enemy.heading) - enemy.vz * sin(enemy.heading)
-				if absf(enemy.spin) > 0.4:
-					enemy.oil_spin_dir = signf(enemy.spin)
-				elif absf(cur_side) > 0.8:
-					enemy.oil_spin_dir = signf(cur_side)
-				else:
-					enemy.oil_spin_dir = -1.0 if randf() < 0.5 else 1.0
-			enemy.oil_timer = OIL_LINGER * stats.compound_linger_scale
-			if enemy.burn_timer > 0.0 and (cloud.oil > OIL_THRESHOLD or cloud.pitch > OIL_THRESHOLD):
-				smoke.trigger_heat_at(enemy.x, enemy.z, spec.radius + 1.4, stats.fuel_air or stats.flame_dps > 0.0, stats.thermal_shock)
-		if enemy.oil_timer > 0.0:
-			enemy.oil_slip = minf(1.0, enemy.oil_slip + OIL_SLIP_RISE * dt)
-		else:
-			enemy.oil_slip = maxf(0.0, enemy.oil_slip - OIL_SLIP_FADE * dt)
-		if enemy.oil_slip > 0.05 and enemy.net_timer <= 0.0:
-			var cur_spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
-			if cur_spd > 3.5:
-				var torque := maxf(stats.oil_spin_torque, 7.0) * enemy.oil_slip * clampf(cur_spd / 14.0, 0.35, 1.35) * (0.45 + 0.55 * spec.sway)
-				var max_s := OIL_MAX_SPIN * (0.45 + 0.55 * spec.sway)
-				enemy.spin = clampf(enemy.spin + enemy.oil_spin_dir * torque * dt, -max_s, max_s)
-		if cloud.burning_oil > OIL_THRESHOLD and stats.burning_oil_dps > 0.0:
-			var burn_density := clampf(cloud.burning_oil / 1.1, 0.6, 1.5)
-			hurt(enemy, stats.burning_oil_dps * burn_density * dt)
-			enemy.burn_timer = maxf(enemy.burn_timer, BURN_LINGER * stats.compound_linger_scale)
-			enemy.flinch = maxf(enemy.flinch, 0.7)
-		if enemy.burn_timer > 0.0:
-			hurt(enemy, maxf(stats.flame_burn_dps, 8.0) * dt)
-			if stats.white_phosphorus and enemy.brimstone_timer > 0.0:
-				enemy.phosphorus_timer = maxf(enemy.phosphorus_timer, Upgrades.PHOSPHORUS_DURATION * stats.compound_linger_scale)
-			enemy.burn_fx_timer -= dt
-			if enemy.burn_fx_timer <= 0.0:
-				enemy.burn_fx_timer = BURN_FX_INTERVAL * randf_range(0.75, 1.3)
-				if absf(enemy.x - car.x) < DUST_VISIBLE_RANGE and absf(enemy.z - car.z) < DUST_VISIBLE_RANGE:
-					var gnd_b := DesertTerrain.ground_height(enemy.x, enemy.z)
-					smoke.emit(
-						SmokeSystem.PUFF_FIRE,
-						enemy.x + SimMath.rand_signed(spec.half_width * 0.7),
-						gnd_b + 0.75 + spec.radius * 0.25,
-						enemy.z + SimMath.rand_signed(spec.half_width * 0.7),
-						enemy.vx * 0.35 + SimMath.rand_signed(1.0),
-						randf_range(2.0, 3.8),
-						enemy.vz * 0.35 + SimMath.rand_signed(1.0),
-						0.32 + spec.radius * 0.14,
-						1.05,
-						randf_range(0.22, 0.38),
-						0.85,
-						2.0,
-					)
-		if enemy.phosphorus_timer > 0.0:
-			hurt(enemy, maxf(stats.flame_burn_dps * 0.75, 10.0) * dt)
-			enemy.phosphorus_fx_timer -= dt
-			if enemy.phosphorus_fx_timer <= 0.0:
-				enemy.phosphorus_fx_timer = PHOSPHORUS_FX_INTERVAL
-				smoke.trigger_heat_at(enemy.x, enemy.z, spec.radius + 1.8, stats.fuel_air or stats.vapor_blast_damage > 0.0, stats.thermal_shock)
-				if absf(enemy.x - car.x) < DUST_VISIBLE_RANGE and absf(enemy.z - car.z) < DUST_VISIBLE_RANGE:
-					var gnd_p := DesertTerrain.ground_height(enemy.x, enemy.z)
-					smoke.emit(
-						SmokeSystem.PUFF_FIRE,
-						enemy.x, gnd_p + 0.55, enemy.z,
-						SimMath.rand_signed(0.8), randf_range(1.8, 3.2), SimMath.rand_signed(0.8),
-						0.55, 1.1, 0.55, 0.9, 1.8,
-					)
-		if enemy.toxic_timer > 0.0:
-			hurt(enemy, stats.toxic_dps * dt)
-			if enemy.burn_timer > 0.0 and stats.flashover_damage > 0.0 and enemy.flash_cooldown <= 0.0:
-				enemy.flash_cooldown = FLASHOVER_COOLDOWN
-				flashovers.append(Vector2(enemy.x, enemy.z))
-		if enemy.net_timer > 0.0 and stats.net_dps > 0.0:
-			hurt(enemy, stats.net_dps * dt)
-		if enemy.blind_timer > 0.0:
-			enemy.blind = minf(1.0, enemy.blind + BLIND_RISE * dt)
-		else:
-			enemy.blind = maxf(0.0, enemy.blind - BLIND_FADE * dt)
+	_mon_dt = dt
+	_mon_car = car
+	_mon_stats = stats
+	_mon_world = world
+	_mon_smoke = smoke
+	_mon_damage_scale = damage_scale
 
-		if enemy.net_timer > 0.0:
-			end_akira_slide(enemy)
-			enemy.vx *= net_drag
-			enemy.vz *= net_drag
-			enemy.spin *= net_drag
-		elif spec.monster:
-			monsters.steer(enemy, dt, car, stats, world, smoke, damage_scale)
-		else:
-			_steer(enemy, dt, car, stats, world, on_akira)
-		enemy.x += enemy.vx * dt
-		enemy.z += enemy.vz * dt
+	_fast.set_view(
+		SimMath.view_active,
+		SimMath.view_cx,
+		SimMath.view_cz,
+		SimMath.view_ux,
+		SimMath.view_uz,
+		SimMath.view_half_u,
+		SimMath.view_half_v,
+	)
 
-		if world.resolve(enemy, spec.radius, _contact).hit:
-			var fx := sin(enemy.heading)
-			var fz := cos(enemy.heading)
-			var into := enemy.vx * _contact.nx + enemy.vz * _contact.nz
-			if into < 0.0:
-				var impact := -into
-				enemy.vx -= into * _contact.nx * 1.2
-				enemy.vz -= into * _contact.nz * 1.2
-				if enemy.akira_state == AKIRA_SLIDING:
-					end_akira_slide(enemy)
-				if _contact.hard and enemy.wall_hit_cooldown <= 0.0 and impact > ENEMY_SOLID_MIN_SPEED:
-					var hit_face := classify_face(-_contact.nx, -_contact.nz, fx, fz, fz, -fx)
-					var frac := enemy_solid_damage_fraction(impact) * face_vuln(hit_face)
-					if frac > 0.0:
-						enemy.wall_hit_cooldown = ENEMY_WALL_HIT_COOLDOWN
-						var dmg := enemy.max_hp * frac
-						if frac >= 1.0:
-							dmg = maxf(dmg, enemy.hp)
-						hurt(enemy, dmg)
-						enemy.flinch = 1.0
-						enemy.reel = maxf(enemy.reel, clampf(frac, 0.2, 0.9))
-						if on_bump.is_valid():
-							on_bump.call(enemy, clampf(frac, 0.25, 1.0))
-			# Commit to sliding around the obstacle tangent so enemies never stall nose-first on walls
-			var cross := _contact.nx * fz - _contact.nz * fx
-			var slide_side := -1.0 if cross >= 0.0 else 1.0
-			if enemy.avoid_state == AVOID_FREE:
-				enemy.avoid_side = slide_side
-			_commit_avoid(enemy, maxf(enemy.avoid_timer, AVOID_CONTACT_SECONDS))
-			var tx := -_contact.nz * enemy.avoid_side
-			var tz := _contact.nx * enemy.avoid_side
-			enemy.vx += tx * 1.6
-			enemy.vz += tz * 1.6
-		world.shove(enemy, spec.radius, spec.mass, _shove)
-		_collide_with_car(enemy, car, stats, damage_scale, on_player_hit, on_bump, false)
-		if spec.kind == "bike":
-			_update_biker_pipe(enemy, dt, car, smoke, damage_scale, on_throw_pipe)
-			_update_akira_fx(enemy, dt, car, smoke, on_scrape)
-			if spec.molotov:
-				_update_torch(enemy, dt, smoke)
-
-		if tracks != null and not spec.monster:
-			_update_enemy_tracks(enemy, car, tracks, track_time, false)
-
-		enemy.dust_timer -= dt
-		if enemy.dust_timer <= 0.0:
-			enemy.dust_timer = DUST_INTERVAL
-			var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
-			if spd > 6.0 and absf(enemy.x - car.x) < DUST_VISIBLE_RANGE and absf(enemy.z - car.z) < DUST_VISIBLE_RANGE:
-				var back := spec.half_length
-				var dx := enemy.x - sin(enemy.heading) * back + SimMath.rand_signed(spec.half_width)
-				var dz := enemy.z - cos(enemy.heading) * back + SimMath.rand_signed(spec.half_width)
-				smoke.emit(
-					SmokeSystem.PUFF_DUST,
-					dx,
-					DesertTerrain.ground_height(dx, dz) + 0.3,
-					dz,
-					enemy.vx * 0.2,
-					0.8,
-					enemy.vz * 0.2,
-					0.5 + spec.radius * 0.25,
-					0.9,
-					1.3,
-					0.4,
-					0.2,
-				)
-
-	_rebuild_grid(car.x, car.z)
-	_separate()
-	sweep_dead(on_wreck, on_kill)
-	if not _grid_valid:
-		_rebuild_grid(car.x, car.z)
-	_update_wrecks(dt, car, stats, world, smoke, damage_scale, on_player_hit, on_bump, on_scrape, on_kill, tracks, track_time)
-
-
-func _update_wrecks(
-	dt: float,
-	car: CarBody,
-	stats: Upgrades.Stats,
-	world: World,
-	smoke: SmokeSystem,
-	damage_scale: float,
-	on_player_hit: Callable,
-	on_bump: Callable,
-	on_scrape: Callable,
-	on_kill: Callable,
-	tracks: SkidTracks = null,
-	track_time: float = 0.0,
-) -> void:
-	for i in range(wrecks.size() - 1, -1, -1):
-		var enemy := wrecks[i]
-		var spec := enemy.spec
-		var is_bike := spec.kind == "bike"
-		enemy.wreck -= dt
-		enemy.wreck_age += dt
-		enemy.hit_cooldown -= dt
-		enemy.flinch = maxf(maxf(0.0, enemy.flinch - dt * 4.0), 1.0 - enemy.wreck / WRECK_FUSE)
-
-		var spin_target := enemy.wreck_side * spec.wreck_spin * (exp(-BIKE_SPIN_FADE * enemy.wreck_age) if is_bike else 1.0)
-		enemy.spin = SimMath.damp(enemy.spin, spin_target, WRECK_SPIN_UP, dt)
-		enemy.heading += enemy.spin * dt
-
-		var veer := enemy.wreck_side * WRECK_VEER * exp(-WRECK_VEER_FADE * enemy.wreck_age) * dt
-		var c := cos(veer)
-		var s := sin(veer)
-		var nvx := enemy.vx * c + enemy.vz * s
-		var nvz := enemy.vz * c - enemy.vx * s
-		var fx := sin(enemy.heading)
-		var fz := cos(enemy.heading)
-		var forward := (nvx * fx + nvz * fz) * exp(-(BIKE_SLIDE_DRAG if is_bike else WRECK_ROLL_DRAG) * dt)
-		var slip := (nvx * fz - nvz * fx) * exp(-(BIKE_SLIDE_DRAG if is_bike else WRECK_SLIDE_DRAG) * dt)
-		enemy.vx = fx * forward + fz * slip
-		enemy.vz = fz * forward - fx * slip
-		enemy.x += enemy.vx * dt
-		enemy.z += enemy.vz * dt
-		if is_bike:
-			enemy.tilt = SimMath.damp(enemy.tilt, enemy.wreck_side * BIKE_LAY_ANGLE, BIKE_LAY_RATE, dt)
-		else:
-			enemy.tilt = SimMath.damp(enemy.tilt, clampf(-slip * WRECK_TILT_PER_SLIP, -WRECK_TILT_MAX, WRECK_TILT_MAX), 9.0, dt)
-
-		if world.resolve(enemy, spec.radius, _contact).hit:
-			var into := enemy.vx * _contact.nx + enemy.vz * _contact.nz
-			if into < 0.0:
-				enemy.vx -= into * _contact.nx * 1.2
-				enemy.vz -= into * _contact.nz * 1.2
-				if into < -WRECK_CRASH_SPEED:
-					enemy.wreck = 0.0
-		world.shove(enemy, spec.radius, spec.mass, _shove)
-		_collide_with_car(enemy, car, stats, damage_scale, on_player_hit, on_bump, true)
-		_bump_into(enemy, on_bump)
-		if tracks != null:
-			_update_enemy_tracks(enemy, car, tracks, track_time, true)
-
-		enemy.fx_timer -= dt
-		if enemy.fx_timer <= 0.0:
-			enemy.fx_timer = WRECK_FX_INTERVAL
-			if absf(enemy.x - car.x) < DUST_VISIBLE_RANGE and absf(enemy.z - car.z) < DUST_VISIBLE_RANGE:
-				var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
-				var sx := enemy.x + SimMath.rand_signed(spec.half_length) * fx + SimMath.rand_signed(spec.half_width) * fz
-				var sz := enemy.z + SimMath.rand_signed(spec.half_length) * fz - SimMath.rand_signed(spec.half_width) * fx
-				var gnd := DesertTerrain.ground_height(sx, sz)
-				if spd > 4.0:
-					smoke.emit(
-						SmokeSystem.PUFF_DUST,
-						sx, gnd + 0.3, sz,
-						enemy.vx * 0.15, 1.0, enemy.vz * 0.15,
-						0.5 + spec.radius * 0.3, 1.1, randf_range(0.9, 1.5), 0.5, 0.2,
-					)
-				var cooked := enemy.wreck_age / maxf(0.001, enemy.wreck_age + maxf(0.0, enemy.wreck))
-				if randf() < cooked:
-					var burning := enemy.wreck < WRECK_FUSE or randf() < cooked * 0.3
-					smoke.emit(
-						SmokeSystem.PUFF_FIRE if burning else SmokeSystem.PUFF_SOOT,
-						enemy.x, gnd + 0.6 + spec.radius * 0.3, enemy.z,
-						enemy.vx * 0.3, randf_range(1.5, 3.5), enemy.vz * 0.3,
-						0.3 + spec.radius * 0.18, 1.2,
-						randf_range(0.25, 0.45) if burning else randf_range(0.6, 1.0),
-						0.8, 1.5 if burning else 0.8,
-					)
-				if is_bike and spd > 3.0:
-					on_scrape.call(enemy)
-
-		if enemy.wreck > 0.0:
-			continue
-		wrecks[i] = wrecks[wrecks.size() - 1]
-		wrecks.pop_back()
-		enemy.life = LIFE_GONE
-		on_kill.call(enemy)
-
-
-func _bump_into(wreck: Enemy, on_bump: Callable) -> void:
-	_gather_near(wreck.x, wreck.z, (wreck.spec.radius + _grid_max_radius) * 0.9)
-	for index in _near:
-		var other := active[index]
-		var reach := (wreck.spec.radius + other.spec.radius) * 0.9
-		var dx := other.x - wreck.x
-		if dx > reach or dx < -reach:
-			continue
-		var dz := other.z - wreck.z
-		var dist_sq := dx * dx + dz * dz
-		if dist_sq >= reach * reach:
-			continue
-		var dist := sqrt(dist_sq)
-		if dist < 0.001:
-			dist = 0.001
-		var nx := dx / dist
-		var nz := dz / dist
-		var share := wreck.spec.mass / (wreck.spec.mass + other.spec.mass)
-		var overlap := reach - dist
-		other.x += nx * overlap * share
-		other.z += nz * overlap * share
-		wreck.x -= nx * overlap * (1.0 - share)
-		wreck.z -= nz * overlap * (1.0 - share)
-		if other.bump_cooldown > 0.0:
-			continue
-		other.bump_cooldown = BUMP_COOLDOWN
-		var closing := maxf(0.0, (wreck.vx - other.vx) * nx + (wreck.vz - other.vz) * nz)
-		var str_val := minf(1.0, share * 2.0)
-		var kick := (BUMP_SHOVE + closing) * str_val
-		other.vx += nx * kick
-		other.vz += nz * kick
-		wreck.vx -= nx * closing * (1.0 - share)
-		wreck.vz -= nz * closing * (1.0 - share)
-		var side := signf(nx * cos(other.heading) - nz * sin(other.heading))
-		if side == 0.0:
-			side = 1.0
-		other.spin = clampf(other.spin + side * BUMP_SPIN * str_val, -BUMP_SPIN, BUMP_SPIN)
-		other.reel = maxf(other.reel, str_val)
-		other.flinch = 1.0
-		hurt(other, wreck.spec.damage * BUMP_DAMAGE)
-		on_bump.call(other, str_val)
+	var car_dirty := _fast.update_enemies(
+		dt,
+		active,
+		wrecks,
+		car,
+		sa,
+		world,
+		world._fast if world != null else null,
+		smoke._fast if smoke != null else null,
+		damage_scale,
+		on_player_hit,
+		on_wreck,
+		on_bump,
+		on_scrape,
+		on_kill,
+		on_throw_pipe,
+		on_akira,
+		on_throw_molotov,
+		_cb_monster_steer,
+		tracks != null,
+		tracks.min_step if tracks != null else 0.35,
+		track_time,
+	)
+	if car_dirty:
+		car.x = _fast.get_car_x()
+		car.z = _fast.get_car_z()
+		car.vx = _fast.get_car_vx()
+		car.vz = _fast.get_car_vz()
+		car.yaw_rate = _fast.get_car_yaw_rate()
+	_sync_events()
+	if smoke != null:
+		smoke._sync_reactions()
+	if tracks != null:
+		var segs := _fast.drain_track_segments()
+		if not segs.is_empty():
+			tracks.add_segments_batch(segs)
 
 
 func render_all(time_s: float) -> void:
-	for batch: SimMath.InstanceBatch in _batches.values():
-		batch.begin()
-	for batch: SimMath.InstanceBatch in _wreck_batches.values():
-		batch.begin()
-	_riders.begin()
-	_legs.begin()
-	_arms.begin()
-	_pipes.begin()
-	_bottles.begin()
+	_fast.set_view(
+		SimMath.view_active,
+		SimMath.view_cx,
+		SimMath.view_cz,
+		SimMath.view_ux,
+		SimMath.view_uz,
+		SimMath.view_half_u,
+		SimMath.view_half_v,
+	)
+	var mask := _fast.render_enemies(active, wrecks, time_s, _monsters_draw)
+	for s in _batch_nodes.size():
+		_batch_nodes[s].visible = (mask & (1 << s)) != 0
+		_wreck_batch_nodes[s].visible = (mask & (1 << (8 + s))) != 0
+	_riders.node.visible = (mask & (1 << 16)) != 0
+	_legs.node.visible = (mask & (1 << 17)) != 0
+	_arms.node.visible = (mask & (1 << 18)) != 0
+	_pipes.node.visible = (mask & (1 << 19)) != 0
+	_bottles.node.visible = (mask & (1 << 20)) != 0
 	monsters.begin_render()
-	var cull := SimMath.view_active
-	var view_cx := SimMath.view_cx
-	var view_cz := SimMath.view_cz
-	var view_ux := SimMath.view_ux
-	var view_uz := SimMath.view_uz
-	var reach_u := SimMath.view_half_u + ENEMY_VIEW_PAD
-	var reach_v := SimMath.view_half_v + ENEMY_VIEW_PAD
-	for enemy in active:
-		if cull:
-			var dx := enemy.x - view_cx
-			var dz := enemy.z - view_cz
-			if absf(dx * view_ux + dz * view_uz) > reach_u or absf(dx * view_uz - dz * view_ux) > reach_v:
-				continue
-		if enemy.spec.monster:
-			monsters.draw(enemy, time_s)
-		else:
-			_draw_enemy(enemy, time_s)
-	# Push actively flashing wrecks ahead of post-flash wrecks so a freshly
-	# neutralised enemy's triple flash wins stencil over overlapping older wrecks.
-	for pass_flashing: bool in [true, false]:
-		for enemy in wrecks:
-			if (enemy.wreck_age < WRECK_FLASH_TOTAL) != pass_flashing:
-				continue
-			if cull:
-				var dx := enemy.x - view_cx
-				var dz := enemy.z - view_cz
-				if absf(dx * view_ux + dz * view_uz) > reach_u or absf(dx * view_uz - dz * view_ux) > reach_v:
-					continue
-			_draw_wreck(enemy, time_s)
-	for batch: SimMath.InstanceBatch in _batches.values():
-		batch.commit()
-	for batch: SimMath.InstanceBatch in _wreck_batches.values():
-		batch.commit()
-	_riders.commit()
-	_legs.commit()
-	_arms.commit()
-	_pipes.commit()
-	_bottles.commit()
+	for enemy: Enemy in _monsters_draw:
+		monsters.draw(enemy, time_s)
 	monsters.finish_render(time_s)
 
 
-func _draw_enemy(enemy: Enemy, time_s: float) -> void:
-	var spec := enemy.spec
-	var is_bike := spec.kind == "bike"
-	var loose := maxf(maxf(enemy.blind, enemy.reel), enemy.oil_slip * 0.9) * spec.sway
-	var yaw := enemy.heading + sin(enemy.sway_phase + 1.3) * SWAY_FISHTAIL * loose
-	var slope := DesertTerrain.sample_slope(enemy.x, enemy.z, yaw, spec.half_length, spec.half_width)
-	var net_struggle := 0.035 * sin(time_s * 38.0 + enemy.flank * 13.0) if enemy.net_timer > 0.0 else 0.0
-	var shake := enemy.flinch * 0.07 * sin(time_s * 55.0 + enemy.flank * 9.0) + net_struggle
-	var lean := clampf((enemy.vx * cos(enemy.heading) - enemy.vz * sin(enemy.heading)) * 0.02, -0.3, 0.3)
-	var sway := sin(enemy.sway_phase) * (BIKE_SWAY_ROLL if is_bike else CAR_SWAY_ROLL) * loose
-	var akira := enemy.akira_blend if is_bike else 0.0
-	var akira_roll := -enemy.akira_dir * AKIRA_LEAN_ANGLE * akira
-	var effective_lean := lerpf(lean, akira_roll, akira)
-	var roll := slope.z + effective_lean + sway + shake
-	var bike_lift := 0.08 * akira
-	(_batches[spec.id] as SimMath.InstanceBatch).push(
-		enemy.x, slope.x + bike_lift, enemy.z, yaw, slope.y, roll, 1.0 + shake, 1.0 - shake, 1.0 + shake
-	)
-	if not is_bike:
-		return
-
-	var blind := SimMath.smoothstep_f(0.0, 1.0, enemy.blind)
-	var wiggle := time_s * 11.0 + enemy.flank * 9.0
-	var mount := SimMath.sim_transform(enemy.x, slope.x + bike_lift, enemy.z, yaw, slope.y, roll, 1.0, 1.0, 1.0)
-	var seat_yaw := sin(wiggle * 0.73) * RIDER_WIGGLE_YAW * blind
-	var seat_pitch := RIDER_RECOIL * blind
-	var seat_roll := sin(wiggle) * RIDER_WIGGLE_ROLL * blind
-
-	# Akira slide rider posture: reclined back, looking into the slide direction, braced against the lean
-	if akira > 0.001:
-		seat_yaw += -enemy.akira_dir * 0.44 * akira
-		seat_pitch += -0.32 * akira
-		seat_roll += enemy.akira_dir * 0.28 * akira
-
-	var weapon_side := enemy.pipe_side
-	var choking := enemy.blind >= BLIND_NO_THROW
-	if not choking and akira < 0.35:
-		match enemy.pipe_state:
-			PIPE_WINDUP:
-				var u := SimMath.smoothstep_f(0.0, 1.0, 1.0 - clampf(enemy.pipe_timer / PIPE_WINDUP_SECONDS, 0.0, 1.0))
-				seat_yaw -= weapon_side * 0.32 * u
-				seat_pitch -= 0.14 * u
-			PIPE_FOLLOW:
-				var f := clampf(enemy.pipe_timer / PIPE_FOLLOW_SECONDS, 0.0, 1.0)
-				seat_yaw += weapon_side * 0.35 * f
-				seat_roll += weapon_side * 0.14 * f
-
-	var seat := _riders.push_under(
-		mount,
-		Models.RIDER_SEAT.x, Models.RIDER_SEAT.y, Models.RIDER_SEAT.z,
-		seat_yaw, seat_pitch, seat_roll,
-		1.0, 1.0, 1.0,
-	)
-
-	for side: float in [-1.0, 1.0]:
-		var leg_yaw := 0.0
-		var leg_pitch := 0.0
-		var leg_roll := 0.0
-		var leg_sz := 1.0
-		if akira > 0.001:
-			if side * enemy.akira_dir > 0.0:
-				# Inside leg kicks out and extends down to plant the boot on the desert floor
-				leg_yaw = side * 0.78 * akira
-				leg_pitch = 0.44 * akira
-				leg_roll = -side * 0.42 * akira
-				leg_sz = lerpf(1.0, 1.22, akira)
-			else:
-				# Outside leg braces tight against the bike frame
-				leg_pitch = -0.10 * akira
-		_legs.push_under(
-			seat,
-			side * Models.RIDER_HIP.x, Models.RIDER_HIP.y, Models.RIDER_HIP.z,
-			leg_yaw, leg_pitch, leg_roll,
-			1.0, 1.0, leg_sz,
-		)
-
-	var has_pipe_in_hand := (not choking) and (akira < 0.35) and (enemy.pipe_state == PIPE_WINDUP or (enemy.pipe_state == PIPE_IDLE and enemy.pipe_cooldown <= PIPE_REDRAW_SECONDS))
-	for side: float in [-1.0, 1.0]:
-		var arm_yaw := side * lerpf(ARM_GRIP_YAW, ARM_COVER_YAW, blind)
-		var arm_pitch := lerpf(ARM_GRIP_PITCH, ARM_COVER_PITCH, blind) + (sin(wiggle * 1.7 + side) * ARM_RUB - side * 0.07) * blind
-		var arm_len := lerpf(ARM_GRIP_LENGTH, ARM_COVER_LENGTH, blind)
-		var is_throw_arm := (side * weapon_side > 0.0) and not choking and akira < 0.35
-
-		var pipe_yaw := 0.0
-		var pipe_pitch := 0.0
-
-		if is_throw_arm:
-			match enemy.pipe_state:
-				PIPE_IDLE:
-					if has_pipe_in_hand:
-						# Hold a metal pipe ready off the grip
-						arm_yaw = side * 0.45
-						arm_pitch = 0.30
-						arm_len = 1.0
-						pipe_yaw = side * 0.2
-						pipe_pitch = -0.65
-				PIPE_WINDUP:
-					# Cock throwing arm high and back behind shoulder to hurl the pipe
-					var u := SimMath.smoothstep_f(0.0, 1.0, 1.0 - clampf(enemy.pipe_timer / PIPE_WINDUP_SECONDS, 0.0, 1.0))
-					arm_yaw = side * lerpf(0.45, 2.05, u)
-					arm_pitch = lerpf(0.30, -1.05, u)
-					arm_len = 1.08
-					pipe_yaw = side * lerpf(0.2, 0.35, u)
-					pipe_pitch = lerpf(-0.65, 0.35, u)
-				PIPE_FOLLOW:
-					# Whipped forward after release (empty-handed while pipe flies)
-					var f := clampf(enemy.pipe_timer / PIPE_FOLLOW_SECONDS, 0.0, 1.0)
-					arm_yaw = side * lerpf(ARM_GRIP_YAW, 1.15, f)
-					arm_pitch = lerpf(ARM_GRIP_PITCH, -0.05, f)
-					arm_len = lerpf(ARM_GRIP_LENGTH, 1.18, f)
-
-		if akira > 0.001 and not choking:
-			# Both hands locked hard on the handlebars while leaning back into the slide
-			arm_yaw = lerpf(arm_yaw, side * 0.16 + enemy.akira_dir * 0.22, akira)
-			arm_pitch = lerpf(arm_pitch, 0.56, akira)
-			arm_len = lerpf(arm_len, 1.24, akira)
-
-		var arm_xform := _arms.push_under(
-			seat,
-			side * Models.RIDER_SHOULDER.x, Models.RIDER_SHOULDER.y, Models.RIDER_SHOULDER.z,
-			arm_yaw, arm_pitch, 0.0,
-			1.0, 1.0, arm_len,
-		)
-
-		if is_throw_arm and has_pipe_in_hand:
-			(_bottles if spec.molotov else _pipes).push_under(arm_xform, 0.0, 0.0, 0.72, pipe_yaw, pipe_pitch, 0.0, 1.0, 1.0, 1.0)
-
-
-static func _wreck_flash_custom(wreck_age: float) -> Color:
-	if wreck_age < WRECK_FLASH_TOTAL:
-		var cycle_t := fmod(maxf(0.0, wreck_age), WRECK_FLASH_PERIOD)
-		if cycle_t < WRECK_FLASH_ON:
-			var u := cycle_t / WRECK_FLASH_ON
-			var flash := 1.0 - SimMath.smoothstep_f(0.75, 1.0, u) * 0.15
-			var white_core := 1.0 - SimMath.smoothstep_f(0.18, 0.50, u)
-			return Color(flash, white_core, 0.0, 0.0)
-		return Color(0.0, 0.0, 1.0, 0.0)
-	return Color(0.0, 0.0, 0.0, 1.0)
-
-
-func _draw_wreck(enemy: Enemy, time_s: float) -> void:
-	var spec := enemy.spec
-	var slope := DesertTerrain.sample_slope(enemy.x, enemy.z, enemy.heading, spec.half_length, spec.half_width)
-	var shake := enemy.flinch * 0.07 * sin(time_s * 55.0 + enemy.flank * 9.0)
-	var lift := spec.half_width * absf(sin(enemy.tilt))
-	var custom := _wreck_flash_custom(enemy.wreck_age)
-	var pop := 1.0 + WRECK_FLASH_SCALE_POP * custom.r
-	var batch := _wreck_batches[spec.id] as SimMath.InstanceBatch
-	batch.push(
-		enemy.x, slope.x + lift, enemy.z, enemy.heading, slope.y, slope.z + enemy.tilt + shake,
-		(1.0 + shake) * pop, (1.0 - shake) * pop, (1.0 + shake) * pop,
-	)
-	batch.set_custom(custom)
-
-
-# Every maneuver transition restarts the state's clock.
-static func _enter_ai(enemy: Enemy, state: int) -> void:
-	enemy.ai_state = state
-	enemy.ai_timer = 0.0
-
-
-func _steer(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, world: World, on_akira: Callable = Callable()) -> void:
-	if enemy.spec.kind == "bike":
-		_steer_bike(enemy, dt, car, stats, world, on_akira)
-	else:
-		_steer_car(enemy, dt, car, stats, world)
-
-
-func _steer_car(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, world: World) -> void:
-	var spec := enemy.spec
-	enemy.ai_timer += dt
-
-	var pfx := sin(car.heading)
-	var pfz := cos(car.heading)
-	var prx := pfz
-	var prz := -pfx
-
-	var rel_x := enemy.x - car.x
-	var rel_z := enemy.z - car.z
-	var distance := sqrt(rel_x * rel_x + rel_z * rel_z) + 0.001
-	var along := rel_x * pfx + rel_z * pfz
-	var across := rel_x * prx + rel_z * prz
-	var arc := spec.ram_arc
-
-	var lead := clampf(distance / maxf(14.0, spec.speed), 0.08, 0.75)
-	var pred_x := car.x + car.vx * lead
-	var pred_z := car.z + car.vz * lead
-
-	var target_x := pred_x
-	var target_z := pred_z
-	var speed_mult := 1.0
-
-	match enemy.ai_state:
-		AI_SETUP:
-			# Choose the flank we are already closer to if clearly to one side
-			if absf(across) > 3.5:
-				enemy.ai_side = signf(across)
-			# Stage off the player's chosen flank slightly ahead so we can turn in perpendicular to T-bone
-			var stage_out := arc * 0.95
-			var stage_ahead := arc * 0.45
-			target_x = pred_x + prx * (enemy.ai_side * stage_out) + pfx * stage_ahead
-			target_z = pred_z + prz * (enemy.ai_side * stage_out) + pfz * stage_ahead
-
-			var in_flank_band := absf(across) > 5.0 and absf(along) < arc * 1.15 and distance < arc * 1.65
-			var to_player_x := -rel_x / distance
-			var to_player_z := -rel_z / distance
-			var fx := sin(enemy.heading)
-			var fz := cos(enemy.heading)
-			var facing_player := fx * to_player_x + fz * to_player_z
-			if (in_flank_band and facing_player > 0.25) or (distance < arc * 1.1 and enemy.ai_timer > 1.2) or enemy.ai_timer > 4.5:
-				_enter_ai(enemy, AI_CHARGE)
-
-		AI_CHARGE:
-			# Full-speed frontal ram aimed at the player's center/flank
-			var charge_lead := clampf(distance / maxf(16.0, spec.speed * 1.1), 0.04, 0.55)
-			target_x = car.x + car.vx * charge_lead
-			target_z = car.z + car.vz * charge_lead
-			speed_mult = 1.12
-
-			var fx := sin(enemy.heading)
-			var fz := cos(enemy.heading)
-			var passed := ((-rel_x) * fx + (-rel_z) * fz) < -2.5 and distance < arc
-			if passed or enemy.ai_timer > 3.2:
-				_enter_ai(enemy, AI_RECOVER)
-
-		AI_RECOVER:
-			# Swing wide away from the player to build speed and line up a fresh flank run
-			var recover_time := 1.1 + (arc - 12.0) * 0.045
-			var out_x := rel_x / distance
-			var out_z := rel_z / distance
-			var fx := sin(enemy.heading)
-			var fz := cos(enemy.heading)
-			target_x = enemy.x + (out_x * 0.75 + fx * 0.65) * arc
-			target_z = enemy.z + (out_z * 0.75 + fz * 0.65) * arc
-			if enemy.ai_timer >= recover_time or distance > arc * 1.45:
-				_enter_ai(enemy, AI_SETUP)
-				if absf(across) > 2.5:
-					enemy.ai_side = signf(across)
-				else:
-					enemy.ai_side = -enemy.ai_side
-
-	_drive_toward(enemy, dt, target_x, target_z, stats, world, speed_mult, enemy.ai_state == AI_CHARGE)
-
-
-func _steer_bike(enemy: Enemy, dt: float, car: CarBody, stats: Upgrades.Stats, world: World, on_akira: Callable = Callable()) -> void:
-	var spec := enemy.spec
-	enemy.ai_timer += dt
-
-	if enemy.akira_state == AKIRA_SLIDING:
-		var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
-		if spd > 4.0 and enemy.blind < BLIND_SLIDE_UNSIGHTED:
-			var vel_angle := atan2(enemy.vx, enemy.vz)
-			world.steer_around_obstacles(
-				enemy.x, enemy.z, vel_angle, vel_angle, spec.radius,
-				spd, spec.mass, spec.turn, 10.0, enemy.avoid_side, _avoid,
-			)
-			if _avoid.avoiding:
-				# Abort the slide early if sliding toward an obstacle so the bike can swerve clear
-				end_akira_slide(enemy)
-		if enemy.akira_state == AKIRA_SLIDING:
-			_step_akira_slide(enemy, dt, stats)
-			return
-
-	var pfx := sin(car.heading)
-	var pfz := cos(car.heading)
-	var prx := pfz
-	var prz := -pfx
-
-	var rel_x := enemy.x - car.x
-	var rel_z := enemy.z - car.z
-	var distance := sqrt(rel_x * rel_x + rel_z * rel_z) + 0.001
-	var along := rel_x * pfx + rel_z * pfz
-	var across := rel_x * prx + rel_z * prz
-
-	var lead := clampf(distance / maxf(16.0, spec.speed), 0.05, 0.55)
-	var pred_x := car.x + car.vx * lead
-	var pred_z := car.z + car.vz * lead
-
-	var target_x := pred_x
-	var target_z := pred_z
-	var speed_mult := 1.0
-	var just_peeled := false
-
-	match enemy.ai_state:
-		AI_SETUP:
-			if absf(across) > 2.5:
-				enemy.ai_side = signf(across)
-			if spec.molotov:
-				# Make for the stand-off line out on the flank; within throwing range is close enough
-				target_x = pred_x + prx * (enemy.ai_side * MOLOTOV_BIKE_STANDOFF) + pfx * MOLOTOV_BIKE_AHEAD
-				target_z = pred_z + prz * (enemy.ai_side * MOLOTOV_BIKE_STANDOFF) + pfz * MOLOTOV_BIKE_AHEAD
-				if distance < MOLOTOV_BIKE_RANGE_MAX - 2.0 or enemy.ai_timer > 3.5:
-					_enter_ai(enemy, AI_CHARGE)
-			else:
-				# Stage behind and offset from the player's flank to swoop in close for a pipe throw
-				target_x = pred_x + prx * (enemy.ai_side * 7.5) - pfx * 5.5
-				target_z = pred_z + prz * (enemy.ai_side * 7.5) - pfz * 5.5
-				if distance < 16.5 or enemy.ai_timer > 3.5:
-					_enter_ai(enemy, AI_CHARGE)
-
-		AI_CHARGE:
-			if spec.molotov:
-				# Ride that line at the car's pace until the bottle is away (the throw itself moves on to RECOVER)
-				target_x = pred_x + prx * (enemy.ai_side * MOLOTOV_BIKE_STANDOFF) + pfx * (MOLOTOV_BIKE_AHEAD + 3.0)
-				target_z = pred_z + prz * (enemy.ai_side * MOLOTOV_BIKE_STANDOFF) + pfz * (MOLOTOV_BIKE_AHEAD + 3.0)
-				speed_mult = clampf(maxf(spec.speed * 0.85, car.speed + 3.0) / spec.speed, 0.8, 1.12)
-				if enemy.ai_timer > MOLOTOV_BIKE_HOLD_SECONDS:
-					_enter_ai(enemy, AI_RECOVER)
-					just_peeled = true
-			else:
-				# Swoop close alongside the player's flank (close-quarters melee-like skirmish feel)
-				target_x = pred_x + prx * (enemy.ai_side * PIPE_PASS_OFFSET) + pfx * 6.0
-				target_z = pred_z + prz * (enemy.ai_side * PIPE_PASS_OFFSET) + pfz * 6.0
-				var desired_spd := maxf(spec.speed * 0.9, car.speed + 6.0)
-				speed_mult = clampf(desired_spd / spec.speed, 0.8, 1.12)
-				if along > 6.5 or enemy.ai_timer > 2.8:
-					_enter_ai(enemy, AI_RECOVER)
-					just_peeled = true
-
-		AI_RECOVER:
-			if enemy.ai_timer <= dt * 1.6:
-				just_peeled = true
-			if spec.molotov:
-				# Swing wider still while the next bottle is lit, then come back to the line
-				var peel := MOLOTOV_BIKE_STANDOFF + MOLOTOV_BIKE_PEEL
-				target_x = car.x + prx * (enemy.ai_side * peel) + pfx * MOLOTOV_BIKE_AHEAD
-				target_z = car.z + prz * (enemy.ai_side * peel) + pfz * MOLOTOV_BIKE_AHEAD
-				if enemy.ai_timer >= MOLOTOV_BIKE_PEEL_SECONDS:
-					_enter_ai(enemy, AI_SETUP)
-			else:
-				# Peel outward away from the player before looping back for another pass
-				target_x = car.x + prx * (enemy.ai_side * 15.0) + pfx * 11.0
-				target_z = car.z + prz * (enemy.ai_side * 15.0) + pfz * 11.0
-				if enemy.ai_timer >= 1.45 or distance > 16.5:
-					_enter_ai(enemy, AI_SETUP)
-					if randf() < 0.35:
-						enemy.ai_side = -enemy.ai_side
-
-	# Active nose-avoidance: if bike is right in front of the player's bumper, swerve outward
-	if along > 0.5 and along < 12.5 and absf(across) < 4.2:
-		var dodge_side := signf(across) if absf(across) > 0.4 else enemy.ai_side
-		target_x += prx * (dodge_side * 10.0)
-		target_z += prz * (dodge_side * 10.0)
-
-	# Stylish Akira slide trigger: whip broadside on sharp reversals, dodges, or post-pass peel-outs
-	# Only trigger when not actively weaving around an obstacle
-	if enemy.akira_cooldown <= 0.0 and enemy.avoid_state == AVOID_FREE and enemy.blind < BLIND_NO_AKIRA and enemy.reel < REEL_NO_AKIRA and enemy.oil_slip < OIL_NO_AKIRA and enemy.pipe_state != PIPE_WINDUP and distance < AKIRA_VISIBLE_RANGE:
-		var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
-		if spd >= AKIRA_MIN_SPEED:
-			var vel_angle := atan2(enemy.vx, enemy.vz)
-			var desired := atan2(target_x - enemy.x, target_z - enemy.z)
-			var turn_err := SimMath.wrap_angle(desired - vel_angle)
-			var can_slide := absf(turn_err) >= AKIRA_MIN_TURN_ERR or (just_peeled and spd >= 16.0 and randf() < 0.62)
-			if can_slide:
-				# Verify clear space ahead before committing to a broadside slide
-				world.steer_around_obstacles(
-					enemy.x, enemy.z, vel_angle, vel_angle, spec.radius,
-					spd, spec.mass, spec.turn, 12.0, 0.0, _avoid,
-				)
-				if not _avoid.avoiding:
-					if absf(turn_err) >= AKIRA_MIN_TURN_ERR:
-						_begin_akira_slide(enemy, signf(turn_err), on_akira)
-					else:
-						var peel_dir := enemy.ai_side if (distance < 8.5 and along > 0.0) else (signf(turn_err) if absf(turn_err) > 0.25 else enemy.ai_side)
-						_begin_akira_slide(enemy, peel_dir, on_akira)
-					_step_akira_slide(enemy, dt, stats)
-					return
-
-	_drive_toward(enemy, dt, target_x, target_z, stats, world, speed_mult, false)
-
-
-func _begin_akira_slide(enemy: Enemy, dir: float, on_akira: Callable) -> void:
-	enemy.akira_dir = 1.0 if dir >= 0.0 else -1.0
-	enemy.akira_duration = randf_range(AKIRA_DURATION_MIN, AKIRA_DURATION_MAX)
-	enemy.akira_state = AKIRA_SLIDING
-	enemy.akira_timer = enemy.akira_duration
-	enemy.akira_cooldown = randf_range(AKIRA_COOLDOWN_MIN, AKIRA_COOLDOWN_MAX)
-	enemy.akira_dust_timer = 0.0
-	enemy.akira_spark_timer = 0.0
-	if on_akira.is_valid():
-		on_akira.call(enemy)
-
-
-# The single way out of a slide before its timer runs down.
 static func end_akira_slide(enemy: Enemy) -> void:
 	enemy.akira_state = AKIRA_OFF
 	enemy.akira_timer = 0.0
-
-
-func _step_akira_slide(enemy: Enemy, dt: float, stats: Upgrades.Stats) -> void:
-	var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
-	if enemy.blind >= BLIND_SLIDE_ABORT or enemy.reel >= REEL_SLIDE_ABORT or enemy.oil_slip >= OIL_SLIDE_ABORT or spd < AKIRA_ABORT_SPEED:
-		end_akira_slide(enemy)
-		return
-
-	enemy.akira_timer = maxf(0.0, enemy.akira_timer - dt)
-	if enemy.akira_timer <= 0.0:
-		# Ran its course. This last step still plays out, at full progress.
-		enemy.akira_state = AKIRA_OFF
-	var prog := 1.0 - enemy.akira_timer / maxf(0.01, enemy.akira_duration)
-
-	# Curve velocity smoothly along the turn arc while scrubbing speed broadside
-	var vel_angle := atan2(enemy.vx, enemy.vz)
-	var arc_delta := enemy.akira_dir * AKIRA_ARC_RATE * (1.0 - 0.35 * prog) * dt
-	vel_angle += arc_delta
-
-	var drag := AKIRA_BRAKE_DRAG * (1.15 if enemy.slow_timer > 0.0 else 1.0)
-	var new_spd := spd * exp(-drag * dt)
-	enemy.vx = sin(vel_angle) * new_spd
-	enemy.vz = cos(vel_angle) * new_spd
-
-	# Whip bike broadside (~81 deg) to the velocity vector, then straighten on exit
-	var target_slip := AKIRA_SLIP_ANGLE * (1.0 if prog < AKIRA_EXIT_AT else lerpf(1.0, 0.25, (prog - AKIRA_EXIT_AT) / AKIRA_EXIT_SPAN))
-	var target_heading := vel_angle + enemy.akira_dir * target_slip
-	var h_err := SimMath.wrap_angle(target_heading - enemy.heading)
-	enemy.heading += clampf(h_err, -AKIRA_WHIP_RATE * dt, AKIRA_WHIP_RATE * dt)
-
-	# Kick throttle on the tail end of the slide so the bike snaps out cleanly
-	if prog > AKIRA_EXIT_AT:
-		var exit_push := ((prog - AKIRA_EXIT_AT) / AKIRA_EXIT_SPAN) * enemy.spec.accel * 1.15 * dt
-		if enemy.slow_timer > 0.0:
-			exit_push *= 1.0 - stats.ash_slow
-		enemy.vx += sin(enemy.heading) * exit_push
-		enemy.vz += cos(enemy.heading) * exit_push
-
-
-func _update_akira_fx(enemy: Enemy, dt: float, car: CarBody, smoke: SmokeSystem, on_scrape: Callable) -> void:
-	if enemy.akira_state == AKIRA_SLIDING:
-		var prog := 1.0 - enemy.akira_timer / maxf(0.01, enemy.akira_duration)
-		var target_blend := 1.0 if prog < AKIRA_FX_FADE_AT else clampf((1.0 - prog) / AKIRA_FX_FADE_SPAN, 0.0, 1.0)
-		enemy.akira_blend = SimMath.damp(enemy.akira_blend, target_blend, 18.0 if target_blend > enemy.akira_blend else 10.0, dt)
-	else:
-		enemy.akira_blend = SimMath.damp(enemy.akira_blend, 0.0, 10.0, dt)
-		return
-
-	if absf(enemy.x - car.x) > DUST_VISIBLE_RANGE or absf(enemy.z - car.z) > DUST_VISIBLE_RANGE:
-		return
-
-	var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
-	if spd < 5.0:
-		return
-
-	var fx := sin(enemy.heading)
-	var fz := cos(enemy.heading)
-	var rx := fz
-	var rz := -fx
-
-	# Stylized dust/tire plumes blasting off both front and rear tires opposite the slide
-	enemy.akira_dust_timer -= dt
-	if enemy.akira_dust_timer <= 0.0:
-		enemy.akira_dust_timer = AKIRA_DUST_INTERVAL
-		for wheel_z: float in [0.85, -0.80]:
-			var wx := enemy.x + fx * wheel_z
-			var wz := enemy.z + fz * wheel_z
-			smoke.emit(
-				SmokeSystem.PUFF_DUST,
-				wx + SimMath.rand_signed(0.18),
-				DesertTerrain.ground_height(wx, wz) + 0.28,
-				wz + SimMath.rand_signed(0.18),
-				enemy.vx * 0.15 + rx * (enemy.akira_dir * 2.2) + SimMath.rand_signed(0.9),
-				randf_range(1.1, 2.3),
-				enemy.vz * 0.15 + rz * (enemy.akira_dir * 2.2) + SimMath.rand_signed(0.9),
-				randf_range(0.55, 0.85),
-				1.25,
-				randf_range(0.85, 1.35),
-				0.68,
-				0.35,
-			)
-
-	# Sparks spraying from the dragging boot / low footpeg
-	enemy.akira_spark_timer -= dt
-	if enemy.akira_spark_timer <= 0.0 and spd > 8.5:
-		enemy.akira_spark_timer = AKIRA_SPARK_INTERVAL
-		if on_scrape.is_valid():
-			on_scrape.call(enemy)
-
-
-func _update_enemy_tracks(enemy: Enemy, car: CarBody, tracks: SkidTracks, track_time: float, wrecked: bool) -> void:
-	if absf(enemy.x - car.x) > TRACK_VISIBLE_RANGE or absf(enemy.z - car.z) > TRACK_VISIBLE_RANGE:
-		_stop_enemy_tracks(enemy)
-		return
-
-	var spec := enemy.spec
-	var is_bike := spec.kind == "bike"
-	var spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
-	var side_slip := absf(enemy.vx * cos(enemy.heading) - enemy.vz * sin(enemy.heading))
-	var slip_ratio := side_slip / (spd + 1.0)
-
-	var is_akira := is_bike and not wrecked and enemy.akira_blend > 0.25 and spd > 4.0
-	var drifting := false
-	var heavy := false
-	var intensity := 0.0
-
-	if wrecked:
-		drifting = spd > 3.5
-		heavy = spd > 5.5
-		intensity = clampf(spd / 12.0, 0.35, 1.0)
-	elif is_akira:
-		drifting = true
-		heavy = true
-		intensity = lerpf(0.75, 1.3, enemy.akira_blend) * clampf(spd / 12.0, 0.5, 1.0)
-	else:
-		drifting = (spd > 5.0 and side_slip > ENEMY_TRACK_SLIP_SPEED and slip_ratio > ENEMY_TRACK_SLIP_RATIO) or (enemy.oil_slip > 0.25 and spd > 4.0)
-		heavy = drifting and (side_slip > ENEMY_TRACK_HEAVY_SLIP or enemy.blind > BLIND_NO_AKIRA or enemy.reel > REEL_NO_AKIRA or enemy.oil_slip > 0.25)
-		intensity = clampf((side_slip - ENEMY_TRACK_SLIP_SPEED) / 8.0, 0.28, 1.0)
-		if enemy.oil_slip > 0.25:
-			intensity = maxf(intensity, 0.55 + 0.45 * enemy.oil_slip)
-
-	if not drifting:
-		_stop_enemy_tracks(enemy)
-		return
-
-	# Most enemies are not sliding on any given frame, so the wheel frame is
-	# only worked out once we know there is a mark to lay.
-	var loose := maxf(enemy.blind, enemy.reel) * spec.sway
-	var yaw := enemy.heading + (0.0 if wrecked else sin(enemy.sway_phase + 1.3) * SWAY_FISHTAIL * loose)
-	var fx := sin(yaw)
-	var fz := cos(yaw)
-	enemy.track_any = true
-
-	if is_bike:
-		# Slot 0: rear wheel, Slot 1: front wheel (Akira/heavy/wreck), Slot 2: dragging boot (Akira)
-		_mark_enemy_wheel(enemy, 0, enemy.x - fx * 0.80, enemy.z - fz * 0.80, 0.12, true, intensity, tracks, track_time)
-		_mark_enemy_wheel(enemy, 1, enemy.x + fx * 0.85, enemy.z + fz * 0.85, 0.10, heavy, intensity * 0.92, tracks, track_time)
-		var boot_on := is_akira and enemy.akira_blend > 0.42
-		var boot_across := enemy.akira_dir * 0.68
-		_mark_enemy_wheel(enemy, 2, enemy.x + fx * 0.05 + fz * boot_across, enemy.z + fz * 0.05 - fx * boot_across, 0.07, boot_on, intensity * 0.65, tracks, track_time)
-		enemy.track_active[3] = 0
-		return
-
-	var rear_x := 1.0
-	var rear_z := -1.05
-	var front_x := 0.95
-	var front_z := 1.05
-	var half_w := 0.16
-	match spec.kind:
-		"interceptor":
-			rear_x = 1.0
-			rear_z = -1.30
-			front_x = 0.95
-			front_z = 1.30
-			half_w = 0.16
-		"truck":
-			rear_x = 1.2
-			rear_z = -2.2
-			front_x = 1.2
-			front_z = 1.8
-			half_w = 0.21
-		"rig":
-			rear_x = 1.45
-			rear_z = -4.3
-			front_x = 1.45
-			front_z = 3.6
-			half_w = 0.25
-
-	# Rear axle (always marks while drifting)
-	_mark_enemy_wheel(enemy, 0, enemy.x + fx * rear_z - fz * rear_x, enemy.z + fz * rear_z + fx * rear_x, half_w, true, intensity, tracks, track_time)
-	_mark_enemy_wheel(enemy, 1, enemy.x + fx * rear_z + fz * rear_x, enemy.z + fz * rear_z - fx * rear_x, half_w, true, intensity, tracks, track_time)
-	# Front axle (marks on heavy drifts, smoke fishtails, and spinning wrecks)
-	_mark_enemy_wheel(enemy, 2, enemy.x + fx * front_z - fz * front_x, enemy.z + fz * front_z + fx * front_x, half_w * 0.88, heavy, intensity * 0.78, tracks, track_time)
-	_mark_enemy_wheel(enemy, 3, enemy.x + fx * front_z + fz * front_x, enemy.z + fz * front_z - fx * front_x, half_w * 0.88, heavy, intensity * 0.78, tracks, track_time)
-
-
-func _stop_enemy_tracks(enemy: Enemy) -> void:
-	if enemy.track_any:
-		enemy.track_active.fill(0)
-		enemy.track_any = false
-
-
-func _mark_enemy_wheel(
-	enemy: Enemy,
-	slot: int,
-	wx: float,
-	wz: float,
-	half_width: float,
-	sliding: bool,
-	intensity: float,
-	tracks: SkidTracks,
-	track_time: float,
-) -> void:
-	if not sliding:
-		enemy.track_active[slot] = 0
-		return
-	if enemy.track_active[slot] == 0:
-		enemy.track_heads[slot] = Vector2(wx, wz)
-		enemy.track_times[slot] = track_time
-		enemy.track_intensities[slot] = intensity
-		enemy.track_active[slot] = 1
-		return
-	var prev := enemy.track_heads[slot]
-	var dx := wx - prev.x
-	var dz := wz - prev.y
-	if dx * dx + dz * dz < tracks.min_step * tracks.min_step:
-		return
-	tracks.add_segment(prev.x, prev.y, wx, wz, half_width, enemy.track_times[slot], track_time, enemy.track_intensities[slot], intensity)
-	enemy.track_heads[slot] = Vector2(wx, wz)
-	enemy.track_times[slot] = track_time
-	enemy.track_intensities[slot] = intensity
-
-
-func _drive_toward(
-	enemy: Enemy,
-	dt: float,
-	target_x: float,
-	target_z: float,
-	stats: Upgrades.Stats,
-	world: World,
-	speed_mult: float,
-	charging_target: bool,
-) -> void:
-	var spec := enemy.spec
-	var loose := maxf(enemy.blind, enemy.reel) * spec.sway
-	var tdx := target_x - enemy.x
-	var tdz := target_z - enemy.z
-	var target_dist := sqrt(tdx * tdx + tdz * tdz)
-	var base_desired := atan2(tdx, tdz)
-	var avoid_speed := 1.0
-	var is_avoiding := false
-
-	# Clear-sighted enemies actively steer around rocks, walls, outposts, barrels, and sturdy trees;
-	# smoke-blinded enemies lose obstacle awareness and can crash into terrain
-	var sight := clampf(1.0 - enemy.blind * BLIND_SIGHT_LOSS, 0.0, 1.0)
-	if sight > SIGHT_MIN:
-		var cur_spd := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
-		var look_cap := target_dist + 1.0 if charging_target else 999.0
-		if not enemy.avoid_cached or ((enemy.avoid_phase + _frame) & 1) == 0:
-			var prev_side := enemy.avoid_side if enemy.avoid_state == AVOID_COMMITTED else 0.0
-			world.steer_around_obstacles(
-				enemy.x,
-				enemy.z,
-				enemy.heading,
-				base_desired,
-				spec.radius,
-				maxf(cur_spd, spec.speed * 0.6),
-				spec.mass,
-				spec.turn,
-				look_cap,
-				prev_side,
-				_avoid,
-			)
-			enemy.avoid_cached = true
-			enemy.avoid_hit = _avoid.avoiding
-			enemy.avoid_delta = SimMath.wrap_angle(_avoid.heading - base_desired)
-			enemy.avoid_speed = _avoid.speed_factor
-			enemy.avoid_bias = _avoid.side_bias
-		if enemy.avoid_hit:
-			is_avoiding = true
-			base_desired = SimMath.wrap_angle(base_desired + enemy.avoid_delta * sight)
-			avoid_speed = lerpf(1.0, enemy.avoid_speed, sight)
-			enemy.avoid_side = enemy.avoid_bias
-			_commit_avoid(enemy, AVOID_SIGHT_SECONDS)
-		else:
-			_tick_avoid(enemy, dt)
-			if enemy.avoid_state == AVOID_FREE:
-				enemy.avoid_side = 0.0
-	else:
-		_tick_avoid(enemy, dt)
-		enemy.avoid_cached = false
-
-	var desired := base_desired + sin(enemy.sway_phase) * SWAY_ANGLE * loose
-	if enemy.brimstone_timer > 0.0 and stats.brimstone_sway > 0.0:
-		desired += sin(enemy.sway_phase * 1.9) * 0.42 * stats.brimstone_sway
-	if enemy.mix_timer > 0.0 and enemy.mix_sway > 0.0:
-		desired += sin(enemy.sway_phase * 2.3) * 0.36 * enemy.mix_sway
-	var err := SimMath.wrap_angle(desired - enemy.heading)
-	var turn_boost := 1.25 if is_avoiding and sight > SIGHT_SHARP else 1.0
-	var chill_factor := (1.0 - stats.coolant_chill) if enemy.chill_timer > 0.0 else 1.0
-	var turn := 0.0 if enemy.seize_timer > 0.0 else spec.turn * turn_boost * dt * (1.0 - REEL_STEER_LOSS * enemy.reel) * (1.0 - 0.55 * enemy.oil_slip) * chill_factor
-	enemy.heading += clampf(err, -turn, turn)
-
-	var fx := sin(enemy.heading)
-	var fz := cos(enemy.heading)
-	var cap := spec.speed * speed_mult * avoid_speed
-	if enemy.blind_timer > 0.0:
-		cap *= BLINDED_SPEED_FACTOR
-	if enemy.slow_timer > 0.0:
-		cap *= 1.0 - stats.ash_slow
-	if enemy.ferro_timer > 0.0:
-		cap *= 1.0 - stats.ferro_drag
-	if enemy.mix_timer > 0.0 and enemy.mix_drag > 0.0:
-		cap *= 1.0 - minf(0.45, enemy.mix_drag)
-	if enemy.pitch_timer > 0.0:
-		cap *= 0.45
-	if absf(err) > 1.2:
-		cap *= 0.65
-	var eff_accel := spec.accel * (1.0 - OIL_ACCEL_LOSS * enemy.oil_slip) * chill_factor
-	if enemy.vapor_timer > 0.0:
-		eff_accel *= 0.75
-	if enemy.resin_timer > 0.0:
-		eff_accel *= 1.0 - stats.resin_drag
-	if enemy.seize_timer > 0.0:
-		eff_accel *= 0.15
-	var forward := move_toward(enemy.vx * fx + enemy.vz * fz, cap, eff_accel * dt)
-	var oil_grip_loss := 0.96 if enemy.black_ice_timer > 0.0 else maxf(stats.oil_slip, 0.8) * enemy.oil_slip
-	var grip := spec.grip * (1.0 - SWAY_GRIP_LOSS * loose) * (1.0 - oil_grip_loss)
-	var oil_kick := enemy.oil_spin_dir * OIL_SIDE_KICK * enemy.oil_slip * (0.4 + 0.6 * spec.sway) * dt
-	var side_slip := (enemy.vx * fz - enemy.vz * fx + cos(enemy.sway_phase) * SWAY_KICK * loose * dt + oil_kick) * exp(-grip * dt)
-	enemy.vx = fx * forward + fz * side_slip
-	enemy.vz = fz * forward - fx * side_slip
-
-
-func _dist_to_player_obb(px: float, pz: float, car: CarBody, stats: Upgrades.Stats) -> float:
-	var pfx := sin(car.heading)
-	var pfz := cos(car.heading)
-	var prx := pfz
-	var prz := -pfx
-	var hl := PLAYER_HALF_LENGTH + (PLAYER_PLOW_EXTRA_LENGTH if stats.ram_front_armor > 0.0 else 0.0)
-	var hw := PLAYER_HALF_WIDTH
-	var dx := px - car.x
-	var dz := pz - car.z
-	var local_f := dx * pfx + dz * pfz
-	var local_r := dx * prx + dz * prz
-	var clamped_f := clampf(local_f, -hl, hl)
-	var clamped_r := clampf(local_r, -hw, hw)
-	var df := local_f - clamped_f
-	var dr := local_r - clamped_r
-	return sqrt(df * df + dr * dr)
-
-
-static func _commit_avoid(enemy: Enemy, seconds: float) -> void:
-	enemy.avoid_state = AVOID_COMMITTED
-	enemy.avoid_timer = seconds
-
-
-static func _tick_avoid(enemy: Enemy, dt: float) -> void:
-	enemy.avoid_timer = maxf(0.0, enemy.avoid_timer - dt)
-	if enemy.avoid_timer <= 0.0:
-		enemy.avoid_state = AVOID_FREE
-
-
-func _update_biker_pipe(
-	enemy: Enemy,
-	dt: float,
-	car: CarBody,
-	smoke: SmokeSystem,
-	damage_scale: float,
-	on_throw_pipe: Callable,
-) -> void:
-	enemy.pipe_cooldown = maxf(0.0, enemy.pipe_cooldown - dt)
-	# Heavy smoke directly on the biker (or holding both bars during an Akira slide, or snared in a net) prevents throwing
-	if enemy.blind >= BLIND_NO_THROW or enemy.akira_state == AKIRA_SLIDING or enemy.net_timer > 0.0:
-		enemy.pipe_state = PIPE_IDLE
-		enemy.pipe_timer = 0.0
-		return
-
-	var bfx := sin(enemy.heading)
-	var bfz := cos(enemy.heading)
-	var brx := bfz
-	var brz := -bfx
-	var to_car_x := car.x - enemy.x
-	var to_car_z := car.z - enemy.z
-	var dist := sqrt(to_car_x * to_car_x + to_car_z * to_car_z)
-
-	match enemy.pipe_state:
-		PIPE_IDLE:
-			var side_dot := to_car_x * brx + to_car_z * brz
-			if absf(side_dot) > 0.25:
-				enemy.pipe_side = signf(side_dot)
-			if enemy.pipe_cooldown > 0.0 or enemy.ai_state == AI_RECOVER:
-				return
-			var range_min := MOLOTOV_BIKE_RANGE_MIN if enemy.spec.molotov else PIPE_RANGE_MIN
-			var range_max := MOLOTOV_BIKE_RANGE_MAX if enemy.spec.molotov else PIPE_RANGE_MAX
-			if dist >= range_min and dist <= range_max and enemy.ai_state == AI_CHARGE:
-				enemy.pipe_side = signf(side_dot) if absf(side_dot) > 0.1 else -enemy.ai_side
-				enemy.pipe_state = PIPE_WINDUP
-				enemy.pipe_timer = PIPE_WINDUP_SECONDS
-
-		PIPE_WINDUP:
-			enemy.pipe_timer -= dt
-			if enemy.pipe_timer <= 0.0:
-				_release_biker_pipe(enemy, car, smoke, damage_scale, on_throw_pipe)
-				enemy.pipe_state = PIPE_FOLLOW
-				enemy.pipe_timer = PIPE_FOLLOW_SECONDS
-				enemy.pipe_cooldown = MOLOTOV_BIKE_COOLDOWN_SECONDS if enemy.spec.molotov else PIPE_COOLDOWN_SECONDS
-				# Peel away after hurling the pipe during the drive-by pass
-				_enter_ai(enemy, AI_RECOVER)
-
-		PIPE_FOLLOW:
-			enemy.pipe_timer -= dt
-			if enemy.pipe_timer <= 0.0:
-				enemy.pipe_state = PIPE_IDLE
-
-
-# The torch a molotov bike carries on its pennant pole.
-func _update_torch(enemy: Enemy, dt: float, smoke: SmokeSystem) -> void:
-	enemy.torch_timer -= dt
-	if enemy.torch_timer > 0.0:
-		return
-	enemy.torch_timer = MOLOTOV_BIKE_TORCH_INTERVAL * randf_range(0.8, 1.25)
-	if not SimMath.in_view(enemy.x, enemy.z, 4.0):
-		return
-	var tx := enemy.x - sin(enemy.heading) * 1.1
-	var tz := enemy.z - cos(enemy.heading) * 1.1
-	smoke.emit(
-		SmokeSystem.PUFF_FIRE,
-		tx, DesertTerrain.ground_height(tx, tz) + 2.25, tz,
-		enemy.vx * 0.55, randf_range(0.8, 1.6), enemy.vz * 0.55,
-		0.3, 0.55, randf_range(0.24, 0.36), 0.8, 1.6,
-	)
-
-
-func _release_biker_pipe(
-	enemy: Enemy,
-	car: CarBody,
-	smoke: SmokeSystem,
-	damage_scale: float,
-	on_throw_pipe: Callable,
-) -> void:
-	if enemy.spec.molotov:
-		_release_biker_molotov(enemy, car, smoke, damage_scale)
-		return
-	if not on_throw_pipe.is_valid():
-		return
-	var bfx := sin(enemy.heading)
-	var bfz := cos(enemy.heading)
-	var brx := bfz
-	var brz := -bfx
-
-	var hx := enemy.x + brx * (enemy.pipe_side * 0.55) + bfx * 0.35
-	var hz := enemy.z + brz * (enemy.pipe_side * 0.55) + bfz * 0.35
-	var hy := DesertTerrain.ground_height(hx, hz) + 1.55
-
-	var dx := car.x - hx
-	var dz := car.z - hz
-	var dist := maxf(0.5, sqrt(dx * dx + dz * dz))
-
-	# Check whether drift smoke obscures line of sight between biker and player
-	var obscuration := smoke.obscuration_along_ray(enemy.x, enemy.z, car.x, car.z)
-	var obscured := obscuration >= PIPE_SMOKE_LOS_THRESHOLD or enemy.blind >= BLIND_WILD_THROW or enemy.oil_slip >= 0.35
-
-	var pvx := 0.0
-	var pvy := 0.0
-	var pvz := 0.0
-	var throw_yaw := atan2(dx, dz)
-
-	if not obscured:
-		# Clear line of sight: lead the player's car cleanly with tight accuracy
-		var est_t := clampf(dist / PIPE_THROW_SPEED, 0.08, 0.7)
-		var aim_x := car.x + car.vx * est_t * 0.92
-		var aim_z := car.z + car.vz * est_t * 0.92
-		var adx := aim_x - hx
-		var adz := aim_z - hz
-		var aim_dist := maxf(0.5, sqrt(adx * adx + adz * adz))
-		var flight_t := clampf(aim_dist / PIPE_THROW_SPEED, 0.08, 0.72)
-		throw_yaw = atan2(adx, adz) + SimMath.rand_signed(PIPE_CLEAR_SPREAD)
-		var horiz_spd := clampf((aim_dist / flight_t) * (1.0 + 0.12 * flight_t), 14.0, 56.0)
-		pvx = sin(throw_yaw) * horiz_spd
-		pvz = cos(throw_yaw) * horiz_spd
-		var target_y := DesertTerrain.ground_height(aim_x, aim_z) + 0.95
-		pvy = (target_y - hy) / flight_t + 0.5 * GibSystem.GRAVITY * flight_t
-	else:
-		# Obscured by drift smoke: throw blindly into a wide cone toward the vague direction
-		# (misses the vast majority of the time at range, but gets deadlier up close as the cone narrows)
-		var spread := SimMath.rand_signed(PIPE_OBSCURED_SPREAD)
-		throw_yaw = atan2(dx, dz) + spread
-		var flight_t := clampf(dist / PIPE_THROW_SPEED, 0.1, 0.72)
-		var horiz_spd := clampf((dist / flight_t) * randf_range(0.84, 1.16), 14.0, 48.0)
-		pvx = sin(throw_yaw) * horiz_spd
-		pvz = cos(throw_yaw) * horiz_spd
-		var target_y := DesertTerrain.ground_height(car.x, car.z) + 0.95
-		pvy = (target_y - hy) / flight_t + 0.5 * GibSystem.GRAVITY * flight_t + SimMath.rand_signed(1.6)
-
-	on_throw_pipe.call(hx, hy, hz, pvx, pvy, pvz, throw_yaw, enemy.spec.damage * damage_scale, enemy)
-
-
-# A molotov biker lets go: at where the car will be with a clear view, and
-# somewhere around it when smoke is in the way.
-func _release_biker_molotov(enemy: Enemy, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:
-	if not _on_throw_molotov.is_valid():
-		return
-	var bfx := sin(enemy.heading)
-	var bfz := cos(enemy.heading)
-	var hx := enemy.x + bfz * (enemy.pipe_side * 0.55) + bfx * 0.35
-	var hz := enemy.z - bfx * (enemy.pipe_side * 0.55) + bfz * 0.35
-	var hy := DesertTerrain.ground_height(hx, hz) + 1.75
-	var dx := car.x - hx
-	var dz := car.z - hz
-	var obscured := (
-		smoke.obscuration_along_ray(enemy.x, enemy.z, car.x, car.z) >= PIPE_SMOKE_LOS_THRESHOLD
-		or enemy.blind >= BLIND_WILD_THROW
-		or enemy.oil_slip >= 0.35
-	)
-	var aim_x := car.x
-	var aim_z := car.z
-	var spread := MOLOTOV_BIKE_BLIND_SPREAD
-	if not obscured:
-		var lead := clampf(sqrt(dx * dx + dz * dz) / MOLOTOV_BIKE_LEAD_SPEED, 0.55, 1.4) * 0.85
-		aim_x += car.vx * lead
-		aim_z += car.vz * lead
-		spread = MOLOTOV_BIKE_SPREAD
-	aim_x += SimMath.rand_signed(spread)
-	aim_z += SimMath.rand_signed(spread)
-	_on_throw_molotov.call(hx, hy, hz, aim_x, aim_z, enemy.spec.damage * damage_scale)
 
 
 static func face_vuln(face: int) -> float:
@@ -2827,276 +1483,3 @@ static func enemy_solid_damage_fraction(impact_speed: float) -> float:
 	if impact_speed <= ENEMY_SOLID_MID_SPEED:
 		return ENEMY_SOLID_MID_FRAC * (impact_speed - ENEMY_SOLID_MIN_SPEED) / (ENEMY_SOLID_MID_SPEED - ENEMY_SOLID_MIN_SPEED)
 	return ENEMY_SOLID_MID_FRAC + (1.0 - ENEMY_SOLID_MID_FRAC) * (impact_speed - ENEMY_SOLID_MID_SPEED) / (ENEMY_SOLID_KILL_SPEED - ENEMY_SOLID_MID_SPEED)
-
-
-func _collide_with_car(
-	enemy: Enemy,
-	car: CarBody,
-	stats: Upgrades.Stats,
-	damage_scale: float,
-	on_player_hit: Callable,
-	on_bump: Callable,
-	wrecked: bool,
-) -> void:
-	var spec := enemy.spec
-	var p_hl := PLAYER_HALF_LENGTH + (PLAYER_PLOW_EXTRA_LENGTH if stats.ram_front_armor > 0.0 else 0.0)
-	var p_hw := PLAYER_HALF_WIDTH
-	var e_hl := spec.half_length
-	var e_hw := spec.half_width
-
-	# Fast broadphase bounding-circle reject
-	var dx := enemy.x - car.x
-	var dz := enemy.z - car.z
-	var broad := sqrt(p_hl * p_hl + p_hw * p_hw) + sqrt(e_hl * e_hl + e_hw * e_hw)
-	if dx * dx + dz * dz >= broad * broad:
-		return
-
-	# 2D OBB Separating Axis Theorem (4 candidate axes)
-	var pfx := sin(car.heading)
-	var pfz := cos(car.heading)
-	var prx := pfz
-	var prz := -pfx
-
-	var efx := sin(enemy.heading)
-	var efz := cos(enemy.heading)
-	var erx := efz
-	var erz := -efx
-
-	var best_depth := INF
-	var nx := 0.0
-	var nz := 0.0
-
-	var axes := [
-		[pfx, pfz],
-		[prx, prz],
-		[efx, efz],
-		[erx, erz],
-	]
-	for axis in axes:
-		var ax: float = axis[0]
-		var az: float = axis[1]
-		var center_dist := dx * ax + dz * az
-		var proj_p := p_hl * absf(pfx * ax + pfz * az) + p_hw * absf(prx * ax + prz * az)
-		var proj_e := e_hl * absf(efx * ax + efz * az) + e_hw * absf(erx * ax + erz * az)
-		var overlap := proj_p + proj_e - absf(center_dist)
-		if overlap <= 0.0:
-			return
-		if overlap < best_depth:
-			best_depth = overlap
-			var s := 1.0 if center_dist >= 0.0 else -1.0
-			nx = ax * s
-			nz = az * s
-
-	# Separate enemy out of player OBB along MTV normal (points from player -> enemy)
-	var closing := maxf(0.0, (car.vx - enemy.vx) * nx + (car.vz - enemy.vz) * nz)
-	if spec.anchored:
-		# A surfaced sandworm does not give way: the car is pushed out and stopped short.
-		car.x -= nx * best_depth
-		car.z -= nz * best_depth
-		car.vx -= nx * closing * 0.9
-		car.vz -= nz * closing * 0.9
-	else:
-		enemy.x += nx * best_depth
-		enemy.z += nz * best_depth
-
-	var mass_total := PLAYER_MASS + spec.mass
-	var dash_hit := car.has_dash_momentum()
-	if dash_hit:
-		# Reverse dash knocks enemy vehicles out of the way while keeping the player car on line
-		var dash_mass_scale := clampf(1.55 / (0.55 + spec.mass), 0.38, 1.2)
-		var push_mag := minf(42.0, (14.0 + minf(closing, 60.0) * 0.42) * dash_mass_scale)
-		var side_sign := signf(dx * prx + dz * prz)
-		if side_sign == 0.0:
-			side_sign = -1.0 if randf() < 0.5 else 1.0
-		var rear_align := maxf(0.0, -(nx * pfx + nz * pfz))
-		var kx := nx + prx * side_sign * rear_align * 0.65
-		var kz := nz + prz * side_sign * rear_align * 0.65
-		var klen := maxf(0.001, sqrt(kx * kx + kz * kz))
-		kx /= klen
-		kz /= klen
-		var along_k := enemy.vx * kx + enemy.vz * kz
-		if along_k < push_mag:
-			var dv := push_mag - along_k
-			enemy.vx += kx * dv
-			enemy.vz += kz * dv
-		enemy.knock_x = kx * push_mag * 0.45
-		enemy.knock_z = kz * push_mag * 0.45
-		enemy.spin = clampf(enemy.spin + side_sign * BUMP_SPIN * dash_mass_scale, -BUMP_SPIN * 1.4, BUMP_SPIN * 1.4)
-		enemy.reel = maxf(enemy.reel, clampf(0.55 + dash_mass_scale * 0.35, 0.55, 1.0))
-		enemy.flinch = 1.0
-		var shove := minf(closing * 0.08, 2.0) * (spec.mass / mass_total)
-		car.vx -= nx * shove
-		car.vz -= nz * shove
-		car.yaw_rate += (nx * pfz - nz * pfx) * shove * 0.03
-	else:
-		var plow_blend := 0.0
-		if wrecked and stats.ram_plow_mass > 1.0:
-			plow_blend = SimMath.smoothstep_f(-0.25, 0.25, nx * pfx + nz * pfz)
-		var eff_player_mass := PLAYER_MASS * lerpf(1.0, stats.ram_plow_mass, plow_blend)
-		var eff_enemy_mass := spec.mass * (0.45 if (stats.slag_coat and enemy.ferro_timer > 0.0 and enemy.slow_timer > 0.0) else 1.0)
-		var eff_mass_total := eff_player_mass + eff_enemy_mass
-		var ferro_kb := (1.0 + stats.ferro_knockback) if enemy.ferro_timer > 0.0 else 1.0
-		var enemy_push := (2.5 + closing * 0.65) * (eff_player_mass / eff_mass_total) * 1.4 * ferro_kb
-		if plow_blend > 0.001:
-			var spd := sqrt(car.vx * car.vx + car.vz * car.vz)
-			var dir_x := car.vx / spd if spd > 1.0 else pfx
-			var dir_z := car.vz / spd if spd > 1.0 else pfz
-			var perp_x := dir_z
-			var perp_z := -dir_x
-			var side_sign := 1.0 if (dx * perp_x + dz * perp_z) >= 0.0 else -1.0
-			var wedge := enemy_push * stats.ram_plow_wedge * plow_blend
-			enemy.vx += nx * enemy_push + side_sign * perp_x * wedge
-			enemy.vz += nz * enemy_push + side_sign * perp_z * wedge
-			enemy.spin = clampf(enemy.spin + side_sign * BUMP_SPIN * 0.45 * plow_blend, -BUMP_SPIN * 1.4, BUMP_SPIN * 1.4)
-		else:
-			enemy.vx += nx * enemy_push
-			enemy.vz += nz * enemy_push
-		var shove := minf(closing * 0.3, 6.5) * (spec.mass / eff_mass_total) * 1.4
-		car.vx -= nx * shove
-		car.vz -= nz * shove
-		car.yaw_rate += (nx * pfz - nz * pfx) * shove * 0.09
-
-	if wrecked:
-		return
-
-	# Slow scrapes / gentle pushes deal zero damage
-	if closing <= COLLISION_MIN_SPEED:
-		return
-	if enemy.hit_cooldown > 0.0:
-		return
-	enemy.hit_cooldown = HIT_COOLDOWN
-
-	var player_face := classify_face(nx, nz, pfx, pfz, prx, prz)
-	var enemy_face := classify_face(-nx, -nz, efx, efz, erx, erz)
-
-	var fragile := spec.fragile
-	var enemy_mass_mult := (0.45 if fragile else clampf(sqrt(spec.mass / PLAYER_MASS), 0.75, 2.2)) * spec.hit_scale
-	var player_mass_mult := 2.4 if fragile else clampf(sqrt(PLAYER_MASS / spec.mass), 0.5, 1.35)
-
-	var eff := closing - COLLISION_MIN_SPEED
-	var base_impact := eff * COLLISION_DAMAGE_PER_SPEED
-
-	var p_armor := stats.ram_front_armor if player_face == FACE_FRONT else 0.0
-	var p_bonus := stats.ram_front_bonus if player_face == FACE_FRONT else 0.0
-	var e_armor := spec.armor_for_face(enemy_face)
-	var e_bonus := spec.bonus_for_face(enemy_face)
-
-	var plow_hit := player_face == FACE_FRONT and stats.ram_front_armor > 0.0
-	var raw_to_player := (base_impact * enemy_mass_mult + e_bonus) * face_vuln(player_face) * damage_scale
-	var dmg_to_player := maxf(0.0, raw_to_player - p_armor)
-	if dash_hit:
-		dmg_to_player *= 0.5
-	if plow_hit and stats.ram_immune:
-		dmg_to_player = 0.0
-
-	var raw_to_enemy := (base_impact * player_mass_mult + p_bonus) * face_vuln(enemy_face)
-	var dmg_to_enemy := maxf(0.0, raw_to_enemy - e_armor)
-	if plow_hit and enemy.slow_timer > 0.0:
-		dmg_to_enemy *= 1.0 + stats.sandblast
-
-	# Bikes and scarabs are fragile: any real collision with the player car wrecks them in one hit
-	if fragile and closing >= BIKE_LETHAL_CRASH_SPEED:
-		dmg_to_enemy = maxf(dmg_to_enemy, enemy.max_hp)
-
-	if dmg_to_enemy > 0.0:
-		hurt(enemy, dmg_to_enemy, true)
-		enemy.flinch = 1.0
-		if enemy_face == FACE_SIDE:
-			var spin_dir := signf(nx * efz - nz * efx)
-			if spin_dir == 0.0:
-				spin_dir = 1.0
-			enemy.spin = clampf(enemy.spin + spin_dir * minf(eff * 0.25, BUMP_SPIN), -BUMP_SPIN, BUMP_SPIN)
-			enemy.reel = maxf(enemy.reel, clampf(eff / 22.0, 0.25, 1.0))
-
-	if not plow_hit and on_bump.is_valid():
-		on_bump.call(enemy, clampf(eff / 25.0, 0.25, 1.0))
-	on_player_hit.call(enemy, dmg_to_player, closing, plow_hit)
-
-	# After an impact, peel off and loop around for a fresh ramming/swoop run
-	end_akira_slide(enemy)
-	_enter_ai(enemy, AI_RECOVER)
-
-
-func _separate() -> void:
-	# Pairs are resolved in the same order as a plain i < j double loop, since
-	# every push moves both enemies and so feeds into the pairs after it.
-	var n := active.size()
-	if n < 2:
-		return
-	_sep_x.resize(n)
-	_sep_z.resize(n)
-	_sep_r.resize(n)
-	_sep_m.resize(n)
-	for i in n:
-		var enemy := active[i]
-		_sep_x[i] = enemy.x
-		_sep_z[i] = enemy.z
-		_sep_r[i] = enemy.spec.radius
-		_sep_m[i] = enemy.spec.mass
-
-	var moved := false
-	for i in n - 1:
-		var ax := _sep_x[i]
-		var az := _sep_z[i]
-		var ar := _sep_r[i]
-		var pad := (ar + _grid_max_radius) * 0.9 + GRID_SLACK
-		var min_x := clampi(int(floor((ax - pad) / GRID_CELL)) - _grid_ox, 0, GRID_SPAN - 1)
-		var max_x := clampi(int(floor((ax + pad) / GRID_CELL)) - _grid_ox, 0, GRID_SPAN - 1)
-		var min_z := clampi(int(floor((az - pad) / GRID_CELL)) - _grid_oz, 0, GRID_SPAN - 1)
-		var max_z := clampi(int(floor((az + pad) / GRID_CELL)) - _grid_oz, 0, GRID_SPAN - 1)
-		_near.clear()
-		for gz in range(min_z, max_z + 1):
-			var row := gz * GRID_SPAN
-			for gx in range(min_x, max_x + 1):
-				var j := _grid_head[row + gx]
-				while j >= 0:
-					if j > i:
-						_near.append(j)
-					j = _grid_next[j]
-		if _near.is_empty():
-			continue
-		if _near.size() > 1:
-			_near.sort()
-		var am := _sep_m[i]
-		var a_moved := false
-		for j in _near:
-			var reach := (ar + _sep_r[j]) * 0.9
-			var dx := _sep_x[j] - ax
-			if dx > reach or dx < -reach:
-				continue
-			var dz := _sep_z[j] - az
-			var dist_sq := dx * dx + dz * dz
-			if dist_sq >= reach * reach:
-				continue
-			var dist := sqrt(dist_sq)
-			if dist < 0.001:
-				dist = 0.001
-			var overlap := (reach - dist) * 0.5
-			var bm := _sep_m[j]
-			var total := am + bm
-			var nx := dx / dist
-			var nz := dz / dist
-			ax -= nx * overlap * (bm / total) * 2.0
-			az -= nz * overlap * (bm / total) * 2.0
-			_sep_x[j] += nx * overlap * (am / total) * 2.0
-			_sep_z[j] += nz * overlap * (am / total) * 2.0
-			var ea := active[i]
-			var eb := active[j]
-			if ea.resin_timer > 0.0 or eb.resin_timer > 0.0:
-				var avg_vx := (ea.vx + eb.vx) * 0.5
-				var avg_vz := (ea.vz + eb.vz) * 0.5
-				ea.vx = lerpf(ea.vx, avg_vx, 0.35)
-				ea.vz = lerpf(ea.vz, avg_vz, 0.35)
-				eb.vx = lerpf(eb.vx, avg_vx, 0.35)
-				eb.vz = lerpf(eb.vz, avg_vz, 0.35)
-			a_moved = true
-		if a_moved:
-			_sep_x[i] = ax
-			_sep_z[i] = az
-			moved = true
-
-	if moved:
-		for i in n:
-			var enemy := active[i]
-			enemy.x = _sep_x[i]
-			enemy.z = _sep_z[i]

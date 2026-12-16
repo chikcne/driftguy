@@ -1,0 +1,17 @@
+; Native C++ hot-path accelerator for Driftguy simulation and MultiMesh packing.
+; Built by native/sim_accel/build.sh.
+; Note: iOS links libgodot-cpp.ios.template_release.xcframework via
+; addons/haptics/haptics.gdextension [dependencies] (listing it twice causes
+; duplicate XCFramework references in the exported Xcode project).
+[configuration]
+
+entry_symbol = "sim_accel_library_init"
+compatibility_minimum = "4.5"
+reloadable = false
+
+[libraries]
+
+macos.debug = "res://addons/sim_accel/bin/libsim_accel.macos.template_debug.framework"
+macos.release = "res://addons/sim_accel/bin/libsim_accel.macos.template_debug.framework"
+ios.debug = "res://addons/sim_accel/bin/libsim_accel.ios.template_release.xcframework"
+ios.release = "res://addons/sim_accel/bin/libsim_accel.ios.template_release.xcframework"

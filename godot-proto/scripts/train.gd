@@ -1381,10 +1381,39 @@ func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
 
 # The player's bullets stop at any train; hits on a live weak band deal
 # amplified damage, and hits anywhere else still chip at overall train health.
-func absorb_bullets(bullets: Array) -> void:
-	if trains.is_empty() or bullets.is_empty():
+func absorb_bullets(bullets_or_fast: Variant) -> void:
+	if trains.is_empty():
 		return
 	var pad := 10.0
+	if bullets_or_fast is FastCombat:
+		var fc: FastCombat = bullets_or_fast
+		var cnt := fc.get_bullet_count()
+		for i in range(cnt - 1, -1, -1):
+			var bx := fc.get_bullet_x(i)
+			var bz := fc.get_bullet_z(i)
+			var hit := false
+			for t in trains:
+				if t.state != ST_HUNTING:
+					continue
+				if bx < t.min_x - pad or bx > t.max_x + pad or bz < t.min_z - pad or bz > t.max_z + pad:
+					continue
+				for c in t.cars:
+					if not _box_contact(c, bx, bz, 0.35):
+						continue
+					var bdmg := fc.get_bullet_damage(i)
+					if c.alive and absf(_c_lf - c.weak_f) < WEAK_HALF:
+						_hurt_weak(t, c, bdmg)
+					else:
+						_hurt_train(t, bdmg)
+					fc.remove_bullet(i)
+					hit = true
+					break
+				if hit:
+					break
+		return
+	var bullets: Array = bullets_or_fast
+	if bullets.is_empty():
+		return
 	for i in range(bullets.size() - 1, -1, -1):
 		var b: Combat.Bullet = bullets[i]
 		var hit := false

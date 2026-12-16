@@ -386,6 +386,11 @@ var _cord_hit_t1: PackedFloat32Array = PackedFloat32Array()
 var _cord_hit_y: PackedFloat32Array = PackedFloat32Array()
 var _cord_breaks: PackedFloat32Array = PackedFloat32Array()
 
+var _fast: FastCombat = FastCombat.new()
+var _batch_nodes_16: Array[MultiMeshInstance3D] = []
+var _spawned_pickups_cache: Array[Pickup] = []
+var _spawned_cache_rev := -1
+
 var _pickups: Array[Pickup] = []
 var _scrap_batch: SimMath.InstanceBatch
 var _scrap_halo_batch: SimMath.InstanceBatch
@@ -583,9 +588,81 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	repair_beacon_mat.render_priority = 4
 	_repair_beacon_batch = SimMath.InstanceBatch.new(self, scrap_beacon_mesh, repair_beacon_mat, 64, true, false, "RepairBeacons")
 
+	_batch_nodes_16 = [
+		_bullet_batch.node,
+		_mine_batch.node,
+		_mine_beacon_batch.node,
+		_mine_halo_batch.node,
+		_grenade_batch.node,
+		_grenade_spark_batch.node,
+		_net_pellet_batch.node,
+		_net_cord_batch.node,
+		_net_weight_batch.node,
+		_net_knot_batch.node,
+		_scrap_batch.node,
+		_scrap_halo_batch.node,
+		_scrap_beacon_batch.node,
+		_repair_batch.node,
+		_repair_halo_batch.node,
+		_repair_beacon_batch.node,
+	]
+	_fast.setup_batches(
+		_bullet_batch.multimesh.get_rid(),
+		_mine_batch.multimesh.get_rid(),
+		_mine_beacon_batch.multimesh.get_rid(),
+		_mine_halo_batch.multimesh.get_rid(),
+		_grenade_batch.multimesh.get_rid(),
+		_grenade_spark_batch.multimesh.get_rid(),
+		_net_pellet_batch.multimesh.get_rid(),
+		_net_cord_batch.multimesh.get_rid(),
+		_net_weight_batch.multimesh.get_rid(),
+		_net_knot_batch.multimesh.get_rid(),
+		MAX_NETS * _net_weight_idx.size(),
+		MAX_NETS * _net_interior_idx.size(),
+		_scrap_batch.multimesh.get_rid(),
+		_scrap_halo_batch.multimesh.get_rid(),
+		_scrap_beacon_batch.multimesh.get_rid(),
+		_repair_batch.multimesh.get_rid(),
+		_repair_halo_batch.multimesh.get_rid(),
+		_repair_beacon_batch.multimesh.get_rid(),
+	)
+	_fast.setup_net_topology(
+		_net_node_count,
+		_net_center_idx,
+		_net_visible_cord_count,
+		_net_eff_drag,
+		_net_rest_xz,
+		_net_inv_mass,
+		_net_air_drag,
+		_net_is_perim,
+		_net_perim_idx,
+		_net_interior_idx,
+		_net_weight_idx,
+		_net_weight_inner_idx,
+		_net_cord_a,
+		_net_cord_b,
+		_net_cord_rest,
+		_net_cord_kind,
+	)
+
 
 func get_pickups() -> Array[Pickup]:
-	return _pickups
+	var rev := _fast.get_spawned_revision()
+	if rev != _spawned_cache_rev:
+		_spawned_cache_rev = rev
+		_spawned_pickups_cache.clear()
+		var packed := _fast.get_spawned_pickups_packed()
+		var n := packed.size()
+		var i := 0
+		while i + 2 < n:
+			var p := Pickup.new()
+			p.kind = "repair" if packed[i] > 0.5 else "scrap"
+			p.x = packed[i + 1]
+			p.z = packed[i + 2]
+			p.spawned = true
+			_spawned_pickups_cache.append(p)
+			i += 3
+	return _spawned_pickups_cache
 
 
 func set_trails_paused(paused: bool) -> void:
@@ -637,6 +714,8 @@ func clear() -> void:
 	flame_aim_angle = 0.0
 	flame_firing = 0.0
 	_pickups.clear()
+	_fast.clear()
+	_spawned_cache_rev = -1
 	render_all(0.0)
 
 
@@ -647,74 +726,25 @@ func update_gun(
 	enemies: EnemySystem,
 	on_shot: Callable,
 ) -> void:
-	if stats.gun_barrels > 0:
-		var interval := 1.0 / stats.gun_fire_rate
-		_gun_cooldown = minf(_gun_cooldown - dt * cycle_scale, interval)
-		while _gun_cooldown <= 0.0:
-			_gun_cooldown += interval
-			_shot_angle = fposmod(_shot_angle + SPIRAL_STEP, TAU)
-			var base_h := DesertTerrain.ground_height(car.x, car.z) + MUZZLE_HEIGHT
-			for barrel in stats.gun_barrels:
-				if _bullets.size() >= MAX_BULLETS:
-					break
-				var direction := _shot_angle + (float(barrel) * TAU) / float(stats.gun_barrels)
-				var dx := sin(direction)
-				var dz := cos(direction)
-				var b := Bullet.new()
-				b.x = car.x + dx * MUZZLE_OFFSET
-				b.y = base_h
-				b.z = car.z + dz * MUZZLE_OFFSET
-				b.vx = dx * BULLET_SPEED + car.vx * 0.5
-				b.vz = dz * BULLET_SPEED + car.vz * 0.5
-				b.life = BULLET_LIFE
-				b.damage = stats.gun_damage
-				b.pierce = stats.gun_pierce
-				_bullets.append(b)
-			if on_shot.is_valid():
-				on_shot.call()
-		var progress := 1.0 - _gun_cooldown / interval
-		turret_angle = _shot_angle + SPIRAL_STEP * progress
-
-	for i in range(_bullets.size() - 1, -1, -1):
-		var b := _bullets[i]
-		b.life -= dt
-		if stats.magnetized:
-			var best_e: EnemySystem.Enemy = null
-			var best_sq := 100.0 # 10m homing pull toward Ferro-coated raiders
-			for e in enemies.active:
-				if e.ferro_timer <= 0.0 or e == b.last_hit:
-					continue
-				var edx := e.x - b.x
-				var edz := e.z - b.z
-				var d_sq := edx * edx + edz * edz
-				if d_sq < best_sq:
-					best_sq = d_sq
-					best_e = e
-			if best_e != null:
-				var spd := sqrt(b.vx * b.vx + b.vz * b.vz)
-				if spd > 1.0:
-					var cur_a := atan2(b.vx, b.vz)
-					var want_a := atan2(best_e.x - b.x, best_e.z - b.z)
-					var next_a := cur_a + clampf(SimMath.wrap_angle(want_a - cur_a), -2.6 * dt, 2.6 * dt)
-					b.vx = sin(next_a) * spd
-					b.vz = cos(next_a) * spd
-		b.x += b.vx * dt
-		b.z += b.vz * dt
-		var spent := b.life <= 0.0
-		if not spent:
-			var enemy := enemies.first_within(b.x, b.z, BULLET_RADIUS)
-			if enemy != null and enemy != b.last_hit:
-				var damage := b.damage
-				if enemy.blind_timer > 0.0:
-					damage *= 1.0 + stats.gun_blind_bonus
-				enemies.hurt(enemy, damage)
-				enemy.flinch = 1.0
-				b.last_hit = enemy
-				b.pierce -= 1
-				spent = b.pierce < 0
-		if spent:
-			_bullets[i] = _bullets[_bullets.size() - 1]
-			_bullets.pop_back()
+	turret_angle = _fast.update_gun(
+		dt,
+		cycle_scale,
+		car.x,
+		car.z,
+		car.vx,
+		car.vz,
+		stats.gun_barrels,
+		stats.gun_fire_rate,
+		stats.gun_damage,
+		stats.gun_pierce,
+		stats.gun_blind_bonus,
+		stats.magnetized,
+		enemies.active,
+		enemies._fast,
+		on_shot,
+	)
+	if enemies._fast.has_events():
+		enemies._sync_events()
 
 
 func update_flamethrower(
@@ -866,14 +896,56 @@ func update_explosives(
 	stats: Upgrades.Stats,
 	enemies: EnemySystem,
 	world: World,
-	smoke: SmokeSystem,
+	_smoke: SmokeSystem,
 	on_explode: Callable,
 	on_mine_drop: Callable = Callable(),
 	on_grenade_toss: Callable = Callable(),
 	on_grenade_kick: Callable = Callable(),
 ) -> void:
-	_update_mines(dt, car, stats, enemies, on_explode, on_mine_drop)
-	_update_grenades(dt, car, stats, enemies, world, smoke, on_explode, on_grenade_toss, on_grenade_kick)
+	_fast.update_mines(
+		dt,
+		cycle_scale,
+		car.x,
+		car.z,
+		car.vx,
+		car.vz,
+		car.heading,
+		stats.mine_interval,
+		stats.explosive_count,
+		stats.mine_radius,
+		stats.mine_damage,
+		stats.mine_trigger,
+		stats.mine_seek_range,
+		enemies.active,
+		enemies._fast,
+		on_explode,
+		on_mine_drop,
+	)
+	_grenade_trails.step(dt)
+	_fast.update_grenades(
+		dt,
+		cycle_scale,
+		car.x,
+		car.z,
+		car.vx,
+		car.vz,
+		car.heading,
+		stats.grenade_interval,
+		stats.explosive_count,
+		stats.grenade_radius,
+		stats.grenade_damage,
+		stats.cluster_count,
+		stats.cluster_radius,
+		stats.cluster_damage,
+		enemies.active,
+		enemies.wrecks,
+		enemies._fast,
+		world._fast if world != null else null,
+		_grenade_trails,
+		on_explode,
+		on_grenade_toss,
+		on_grenade_kick,
+	)
 
 
 # Saw Blades: stats.saw_count blades circle the car at stats.saw_orbit, and
@@ -1201,358 +1273,6 @@ func _blow_rocket(r: Rocket, enemies: EnemySystem, on_explode: Callable) -> void
 		on_explode.call(r.x, r.z, r.radius, r.damage)
 
 
-func _update_mines(
-	dt: float,
-	car: CarBody,
-	stats: Upgrades.Stats,
-	enemies: EnemySystem,
-	on_explode: Callable,
-	on_mine_drop: Callable,
-) -> void:
-	if stats.mine_interval > 0.0:
-		_mine_cooldown = minf(_mine_cooldown - dt * cycle_scale, stats.mine_interval)
-		if _mine_cooldown <= 0.0:
-			_mine_cooldown += stats.mine_interval
-			_spawn_mines(car, stats)
-			if on_mine_drop.is_valid():
-				on_mine_drop.call()
-	else:
-		_mine_cooldown = 0.0
-
-	var drag := exp(-MINE_GROUND_DRAG * dt)
-	for i in range(_mines.size() - 1, -1, -1):
-		var m := _mines[i]
-		m.fuse -= dt
-
-		if m.mode == MODE_AIR:
-			m.vy -= MINE_GRAVITY * dt
-			m.x += m.vx * dt
-			m.y += m.vy * dt
-			m.z += m.vz * dt
-			var fl := DesertTerrain.ground_height(m.x, m.z)
-			if m.y <= fl:
-				m.y = fl
-				m.vy = 0.0
-				m.mode = MODE_GROUND
-		else:
-			if m.seek > 0.0:
-				_roll_mine_at_raider(m, dt, enemies)
-			m.vx *= drag
-			m.vz *= drag
-			m.x += m.vx * dt
-			m.z += m.vz * dt
-			m.y = DesertTerrain.ground_height(m.x, m.z)
-
-		var triggered := m.fuse <= 0.0
-		if not triggered:
-			triggered = enemies.first_within(m.x, m.z, m.trigger) != null
-
-		if triggered:
-			_mines[i] = _mines[_mines.size() - 1]
-			_mines.pop_back()
-			if on_explode.is_valid():
-				on_explode.call(m.x, m.z, m.radius, m.damage)
-
-
-func _roll_mine_at_raider(m: Mine, dt: float, enemies: EnemySystem) -> void:
-	m.seek_timer -= dt
-	if m.seek_timer <= 0.0:
-		m.seek_timer = MINE_SEEK_INTERVAL
-		m.target = enemies.first_within(m.x, m.z, m.seek)
-	var raider := m.target
-	if raider == null or raider.life != EnemySystem.LIFE_ACTIVE:
-		return
-	var dx := raider.x - m.x
-	var dz := raider.z - m.z
-	var dist := sqrt(dx * dx + dz * dz)
-	if dist < 0.1:
-		return
-	m.vx += (dx / dist) * MINE_SEEK_ACCEL * dt
-	m.vz += (dz / dist) * MINE_SEEK_ACCEL * dt
-	m.yaw += MINE_SEEK_SPIN * dt
-
-
-func _spawn_mines(car: CarBody, stats: Upgrades.Stats) -> void:
-	var fx := sin(car.heading)
-	var fz := cos(car.heading)
-	var rx := fz
-	var rz := -fx
-	var count := maxi(1, stats.explosive_count)
-	var spread := 0.0 if count == 1 else (1.15 if count == 2 else 1.55)
-
-	for i in count:
-		if _mines.size() >= MAX_MINES:
-			break
-		var t := 0.0 if count == 1 else (float(i) / float(count - 1) * 2.0 - 1.0)
-		var lateral := t * spread + SimMath.rand_signed(0.2)
-		var rear := MINE_DROP_REAR + absf(t) * 0.35 + SimMath.rand_signed(0.15)
-		var mx := car.x - fx * rear + rx * lateral
-		var mz := car.z - fz * rear + rz * lateral
-		var m := Mine.new()
-		m.x = mx
-		m.z = mz
-		m.y = DesertTerrain.ground_height(mx, mz) + 0.45
-		m.vx = car.vx * 0.14 + rx * t * 2.6
-		m.vz = car.vz * 0.14 + rz * t * 2.6
-		m.vy = 1.8
-		m.yaw = randf() * TAU
-		m.fuse = Upgrades.MINE_FUSE
-		m.max_fuse = Upgrades.MINE_FUSE
-		m.radius = stats.mine_radius
-		m.damage = stats.mine_damage
-		m.trigger = stats.mine_trigger
-		m.seek = stats.mine_seek_range
-		m.seek_timer = randf() * MINE_SEEK_INTERVAL
-		m.mode = MODE_AIR
-		_mines.append(m)
-
-
-func _update_grenades(
-	dt: float,
-	car: CarBody,
-	stats: Upgrades.Stats,
-	enemies: EnemySystem,
-	world: World,
-	smoke: SmokeSystem,
-	on_explode: Callable,
-	on_grenade_toss: Callable,
-	on_grenade_kick: Callable,
-) -> void:
-	_grenade_trails.step(dt)
-	if stats.grenade_interval > 0.0:
-		_grenade_cooldown = minf(_grenade_cooldown - dt * cycle_scale, stats.grenade_interval)
-		if _grenade_cooldown <= 0.0:
-			_grenade_cooldown += stats.grenade_interval
-			_spawn_grenades(car, stats)
-			if on_grenade_toss.is_valid():
-				on_grenade_toss.call()
-	else:
-		_grenade_cooldown = 0.0
-
-	var air_drag := exp(-GRENADE_AIR_DRAG * dt)
-	var ground_drag := exp(-GRENADE_SLIDE_FRICTION * dt)
-	var pending_clusters: Array[Grenade] = []
-
-	for i in range(_grenades.size() - 1, -1, -1):
-		var g := _grenades[i]
-		var clearance := GRENADE_CLEARANCE * g.scale
-		g.age += dt
-		g.fuse -= dt
-		g.kick_cooldown = maxf(0.0, g.kick_cooldown - dt)
-
-		if g.mode == MODE_AIR:
-			g.vy -= GRENADE_GRAVITY * dt
-			g.vx *= air_drag
-			g.vz *= air_drag
-			g.x += g.vx * dt
-			g.y += g.vy * dt
-			g.z += g.vz * dt
-			g.yaw += g.spin_yaw * dt
-			g.pitch += g.spin_pitch * dt
-			g.roll += g.spin_roll * dt
-
-			var fl := DesertTerrain.ground_height(g.x, g.z) + clearance
-			if g.y <= fl and g.vy <= 0.0:
-				g.y = fl
-				var impact := -g.vy
-				var spd := sqrt(g.vx * g.vx + g.vz * g.vz)
-				if impact > GRENADE_SETTLE_SPEED:
-					g.vy = impact * GRENADE_BOUNCE
-					g.vx *= GRENADE_BOUNCE_KEEP
-					g.vz *= GRENADE_BOUNCE_KEEP
-					var tumble := clampf(spd * 0.9 + impact * 0.6, 3.0, 16.0)
-					g.spin_yaw = SimMath.rand_signed(tumble)
-					g.spin_pitch = SimMath.rand_signed(tumble)
-					g.spin_roll = SimMath.rand_signed(tumble)
-				else:
-					g.vy = 0.0
-					g.mode = MODE_GROUND
-		else:
-			g.vx *= ground_drag
-			g.vz *= ground_drag
-			g.x += g.vx * dt
-			g.z += g.vz * dt
-			var spd := sqrt(g.vx * g.vx + g.vz * g.vz)
-			if spd > 0.2:
-				g.yaw += SimMath.wrap_angle(atan2(g.vx, g.vz) - g.yaw) * minf(1.0, 8.0 * dt)
-				g.pitch += (spd / clearance) * dt
-			else:
-				g.spin_yaw *= exp(-4.0 * dt)
-				g.yaw += g.spin_yaw * dt
-			g.y = DesertTerrain.ground_height(g.x, g.z) + clearance
-
-		if world != null and world.resolve(g, GRENADE_PHYS_RADIUS * g.scale, _contact).hit:
-			var into := g.vx * _contact.nx + g.vz * _contact.nz
-			if into < 0.0:
-				g.vx -= (1.0 + GRENADE_WALL_BOUNCE) * into * _contact.nx
-				g.vz -= (1.0 + GRENADE_WALL_BOUNCE) * into * _contact.nz
-				g.spin_yaw = SimMath.rand_signed(16.0)
-				g.spin_pitch = SimMath.rand_signed(16.0)
-
-		# Debris physics: enemies (and wrecks / player after brief grace) toss the grenade
-		# around instead of triggering early detonation.
-		if g.kick_cooldown <= 0.0:
-			var gnd := DesertTerrain.ground_height(g.x, g.z)
-			if g.y <= gnd + 2.3:
-				var collide_r := GRENADE_COLLIDE_RADIUS * g.scale
-				var kicked := false
-				var kicker := enemies.first_within(g.x, g.z, collide_r)
-				if kicker != null:
-					kicked = _try_kick_grenade_by_circle(g, kicker.x, kicker.z, kicker.vx, kicker.vz, kicker.spec.radius, on_grenade_kick)
-				if not kicked:
-					kicked = _try_kick_grenade_by_enemies(g, enemies.wrecks, on_grenade_kick)
-				if not kicked and g.age > GRENADE_PLAYER_GRACE:
-					_try_kick_grenade_by_circle(g, car.x, car.z, car.vx, car.vz, 1.45, on_grenade_kick)
-
-		_grenade_trails.move(g.trail, g.x, g.y + 0.25 * g.scale, g.z)
-		if g.fuse <= 0.0:
-			_grenade_trails.release(g.trail)
-			g.trail = null
-			_grenades[i] = _grenades[_grenades.size() - 1]
-			_grenades.pop_back()
-			if on_explode.is_valid():
-				on_explode.call(g.x, g.z, g.radius, g.damage)
-			if not g.is_submunition and g.cluster_count > 0:
-				pending_clusters.append(g)
-
-	for parent in pending_clusters:
-		_spawn_cluster_bomblets(parent)
-
-
-func _spawn_grenades(car: CarBody, stats: Upgrades.Stats) -> void:
-	var fx := sin(car.heading)
-	var fz := cos(car.heading)
-	var count := maxi(1, stats.explosive_count)
-	var max_fan := 0.0 if count == 1 else (0.36 if count == 2 else 0.52)
-
-	for i in count:
-		if _grenades.size() >= MAX_GRENADES:
-			break
-		var t := 0.0 if count == 1 else (float(i) / float(count - 1) * 2.0 - 1.0)
-		var angle := car.heading + PI + t * max_fan + SimMath.rand_signed(0.12)
-		var throw_spd := randf_range(9.5, 13.5)
-		var gx := car.x - fx * GRENADE_DROP_REAR + fz * t * 0.55
-		var gz := car.z - fz * GRENADE_DROP_REAR - fx * t * 0.55
-		var g := Grenade.new()
-		g.x = gx
-		g.z = gz
-		g.y = DesertTerrain.ground_height(gx, gz) + GRENADE_LAUNCH_HEIGHT
-		g.vx = car.vx * 0.42 + sin(angle) * throw_spd
-		g.vz = car.vz * 0.42 + cos(angle) * throw_spd
-		g.vy = randf_range(7.0, 10.5)
-		g.yaw = angle
-		g.pitch = randf() * TAU
-		g.roll = randf() * TAU
-		g.spin_yaw = SimMath.rand_signed(12.0)
-		g.spin_pitch = randf_range(9.0, 16.0) * (-1.0 if randf() < 0.5 else 1.0)
-		g.spin_roll = SimMath.rand_signed(12.0)
-		g.mode = MODE_AIR
-		g.fuse = Upgrades.GRENADE_FUSE
-		g.max_fuse = Upgrades.GRENADE_FUSE
-		g.age = 0.0
-		g.radius = stats.grenade_radius
-		g.damage = stats.grenade_damage
-		g.kick_cooldown = 0.0
-		g.is_submunition = false
-		g.cluster_count = stats.cluster_count
-		g.cluster_radius = stats.cluster_radius
-		g.cluster_damage = stats.cluster_damage
-		g.scale = CLUSTER_PARENT_SCALE if stats.cluster_count > 0 else 1.0
-		g.trail = _grenade_trails.acquire(g.x, g.y + 0.25 * g.scale, g.z, g.scale)
-		_grenades.append(g)
-
-
-func _spawn_cluster_bomblets(parent: Grenade) -> void:
-	var count := parent.cluster_count
-	var base_angle := randf() * TAU
-	var gnd := DesertTerrain.ground_height(parent.x, parent.z)
-	var launch_y := maxf(parent.y, gnd + 0.55)
-	for k in count:
-		if _grenades.size() >= MAX_GRENADES:
-			break
-		var angle := base_angle + (float(k) / float(count)) * TAU + SimMath.rand_signed(0.28)
-		var out_spd := randf_range(6.8, 10.8)
-		var b := Grenade.new()
-		b.x = parent.x + sin(angle) * 0.45
-		b.z = parent.z + cos(angle) * 0.45
-		b.y = launch_y
-		b.vx = parent.vx * 0.18 + sin(angle) * out_spd
-		b.vz = parent.vz * 0.18 + cos(angle) * out_spd
-		b.vy = randf_range(7.2, 10.6)
-		b.yaw = angle
-		b.pitch = randf() * TAU
-		b.roll = randf() * TAU
-		b.spin_yaw = SimMath.rand_signed(18.0)
-		b.spin_pitch = randf_range(12.0, 20.0) * (-1.0 if randf() < 0.5 else 1.0)
-		b.spin_roll = SimMath.rand_signed(18.0)
-		b.mode = MODE_AIR
-		var fuse := randf_range(Upgrades.CLUSTER_FUSE_MIN, Upgrades.CLUSTER_FUSE_MAX)
-		b.fuse = fuse
-		b.max_fuse = fuse
-		b.age = 0.0
-		b.radius = parent.cluster_radius
-		b.damage = parent.cluster_damage
-		b.kick_cooldown = 0.14
-		b.is_submunition = true
-		b.scale = CLUSTER_BOMBLET_SCALE
-		b.trail = _grenade_trails.acquire(b.x, b.y + 0.25 * b.scale, b.z, b.scale)
-		b.cluster_count = 0
-		b.cluster_radius = 0.0
-		b.cluster_damage = 0.0
-		_grenades.append(b)
-
-
-func _try_kick_grenade_by_enemies(g: Grenade, list: Array[EnemySystem.Enemy], on_kick: Callable) -> bool:
-	for enemy in list:
-		if _try_kick_grenade_by_circle(g, enemy.x, enemy.z, enemy.vx, enemy.vz, enemy.spec.radius, on_kick):
-			return true
-	return false
-
-
-func _try_kick_grenade_by_circle(
-	g: Grenade,
-	cx: float,
-	cz: float,
-	cvx: float,
-	cvz: float,
-	c_radius: float,
-	on_kick: Callable,
-) -> bool:
-	var reach := c_radius + GRENADE_COLLIDE_RADIUS * g.scale
-	var dx := g.x - cx
-	var dz := g.z - cz
-	var dist_sq := dx * dx + dz * dz
-	if dist_sq > reach * reach:
-		return false
-	var dist := sqrt(dist_sq)
-	var nx := 0.0
-	var nz := 0.0
-	if dist > 0.01:
-		nx = dx / dist
-		nz = dz / dist
-	else:
-		var a := randf() * TAU
-		nx = sin(a)
-		nz = cos(a)
-
-	# Push out of overlap and launch like debris
-	g.x = cx + nx * (reach + 0.18)
-	g.z = cz + nz * (reach + 0.18)
-	var cspd := sqrt(cvx * cvx + cvz * cvz)
-	var punt := maxf(8.5, cspd * 0.7) + randf_range(3.0, 7.0)
-	g.vx = cvx * 0.85 + nx * punt + SimMath.rand_signed(2.5)
-	g.vz = cvz * 0.85 + nz * punt + SimMath.rand_signed(2.5)
-	g.vy = maxf(g.vy, randf_range(6.5, 11.5) + minf(4.5, cspd * 0.16))
-	g.mode = MODE_AIR
-	g.spin_yaw = SimMath.rand_signed(20.0)
-	g.spin_pitch = SimMath.rand_signed(22.0)
-	g.spin_roll = SimMath.rand_signed(20.0)
-	g.kick_cooldown = GRENADE_KICK_COOLDOWN
-	if on_kick.is_valid():
-		on_kick.call(g.x, g.y, g.z, g.vx, g.vz)
-	return true
-
-
 func _init_net_topology() -> void:
 	# Circular-clipped square rope net (ix^2 + iz^2 <= NET_GRID_R^2 -> 81 nodes):
 	# 53 interior square-grid intersections + 28 perimeter nodes projected onto r = 1.0,
@@ -1709,54 +1429,6 @@ func _add_net_cord(a: int, b: int, kind: int) -> void:
 	_net_cord_kind.append(kind)
 
 
-func _point_in_net_polygon(n: Net, px: float, pz: float) -> bool:
-	var count := _net_perim_idx.size()
-	if count < 3:
-		return false
-	var inside := false
-	var prev := n.pos[_net_perim_idx[count - 1]]
-	for k in count:
-		var curr := n.pos[_net_perim_idx[k]]
-		if (curr.z > pz) != (prev.z > pz):
-			var x_int := (prev.x - curr.x) * (pz - curr.z) / (prev.z - curr.z) + curr.x
-			if px < x_int:
-				inside = not inside
-		prev = curr
-	return inside
-
-
-func _enemy_under_net(n: Net, e: EnemySystem.Enemy) -> bool:
-	var dx := e.x - n.x
-	var dz := e.z - n.z
-	var max_r := n.live_radius + e.spec.half_length
-	if dx * dx + dz * dz > max_r * max_r:
-		return false
-	if _point_in_net_polygon(n, e.x, e.z):
-		return true
-	if e.spec.half_length > 1.0:
-		var efx := sin(e.heading)
-		var efz := cos(e.heading)
-		var probe := e.spec.half_length * 0.55
-		if _point_in_net_polygon(n, e.x + efx * probe, e.z + efz * probe):
-			return true
-		if _point_in_net_polygon(n, e.x - efx * probe, e.z - efz * probe):
-			return true
-	return false
-
-
-func _snare_enemies_under_net(n: Net, enemies: EnemySystem, initial_impact: bool) -> int:
-	if n.hold_timer <= 0.0:
-		return 0
-	var caught := 0
-	for e in n.near_enemies:
-		if e.life != EnemySystem.LIFE_ACTIVE:
-			continue
-		if _enemy_under_net(n, e):
-			if enemies.snare_enemy(e, n.hold_timer, initial_impact):
-				caught += 1
-	return caught
-
-
 func update_nets(
 	dt: float,
 	car: CarBody,
@@ -1766,743 +1438,53 @@ func update_nets(
 	on_net_land: Callable = Callable(),
 	on_net_pop: Callable = Callable(),
 ) -> void:
-	if stats.net_interval > 0.0 and stats.net_radius > 0.0:
-		_net_cooldown = maxf(0.0, _net_cooldown - dt * cycle_scale)
-		if _net_cooldown <= 0.0:
-			var launched := _try_launch_net(car, stats, enemies)
-			if launched != null:
-				_net_cooldown = stats.net_interval
-				if on_net_launch.is_valid():
-					on_net_launch.call(launched.start_x, launched.start_z)
-	else:
-		_net_cooldown = 0.0
-
-	for i in range(_nets.size() - 1, -1, -1):
-		var n := _nets[i]
-		n.age += dt
-
-		if n.mode == NET_MODE_PELLET:
-			n.flight_time += dt
-			var step_t := minf(n.flight_time, n.flight_duration)
-			var vx := n.pellet_vx
-			var vz := n.pellet_vz
-			var vy := n.pellet_vy - NET_PELLET_GRAVITY * step_t
-			n.x = n.start_x + vx * step_t
-			n.y = n.start_y + n.pellet_vy * step_t - 0.5 * NET_PELLET_GRAVITY * step_t * step_t
-			n.z = n.start_z + vz * step_t
-			var hspd := sqrt(vx * vx + vz * vz)
-			n.pellet_yaw = atan2(vx, vz)
-			n.pellet_pitch = -atan2(vy, maxf(0.1, hspd)) + n.age * 4.5
-			n.pellet_roll = n.age * 11.0 + n.flutter_seed
-			if n.flight_time >= n.flight_duration:
-				var rem_dt := n.flight_time - n.flight_duration
-				n.x = n.pop_x
-				n.y = n.pop_y
-				n.z = n.pop_z
-				n.pellet_vy = vy
-				n.mode = NET_MODE_EXPAND
-				n.expand_time = 0.0
-				_deploy_net_from_pellet(n)
-				if on_net_pop.is_valid():
-					on_net_pop.call(n.x, n.y, n.z)
-				if rem_dt > 0.0001:
-					n.expand_time += rem_dt
-					_step_net_physics(n, rem_dt, enemies)
-			continue
-
-		var touch := _step_net_physics(n, dt, enemies)
-		var veh_hits: int = touch.x
-		var ground_hits: int = touch.y
-
-		if n.mode == NET_MODE_EXPAND:
-			n.expand_time += dt
-			if (
-				(n.expand_time >= n.expand_duration * 0.62 and n.live_radius >= n.radius * 0.78 and (veh_hits >= 2 or ground_hits >= 8))
-				or (n.expand_time >= n.expand_duration * 0.85 and (veh_hits >= 1 or ground_hits >= 6))
-				or n.expand_time >= n.expand_duration + 0.30
-			):
-				n.mode = NET_MODE_GROUND
-				n.hold_timer = n.duration
-				n.max_hold = n.duration
-				var caught := _snare_enemies_under_net(n, enemies, true)
-				if on_net_land.is_valid():
-					on_net_land.call(n.x, n.z, maxf(1.5, n.live_radius), caught)
-		else:
-			n.hold_timer -= dt
-			if n.hold_timer > 0.0:
-				_snare_enemies_under_net(n, enemies, false)
-			else:
-				_nets[i] = _nets[_nets.size() - 1]
-				_nets.pop_back()
-
-
-func _step_net_physics(n: Net, dt: float, enemies: EnemySystem) -> Vector2i:
-	if dt <= 0.0001:
-		return Vector2i.ZERO
-
-	# Gather nearby vehicles (active raiders + wrecks) once per net for fast 3D OBB draping & rendering
-	n.near_enemies.clear()
-	_net_near_efx.clear()
-	_net_near_efz.clear()
-	_net_near_gnd.clear()
-	_net_near_top_y.clear()
-	_net_near_hl.clear()
-	_net_near_hw.clear()
-	_net_near_cr.clear()
-	var broad_r := n.radius + 7.5
-	var broad_sq := broad_r * broad_r
-	for list in [enemies.active, enemies.wrecks]:
-		for e: EnemySystem.Enemy in list:
-			var dx := e.x - n.x
-			var dz := e.z - n.z
-			if dx * dx + dz * dz <= broad_sq:
-				var spec := e.spec
-				var gnd := DesertTerrain.ground_height(e.x, e.z)
-				var veh_h := 0.75 if (e.life == EnemySystem.LIFE_WRECK and spec.kind == "bike") else spec.height
-				var hl := spec.half_length + NET_OBB_PAD
-				var hw := spec.half_width + NET_OBB_PAD
-				n.near_enemies.append(e)
-				_net_near_efx.append(sin(e.heading))
-				_net_near_efz.append(cos(e.heading))
-				_net_near_gnd.append(gnd)
-				_net_near_top_y.append(gnd + veh_h + NET_ROOF_CLEARANCE)
-				_net_near_hl.append(hl)
-				_net_near_hw.append(hw)
-				_net_near_cr.append(sqrt(hl * hl + hw * hw))
-
-	var steps := 2 if dt > 0.024 else 1
-	var sub_dt := dt / float(steps)
-	var ground_damp := exp(-12.0 * sub_dt)
-	var settled_damp := exp(-8.5 * sub_dt)
-	var airborne := n.mode == NET_MODE_EXPAND
-	var near_count := n.near_enemies.size()
-	var collide_vehicles := n.mode == NET_MODE_GROUND or n.expand_time >= n.expand_duration * 0.35
-	var cord_count := _net_cord_a.size()
-	var vis_cord_count := _net_visible_cord_count
-	var node_count := _net_node_count
-
-	var total_veh_hits := 0
-	var total_ground_hits := 0
-
-	for _step in steps:
-		# 1. Integrate forces & predict joint positions
-		for j in node_count:
-			var v := n.vel[j]
-			v.y -= NET_GRAVITY * sub_dt
-			if airborne:
-				v *= exp(-_net_air_drag[j] * sub_dt)
-				# Subtle aerodynamic ripple on lightweight interior rope webbing
-				if _net_is_perim[j] == 0:
-					var ph := n.age * 13.0 + float(j) * 1.15 + n.flutter_seed
-					v.x += sin(ph) * 3.2 * sub_dt
-					v.z += cos(ph * 0.87) * 3.2 * sub_dt
-					v.y += sin(ph * 1.31) * 2.4 * sub_dt
-			else:
-				# Damp horizontal drift once landed while letting nodes keep collapsing onto roofs & sand
-				v.x *= settled_damp
-				v.z *= settled_damp
-				v.y *= exp(-0.85 * sub_dt)
-			n.prev_pos[j] = n.pos[j]
-			n.pos[j] += v * sub_dt
-			n.on_ground[j] = 0
-			n.hit_mode[j] = 0
-			n.hit_vx[j] = 0.0
-			n.hit_vz[j] = 0.0
-
-		# 2. Position-Based Dynamics constraint iterations (stretch-only ropes + 3D vehicle & terrain collisions)
-		for _iter in NET_SOLVER_ITERS:
-			for c in cord_count:
-				var a := _net_cord_a[c]
-				var b := _net_cord_b[c]
-				var pa := n.pos[a]
-				var pb := n.pos[b]
-				var delta := pb - pa
-				var d_sq := delta.length_squared()
-				var rest := _net_cord_rest[c] * n.radius
-				var max_sq := rest * rest
-				if d_sq > max_sq:
-					var d := sqrt(d_sq)
-					var wa := _net_inv_mass[a]
-					var wb := _net_inv_mass[b]
-					var corr := (d - rest) / (d * (wa + wb))
-					n.pos[a] = pa + delta * (corr * wa)
-					n.pos[b] = pb - delta * (corr * wb)
-				elif c < vis_cord_count:
-					var min_d := rest * 0.18
-					if d_sq < min_d * min_d and d_sq > 0.000001:
-						var d := sqrt(d_sq)
-						var wa := _net_inv_mass[a]
-						var wb := _net_inv_mass[b]
-						var corr := (min_d - d) * 0.18 / (d * (wa + wb))
-						n.pos[a] = pa - delta * (corr * wa)
-						n.pos[b] = pb + delta * (corr * wb)
-
-			# Collide every joint against 3D enemy vehicle hulls (roof-first draping) and desert terrain
-			for j in node_count:
-				var p := n.pos[j]
-				var prev_y := n.prev_pos[j].y
-				var is_perim := _net_is_perim[j] == 1
-				if collide_vehicles:
-					for ei in near_count:
-						var e := n.near_enemies[ei]
-						var dx := p.x - e.x
-						var dz := p.z - e.z
-						var cr := _net_near_cr[ei]
-						if dx * dx + dz * dz > cr * cr:
-							continue
-						var efx := _net_near_efx[ei]
-						var efz := _net_near_efz[ei]
-						var local_f := dx * efx + dz * efz
-						var local_r := dx * efz - dz * efx
-						var hl := _net_near_hl[ei]
-						var hw := _net_near_hw[ei]
-						if absf(local_f) >= hl or absf(local_r) >= hw:
-							continue
-						var top_y := _net_near_top_y[ei]
-						if p.y >= top_y:
-							continue
-						var pen_top := top_y - p.y
-						var pen_f := hl - absf(local_f)
-						var pen_r := hw - absf(local_r)
-						# Interior rope webbing always lifts OVER the vehicle roof so the net covers caught raiders;
-						# heavy outer rim nodes drape over roofs too unless clearly falling along an outer flank.
-						if not is_perim or prev_y >= top_y - 0.85 or pen_top <= minf(pen_f, pen_r) * 1.65:
-							p.y = top_y
-							n.hit_mode[j] = 2
-							n.hit_vx[j] = e.vx
-							n.hit_vz[j] = e.vz
-						else:
-							if pen_f < pen_r:
-								local_f = hl if local_f >= 0.0 else -hl
-							else:
-								local_r = hw if local_r >= 0.0 else -hw
-							p.x = e.x + local_f * efx + local_r * efz
-							p.z = e.z + local_f * efz - local_r * efx
-							if n.hit_mode[j] == 0:
-								n.hit_mode[j] = 1
-								n.hit_vx[j] = e.vx
-								n.hit_vz[j] = e.vz
-
-				var gnd_y := DesertTerrain.ground_height(p.x, p.z) + (0.16 if is_perim else 0.10)
-				if p.y < gnd_y:
-					p.y = gnd_y
-					n.on_ground[j] = 1
-				n.pos[j] = p
-
-		# 3. Derive velocities with strong roof-snag friction on vehicles & sand friction on terrain
-		total_veh_hits = 0
-		total_ground_hits = 0
-		for j in node_count:
-			var v := (n.pos[j] - n.prev_pos[j]) / sub_dt
-			var spd_sq := v.length_squared()
-			if spd_sq > NET_MAX_NODE_SPEED * NET_MAX_NODE_SPEED:
-				v *= NET_MAX_NODE_SPEED / sqrt(spd_sq)
-			var hm := n.hit_mode[j]
-			if hm == 2:
-				total_veh_hits += 1
-				v.x = lerpf(v.x, n.hit_vx[j], 0.85)
-				v.z = lerpf(v.z, n.hit_vz[j], 0.85)
-				v.y = minf(v.y, 0.0)
-			elif hm == 1:
-				total_veh_hits += 1
-				v.x = lerpf(v.x, n.hit_vx[j], 0.45)
-				v.z = lerpf(v.z, n.hit_vz[j], 0.45)
-			if n.on_ground[j] == 1:
-				total_ground_hits += 1
-				v.x *= ground_damp
-				v.z *= ground_damp
-				v.y = maxf(0.0, v.y) * 0.05
-			n.vel[j] = v
-
-	# Update live centroid and actual outer perimeter radius
-	var sum := Vector3.ZERO
-	for j in node_count:
-		sum += n.pos[j]
-	var center := sum / float(node_count)
-	n.x = center.x
-	n.y = center.y
-	n.z = center.z
-	var max_r_sq := 0.0
-	for k in _net_perim_idx.size():
-		var pp := n.pos[_net_perim_idx[k]]
-		var rdx := pp.x - center.x
-		var rdz := pp.z - center.z
-		var d_sq := rdx * rdx + rdz * rdz
-		if d_sq > max_r_sq:
-			max_r_sq = d_sq
-	n.live_radius = sqrt(max_r_sq)
-	return Vector2i(total_veh_hits, total_ground_hits)
-
-
-func _try_launch_net(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) -> Net:
-	var min_range := NET_CAR_CLEARANCE + Upgrades.NET_MIN_RANGE
-	var max_range := NET_CAR_CLEARANCE + Upgrades.NET_MAX_RANGE
-	var min_sq := min_range * min_range
-	var candidates: Array[EnemySystem.Enemy] = []
-	for enemy in enemies.active:
-		var max_reach := max_range + enemy.spec.radius
-		var dx := enemy.x - car.x
-		var dz := enemy.z - car.z
-		var dist_sq := dx * dx + dz * dz
-		if dist_sq >= min_sq and dist_sq <= max_reach * max_reach:
-			candidates.append(enemy)
-	if candidates.is_empty():
-		return null
-
-	var best: EnemySystem.Enemy = null
-	var best_total := -1
-	var best_fresh := -1
-	var best_dist_sq := INF
-	var net_r := stats.net_radius
-
-	for c in candidates:
-		var total := 0
-		var fresh := 0
-		for other in enemies.active:
-			var reach := net_r + other.spec.radius
-			var dx := other.x - c.x
-			var dz := other.z - c.z
-			if dx * dx + dz * dz <= reach * reach:
-				total += 1
-				if other.net_timer <= 0.35:
-					fresh += 1
-		var cdx := c.x - car.x
-		var cdz := c.z - car.z
-		var dist_sq := cdx * cdx + cdz * cdz
-		if (
-			total > best_total
-			or (total == best_total and fresh > best_fresh)
-			or (total == best_total and fresh == best_fresh and dist_sq < best_dist_sq)
-		):
-			best = c
-			best_total = total
-			best_fresh = fresh
-			best_dist_sq = dist_sq
-
-	if best == null:
-		return null
-
-	# Compute cluster centroid, tallest target roof, and average velocity of un-netted enemies in the group
-	var sum_x := 0.0
-	var sum_z := 0.0
-	var cluster_count := 0
-	var free_vx := 0.0
-	var free_vz := 0.0
-	var free_count := 0
-	var max_target_h := best.spec.height
-	for other in enemies.active:
-		var reach := net_r + other.spec.radius
-		var dx := other.x - best.x
-		var dz := other.z - best.z
-		if dx * dx + dz * dz <= reach * reach:
-			sum_x += other.x
-			sum_z += other.z
-			cluster_count += 1
-			max_target_h = maxf(max_target_h, other.spec.height)
-			if other.net_timer <= 0.0:
-				free_vx += other.vx
-				free_vz += other.vz
-				free_count += 1
-
-	var aim_x := best.x
-	var aim_z := best.z
-	if cluster_count > 1:
-		var cx := sum_x / float(cluster_count)
-		var cz := sum_z / float(cluster_count)
-		var centroid_count := 0
-		for other in enemies.active:
-			var reach := net_r + other.spec.radius
-			var dx := other.x - cx
-			var dz := other.z - cz
-			if dx * dx + dz * dz <= reach * reach:
-				centroid_count += 1
-		if centroid_count >= best_total:
-			aim_x = cx
-			aim_z = cz
-
-	var fx := sin(car.heading)
-	var fz := cos(car.heading)
-	var sx := car.x + fx * NET_LAUNCH_FORWARD
-	var sz := car.z + fz * NET_LAUNCH_FORWARD
-	var sy := DesertTerrain.ground_height(sx, sz) + NET_LAUNCH_HEIGHT
-
-	var to_x := aim_x - sx
-	var to_z := aim_z - sz
-	var dist := sqrt(to_x * to_x + to_z * to_z)
-	var pellet_t := clampf((dist * NET_POP_FRAC) / NET_PELLET_SPEED, NET_PELLET_MIN_TIME, NET_PELLET_MAX_TIME)
-	var expand_t := clampf(NET_EXPAND_MIN_TIME + dist * 0.006, NET_EXPAND_MIN_TIME, NET_EXPAND_MAX_TIME)
-	var lead_t := pellet_t + expand_t
-
-	var lead_x := 0.0
-	var lead_z := 0.0
-	if free_count > 0:
-		lead_x = (free_vx / float(free_count)) * lead_t * NET_LEAD_FACTOR
-		lead_z = (free_vz / float(free_count)) * lead_t * NET_LEAD_FACTOR
-		var lead_len := sqrt(lead_x * lead_x + lead_z * lead_z)
-		if lead_len > NET_MAX_LEAD:
-			lead_x *= NET_MAX_LEAD / lead_len
-			lead_z *= NET_MAX_LEAD / lead_len
-
-	var tx := aim_x + lead_x
-	var tz := aim_z + lead_z
-	# Keep landing point cleanly within the 2m..15m band outside the car body
-	var from_car_x := tx - car.x
-	var from_car_z := tz - car.z
-	var from_car_dist := sqrt(from_car_x * from_car_x + from_car_z * from_car_z)
-	if from_car_dist < 0.001:
-		tx = car.x + fx * min_range
-		tz = car.z + fz * min_range
-	elif from_car_dist < min_range:
-		tx = car.x + (from_car_x / from_car_dist) * min_range
-		tz = car.z + (from_car_z / from_car_dist) * min_range
-	elif from_car_dist > max_range:
-		tx = car.x + (from_car_x / from_car_dist) * max_range
-		tz = car.z + (from_car_z / from_car_dist) * max_range
-
-	var flight_dx := tx - sx
-	var flight_dz := tz - sz
-	var flight_dist := sqrt(flight_dx * flight_dx + flight_dz * flight_dz)
-	pellet_t = clampf((flight_dist * NET_POP_FRAC) / NET_PELLET_SPEED, NET_PELLET_MIN_TIME, NET_PELLET_MAX_TIME)
-	expand_t = clampf(NET_EXPAND_MIN_TIME + flight_dist * 0.006, NET_EXPAND_MIN_TIME, NET_EXPAND_MAX_TIME)
-	if max_target_h > 2.2:
-		expand_t = minf(NET_EXPAND_MAX_TIME + 0.06, expand_t + (max_target_h - 2.2) * 0.03)
-	net_aim_angle = atan2(flight_dx, flight_dz)
-
-	# Pop mid-arc (45% of the way to target) so the net visibly blossoms & glides onto the enemies.
-	var origin_y := sy + 0.35
-	var px := lerpf(sx, tx, NET_POP_FRAC)
-	var pz := lerpf(sz, tz, NET_POP_FRAC)
-	var land_y := DesertTerrain.ground_height(tx, tz) + 0.35 + maxf(0.0, max_target_h - 2.6) * 0.35
-	var pop_ground := maxf(DesertTerrain.ground_height(px, pz), DesertTerrain.ground_height(tx, tz))
-	var py := maxf(origin_y + 1.15, pop_ground + maxf(3.25, max_target_h + 1.35))
-	var pvx := (px - sx) / maxf(0.05, pellet_t)
-	var pvz := (pz - sz) / maxf(0.05, pellet_t)
-	var pvy := ((py - origin_y) + 0.5 * NET_PELLET_GRAVITY * pellet_t * pellet_t) / maxf(0.05, pellet_t)
-
-	var n := Net.new()
-	n.start_x = sx
-	n.start_y = origin_y
-	n.start_z = sz
-	n.x = sx
-	n.y = origin_y
-	n.z = sz
-	n.target_x = tx
-	n.target_y = land_y
-	n.target_z = tz
-	n.pop_x = px
-	n.pop_y = py
-	n.pop_z = pz
-	n.pellet_vx = pvx
-	n.pellet_vy = pvy
-	n.pellet_vz = pvz
-	n.pellet_yaw = net_aim_angle
-	n.pellet_pitch = -atan2(pvy, maxf(0.1, sqrt(pvx * pvx + pvz * pvz)))
-	n.pellet_roll = 0.0
-	n.flight_time = 0.0
-	n.flight_duration = pellet_t
-	n.expand_time = 0.0
-	n.expand_duration = expand_t
-	n.max_target_h = max_target_h
-	n.radius = stats.net_radius
-	n.live_radius = 0.52
-	n.duration = stats.net_duration
-	n.hold_timer = 0.0
-	n.max_hold = stats.net_duration
-	n.age = 0.0
-	n.flutter_seed = randf() * TAU
-	n.mode = NET_MODE_PELLET
-
-	if _nets.size() >= MAX_NETS:
-		_nets.remove_at(0)
-	_nets.append(n)
-	return n
-
-
-func _deploy_net_from_pellet(n: Net) -> void:
-	var node_count := _net_node_count
-	n.pos = PackedVector3Array()
-	n.pos.resize(node_count)
-	n.prev_pos = PackedVector3Array()
-	n.prev_pos.resize(node_count)
-	n.vel = PackedVector3Array()
-	n.vel.resize(node_count)
-	n.on_ground = PackedByteArray()
-	n.on_ground.resize(node_count)
-	n.hit_mode = PackedByteArray()
-	n.hit_mode.resize(node_count)
-	n.hit_vx = PackedFloat32Array()
-	n.hit_vx.resize(node_count)
-	n.hit_vz = PackedFloat32Array()
-	n.hit_vz.resize(node_count)
-
-	# Compute exact drag-compensated glide velocity from the mid-air pop point to the target landing point
-	# so the blossoming canopy sails smoothly forward and drops dead-center over the enemies.
-	var k := _net_eff_drag
-	var expand_t := maxf(0.25, n.expand_duration)
-	var df := (1.0 - exp(-k * expand_t)) / k
-	var g_over_k := NET_GRAVITY / k
-	var base_vx := (n.target_x - n.x) / maxf(0.05, df)
-	var base_vz := (n.target_z - n.z) / maxf(0.05, df)
-	var base_vy := ((n.target_y - n.y) + g_over_k * expand_t) / maxf(0.05, df) - g_over_k
-	var base_vel := Vector3(base_vx, base_vy, base_vz)
-
-	# Unfurl gracefully over ~84% of the glide so the woven rope canopy clearly opens in mid-air.
-	var bundle_r := 0.52
-	var exp_t := expand_t * 0.84
-	var exp_drag := (1.0 - exp(-k * exp_t)) / k
-	var expand_rate := (n.radius - bundle_r) * 1.02 / maxf(0.14, exp_drag)
-
-	# Present the net face slightly banked into the arc with organic spin so the weave reads cleanly.
-	var pop_basis := Basis.from_euler(Vector3(
-		-0.14 + randf_range(-0.05, 0.05),
-		n.pellet_yaw + randf_range(-0.55, 0.55),
-		randf_range(-0.10, 0.10),
-	), EULER_ORDER_YXZ)
-	var spin_sign := 1.0 if randf() < 0.5 else -1.0
-	var omega := Vector3(
-		randf_range(-0.12, 0.12),
-		spin_sign,
-		randf_range(-0.12, 0.12),
-	).normalized() * randf_range(2.2, 3.3)
-	var origin := Vector3(n.x, n.y, n.z)
-
-	for j in node_count:
-		var rest := _net_rest_xz[j]
-		var r_norm := minf(1.0, rest.length())
-		var dir3 := pop_basis * Vector3(rest.x, 0.0, rest.y)
-		var p := origin + dir3 * bundle_r
-		# Graceful parachute billow: interior webbing domes gently upward while heavy iron weights lead slightly down.
-		var billow_y := lerpf(0.95, -0.35, r_norm * r_norm)
-		p.y += lerpf(0.14, -0.04, r_norm)
-		var expand_v := dir3 * expand_rate
-		var spin_v := omega.cross(dir3 * (n.radius * 0.24))
-		var v := base_vel + expand_v + spin_v + Vector3(0.0, billow_y, 0.0)
-		v += Vector3(SimMath.rand_signed(0.45), SimMath.rand_signed(0.55), SimMath.rand_signed(0.45))
-		n.pos[j] = p
-		n.prev_pos[j] = p
-		n.vel[j] = v
-	n.live_radius = bundle_r
+	net_aim_angle = _fast.update_nets(
+		dt,
+		cycle_scale,
+		car.x,
+		car.z,
+		car.heading,
+		stats.net_interval,
+		stats.net_radius,
+		stats.net_duration,
+		enemies.active,
+		enemies.wrecks,
+		enemies._fast,
+		on_net_launch,
+		on_net_land,
+		on_net_pop,
+	)
 
 
 func drop_pickup(kind: String, x: float, z: float, pieces: int, value_each: float) -> void:
-	for _i in pieces:
-		if _pickups.size() >= MAX_PICKUPS:
-			for item in _pickups:
-				if item.kind == kind:
-					item.value += value_each
-					break
-			continue
-		var angle := randf() * TAU
-		var spd := randf_range(2.0, 9.0)
-		var p := Pickup.new()
-		p.kind = kind
-		p.x = x
-		p.z = z
-		p.vx = sin(angle) * spd
-		p.vz = cos(angle) * spd
-		p.value = value_each
-		p.phase = randf() * TAU
-		p.state = PICKUP_LOOSE
-		p.spawned = false
-		_pickups.append(p)
+	_fast.drop_pickup(kind != "scrap", x, z, pieces, value_each)
 
 
 func place_pickup(kind: String, x: float, z: float, value: float, spawned: bool = true) -> void:
-	if _pickups.size() >= MAX_PICKUPS:
-		return
-	var p := Pickup.new()
-	p.kind = kind
-	p.x = x
-	p.z = z
-	p.vx = 0.0
-	p.vz = 0.0
-	p.value = value
-	p.phase = randf() * TAU
-	p.state = PICKUP_LOOSE
-	p.spawned = spawned
-	_pickups.append(p)
+	_fast.place_pickup(kind != "scrap", x, z, value, spawned)
 
 
 func place_pickup_cluster(kind: String, x: float, z: float, pieces: int, value_each: float) -> void:
-	if pieces <= 1:
-		place_pickup(kind, x, z, value_each, true)
-		return
-	var base_angle := randf() * TAU
-	var ring_r := 2.45
-	for i in pieces:
-		var angle := base_angle + (float(i) / float(pieces)) * TAU + randf_range(-0.2, 0.2)
-		var dist := ring_r * randf_range(0.8, 1.15)
-		place_pickup(kind, x + sin(angle) * dist, z + cos(angle) * dist, value_each, true)
+	_fast.place_pickup_cluster(kind != "scrap", x, z, pieces, value_each)
 
 
 func update_pickups(dt: float, car: CarBody, magnet_radius: float, on_collect: Callable) -> void:
-	var friction := exp(-SCATTER_FRICTION * dt)
-	for i in range(_pickups.size() - 1, -1, -1):
-		var item := _pickups[i]
-		var dx := car.x - item.x
-		var dz := car.z - item.z
-		var dist := sqrt(dx * dx + dz * dz)
-		if dist < 0.001:
-			dist = 0.001
-		if dist < COLLECT_RADIUS:
-			on_collect.call(item.kind, item.value)
-			_pickups[i] = _pickups[_pickups.size() - 1]
-			_pickups.pop_back()
-			continue
-		if dist < magnet_radius:
-			item.state = PICKUP_HOMING
-		if item.state == PICKUP_HOMING:
-			item.vx += (dx / dist) * MAGNET_ACCEL * dt
-			item.vz += (dz / dist) * MAGNET_ACCEL * dt
-			var spd := sqrt(item.vx * item.vx + item.vz * item.vz)
-			var along := (item.vx * dx + item.vz * dz) / dist
-			var steer_to_car := minf(1.0, 6.0 * dt)
-			item.vx += ((dx / dist) * maxf(along, spd) - item.vx) * steer_to_car
-			item.vz += ((dz / dist) * maxf(along, spd) - item.vz) * steer_to_car
-			var top := MAGNET_TOP_SPEED + car.speed
-			if spd > top:
-				item.vx *= top / spd
-				item.vz *= top / spd
-		else:
-			item.vx *= friction
-			item.vz *= friction
-		item.x += item.vx * dt
-		item.z += item.vz * dt
+	_fast.update_pickups(dt, car.x, car.z, car.speed, magnet_radius, on_collect)
 
 
 func render_all(time_s: float) -> void:
-	_bullet_batch.begin()
-	for b in _bullets:
-		_bullet_batch.push(b.x, b.y, b.z, atan2(b.vx, b.vz), 0.0, 0.0, 1.0, 1.0, 1.0)
-	_bullet_batch.commit()
-
-	_mine_batch.begin()
-	_mine_beacon_batch.begin()
-	_mine_halo_batch.begin()
-	for m in _mines:
-		_mine_batch.push(m.x, m.y, m.z, m.yaw, 0.0, 0.0, 1.0, 1.0, 1.0)
-		var urgency := 1.0 - clampf(m.fuse / maxf(0.01, m.max_fuse), 0.0, 1.0)
-		var rate := lerpf(4.0, 22.0, urgency * urgency)
-		var blink := 0.5 + 0.5 * sin(time_s * rate * PI)
-		var sc := 0.95 + 0.65 * blink
-		_mine_beacon_batch.push(m.x, m.y, m.z, m.yaw, 0.0, 0.0, sc, sc, sc)
-		var col := Color(0.65, 0.10, 0.06).lerp(Color(1.0, 0.58, 0.22), blink)
-		_mine_beacon_batch.tint(col)
-		var halo_diam := maxf(2.6, m.trigger * 1.45)
-		var halo_intensity := 0.92 if m.mode == MODE_GROUND else 0.45
-		var halo_y := DesertTerrain.ground_height(m.x, m.z) + 0.34
-		_mine_halo_batch.push(m.x, halo_y, m.z, 0.0, 0.0, 0.0, halo_diam, 1.0, halo_diam)
-		_mine_halo_batch.tint(Color(fposmod(m.yaw / TAU, 1.0), halo_intensity, 0.0, 1.0))
-	_mine_batch.commit()
-	_mine_beacon_batch.commit()
-	_mine_halo_batch.commit()
-
-	_grenade_batch.begin()
-	_grenade_spark_batch.begin()
-	for g in _grenades:
-		var gs := g.scale
-		_grenade_batch.push(g.x, g.y, g.z, g.yaw, g.pitch, g.roll, gs, gs, gs)
-		var urgency := 1.0 - clampf(g.fuse / maxf(0.01, g.max_fuse), 0.0, 1.0)
-		var flash := 0.5 + 0.5 * sin(time_s * lerpf(10.0, 34.0, urgency) * PI)
-		var sc := (0.9 + 0.95 * flash) * gs
-		_grenade_spark_batch.push(g.x, g.y, g.z, g.yaw, g.pitch, g.roll, sc, sc, sc)
-		var base_col := Color(1.0, 0.28, 0.08) if g.is_submunition else Color(1.0, 0.45, 0.12)
-		var col := base_col.lerp(Color(1.0, 0.98, 0.78), flash)
-		_grenade_spark_batch.tint(col)
-	_grenade_batch.commit()
-	_grenade_spark_batch.commit()
-
-	_net_pellet_batch.begin()
-	_net_cord_batch.begin()
-	_net_weight_batch.begin()
-	_net_knot_batch.begin()
-	var vis_cord_count := _net_visible_cord_count
-	var interior_count := _net_interior_idx.size()
-	var weight_count := _net_weight_idx.size()
-	for n in _nets:
-		if n.mode == NET_MODE_PELLET:
-			_net_pellet_batch.push(n.x, n.y, n.z, n.pellet_yaw, n.pellet_pitch, n.pellet_roll, 1.40, 1.40, 1.40)
-			continue
-
-		var scale_f := 1.0
-		if n.mode == NET_MODE_GROUND and n.hold_timer < NET_FADE_SECONDS:
-			var fade := clampf(n.hold_timer / NET_FADE_SECONDS, 0.0, 1.0)
-			scale_f = fade * fade * (3.0 - 2.0 * fade)
-		if scale_f <= 0.01:
-			continue
-
-		# Smoothly ramp rope/knot thickness as the net emerges from the pellet so the initial
-		# tightly-packed bundle looks crisp instead of clumping into a solid block.
-		var unfurl_scale := 1.0
-		if n.mode == NET_MODE_EXPAND and n.expand_time < 0.16:
-			unfurl_scale = lerpf(0.45, 1.0, SimMath.smoothstep_f(0.0, 0.16, n.expand_time))
-		var cord_scale := scale_f * unfurl_scale
-
-		# Build live vehicle OBB cache for cord-over-vehicle draping (skipping enemies destroyed since physics).
-		var drape_active := n.mode == NET_MODE_GROUND or n.expand_time >= n.expand_duration * 0.35
-		_net_near_ex.clear()
-		_net_near_ez.clear()
-		_net_near_efx.clear()
-		_net_near_efz.clear()
-		_net_near_hl.clear()
-		_net_near_hw.clear()
-		_net_near_top_y.clear()
-		_net_near_cr.clear()
-		var max_top_y := -INF
-		if drape_active:
-			for e in n.near_enemies:
-				if e.life == EnemySystem.LIFE_GONE:
-					continue
-				var spec := e.spec
-				var gnd := DesertTerrain.ground_height(e.x, e.z)
-				var veh_h := 0.75 if (e.life == EnemySystem.LIFE_WRECK and spec.kind == "bike") else spec.height
-				var top_y := gnd + veh_h + NET_ROOF_CLEARANCE
-				var hl := spec.half_length + NET_OBB_PAD
-				var hw := spec.half_width + NET_OBB_PAD
-				_net_near_ex.append(e.x)
-				_net_near_ez.append(e.z)
-				_net_near_efx.append(sin(e.heading))
-				_net_near_efz.append(cos(e.heading))
-				_net_near_hl.append(hl)
-				_net_near_hw.append(hw)
-				_net_near_top_y.append(top_y)
-				_net_near_cr.append(sqrt(hl * hl + hw * hw))
-				if top_y > max_top_y:
-					max_top_y = top_y
-		var veh_count := _net_near_ex.size()
-
-		for c in vis_cord_count:
-			var p0 := n.pos[_net_cord_a[c]]
-			var p1 := n.pos[_net_cord_b[c]]
-			var kind := _net_cord_kind[c]
-			var thick := (0.24 if kind == 0 else (0.165 if kind == 1 else 0.15)) * cord_scale
-			var col := Palette.ROPE_DARK if kind == 0 else (Palette.ROPE if kind == 1 else Palette.ROPE_LIGHT)
-			if veh_count == 0 or (p0.y >= max_top_y and p1.y >= max_top_y):
-				_push_net_cord_seg(p0, p1, thick, col)
-			else:
-				_push_draped_net_cord(p0, p1, thick, col, veh_count)
-
-		for k in interior_count:
-			var j := _net_interior_idx[k]
-			var p := n.pos[j]
-			var k_sc := (1.15 if j == _net_center_idx else 0.85) * cord_scale
-			_net_knot_batch.push(p.x, p.y, p.z, 0.0, 0.0, 0.0, k_sc, k_sc, k_sc)
-
-		for i in weight_count:
-			var out_idx := _net_weight_idx[i]
-			var in_idx := _net_weight_inner_idx[i]
-			var p_out := n.pos[out_idx]
-			var spoke := p_out - n.pos[in_idx]
-			var wyaw := atan2(spoke.x, spoke.z)
-			var wh := sqrt(spoke.x * spoke.x + spoke.z * spoke.z)
-			var wpitch := -atan2(spoke.y, maxf(0.01, wh)) * 0.45
-			var w_sc := 1.25 * lerpf(0.75, 1.0, unfurl_scale) * scale_f
-			_net_weight_batch.push(p_out.x, p_out.y, p_out.z, wyaw, wpitch, 0.0, w_sc, w_sc, w_sc)
-
-	_net_pellet_batch.commit()
-	_net_cord_batch.commit()
-	_net_weight_batch.commit()
-	_net_knot_batch.commit()
+	_fast.set_view(
+		SimMath.view_active,
+		SimMath.view_cx,
+		SimMath.view_cz,
+		SimMath.view_ux,
+		SimMath.view_uz,
+		SimMath.view_half_u,
+		SimMath.view_half_v,
+	)
+	var mask := _fast.render_all(time_s)
+	for idx in _batch_nodes_16.size():
+		_batch_nodes_16[idx].visible = (mask & (1 << idx)) != 0
 
 	_saw_batch.begin()
 	for i in _saw_live:
@@ -2512,7 +1494,6 @@ func render_all(time_s: float) -> void:
 
 	_bolt_batch.begin()
 	for bolt in _bolts:
-		# A saturated sheath with a white core inside it, so the arc shows against pale sand.
 		var thick := BOLT_THICKNESS * (0.3 + 0.7 * clampf(bolt.life / BOLT_SECONDS, 0.0, 1.0))
 		for k in bolt.points.size() - 1:
 			_push_cord_seg(_bolt_batch, bolt.points[k], bolt.points[k + 1], thick, BOLT_SHEATH_COLOR)
@@ -2532,83 +1513,7 @@ func render_all(time_s: float) -> void:
 	_rocket_batch.commit()
 	_rocket_flame_batch.commit()
 
-	_scrap_batch.begin()
-	_scrap_halo_batch.begin()
-	_scrap_beacon_batch.begin()
-	_repair_batch.begin()
-	_repair_halo_batch.begin()
-	_repair_beacon_batch.begin()
-	var cull := SimMath.view_active
-	var view_cx := SimMath.view_cx
-	var view_cz := SimMath.view_cz
-	var view_ux := SimMath.view_ux
-	var view_uz := SimMath.view_uz
-	var reach_u := SimMath.view_half_u + PICKUP_VIEW_PAD
-	var reach_v := SimMath.view_half_v + PICKUP_VIEW_PAD
-	for item in _pickups:
-		if cull:
-			var dx := item.x - view_cx
-			var dz := item.z - view_cz
-			if absf(dx * view_ux + dz * view_uz) > reach_u or absf(dx * view_uz - dz * view_ux) > reach_v:
-				continue
-		var homing := item.state == PICKUP_HOMING
-		var ground_h := DesertTerrain.ground_height(item.x, item.z)
-		var phase_01 := fposmod(item.phase / TAU, 1.0)
-		if item.kind == "scrap":
-			var tier_sz := 1.55 if item.value >= 5.0 else (1.25 if item.value >= 2.0 else 1.0)
-			var base_sz := tier_sz * SCRAP_RENDER_SCALE
-			var pulse := 1.0 + 0.08 * sin(time_s * 5.2 + item.phase)
-			var sz := base_sz * pulse * (1.12 if homing else 1.0)
-			var spin_rate := 7.2 if homing else 2.6
-			var spin := time_s * spin_rate + item.phase
-			var tilt := 0.44 + 0.16 * sin(time_s * 2.8 + item.phase)
-			var y := ground_h + SCRAP_HOVER_HEIGHT + sin(time_s * 3.6 + item.phase) * 0.24
-			_scrap_batch.push(item.x, y, item.z, spin, tilt, 0.0, sz, sz, sz)
 
-			var halo_diam := base_sz * 2.45
-			var halo_intensity := 0.45 if homing else 1.0
-			_scrap_halo_batch.push(item.x, ground_h + 0.36, item.z, 0.0, 0.0, 0.0, halo_diam, 1.0, halo_diam)
-			_scrap_halo_batch.tint(Color(phase_01, halo_intensity, 0.0, 1.0))
-
-			var beam_h := (9.2 if item.value >= 5.0 else (7.0 if item.value >= 2.0 else 5.4)) * (0.45 if homing else 1.0)
-			var beam_w := base_sz * 0.72
-			var beam_intensity := 0.22 if homing else (1.0 if item.value >= 5.0 else (0.9 if item.value >= 2.0 else 0.82))
-			_scrap_beacon_batch.push(item.x, ground_h + 0.35, item.z, 0.0, 0.0, 0.0, beam_w, beam_h, beam_w)
-			_scrap_beacon_batch.tint(Color(phase_01, beam_intensity, 0.0, 1.0))
-		else:
-			var is_crate := item.value > REPAIR_DROP_VALUE
-			var base_sz := 2.0 if is_crate else 1.35
-			var pulse := 1.0 + 0.07 * sin(time_s * 4.6 + item.phase)
-			var sz := base_sz * pulse * (1.10 if homing else 1.0)
-			var spin_rate := 6.5 if homing else 2.4
-			var spin := time_s * spin_rate + item.phase
-			var tilt := 0.40 + 0.14 * sin(time_s * 2.4 + item.phase)
-			var y := ground_h + HOVER_HEIGHT + 0.55 * base_sz + sin(time_s * 3.2 + item.phase) * 0.20
-			_repair_batch.push(item.x, y, item.z, spin, tilt, 0.0, sz, sz, sz)
-
-			var halo_diam := base_sz * 2.85
-			var halo_intensity := 0.45 if homing else 1.0
-			_repair_halo_batch.push(item.x, ground_h + 0.36, item.z, 0.0, 0.0, 0.0, halo_diam, 1.0, halo_diam)
-			_repair_halo_batch.tint(Color(phase_01, halo_intensity, 0.0, 1.0))
-
-			var beam_h := (8.8 if is_crate else 6.2) * (0.45 if homing else 1.0)
-			var beam_w := base_sz * 0.82
-			var beam_intensity := 0.22 if homing else (0.96 if is_crate else 0.84)
-			_repair_beacon_batch.push(item.x, ground_h + 0.35, item.z, 0.0, 0.0, 0.0, beam_w, beam_h, beam_w)
-			_repair_beacon_batch.tint(Color(phase_01, beam_intensity, 0.0, 1.0))
-	_scrap_batch.commit()
-	_scrap_halo_batch.commit()
-	_scrap_beacon_batch.commit()
-	_repair_batch.commit()
-	_repair_halo_batch.commit()
-	_repair_beacon_batch.commit()
-
-
-func _push_net_cord_seg(p0: Vector3, p1: Vector3, thick: float, col: Color) -> void:
-	_push_cord_seg(_net_cord_batch, p0, p1, thick, col)
-
-
-# A unit box stretched from p0 to p1: a net cord, or one kink of a lightning arc.
 static func _push_cord_seg(batch: SimMath.InstanceBatch, p0: Vector3, p1: Vector3, thick: float, col: Color) -> void:
 	var delta := p1 - p0
 	var length := delta.length()
@@ -2622,148 +1527,3 @@ static func _push_cord_seg(batch: SimMath.InstanceBatch, p0: Vector3, p1: Vector
 	batch.tint(col)
 
 
-func _push_draped_net_cord(p0: Vector3, p1: Vector3, thick: float, col: Color, veh_count: int) -> void:
-	var min_x := minf(p0.x, p1.x)
-	var max_x := maxf(p0.x, p1.x)
-	var min_z := minf(p0.z, p1.z)
-	var max_z := maxf(p0.z, p1.z)
-
-	_cord_hit_t0.clear()
-	_cord_hit_t1.clear()
-	_cord_hit_y.clear()
-
-	for vi in veh_count:
-		var top_y := _net_near_top_y[vi]
-		if p0.y >= top_y and p1.y >= top_y:
-			continue
-		var ex := _net_near_ex[vi]
-		var ez := _net_near_ez[vi]
-		var cr := _net_near_cr[vi]
-		if ex + cr < min_x or ex - cr > max_x or ez + cr < min_z or ez - cr > max_z:
-			continue
-
-		var efx := _net_near_efx[vi]
-		var efz := _net_near_efz[vi]
-		var dx0 := p0.x - ex
-		var dz0 := p0.z - ez
-		var f0 := dx0 * efx + dz0 * efz
-		var r0 := dx0 * efz - dz0 * efx
-		var dx1 := p1.x - ex
-		var dz1 := p1.z - ez
-		var f1 := dx1 * efx + dz1 * efz
-		var r1 := dx1 * efz - dz1 * efx
-		var hl := _net_near_hl[vi]
-		var hw := _net_near_hw[vi]
-
-		var t0 := 0.0
-		var t1 := 1.0
-		var df := f1 - f0
-		if absf(df) < 0.0001:
-			if absf(f0) >= hl:
-				continue
-		else:
-			var inv_df := 1.0 / df
-			var ta := (-hl - f0) * inv_df
-			var tb := (hl - f0) * inv_df
-			if ta > tb:
-				var tmp := ta
-				ta = tb
-				tb = tmp
-			t0 = maxf(t0, ta)
-			t1 = minf(t1, tb)
-			if t0 >= t1:
-				continue
-
-		var dr := r1 - r0
-		if absf(dr) < 0.0001:
-			if absf(r0) >= hw:
-				continue
-		else:
-			var inv_dr := 1.0 / dr
-			var ta := (-hw - r0) * inv_dr
-			var tb := (hw - r0) * inv_dr
-			if ta > tb:
-				var tmp := ta
-				ta = tb
-				tb = tmp
-			t0 = maxf(t0, ta)
-			t1 = minf(t1, tb)
-			if t0 >= t1:
-				continue
-
-		var y_enter := lerpf(p0.y, p1.y, t0)
-		var y_exit := lerpf(p0.y, p1.y, t1)
-		if y_enter >= top_y and y_exit >= top_y:
-			continue
-
-		_cord_hit_t0.append(t0)
-		_cord_hit_t1.append(t1)
-		_cord_hit_y.append(top_y)
-
-	var hits := _cord_hit_t0.size()
-	if hits == 0:
-		_push_net_cord_seg(p0, p1, thick, col)
-		return
-
-	if hits == 1:
-		var t0 := _cord_hit_t0[0]
-		var t1 := _cord_hit_t1[0]
-		var ty := _cord_hit_y[0]
-		var prev := p0
-		if t0 <= 0.02:
-			prev.y = maxf(prev.y, ty)
-		else:
-			var q0 := p0.lerp(p1, t0)
-			q0.y = maxf(q0.y, ty)
-			_push_net_cord_seg(prev, q0, thick, col)
-			prev = q0
-		if t1 >= 0.98:
-			var q_end := p1
-			q_end.y = maxf(q_end.y, ty)
-			_push_net_cord_seg(prev, q_end, thick, col)
-		else:
-			var q1 := p0.lerp(p1, t1)
-			q1.y = maxf(q1.y, ty)
-			if t1 - t0 > 0.04:
-				_push_net_cord_seg(prev, q1, thick, col)
-				prev = q1
-			_push_net_cord_seg(prev, p1, thick, col)
-		return
-
-	# Cord spans 2+ adjacent vehicles: sort breakpoints and lift each point over every covering roof.
-	_cord_breaks.clear()
-	_cord_breaks.append(0.0)
-	_cord_breaks.append(1.0)
-	for h in hits:
-		var t0 := _cord_hit_t0[h]
-		var t1 := _cord_hit_t1[h]
-		if t0 > 0.02 and t0 < 0.98:
-			_cord_breaks.append(t0)
-		if t1 > 0.02 and t1 < 0.98:
-			_cord_breaks.append(t1)
-	var bcount := _cord_breaks.size()
-	for a in range(1, bcount):
-		var key := _cord_breaks[a]
-		var b := a - 1
-		while b >= 0 and _cord_breaks[b] > key:
-			_cord_breaks[b + 1] = _cord_breaks[b]
-			b -= 1
-		_cord_breaks[b + 1] = key
-
-	var prev_t := _cord_breaks[0]
-	var prev_pt := p0
-	for h in hits:
-		if prev_t >= _cord_hit_t0[h] - 0.025 and prev_t <= _cord_hit_t1[h] + 0.025:
-			prev_pt.y = maxf(prev_pt.y, _cord_hit_y[h])
-
-	for bi in range(1, bcount):
-		var t := _cord_breaks[bi]
-		if t - prev_t < 0.02 and bi < bcount - 1:
-			continue
-		var pt := p0.lerp(p1, t)
-		for h in hits:
-			if t >= _cord_hit_t0[h] - 0.025 and t <= _cord_hit_t1[h] + 0.025:
-				pt.y = maxf(pt.y, _cord_hit_y[h])
-		_push_net_cord_seg(prev_pt, pt, thick, col)
-		prev_t = t
-		prev_pt = pt

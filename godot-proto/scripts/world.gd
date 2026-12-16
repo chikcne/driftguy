@@ -204,6 +204,11 @@ var _chunks: Dictionary = {} # Vector2i -> ChunkData
 # so the per-enemy queries below read packed floats instead of hashing Vector2i
 # keys and walking object buckets. Entries keep the order the old dictionary
 # buckets had, so collision results are unchanged.
+var _fast: FastWorld = FastWorld.new()
+var _loose_xs := PackedFloat64Array()
+var _loose_zs := PackedFloat64Array()
+var _loose_rs := PackedFloat64Array()
+var _enemy_shove := LooseSystem.ShoveResult.new()
 var _grid_ox := 0
 var _grid_oz := 0
 var _col_start := PackedInt32Array()
@@ -287,6 +292,8 @@ func reset_world() -> void:
 	_pending_ground.clear()
 	_loose.clear()
 	_uprooted.clear()
+	_fast.reset_uprooted()
+	_fast.clear_loose_bounds()
 	_cleared_gates.clear()
 	_fading_gates.clear()
 	for gate: DriftGate in _gates.values():
@@ -334,7 +341,8 @@ func step_world(dt: float, focus_x: float, focus_z: float) -> void:
 	for i in range(_fading_gates.size() - 1, -1, -1):
 		if not _fading_gates[i].animate(dt):
 			_fading_gates.remove_at(i)
-	_loose.step(dt, focus_x, focus_z, _resolve_callable)
+	_loose.step(dt, focus_x, focus_z, _resolve_callable, _fast)
+	_sync_loose_bounds()
 	for i in range(_swaying.size() - 1, -1, -1):
 		var plant := _swaying[i]
 		if not Roots.sway(plant, dt):
@@ -1483,9 +1491,11 @@ func _uproot(plant: Rooted) -> void:
 			_swaying.erase(member)
 		member.state = PLANT_UPROOTED
 		_uprooted[member.id] = true
+		_fast.mark_uprooted(member.id)
 		member.list[member.index] = Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0.0, -9999.0, 0.0))
 		touched[member.prop_name] = true
-		_loose.spawn(member.prop_name, prop.loose, member.x, member.y, member.z, member.yaw, member.scale, member.scale_y)
+		var spawned := _loose.spawn(member.prop_name, prop.loose, member.x, member.y, member.z, member.yaw, member.scale, member.scale_y)
+		_fast.add_loose_bound(spawned.x, spawned.z, spawned.reach)
 	for prop_name: String in touched.keys():
 		_rebuild_instances_of(prop_name)
 
@@ -1587,6 +1597,28 @@ func _clear_collider_grid() -> void:
 	_root_r.clear()
 	_root_hold.clear()
 	_root_obj.clear()
+	_fast.clear_grid()
+
+
+func _sync_loose_bounds() -> void:
+	var bodies := _loose.bodies
+	var n := bodies.size()
+	if n == 0:
+		_fast.clear_loose_bounds()
+		return
+	_loose_xs.resize(n)
+	_loose_zs.resize(n)
+	_loose_rs.resize(n)
+	for i in n:
+		var b := bodies[i]
+		_loose_xs[i] = b.x
+		_loose_zs[i] = b.z
+		_loose_rs[i] = b.reach
+	_fast.sync_loose_bounds(_loose_xs, _loose_zs, _loose_rs)
+
+
+func shove_enemy(enemy: Variant, radius: float, mass: float) -> void:
+	shove(enemy, radius, mass, _enemy_shove)
 
 
 func _rebuild_collider_grid() -> void:
@@ -1650,6 +1682,26 @@ func _rebuild_collider_grid() -> void:
 					_col_z[k] = col.z
 					_col_r[k] = col.r
 					_col_hard[k] = 1 if col.hard else 0
+
+	var root_ids := PackedInt64Array()
+	root_ids.resize(root_total)
+	for i in root_total:
+		root_ids[i] = _root_obj[i].id
+	_fast.sync_grid(
+		_grid_ox,
+		_grid_oz,
+		_col_start,
+		_col_x,
+		_col_z,
+		_col_r,
+		_col_hard,
+		_root_start,
+		_root_x,
+		_root_z,
+		_root_r,
+		_root_hold,
+		root_ids,
+	)
 
 
 func _tally_cells(tally: PackedInt32Array, x: float, z: float, r: float) -> void:

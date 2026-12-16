@@ -79,7 +79,10 @@ godot --path . --headless --fixed-fps 60 -s res://tools/census.gd -- [minutes] [
 
 1. **Preview on macOS:** Open `godot-proto/project.godot` in Godot 4.8+ and press **Play** (`Cmd+B`).
 2. **Deploy to iPhone:** with the Xcode project exported once (below), `./deploy-ios.sh` repacks the game, builds, and installs and launches it on the connected iPhone. It links Godot's release engine library; pass `--debug` for the debug library, whose script errors carry backtraces.
-3. **Native haptics (`addons/haptics`):** a small GDExtension drives Core Haptics so gyro detents can set sharpness (thud vs tick). Its iOS libraries aren't committed: run `native/haptics/build.sh` (clones godot-cpp, builds iOS + the macOS editor stub), then re-export the Xcode project (`godot --headless --path . --export-debug iOS ./DriftguyProto.xcodeproj`) so it's linked. Redo both after changing `native/haptics/src`. Without it the game falls back to plain vibration.
+3. **Native extensions (`addons/haptics`, `addons/sim_accel`):**
+   - `addons/haptics` drives Core Haptics so gyro detents can set sharpness (thud vs tick); without it the game falls back to plain vibration.
+   - `addons/sim_accel` is the native C++ hot-path accelerator for smoke, gibs, enemy AI/rendering, combat, world collision, tracks, loose bodies, and HUD projection.
+   - Their iOS libraries aren't committed: run `native/haptics/build.sh` and `native/sim_accel/build.sh` (clones godot-cpp, builds iOS static xcframeworks + macOS frameworks), then re-export the Xcode project (`godot --headless --path . --export-debug iOS ./DriftguyProto.xcodeproj`) so they're linked. Redo after changing native C++ sources.
 4. **First export:**
    - Open `godot-proto/project.godot` in Godot 4.8+ with iOS Export Templates installed.
    - Go to **Project → Export → iOS**, set **Application → App Store Team ID**, and export `build/ios/DriftguyProto.xcodeproj`.

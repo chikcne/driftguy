@@ -87,35 +87,11 @@ class WreckHitEvent:
 
 
 class LooseBody:
-	extends RefCounted
-	var kind: String = ""
-	var x: float = 0.0
-	var y: float = 0.0
-	var z: float = 0.0
-	var vx: float = 0.0
-	var vy: float = 0.0
-	var vz: float = 0.0
-	var qx: float = 0.0
-	var qy: float = 0.0
-	var qz: float = 0.0
-	var qw: float = 1.0
-	var wx: float = 0.0
-	var wy: float = 0.0
-	var wz: float = 0.0
-	var scale: float = 1.0
-	var scale_y: float = 1.0
-	var origin: float = 0.0
-	var mass: float = 1.0
-	var inertia: float = 1.0
-	var reach: float = 1.0
-	var girth: float = 0.5
-	var points: PackedFloat32Array = PackedFloat32Array()
-	var state: int = BODY_AWAKE
-	var calm: float = 0.0 # seconds an AWAKE body has been still enough to sleep
-	var max_hp: float = 0.0
-	var hp: float = 0.0
-	var flinch: float = 0.0
-	var drops_given: int = 0
+	extends FastLooseBody
+	pass
+
+
+var _fast: FastLoose = FastLoose.new()
 
 
 var bodies: Array[LooseBody] = []
@@ -144,6 +120,7 @@ func clear() -> void:
 	bodies.clear()
 	wreck_events.clear()
 	_leftover = 0.0
+	_fast.reset()
 	_grid_head.fill(-1)
 	_max_reach = 0.0
 	dirty = true
@@ -467,7 +444,30 @@ func _prune_dead() -> void:
 		_rebuild_grid()
 
 
-func step(dt: float, focus_x: float, focus_z: float, resolve_fn: Callable = Callable()) -> void:
+func step(dt: float, focus_x: float, focus_z: float, resolve_fn: Callable = Callable(), fast_world: Object = null) -> void:
+	if fast_world != null:
+		if _fast.step_bodies(dt, focus_x, focus_z, bodies, fast_world):
+			dirty = true
+		var evs := _fast.drain_wreck_events()
+		var n := evs.size()
+		var i := 0
+		while i + 8 < n:
+			var ev := WreckHitEvent.new()
+			ev.x = evs[i]
+			ev.y = evs[i + 1]
+			ev.z = evs[i + 2]
+			ev.vx = evs[i + 3]
+			ev.vz = evs[i + 4]
+			ev.yaw = evs[i + 5]
+			ev.damage = evs[i + 6]
+			ev.drops = int(evs[i + 7])
+			ev.destroyed = evs[i + 8] > 0.5
+			wreck_events.append(ev)
+			i += 9
+		_grid_ox = int(floor(focus_x / GRID_CELL)) - GRID_HALF
+		_grid_oz = int(floor(focus_z / GRID_CELL)) - GRID_HALF
+		_rebuild_grid()
+		return
 	for i in range(bodies.size() - 1, -1, -1):
 		var body := bodies[i]
 		if body.state == BODY_DEAD or absf(body.x - focus_x) > DESPAWN_DISTANCE or absf(body.z - focus_z) > DESPAWN_DISTANCE:

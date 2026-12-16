@@ -17,3 +17,6 @@ native/godot-cpp/
 native/haptics/.sconsign*.dblite
 native/haptics/src/*.o
 native/haptics/src/*.os
+native/sim_accel/.sconsign*.dblite
+native/sim_accel/src/*.o
+native/sim_accel/src/*.os
