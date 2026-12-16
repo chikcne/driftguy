@@ -74,6 +74,15 @@ const HIT_NONE := 0
 const HIT_HULL := 1 # the player is hurt as by a wall
 const HIT_WEAK := 2 # struck a live weak point: the player takes no damage
 
+# Damage source kinds reported through on_damaged and used to drive per-weapon
+# visual/audio/haptic signatures on the damaged train models.
+const DMG_RAM := 0
+const DMG_SAW := 1
+const DMG_BULLET := 2
+const DMG_BLAST := 3
+const DMG_SHOCK := 4
+const DMG_FIRE := 5
+
 # Scheduling
 const FIRST_TRAIN_MIN := 15.0
 const FIRST_TRAIN_MAX := 30.0
@@ -116,10 +125,15 @@ const SOUND_RANGE := 280.0
 # Hull
 const HALF_WIDTH := 1.55
 const WEAK_HALF := 1.9 # half-length of a weak band along the car
+const WEAK_HIT_PAD := 0.45 # generous weak-band margin for weapons (saws, bullets, fire)
 const WEAK_MIN_IMPACT := 3.5
 const WEAK_RAM_BASE := 8.0
 const WEAK_RAM_PER_SPEED := 2.4
 const WEAK_HIT_COOLDOWN := 0.3
+const TRAIN_SAW_COOLDOWN := 0.11 # rapid rhythmic saw-tooth grind against steel
+const TRAIN_SAW_DAMAGE_SCALE := 0.48 # balanced against Combat.SAW_HIT_COOLDOWN (0.3s)
+const TRAIN_FIRE_FX_INTERVAL := 0.12 # rhythmic sizzle/blink/haptic ticks under sustained fire
+const BLINK_HZ := 14.0 # high-contrast strobe cadence while a weak point or hull takes damage
 const WEAK_HP := 70.0
 const WEAK_HP_PER_TRAIN := 14.0
 const WEAK_DAMAGE_MULT := 3.0 # weak-point damage deals this much to overall train health vs 1x on the hull
@@ -270,6 +284,26 @@ class TrainCar:
 	var weak_hp := 1.0
 	var weak_max := 1.0
 	var hit_cooldown := 0.0
+	var saw_cooldown := 0.0
+	var fire_fx_cooldown := 0.0
+	var fire_accum := 0.0
+	var fire_hx := 0.0
+	var fire_hz := 0.0
+	var fire_nx := 0.0
+	var fire_nz := 0.0
+	var fire_is_weak := false
+	var weak_flash := 0.0
+	var weak_blink_time := 0.0
+	var weak_blink_phase := 0.0
+	var weak_pop := 0.0
+	var hull_flash := 0.0
+	var hull_blink_time := 0.0
+	var hull_blink_phase := 0.0
+	var flash_mode := 0.5 # 0.0 fire orange, 0.5 white-gold hit, 1.0 electric cyan
+	var jolt := 0.0
+	var roll_kick := 0.0
+	var roll_vel := 0.0
+	var damage_fx_timer := 0.0
 	var fx_timer := 0.0
 	var crew: Array[Crew] = []
 	var bar: EnemySystem.Enemy # stands in for the weak point on the HUD health bars
@@ -366,6 +400,7 @@ class Train:
 # Callbacks set by main.
 var on_player_hit: Callable # (damage, kind: "shot" | "fire", x, z)
 var on_sound: Callable # (name, x, z, strength)
+var on_damaged: Callable # (car: TrainCar, is_weak: bool, kind: int, damage: float, hx, hy, hz, nx, nz, hurt_frac)
 var on_car_destroyed: Callable # (car: TrainCar, is_loco, train_speed)
 var on_crew_killed: Callable # (member: Crew, car: TrainCar, train_speed)
 var on_shell_landed: Callable # (x, z, radius, damage)
@@ -409,6 +444,8 @@ var _shell_batch: SimMath.InstanceBatch
 # Two rings per shell: [blast-sized, closing]. Drawn over everything, smoke included.
 var _target_rings: Array[MeshInstance3D] = []
 var _target_mats: Array[StandardMaterial3D] = []
+var _prewarm_active := false
+var _prewarm_pos := Vector3.ZERO
 
 
 func setup(base_material: StandardMaterial3D) -> void:
@@ -423,11 +460,39 @@ func setup(base_material: StandardMaterial3D) -> void:
 	sil_mat.render_priority = 2
 	hull_mat.next_pass = sil_mat
 
+	# Car hulls layer a crisp per-instance damage flash/scorch pass ahead of the
+	# through-smoke silhouette, matching the enemy wreck flash pipeline.
+	var car_hull_mat: StandardMaterial3D = base_material.duplicate()
+	car_hull_mat.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
+	car_hull_mat.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
+	car_hull_mat.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_ALWAYS
+	car_hull_mat.stencil_reference = 1
+	var car_flash_mat := ShaderMaterial.new()
+	car_flash_mat.shader = load("res://shaders/train_damage_flash.gdshader")
+	car_flash_mat.render_priority = 0
+	var car_sil_mat := ShaderMaterial.new()
+	car_sil_mat.shader = load("res://shaders/enemy_silhouette.gdshader")
+	car_sil_mat.render_priority = 2
+	car_flash_mat.next_pass = car_sil_mat
+	car_hull_mat.next_pass = car_flash_mat
+
 	var glow_mat := StandardMaterial3D.new()
 	glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	glow_mat.vertex_color_use_as_albedo = true
 	glow_mat.vertex_color_is_srgb = true
 	glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	# Weak points write stencil=1 and carry a priority-1 through-smoke silhouette
+	# so blinking weak bands stay unmistakably legible inside thick tyre smoke.
+	var weak_mat: StandardMaterial3D = glow_mat.duplicate()
+	weak_mat.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
+	weak_mat.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
+	weak_mat.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_ALWAYS
+	weak_mat.stencil_reference = 1
+	var weak_sil_mat := ShaderMaterial.new()
+	weak_sil_mat.shader = load("res://shaders/train_weak_silhouette.gdshader")
+	weak_sil_mat.render_priority = 1
+	weak_mat.next_pass = weak_sil_mat
 
 	var shot_mat := StandardMaterial3D.new()
 	shot_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -435,8 +500,8 @@ func setup(base_material: StandardMaterial3D) -> void:
 
 	var models := _build_models()
 	for kind: String in CAR_DEFS.keys():
-		_car_batches[kind] = SimMath.InstanceBatch.new(self, models[kind], hull_mat, 12, true, true, "Train_" + kind)
-	_weak_batch = SimMath.InstanceBatch.new(self, models["weak"], glow_mat, 24, true, false, "TrainWeakPoints")
+		_car_batches[kind] = SimMath.InstanceBatch.new(self, models[kind], car_hull_mat, 12, true, true, "Train_" + kind, true)
+	_weak_batch = SimMath.InstanceBatch.new(self, models["weak"], weak_mat, 24, true, false, "TrainWeakPoints", true)
 	_crew_batch = SimMath.InstanceBatch.new(self, models["crew"], hull_mat, 48, true, true, "TrainCrew")
 	_turret_batch = SimMath.InstanceBatch.new(self, models["turret"], hull_mat, 32, false, true, "TrainTurrets")
 	_shot_batch = SimMath.InstanceBatch.new(self, Models.build_bullet_model(), shot_mat, MAX_SHOTS, false, false, "TrainShots")
@@ -494,6 +559,17 @@ func setup(base_material: StandardMaterial3D) -> void:
 func set_trails_paused(paused: bool) -> void:
 	_molotov_trails.set_paused(paused)
 	_shell_trails.set_paused(paused)
+
+
+func prewarm(sim_x: float, y: float, sim_z: float) -> void:
+	_prewarm_active = true
+	_prewarm_pos = Vector3(sim_x, y, sim_z)
+	render(0.0)
+
+
+func end_prewarm() -> void:
+	_prewarm_active = false
+	render(0.0)
 
 
 func clear() -> void:
@@ -623,6 +699,7 @@ func update(
 				else:
 					t.far_timer = 0.0
 				_update_threat(t, car)
+				_update_car_reactions(t, dt, smoke, gibs)
 				_update_crew(t, dt, car, smoke, damage_scale, smoke_damage)
 				_update_artillery(t, dt, car, smoke, damage_scale)
 				_shove_enemies(t, enemies)
@@ -631,6 +708,7 @@ func update(
 				t.speed = move_toward(t.speed, 0.0, BRAKE * dt)
 				t.head_s += t.dir * t.speed * dt
 				_place_cars(t)
+				_update_car_reactions(t, dt, smoke, gibs)
 				_exhaust(t, dt, car, smoke)
 				t.death_timer -= dt
 				while t.death_timer <= 0.0 and t.state == ST_DYING:
@@ -825,19 +903,87 @@ func _place_cars(t: Train) -> void:
 		c.pitch = -atan2(front - rear, reach * 2.0)
 		c.bar.x = c.x + fx * c.weak_f
 		c.bar.z = c.z + fz * c.weak_f
-		c.bar.flinch = maxf(0.0, c.bar.flinch - 0.05)
 		for m in c.crew:
 			m.x = c.x + fx * m.lz + fz * m.lx
 			m.z = c.z + fz * m.lz - fx * m.lx
 			m.y = c.y + m.ly
 			m.bar.x = m.x
 			m.bar.z = m.z
-			m.bar.flinch = maxf(0.0, m.bar.flinch - 0.05)
 	if t.bar != null and not t.cars.is_empty():
 		var mid := t.cars[t.cars.size() / 2]
 		t.bar.x = mid.x
 		t.bar.z = mid.z
-		t.bar.flinch = maxf(0.0, t.bar.flinch - 0.05)
+
+
+func _update_car_reactions(t: Train, dt: float, smoke: SmokeSystem, gibs: GibSystem) -> void:
+	if t.bar != null:
+		t.bar.flinch = maxf(0.0, t.bar.flinch - dt * 5.0)
+	var visible_pad := 16.0
+	for c in t.cars:
+		c.bar.flinch = maxf(0.0, c.bar.flinch - dt * 5.0)
+		for m in c.crew:
+			m.bar.flinch = maxf(0.0, m.bar.flinch - dt * 5.0)
+		c.saw_cooldown = maxf(0.0, c.saw_cooldown - dt)
+		c.fire_fx_cooldown = maxf(0.0, c.fire_fx_cooldown - dt)
+		c.weak_flash = maxf(0.0, c.weak_flash - dt * 9.0)
+		c.weak_pop = maxf(0.0, c.weak_pop - dt * 10.0)
+		c.hull_flash = maxf(0.0, c.hull_flash - dt * 8.5)
+		c.jolt = maxf(0.0, c.jolt - dt * 6.5)
+
+		if c.weak_blink_time > 0.0:
+			c.weak_blink_time = maxf(0.0, c.weak_blink_time - dt)
+			c.weak_blink_phase += dt * BLINK_HZ
+		else:
+			c.weak_blink_phase = 0.0
+		if c.hull_blink_time > 0.0:
+			c.hull_blink_time = maxf(0.0, c.hull_blink_time - dt)
+			c.hull_blink_phase += dt * BLINK_HZ
+		else:
+			c.hull_blink_phase = 0.0
+
+		# Damped chassis spring for directional impact roll recoil.
+		if absf(c.roll_kick) > 0.0005 or absf(c.roll_vel) > 0.0005:
+			var spring := -140.0 * c.roll_kick - 16.0 * c.roll_vel
+			c.roll_vel += spring * dt
+			c.roll_kick = clampf(c.roll_kick + c.roll_vel * dt, -0.24, 0.24)
+		else:
+			c.roll_kick = 0.0
+			c.roll_vel = 0.0
+
+		# Flush accumulated continuous fire damage as rhythmic crisp feedback ticks.
+		if t.state == ST_HUNTING and c.fire_accum > 0.0 and c.fire_fx_cooldown <= 0.0:
+			c.fire_fx_cooldown = TRAIN_FIRE_FX_INTERVAL
+			var dmg := c.fire_accum
+			c.fire_accum = 0.0
+			_trigger_hit_feedback(
+				t, c, dmg, c.fire_is_weak and c.alive, DMG_FIRE,
+				c.fire_hx, c.fire_hz, c.fire_nx, c.fire_nz,
+			)
+
+		# Progressive damage telegraph on wounded live weak points: vent embers,
+		# sparks, and dark smoke faster as the weak band nears rupture.
+		if c.alive and t.state == ST_HUNTING:
+			var hurt := 1.0 - c.weak_hp / maxf(1.0, c.weak_max)
+			if hurt > 0.22 and SimMath.in_view(c.x, c.z, visible_pad):
+				c.damage_fx_timer -= dt
+				if c.damage_fx_timer <= 0.0:
+					c.damage_fx_timer = lerpf(0.32, 0.075, SimMath.saturate((hurt - 0.22) / 0.78))
+					var fx := sin(c.heading)
+					var fz := cos(c.heading)
+					var side := 1.0 if randf() < 0.5 else -1.0
+					var wx := c.x + fx * (c.weak_f + SimMath.rand_signed(1.2)) + fz * side * (HALF_WIDTH + 0.25)
+					var wz := c.z + fz * (c.weak_f + SimMath.rand_signed(1.2)) - fx * side * (HALF_WIDTH + 0.25)
+					var wy := c.y + c.roof * randf_range(0.32, 0.85)
+					var puff_kind := SmokeSystem.PUFF_FIRE if (hurt > 0.55 and randf() < hurt * 0.7) else SmokeSystem.PUFF_SOOT
+					smoke.emit(
+						puff_kind, wx, wy, wz,
+						fx * t.speed * 0.45 + fz * side * randf_range(1.2, 3.0),
+						randf_range(1.8, 4.2),
+						fz * t.speed * 0.45 - fx * side * randf_range(1.2, 3.0),
+						randf_range(0.35, 0.65), 1.35, randf_range(0.45, 0.85), 0.75, 2.0,
+					)
+					if hurt > 0.48 and randf() < 0.55:
+						gibs.sparks(wx, wy, wz, 2 if hurt < 0.75 else 3, 10.0 + hurt * 7.0, fx * t.speed * 0.35 + fz * side * 4.0, fz * t.speed * 0.35 - fx * side * 4.0)
 
 
 func _update_crew(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float, smoke_damage: float) -> void:
@@ -1317,20 +1463,22 @@ func collide_car(car: CarBody, radius: float, ram_scale: float, out: Hit) -> Hit
 			car.vx -= (1.0 + bounce) * into * _c_nx
 			car.vz -= (1.0 + bounce) * into * _c_nz
 			car.yaw_rate *= 0.7
+			var hx := car.x - _c_nx * radius
+			var hz := car.z - _c_nz * radius
 			if impact > out.impact:
 				out.kind = HIT_WEAK if weak else HIT_HULL
 				out.impact = impact
 				out.nx = _c_nx
 				out.nz = _c_nz
-				out.x = car.x - _c_nx * radius
-				out.z = car.z - _c_nz * radius
+				out.x = hx
+				out.z = hz
 			if t.state == ST_HUNTING and impact > WEAK_MIN_IMPACT and c.hit_cooldown <= 0.0:
 				c.hit_cooldown = WEAK_HIT_COOLDOWN
 				var ram_damage := (WEAK_RAM_BASE + impact * WEAK_RAM_PER_SPEED) * ram_scale
 				if weak:
-					_hurt_weak(t, c, ram_damage)
+					_hurt_weak(t, c, ram_damage, DMG_RAM, hx, hz, _c_nx, _c_nz)
 				else:
-					_hurt_train(t, ram_damage)
+					_hurt_train(t, ram_damage, c, DMG_RAM, hx, hz, _c_nx, _c_nz)
 	return out
 
 
@@ -1355,9 +1503,10 @@ func _shove_enemies(t: Train, enemies: EnemySystem) -> void:
 			break
 
 
-# Explosions (mines, grenades, ember blasts) deal amplified damage to any weak
-# point they reach, and normal hull damage to other parts of the train.
-func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
+# Explosions (mines, grenades, rockets, ember/vapor blasts, shockwaves) deal
+# amplified damage to any weak point they reach, and normal hull damage to
+# other parts of the train.
+func hurt_area(x: float, z: float, radius: float, damage: float, kind: int = DMG_BLAST) -> void:
 	if trains.is_empty() or damage <= 0.0:
 		return
 	var reach := radius + HALF_WIDTH
@@ -1368,15 +1517,192 @@ func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
 			if c.alive:
 				var dx := c.bar.x - x
 				var dz := c.bar.z - z
-				if dx * dx + dz * dz < reach * reach:
-					_hurt_weak(t, c, damage)
+				var d_sq := dx * dx + dz * dz
+				if d_sq < reach * reach:
+					var d := maxf(0.01, sqrt(d_sq))
+					var nx := -dx / d
+					var nz := -dz / d
+					var hx := c.bar.x + nx * HALF_WIDTH
+					var hz := c.bar.z + nz * HALF_WIDTH
+					_hurt_weak(t, c, damage, kind, hx, hz, nx, nz)
 					if t.state != ST_HUNTING:
 						break
 					continue
 			if _box_contact(c, x, z, radius):
-				_hurt_train(t, damage)
+				var hx := x - _c_nx * maxf(0.0, radius - _c_pen)
+				var hz := z - _c_nz * maxf(0.0, radius - _c_pen)
+				_hurt_train(t, damage, c, kind, hx, hz, _c_nx, _c_nz)
 				if t.state != ST_HUNTING:
 					break
+
+
+# Orbiting Saw Blades chew continuously into any train car or weak band they
+# pass through, biting at TRAIN_SAW_COOLDOWN for rhythmic metallic feedback.
+func hit_saws(saw_x: PackedFloat32Array, saw_z: PackedFloat32Array, saw_count: int, blade_radius: float, damage: float) -> void:
+	if trains.is_empty() or saw_count <= 0 or damage <= 0.0:
+		return
+	var pad := 10.0 + blade_radius
+	var tick_damage := damage * TRAIN_SAW_DAMAGE_SCALE
+	for i in saw_count:
+		var bx := saw_x[i]
+		var bz := saw_z[i]
+		for t in trains:
+			if t.state != ST_HUNTING:
+				continue
+			if bx < t.min_x - pad or bx > t.max_x + pad or bz < t.min_z - pad or bz > t.max_z + pad:
+				continue
+			for c in t.cars:
+				if c.saw_cooldown > 0.0:
+					continue
+				if not _box_contact(c, bx, bz, blade_radius):
+					continue
+				c.saw_cooldown = TRAIN_SAW_COOLDOWN
+				var hx := bx - _c_nx * maxf(0.0, blade_radius - _c_pen)
+				var hz := bz - _c_nz * maxf(0.0, blade_radius - _c_pen)
+				if c.alive and absf(_c_lf - c.weak_f) < WEAK_HALF + WEAK_HIT_PAD:
+					_hurt_weak(t, c, tick_damage, DMG_SAW, hx, hz, _c_nx, _c_nz)
+				else:
+					_hurt_train(t, tick_damage, c, DMG_SAW, hx, hz, _c_nx, _c_nz)
+				if t.state != ST_HUNTING:
+					break
+
+
+# Continuous cone damage (Flamethrower, Afterburner) roasts train cars and weak
+# points inside the arc, batching continuous hits into rhythmic damage pulses.
+func hurt_cone(
+	ox: float,
+	oz: float,
+	aim_angle: float,
+	half_arc: float,
+	max_range: float,
+	damage: float,
+	kind: int = DMG_FIRE,
+) -> void:
+	if trains.is_empty() or damage <= 0.0:
+		return
+	var pad := max_range + 10.0
+	for t in trains:
+		if t.state != ST_HUNTING:
+			continue
+		if ox < t.min_x - pad or ox > t.max_x + pad or oz < t.min_z - pad or oz > t.max_z + pad:
+			continue
+		for c in t.cars:
+			var tx := c.bar.x if c.alive else c.x
+			var tz := c.bar.z if c.alive else c.z
+			var dx := tx - ox
+			var dz := tz - oz
+			var target_r := (WEAK_HALF if c.alive else c.half * 0.65) + HALF_WIDTH * 0.5
+			var reach := max_range + target_r
+			var dist_sq := dx * dx + dz * dz
+			if dist_sq > reach * reach:
+				continue
+			var dist := sqrt(dist_sq)
+			var in_cone := dist < 2.6 + HALF_WIDTH
+			if not in_cone:
+				var bearing := atan2(dx, dz)
+				var span := half_arc + atan2(target_r, maxf(1.0, dist))
+				in_cone = absf(SimMath.wrap_angle(bearing - aim_angle)) <= span
+			if not in_cone:
+				continue
+			var falloff := lerpf(1.0, 0.72, SimMath.saturate(dist / maxf(1.0, max_range)))
+			var dmg := damage * falloff
+			var d := maxf(0.01, dist)
+			var nx := -dx / d
+			var nz := -dz / d
+			var hx := tx + nx * HALF_WIDTH
+			var hz := tz + nz * HALF_WIDTH
+			if c.alive:
+				_hurt_weak(t, c, dmg, kind, hx, hz, nx, nz)
+			else:
+				_hurt_train(t, dmg, c, kind, hx, hz, nx, nz)
+			if t.state != ST_HUNTING:
+				break
+
+
+# Finds the closest hunting train car (aiming at its weak band while alive)
+# within `max_range`, optionally skipping cars already struck by a discharge.
+func find_nearest_car(x: float, z: float, max_range: float, exclude_cars: Array = []) -> Dictionary:
+	if trains.is_empty():
+		return {}
+	var best_t: Train = null
+	var best_c: TrainCar = null
+	var best_x := 0.0
+	var best_y := 0.0
+	var best_z := 0.0
+	var best_sq := INF
+	var pad := max_range + 12.0
+	for t in trains:
+		if t.state != ST_HUNTING:
+			continue
+		if x < t.min_x - pad or x > t.max_x + pad or z < t.min_z - pad or z > t.max_z + pad:
+			continue
+		for c in t.cars:
+			if not exclude_cars.is_empty() and exclude_cars.has(c):
+				continue
+			var tx := c.bar.x if c.alive else c.x
+			var tz := c.bar.z if c.alive else c.z
+			var dx := tx - x
+			var dz := tz - z
+			var reach := max_range + HALF_WIDTH + 0.6
+			var d_sq := dx * dx + dz * dz
+			if d_sq > reach * reach or d_sq >= best_sq:
+				continue
+			best_sq = d_sq
+			best_t = t
+			best_c = c
+			best_x = tx
+			best_y = c.y + c.roof * 0.62
+			best_z = tz
+	if best_c == null:
+		return {}
+	return {
+		"train": best_t,
+		"car": best_c,
+		"x": best_x,
+		"y": best_y,
+		"z": best_z,
+		"dist_sq": best_sq,
+		"alive": best_c.alive,
+	}
+
+
+# Direct strike against a specific train car (Static Coil arcs, Tankbuster direct hits).
+func strike_car(t: Train, c: TrainCar, damage: float, kind: int, hx: float = NAN, hz: float = NAN) -> void:
+	if t == null or c == null or t.state != ST_HUNTING or damage <= 0.0:
+		return
+	var tx := c.bar.x if c.alive else c.x
+	var tz := c.bar.z if c.alive else c.z
+	var px := tx if is_nan(hx) else hx
+	var pz := tz if is_nan(hz) else hz
+	var dx := px - tx
+	var dz := pz - tz
+	var d := sqrt(dx * dx + dz * dz)
+	var nx := dx / d if d > 0.01 else cos(c.heading)
+	var nz := dz / d if d > 0.01 else -sin(c.heading)
+	if c.alive:
+		_hurt_weak(t, c, damage, kind, px, pz, nx, nz)
+	else:
+		_hurt_train(t, damage, c, kind, px, pz, nx, nz)
+
+
+# Checks if a moving projectile (e.g. Seeker Rocket) contacts any hunting train car.
+func check_projectile_hit(x: float, z: float, radius: float) -> Dictionary:
+	if trains.is_empty():
+		return {}
+	var pad := 10.0 + radius
+	for t in trains:
+		if t.state != ST_HUNTING:
+			continue
+		if x < t.min_x - pad or x > t.max_x + pad or z < t.min_z - pad or z > t.max_z + pad:
+			continue
+		for c in t.cars:
+			if _box_contact(c, x, z, radius):
+				return {
+					"train": t,
+					"car": c,
+					"weak": c.alive and absf(_c_lf - c.weak_f) < WEAK_HALF + WEAK_HIT_PAD,
+				}
+	return {}
 
 
 # The player's bullets stop at any train; hits on a live weak band deal
@@ -1401,10 +1727,10 @@ func absorb_bullets(bullets_or_fast: Variant) -> void:
 					if not _box_contact(c, bx, bz, 0.35):
 						continue
 					var bdmg := fc.get_bullet_damage(i)
-					if c.alive and absf(_c_lf - c.weak_f) < WEAK_HALF:
-						_hurt_weak(t, c, bdmg)
+					if c.alive and absf(_c_lf - c.weak_f) < WEAK_HALF + WEAK_HIT_PAD:
+						_hurt_weak(t, c, bdmg, DMG_BULLET, bx, bz, _c_nx, _c_nz)
 					else:
-						_hurt_train(t, bdmg)
+						_hurt_train(t, bdmg, c, DMG_BULLET, bx, bz, _c_nx, _c_nz)
 					fc.remove_bullet(i)
 					hit = true
 					break
@@ -1425,10 +1751,10 @@ func absorb_bullets(bullets_or_fast: Variant) -> void:
 			for c in t.cars:
 				if not _box_contact(c, b.x, b.z, 0.35):
 					continue
-				if c.alive and absf(_c_lf - c.weak_f) < WEAK_HALF:
-					_hurt_weak(t, c, b.damage)
+				if c.alive and absf(_c_lf - c.weak_f) < WEAK_HALF + WEAK_HIT_PAD:
+					_hurt_weak(t, c, b.damage, DMG_BULLET, b.x, b.z, _c_nx, _c_nz)
 				else:
-					_hurt_train(t, b.damage)
+					_hurt_train(t, b.damage, c, DMG_BULLET, b.x, b.z, _c_nx, _c_nz)
 				bullets[i] = bullets[bullets.size() - 1]
 				bullets.pop_back()
 				hit = true
@@ -1512,31 +1838,154 @@ func _crash_trains(a: Train, ca: TrainCar, b: Train, cb: TrainCar) -> void:
 	_rebuild_hud_lists()
 
 
-func _hurt_weak(t: Train, c: TrainCar, damage: float) -> void:
+func _hurt_weak(
+	t: Train,
+	c: TrainCar,
+	damage: float,
+	kind: int = DMG_BLAST,
+	hx: float = NAN,
+	hz: float = NAN,
+	nx: float = 0.0,
+	nz: float = 0.0,
+) -> void:
 	if t.state != ST_HUNTING or damage <= 0.0:
 		return
 	if not c.alive:
-		_hurt_train(t, damage)
+		_hurt_train(t, damage, c, kind, hx, hz, nx, nz)
 		return
+	var px := c.bar.x if is_nan(hx) else hx
+	var pz := c.bar.z if is_nan(hz) else hz
 	var weak_dealt := minf(c.weak_hp, damage)
 	var spillover := damage - weak_dealt
 	c.weak_hp -= weak_dealt
 	c.bar.hp = maxf(0.0, c.weak_hp)
 	c.bar.flinch = 1.0
+	if kind == DMG_FIRE:
+		c.fire_accum += damage
+		c.fire_hx = px
+		c.fire_hz = pz
+		c.fire_nx = nx
+		c.fire_nz = nz
+		c.fire_is_weak = true
+		if c.weak_blink_time <= 0.0:
+			c.weak_blink_phase = 0.0
+		c.weak_blink_time = maxf(c.weak_blink_time, 0.22)
+		c.flash_mode = 0.0
+	else:
+		_trigger_hit_feedback(t, c, damage, true, kind, px, pz, nx, nz)
 	if c.weak_hp <= 0.0:
 		_destroy_car(t, c)
 	_hurt_train(t, weak_dealt * WEAK_DAMAGE_MULT + spillover)
 
 
-func _hurt_train(t: Train, damage: float) -> void:
+func _hurt_train(
+	t: Train,
+	damage: float,
+	c: TrainCar = null,
+	kind: int = DMG_BLAST,
+	hx: float = NAN,
+	hz: float = NAN,
+	nx: float = 0.0,
+	nz: float = 0.0,
+) -> void:
 	if t.state != ST_HUNTING or damage <= 0.0:
 		return
 	t.hp = maxf(0.0, t.hp - damage)
 	if t.bar != null:
 		t.bar.hp = t.hp
 		t.bar.flinch = 1.0
+	if c != null:
+		var px := c.x if is_nan(hx) else hx
+		var pz := c.z if is_nan(hz) else hz
+		if kind == DMG_FIRE:
+			c.fire_accum += damage
+			c.fire_hx = px
+			c.fire_hz = pz
+			c.fire_nx = nx
+			c.fire_nz = nz
+			c.fire_is_weak = false
+			if c.hull_blink_time <= 0.0:
+				c.hull_blink_phase = 0.0
+			c.hull_blink_time = maxf(c.hull_blink_time, 0.20)
+			c.flash_mode = 0.0
+		else:
+			_trigger_hit_feedback(t, c, damage, false, kind, px, pz, nx, nz)
 	if t.hp <= 0.0:
 		_kill_train(t)
+
+
+func _trigger_hit_feedback(
+	_t: Train,
+	c: TrainCar,
+	damage: float,
+	is_weak: bool,
+	kind: int,
+	hx: float,
+	hz: float,
+	nx: float,
+	nz: float,
+) -> void:
+	var weight := SimMath.saturate(damage / 28.0)
+	match kind:
+		DMG_SHOCK:
+			c.flash_mode = 1.0
+		DMG_FIRE:
+			c.flash_mode = 0.0
+		_:
+			c.flash_mode = 0.5
+
+	var blink_dur := 0.24
+	match kind:
+		DMG_BULLET:
+			blink_dur = 0.18
+		DMG_SAW:
+			blink_dur = 0.26
+		DMG_FIRE:
+			blink_dur = 0.24
+		DMG_SHOCK:
+			blink_dur = 0.34
+		DMG_RAM, DMG_BLAST:
+			blink_dur = 0.36
+
+	if is_weak:
+		if c.weak_blink_time <= 0.0:
+			c.weak_blink_phase = 0.0
+		c.weak_blink_time = maxf(c.weak_blink_time, blink_dur)
+		c.weak_flash = 1.0
+		c.weak_pop = maxf(c.weak_pop, lerpf(0.20, 0.42, weight))
+		c.hull_flash = maxf(c.hull_flash, lerpf(0.38, 0.72, weight))
+		c.jolt = maxf(c.jolt, lerpf(0.45, 1.0, weight))
+	else:
+		if c.hull_blink_time <= 0.0:
+			c.hull_blink_phase = 0.0
+		c.hull_blink_time = maxf(c.hull_blink_time, blink_dur * 0.8)
+		c.hull_flash = maxf(c.hull_flash, lerpf(0.50, 0.88, weight))
+		c.jolt = maxf(c.jolt, lerpf(0.28, 0.78, weight))
+
+	# Directional chassis roll recoil away from the struck flank.
+	var fx := sin(c.heading)
+	var fz := cos(c.heading)
+	var rx := fz
+	var rz := -fx
+	var side_push := nx * rx + nz * rz
+	if absf(side_push) < 0.15:
+		side_push = signf((hx - c.x) * rx + (hz - c.z) * rz)
+	var kick_strength := lerpf(0.45, 1.65, weight) * (1.25 if is_weak else 0.75)
+	if kind == DMG_BULLET or kind == DMG_FIRE:
+		kick_strength *= 0.45
+	elif kind == DMG_SAW:
+		kick_strength *= 0.65
+	c.roll_vel += side_push * kick_strength
+
+	# Startle crew on top of the struck car.
+	for m in c.crew:
+		if m.state == CREW_FIGHTING:
+			m.anim = maxf(m.anim, 0.35 + weight * 0.35)
+
+	if on_damaged.is_valid():
+		var hy := c.y + c.roof * (0.45 if is_weak else 0.55)
+		var hurt_frac := 1.0 - c.weak_hp / maxf(1.0, c.weak_max)
+		on_damaged.call(c, is_weak, kind, damage, hx, hy, hz, nx, nz, hurt_frac)
 
 
 func _kill_train(t: Train) -> void:
@@ -1556,6 +2005,10 @@ func _destroy_car(t: Train, c: TrainCar) -> void:
 	c.alive = false
 	c.weak_hp = 0.0
 	c.bar.hp = 0.0
+	c.weak_blink_time = 0.0
+	c.fire_accum = 0.0
+	c.hull_flash = 1.0
+	c.jolt = 1.0
 	if on_car_destroyed.is_valid():
 		on_car_destroyed.call(c, c.kind == "loco", t.speed)
 	for m in c.crew:
@@ -1600,18 +2053,80 @@ func render(time_s: float) -> void:
 			if not SimMath.in_view(c.x, c.z, c.half + 12.0):
 				continue
 			var batch: SimMath.InstanceBatch = _car_batches[c.kind]
-			batch.push(c.x, c.y, c.z, c.heading, c.pitch, 0.0, 1.0, 1.0, 1.0)
-			batch.tint(Color.WHITE if c.alive else charred)
-			if not c.alive:
-				continue
 			var fx := sin(c.heading)
 			var fz := cos(c.heading)
-			# Weak band: pulses faster and hotter as it takes damage.
-			var hurt := 1.0 - c.weak_hp / c.weak_max
+			var hurt := 1.0 - c.weak_hp / maxf(1.0, c.weak_max)
+
+			# Chassis recoil: directional spring roll + high-frequency rattle on impact.
+			var rattle := c.jolt * 0.045 * sin(time_s * 68.0 + c.offset * 1.7)
+			var car_roll := c.roll_kick + rattle
+			var punch := c.jolt * 0.024
+			var car_sx := 1.0 + punch + rattle * 0.35
+			var car_sy := 1.0 - punch * 0.55
+			var car_sz := 1.0 + punch * 0.45
+
+			var hull_flash := c.hull_flash
+			var hull_trough := 0.0
+			if c.hull_blink_time > 0.0:
+				var frac := fposmod(c.hull_blink_phase, 1.0)
+				if frac < 0.52:
+					hull_flash = maxf(hull_flash, 0.72)
+				else:
+					hull_flash = 0.0
+					hull_trough = 0.85
+			elif c.weak_blink_time > 0.0:
+				var wfrac := fposmod(c.weak_blink_phase, 1.0)
+				if wfrac < 0.52:
+					hull_flash = maxf(hull_flash, 0.36)
+			var scorch := 0.55 if not c.alive else (hurt * hurt * 0.45)
+
+			batch.push(c.x, c.y, c.z, c.heading, c.pitch, car_roll, car_sx, car_sy, car_sz)
+			batch.tint(Color.WHITE if c.alive else charred)
+			batch.set_custom(Color(hull_flash, c.flash_mode, hull_trough, scorch))
+
+			if not c.alive:
+				continue
+
+			# Weak band: idle warm pulse when untouched, switching to an unmistakable
+			# high-contrast strobe blink (white-hot HDR peak <-> deep crimson trough)
+			# with synchronized outward scale pop while actively taking damage.
 			var pulse := 0.5 + 0.5 * sin(time_s * lerpf(5.0, 16.0, hurt))
-			var flash := SimMath.saturate(c.hit_cooldown / WEAK_HIT_COOLDOWN)
-			_weak_batch.push(c.x + fx * c.weak_f, c.y, c.z + fz * c.weak_f, c.heading, c.pitch, 0.0, 1.0, c.roof, 1.0)
-			_weak_batch.tint(Color(1.0, 0.42, 0.08).lerp(Color(1.0, 0.92, 0.45), maxf(pulse * 0.75, flash)))
+			var weak_sx := 1.0
+			var weak_sz := 1.0
+			var weak_col: Color
+			var sil_custom: Color
+			if c.weak_blink_time > 0.0:
+				var bfrac := fposmod(c.weak_blink_phase, 1.0)
+				var blink_on := bfrac < 0.52
+				if blink_on:
+					var hot_col := Color(1.05, 1.85, 2.25) if c.flash_mode > 0.75 else Color(1.85, 1.78, 1.48)
+					weak_col = hot_col
+					var pop := 0.14 + c.weak_pop * 0.38
+					weak_sx = 1.0 + pop
+					weak_sz = 1.0 + pop * 0.65
+					sil_custom = Color(1.0, c.flash_mode, 0.0, pulse)
+				else:
+					weak_col = Color(0.36, 0.04, 0.02)
+					weak_sx = 0.98
+					weak_sz = 0.98
+					sil_custom = Color(0.0, c.flash_mode, 1.0, pulse)
+			else:
+				var idle_t := maxf(pulse * 0.75, c.weak_flash)
+				weak_col = Color(1.0, 0.42, 0.08).lerp(Color(1.0, 0.92, 0.45), idle_t)
+				if c.weak_pop > 0.01:
+					weak_sx = 1.0 + c.weak_pop * 0.32
+					weak_sz = 1.0 + c.weak_pop * 0.20
+				sil_custom = Color(c.weak_flash, c.flash_mode, 0.0, pulse)
+
+			var weak_rattle := c.jolt * 0.06 * sin(time_s * 76.0 + c.offset * 2.3)
+			_weak_batch.push(
+				c.x + fx * c.weak_f, c.y, c.z + fz * c.weak_f,
+				c.heading, c.pitch, car_roll + weak_rattle,
+				weak_sx, c.roof, weak_sz,
+			)
+			_weak_batch.tint(weak_col)
+			_weak_batch.set_custom(sil_custom)
+
 			for m in c.crew:
 				if m.role == ROLE_GUN:
 					# The turret stays put; only its gunner comes and goes.
@@ -1624,6 +2139,16 @@ func render(time_s: float) -> void:
 					var rise := m.timer / CREW_CLIMB_SECONDS if m.state == CREW_CLIMBING else 0.0
 					_crew_batch.push(m.x, m.y - rise * rise * CREW_CLIMB_DROP, m.z, m.aim, 0.5 * m.anim + cough + 0.5 * rise, 0.0, 1.3, 1.3, 1.3)
 					_crew_batch.tint(Color(1.0, 0.72, 0.45) if m.role == ROLE_MOLOTOV else Color.WHITE)
+	if _prewarm_active:
+		var loco_batch: SimMath.InstanceBatch = _car_batches["loco"]
+		if loco_batch.count == 0:
+			loco_batch.push(_prewarm_pos.x, _prewarm_pos.y - 20.0, _prewarm_pos.z, 0.0, 0.0, 0.0, 0.01, 0.01, 0.01)
+			loco_batch.tint(Color.WHITE)
+			loco_batch.set_custom(Color(1.0, 0.5, 0.0, 0.0))
+		if _weak_batch.count == 0:
+			_weak_batch.push(_prewarm_pos.x, _prewarm_pos.y - 20.0, _prewarm_pos.z, 0.0, 0.0, 0.0, 0.01, 0.01, 0.01)
+			_weak_batch.tint(Color.WHITE)
+			_weak_batch.set_custom(Color(1.0, 0.5, 0.0, 0.5))
 	for batch: SimMath.InstanceBatch in _car_batches.values():
 		batch.commit()
 	_weak_batch.commit()

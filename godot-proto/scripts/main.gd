@@ -332,6 +332,9 @@ var _second_thumb_hold := 0.0
 var _haptic_echo_timer := 0.0
 var _haptic_echo_ms := 0
 var _haptic_echo_amp := -1.0
+var _train_haptic_cd := 0.0
+var _train_haptic_prio := 0
+var _train_ring_cd := 0.0
 var _prewarm_frames := 0
 
 # Edge-triggered keyboard/gamepad state
@@ -499,6 +502,7 @@ func _ready() -> void:
 	_world.on_spawn_depot = Callable(self, "_on_spawn_depot")
 	_train.on_player_hit = Callable(self, "_on_train_player_hit")
 	_train.on_sound = Callable(self, "_on_train_sound")
+	_train.on_damaged = Callable(self, "_on_train_damaged")
 	_train.on_car_destroyed = Callable(self, "_on_train_car_destroyed")
 	_train.on_train_destroyed = Callable(self, "_on_train_destroyed")
 	_train.on_crew_killed = Callable(self, "_on_train_crew_killed")
@@ -582,6 +586,7 @@ func _begin_prewarm() -> void:
 	_effects.prewarm(_car.x, y, _car.z)
 	_combat.prewarm_trails(_car.x, y, _car.z)
 	_gibs.prewarm(_car.x, y, _car.z)
+	_train.prewarm(_car.x, y, _car.z)
 	_car_model.set_prewarm_flames(true)
 	_smoke.set_prewarm(true, _car.x, y, _car.z)
 	_prewarm_frames = 3
@@ -592,6 +597,7 @@ func _end_prewarm() -> void:
 	_effects.end_prewarm()
 	_combat.end_prewarm_trails()
 	_gibs.end_prewarm()
+	_train.end_prewarm()
 	_car_model.set_prewarm_flames(false)
 	_smoke.set_prewarm(false)
 
@@ -835,6 +841,9 @@ func _reset_run() -> void:
 	_invulnerable = 0.0
 	_shake = 0.0
 	_haptic_echo_timer = 0.0
+	_train_haptic_cd = 0.0
+	_train_haptic_prio = 0
+	_train_ring_cd = 0.0
 	_pending_blasts.clear()
 	_next_crate = randf_range(CRATE_INTERVAL_MIN, CRATE_INTERVAL_MAX)
 	_nitro_state = NITRO_IDLE
@@ -930,6 +939,11 @@ func _simulate(dt: float) -> void:
 	var key_dash := Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_C)
 
 	_brake_haptic_cd = maxf(0.0, _brake_haptic_cd - dt)
+	_train_ring_cd = maxf(0.0, _train_ring_cd - dt)
+	if _train_haptic_cd > 0.0:
+		_train_haptic_cd = maxf(0.0, _train_haptic_cd - dt)
+		if _train_haptic_cd <= 0.0:
+			_train_haptic_prio = 0
 	if _haptic_echo_timer > 0.0:
 		_haptic_echo_timer -= dt
 		if _haptic_echo_timer <= 0.0:
@@ -1077,11 +1091,11 @@ func _simulate(dt: float) -> void:
 	Perf.mark("combat.explosives")
 	_combat.update_nets(dt, _car, _stats, _enemies, _cb_net_launch, _cb_net_land, _cb_net_pop)
 	Perf.mark("combat.nets")
-	_combat.update_flamethrower(dt, _car, _stats, _enemies, _smoke, _gibs, _cb_oil_ignite)
+	_combat.update_flamethrower(dt, _car, _stats, _enemies, _smoke, _gibs, _cb_oil_ignite, _train)
 	Perf.mark("combat.flame")
-	_combat.update_saws(dt, _car, _stats, _enemies, _cb_saw_hit)
-	_combat.update_coil(dt, _car, _stats, _enemies, slide, _cb_arc)
-	_combat.update_rockets(dt, _car, _stats, _enemies, _smoke, _cb_explode, _cb_rocket_launch)
+	_combat.update_saws(dt, _car, _stats, _enemies, _cb_saw_hit, _train)
+	_combat.update_coil(dt, _car, _stats, _enemies, slide, _cb_arc, _train)
+	_combat.update_rockets(dt, _car, _stats, _enemies, _smoke, _cb_explode, _cb_rocket_launch, _train)
 	Perf.mark("combat.new_weapons")
 	_enemies.sweep_dead(_cb_wreck, _cb_kill)
 	_update_blasts(dt)
@@ -1477,13 +1491,10 @@ func _collide_car_with_train() -> void:
 	var y := DesertTerrain.ground_height(hit.x, hit.z) + 0.9
 	var strength := SimMath.saturate(hit.impact / 25.0)
 	if hit.kind == TrainSystem.HIT_WEAK:
-		# A weak point: the train takes the damage, the player takes none.
-		if hit.impact > TrainSystem.WEAK_MIN_IMPACT:
-			_gibs.sparks(hit.x, y, hit.z, 10 + int(round(strength * 10.0)), 20.0, _car.vx * 0.4, _car.vz * 0.4)
-			_effects.spawn_ring(hit.x, hit.z, lerpf(2.4, 4.2, strength))
-			_shake = maxf(_shake, 0.2 + strength * 0.3)
-			_audio.ram_smash(strength, 1.0)
-			_haptic(int(round(lerpf(float(PLOW_HAPTIC_MIN_MS), float(PLOW_HAPTIC_MAX_MS), strength))), PLOW_HAPTIC_MAX_AMP)
+		# A weak point: _on_train_damaged delivers the full ram punch when damage
+		# lands; glancing contacts inside hit_cooldown still kick up a light spark.
+		if hit.impact > TrainSystem.WEAK_MIN_IMPACT and _train_haptic_cd <= 0.0:
+			_gibs.sparks(hit.x, y, hit.z, 4, 15.0, _car.vx * 0.4, _car.vz * 0.4)
 		return
 	if _dashing() and hit.impact > 8.0:
 		_end_reverse_dash()
@@ -1579,6 +1590,125 @@ func _on_train_crew_killed(member: TrainSystem.Crew, car: TrainSystem.TrainCar, 
 	_audio.train_throw(0.5, _loudness_at(member.x, member.z))
 
 
+# Unified tactile & visual juice whenever any weapon or hazard damages a train
+# car or its weak point (ram, saw blades, bullets, blasts, static coil, fire).
+func _on_train_damaged(
+	_car_hit: TrainSystem.TrainCar,
+	is_weak: bool,
+	kind: int,
+	damage: float,
+	hx: float,
+	hy: float,
+	hz: float,
+	nx: float,
+	nz: float,
+	hurt_frac: float,
+) -> void:
+	var strength := SimMath.saturate(damage / 28.0)
+	var near := _nearness_at(hx, hz)
+	var loud := _loudness_at(hx, hz)
+	var spray := lerpf(5.0, 13.0, strength) * (1.25 if is_weak else 0.85)
+	var svx := nx * spray
+	var svz := nz * spray
+
+	match kind:
+		TrainSystem.DMG_SAW:
+			if is_weak:
+				_gibs.sparks(hx, hy, hz, 8 + int(round(strength * 5.0)), 19.0 + strength * 6.0, svx, svz)
+				if _train_ring_cd <= 0.0:
+					_train_ring_cd = 0.22
+					_effects.spawn_ring(hx, hz, 2.2)
+				_audio.saw_bite(maxf(0.45, loud))
+				_audio.train_weak_hit(0.55 + strength * 0.45, hurt_frac, maxf(0.5, loud))
+				_shake = maxf(_shake, (0.10 + 0.07 * strength) * maxf(0.35, near))
+				_haptic_train(lerpf(0.76, 0.94, hurt_frac * 0.5 + strength * 0.5), 0.96, 0.0, 18, 0.85, 2, 0.065)
+			else:
+				_gibs.sparks(hx, hy, hz, 4, 15.0, svx, svz)
+				_audio.saw_bite(loud * 0.85)
+				_audio.train_hull_hit(0.35 + strength * 0.35, loud * 0.85)
+				_shake = maxf(_shake, 0.05 * near)
+				_haptic_train(0.44, 0.78, 0.0, 12, 0.5, 1, 0.08)
+
+		TrainSystem.DMG_BULLET:
+			if is_weak:
+				_gibs.sparks(hx, hy, hz, 5, 16.0, svx, svz)
+				if _train_ring_cd <= 0.0:
+					_train_ring_cd = 0.26
+					_effects.spawn_ring(hx, hz, 1.8)
+				_audio.train_weak_hit(0.42 + strength * 0.4, hurt_frac, maxf(0.4, loud))
+				_shake = maxf(_shake, 0.07 * maxf(0.3, near))
+				_haptic_train(0.56, 0.93, 0.0, 12, 0.65, 1, 0.065)
+			else:
+				_gibs.sparks(hx, hy, hz, 2, 12.0, svx, svz)
+				_audio.train_hull_hit(0.28 + strength * 0.25, loud * 0.75)
+				if near > 0.25:
+					_haptic_train(0.28, 0.82, 0.0, 9, 0.35, 1, 0.085)
+
+		TrainSystem.DMG_RAM:
+			if is_weak:
+				_gibs.sparks(hx, hy, hz, 12 + int(round(strength * 10.0)), 22.0, _car.vx * 0.35 + svx * 0.5, _car.vz * 0.35 + svz * 0.5)
+				_effects.spawn_ring(hx, hz, lerpf(2.6, 4.4, strength))
+				_audio.ram_smash(maxf(0.45, strength), 1.0)
+				_audio.train_weak_hit(0.95, hurt_frac, 1.0)
+				_shake = maxf(_shake, 0.24 + strength * 0.32)
+				_haptic_train(1.0, 0.72, 0.0, int(round(lerpf(float(PLOW_HAPTIC_MIN_MS), float(PLOW_HAPTIC_MAX_MS), strength))), PLOW_HAPTIC_MAX_AMP, 3, 0.09, 0.78, 0.14, 0.065)
+			else:
+				_gibs.sparks(hx, hy, hz, 5, 15.0, svx, svz)
+				_audio.train_hull_hit(0.6 + strength * 0.3, 1.0)
+
+		TrainSystem.DMG_SHOCK:
+			if is_weak:
+				_gibs.sparks(hx, hy, hz, 9, 20.0, svx, svz)
+				_effects.spawn_ring(hx, hz, 2.8)
+				_audio.zap(maxf(0.5, loud))
+				_audio.train_weak_hit(0.7 + strength * 0.3, hurt_frac, maxf(0.5, loud))
+				_shake = maxf(_shake, 0.16 * maxf(0.4, near))
+				_haptic_train(0.88, 1.0, 0.0, 22, 0.9, 3, 0.07, 0.48, 0.92, 0.045)
+			else:
+				_gibs.sparks(hx, hy, hz, 6, 17.0, svx, svz)
+				_effects.spawn_ring(hx, hz, 2.0)
+				_audio.zap(loud)
+				_audio.train_hull_hit(0.5, loud)
+				_haptic_train(0.58, 0.96, 0.0, 14, 0.65, 2, 0.08)
+			if _stats.flash_fire or _stats.arc_conduit or _stats.static_charge_rate > 0.0:
+				if _smoke.trigger_arc_at(hx, hz, 2.2, _stats.arc_conduit, _stats.flash_fire or _stats.static_charge_rate > 0.0) > 0:
+					_on_oil_ignite(hx, hz)
+
+		TrainSystem.DMG_BLAST:
+			if is_weak:
+				_gibs.sparks(hx, hy, hz, 10 + int(round(strength * 6.0)), 24.0, svx, svz)
+				_effects.spawn_ring(hx, hz, 2.8 + strength * 1.4)
+				_audio.train_weak_hit(0.85, hurt_frac, maxf(0.5, loud))
+				_shake = maxf(_shake, (0.22 + strength * 0.25) * maxf(0.35, near))
+				var amp := maxf(0.45, near)
+				_haptic_train(0.95 * amp, 0.82, 0.0, 32, 0.95 * amp, 3, 0.08, 0.80 * amp, 0.12, 0.07)
+			else:
+				_gibs.sparks(hx, hy, hz, 5, 16.0, svx, svz)
+				_audio.train_hull_hit(0.55, loud)
+				var amp := maxf(0.35, near)
+				_haptic_train(0.55 * amp, 0.25, 0.0, 18, 0.55 * amp, 2, 0.09)
+
+		TrainSystem.DMG_FIRE:
+			if is_weak:
+				_gibs.sparks(hx, hy, hz, 5, 14.0, svx, svz)
+				_smoke.emit(
+					SmokeSystem.PUFF_FIRE, hx, hy, hz,
+					svx * 0.25 + SimMath.rand_signed(1.0), randf_range(1.6, 3.4), svz * 0.25 + SimMath.rand_signed(1.0),
+					randf_range(0.42, 0.68), 1.35, randf_range(0.35, 0.65), 0.85, 2.4,
+				)
+				if _train_ring_cd <= 0.0:
+					_train_ring_cd = 0.28
+					_effects.spawn_ring(hx, hz, 2.0)
+				_audio.train_weak_hit(0.38 + strength * 0.3, hurt_frac, maxf(0.4, loud))
+				_shake = maxf(_shake, 0.06 * maxf(0.35, near))
+				_haptic_train(0.54, 0.78, 0.0, 14, 0.6, 1, 0.095)
+			else:
+				_gibs.sparks(hx, hy, hz, 3, 11.0, svx, svz)
+				_audio.train_hull_hit(0.25, loud * 0.7)
+				if near > 0.3:
+					_haptic_train(0.30, 0.52, 0.0, 10, 0.35, 1, 0.11)
+
+
 # A car's weak point gave out: it blows, its crew are thrown clear, and the
 # blast catches any raiders beside it.
 func _on_train_car_destroyed(car: TrainSystem.TrainCar, is_loco: bool, train_speed: float) -> void:
@@ -1601,13 +1731,15 @@ func _on_train_car_destroyed(car: TrainSystem.TrainCar, is_loco: bool, train_spe
 	_fireball(car.x, car.z, BOSS_BLAST_RADIUS if is_loco else TRAIN_CAR_BLAST_RADIUS)
 	_enemies.hurt_area(car.x, car.z, TRAIN_CAR_BLAST_RADIUS + 2.0, TRAIN_CAR_BLAST_DAMAGE)
 	_combat.drop_pickup("scrap", car.x, car.z, TRAIN_CAR_SCRAP_PIECES, TRAIN_CAR_SCRAP_VALUE)
+	var amp := maxf(0.5, _nearness_at(car.x, car.z))
+	_haptic_train(1.0 * amp, 0.55, 0.0, 160, amp, 4, 0.16, 0.92 * amp, 0.08, 0.15)
 
 
 func _on_train_destroyed(x: float, z: float) -> void:
 	_fireball(x, z, BOSS_BLAST_RADIUS)
 	_combat.drop_pickup("scrap", x, z, TRAIN_KILL_SCRAP_PIECES, TRAIN_KILL_SCRAP_VALUE)
 	_combat.drop_pickup("repair", x, z, 2, Combat.REPAIR_DROP_VALUE)
-	_haptic(300)
+	_haptic_train(1.0, 0.45, 0.0, 300, 1.0, 5, 0.25, 1.0, 0.05, 0.24)
 
 
 func _plough_through_plants() -> void:
@@ -1922,6 +2054,7 @@ func _resolve_ram_shocks(dt: float) -> void:
 	_ram_shock_cooldown -= dt
 	for spot in _ram_shocks:
 		_enemies.hurt_area(spot.x, spot.y, _stats.ram_shock_radius, _stats.ram_shock_damage)
+		_train.hurt_area(spot.x, spot.y, _stats.ram_shock_radius, _stats.ram_shock_damage, TrainSystem.DMG_BLAST)
 		_effects.spawn_ring(spot.x, spot.y, _stats.ram_shock_radius * 1.5)
 		_smoke.shockwave(spot.x, spot.y, _stats.ram_shock_radius * 2.0, 12.0)
 	_ram_shocks.clear()
@@ -1957,6 +2090,7 @@ func _resolve_compound_reactions() -> void:
 		_gibs.sparks(spot.x, y, spot.y, 4, 12.0, 0.0, 0.0)
 		if _stats.thermal_shock_damage > 0.0:
 			_enemies.hurt_area(spot.x, spot.y, Upgrades.THERMAL_SHOCK_RADIUS, _stats.thermal_shock_damage)
+			_train.hurt_area(spot.x, spot.y, Upgrades.THERMAL_SHOCK_RADIUS, _stats.thermal_shock_damage, TrainSystem.DMG_FIRE)
 			any_damage = true
 		_audio.oil_ignite(_loudness_at(spot.x, spot.y) * 0.75)
 	_smoke.steam_flashes.clear()
@@ -1995,6 +2129,7 @@ func _resolve_compound_reactions() -> void:
 		_audio.zap(_loudness_at(spot.x, spot.y) * 0.8)
 		if bolt_dmg > 0.0:
 			_enemies.hurt_area(spot.x, spot.y, Upgrades.DRY_LIGHTNING_RADIUS, bolt_dmg)
+			_train.hurt_area(spot.x, spot.y, Upgrades.DRY_LIGHTNING_RADIUS, bolt_dmg, TrainSystem.DMG_SHOCK)
 			any_damage = true
 		_smoke.ignite_oil_at(spot.x, spot.y, 2.2)
 	_smoke.dry_lightning_bolts.clear()
@@ -2028,6 +2163,7 @@ func _resolve_compound_reactions() -> void:
 		_gibs.sparks(spot.x, sy, spot.y, 10, 22.0, 0.0, 0.0)
 		_audio.crunch(0.65, _loudness_at(spot.x, spot.y))
 		_enemies.hurt_area(spot.x, spot.y, Upgrades.SHATTER_RADIUS, _stats.shatter_damage)
+		_train.hurt_area(spot.x, spot.y, Upgrades.SHATTER_RADIUS, _stats.shatter_damage, TrainSystem.DMG_BLAST)
 		any_damage = true
 	_enemies.shatters.clear()
 
@@ -2052,6 +2188,15 @@ func _torch_with_exhaust(dt: float) -> void:
 			continue
 		_enemies.hurt(enemy, _stats.afterburner_dps * _nitro_level * dt)
 		_enemies.ignite_enemy(enemy, AFTERBURNER_BURN_SECONDS)
+	_train.hurt_cone(
+		_car.x - fx * CarModel.EXHAUST_REAR,
+		_car.z - fz * CarModel.EXHAUST_REAR,
+		_car.heading + PI,
+		0.35,
+		AFTERBURNER_REACH,
+		_stats.afterburner_dps * _nitro_level * dt,
+		TrainSystem.DMG_FIRE,
+	)
 
 
 # Napalm Trail: the slick lights itself a little way behind the car.
@@ -2631,6 +2776,34 @@ func _haptic_detent(spec: Array) -> void:
 		_haptics.call("play", spec[0], spec[1], 0.0)
 	else:
 		_haptic(spec[2], spec[3])
+
+
+# Priority-throttled tactile pulse for train damage: uses Core Haptics
+# intensity + sharpness (with optional layered sub-rumble body) on iPhone so
+# sharp weapons like saw blades and coils feel crisp while heavy rams and blasts
+# punch right through with weight.
+func _haptic_train(
+	intensity: float,
+	sharpness: float,
+	duration: float,
+	fallback_ms: int,
+	fallback_amp: float,
+	priority: int,
+	cooldown: float,
+	body_intensity: float = 0.0,
+	body_sharpness: float = 0.0,
+	body_duration: float = 0.0,
+) -> void:
+	if _train_haptic_cd > 0.0 and priority <= _train_haptic_prio:
+		return
+	_train_haptic_cd = cooldown
+	_train_haptic_prio = priority
+	if _haptics != null:
+		_haptics.call("play", clampf(intensity, 0.0, 1.0), clampf(sharpness, 0.0, 1.0), duration)
+		if body_intensity > 0.0 and body_duration > 0.0:
+			_haptics.call("play", clampf(body_intensity, 0.0, 1.0), clampf(body_sharpness, 0.0, 1.0), body_duration)
+	else:
+		_haptic(fallback_ms, clampf(fallback_amp, 0.0, 1.0))
 
 
 func _haptic(ms: int, amplitude: float = -1.0) -> void:

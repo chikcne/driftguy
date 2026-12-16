@@ -282,6 +282,8 @@ class Rocket:
 	var speed: float
 	var life: float
 	var target: EnemySystem.Enemy = null
+	var train_ref: TrainSystem.Train = null
+	var train_car: TrainSystem.TrainCar = null
 	var last_dist: float = INF
 	var retarget_timer: float = 0.0
 	var trail: Trail3D = null
@@ -333,6 +335,7 @@ var _bolts: Array[Bolt] = []
 var _rockets: Array[Rocket] = []
 var _touched: Array[EnemySystem.Enemy] = [] # scratch list for area queries
 var _struck: Array[EnemySystem.Enemy] = [] # raiders one discharge or volley has already taken
+var _struck_cars: Array = [] # train cars one coil discharge or rocket volley has already taken
 
 var _bullets: Array[Bullet] = []
 var _mines: Array[Mine] = []
@@ -696,6 +699,7 @@ func clear() -> void:
 	_rockets.clear()
 	_touched.clear()
 	_struck.clear()
+	_struck_cars.clear()
 	cycle_scale = 1.0
 	_saw_angle = 0.0
 	_saw_live = 0
@@ -755,6 +759,7 @@ func update_flamethrower(
 	smoke: SmokeSystem,
 	gibs: GibSystem,
 	on_oil_ignite: Callable = Callable(),
+	train: TrainSystem = null,
 ) -> void:
 	if stats.flame_dps <= 0.0:
 		flame_firing = 0.0
@@ -769,8 +774,8 @@ func update_flamethrower(
 	var mz := car.z - cfz * FLAME_MOUNT_REAR
 	var max_range := stats.flame_range
 
-	# Pick target: prioritize closest active enemy in range (with small hysteresis),
-	# otherwise target the nearest unlit oil slick within flame reach to ignite slick lines.
+	# Pick target: prioritize closest active enemy or train weak point in range
+	# (with small hysteresis), otherwise target the nearest unlit oil slick.
 	var best_enemy: EnemySystem.Enemy = null
 	var best_score := INF
 	for enemy in enemies.active:
@@ -784,6 +789,15 @@ func update_flamethrower(
 		if score < best_score:
 			best_score = score
 			best_enemy = enemy
+
+	var train_aim := {}
+	if train != null and not train.trains.is_empty():
+		var hit := train.find_nearest_car(mx, mz, max_range)
+		if not hit.is_empty():
+			var t_dist := sqrt(float(hit["dist_sq"])) - (1.5 if hit["alive"] else 0.0)
+			if t_dist < best_score:
+				train_aim = hit
+				best_enemy = null
 	_flame_target = best_enemy
 
 	var has_target := false
@@ -793,6 +807,9 @@ func update_flamethrower(
 		var tx := best_enemy.x + best_enemy.vx * 0.14
 		var tz := best_enemy.z + best_enemy.vz * 0.14
 		desired_angle = atan2(tx - mx, tz - mz)
+	elif not train_aim.is_empty():
+		has_target = true
+		desired_angle = atan2(float(train_aim["x"]) - mx, float(train_aim["z"]) - mz)
 	elif smoke != null:
 		var oil_hit := smoke.find_nearest_oil(mx, mz, max_range + 1.5)
 		if oil_hit.z >= 0.0:
@@ -888,6 +905,8 @@ func update_flamethrower(
 		enemies.hurt(enemy, stats.flame_dps * falloff * dt)
 		enemies.ignite_enemy(enemy, FLAME_BURN_LINGER * stats.compound_linger_scale)
 		enemy.flinch = maxf(enemy.flinch, 0.55)
+	if train != null:
+		train.hurt_cone(mx, mz, flame_aim_angle, stats.flame_arc, max_range, stats.flame_dps * dt, TrainSystem.DMG_FIRE)
 
 
 func update_explosives(
@@ -949,9 +968,16 @@ func update_explosives(
 
 
 # Saw Blades: stats.saw_count blades circle the car at stats.saw_orbit, and
-# cut every raider they pass through. Whirlwind adds a second ring further
-# out, turning the other way.
-func update_saws(dt: float, car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem, on_saw_hit: Callable) -> void:
+# cut every raider and train car they pass through. Whirlwind adds a second ring
+# further out, turning the other way.
+func update_saws(
+	dt: float,
+	car: CarBody,
+	stats: Upgrades.Stats,
+	enemies: EnemySystem,
+	on_saw_hit: Callable,
+	train: TrainSystem = null,
+) -> void:
 	_saw_trails.step(dt)
 	var rings := 2 if stats.saw_outer_ring else 1
 	var next_live := clampi(stats.saw_count * rings, 0, MAX_SAWS)
@@ -968,7 +994,7 @@ func update_saws(dt: float, car: CarBody, stats: Upgrades.Stats, enemies: EnemyS
 		var base := step * 0.5 - _saw_angle if ring == 1 else _saw_angle
 		for k in stats.saw_count:
 			if _saw_live >= MAX_SAWS:
-				return
+				break
 			var angle := base + step * float(k)
 			var bx := car.x + sin(angle) * orbit
 			var bz := car.z + cos(angle) * orbit
@@ -1000,6 +1026,8 @@ func update_saws(dt: float, car: CarBody, stats: Upgrades.Stats, enemies: EnemyS
 				enemy.knock_z = (out_z / out_len) * SAW_KNOCK
 				if on_saw_hit.is_valid():
 					on_saw_hit.call(enemy, bx, bz)
+	if train != null and _saw_live > 0:
+		train.hit_saws(_saw_x, _saw_z, _saw_live, SAW_BLADE_RADIUS, stats.saw_damage)
 
 
 # Magnetic Storm: scrap collected tops the coil up.
@@ -1025,6 +1053,7 @@ func update_coil(
 	enemies: EnemySystem,
 	slide: float,
 	on_arc: Callable,
+	train: TrainSystem = null,
 ) -> void:
 	update_bolts(dt)
 	if stats.coil_interval <= 0.0:
@@ -1035,18 +1064,45 @@ func update_coil(
 		return
 
 	_struck.clear()
+	_struck_cars.clear()
 	var raider := _nearest_unstruck(enemies, car.x, car.z, stats.coil_range)
-	if raider == null:
+	var train_hit := train.find_nearest_car(car.x, car.z, stats.coil_range, _struck_cars) if train != null else {}
+	if raider == null and train_hit.is_empty():
 		_coil_charge = 1.0 - COIL_RETRY
 		return
 	_coil_charge = 0.0
 	var mast := Vector3(car.x, DesertTerrain.ground_height(car.x, car.z) + COIL_MAST_HEIGHT, car.z)
 	var from := mast
-	for _jump in stats.coil_jumps:
-		from = _strike(raider, from, stats, enemies, on_arc)
-		raider = _nearest_unstruck(enemies, raider.x, raider.z, stats.coil_range * COIL_JUMP_SHARE)
-		if raider == null:
+	var cur_x := car.x
+	var cur_z := car.z
+	for jump in stats.coil_jumps:
+		var reach := stats.coil_range if jump == 0 else stats.coil_range * COIL_JUMP_SHARE
+		if jump > 0:
+			raider = _nearest_unstruck(enemies, cur_x, cur_z, reach)
+			train_hit = train.find_nearest_car(cur_x, cur_z, reach, _struck_cars) if train != null else {}
+		if raider == null and train_hit.is_empty():
 			break
+		var pick_train := false
+		if not train_hit.is_empty():
+			if raider == null:
+				pick_train = true
+			else:
+				var edx := raider.x - cur_x
+				var edz := raider.z - cur_z
+				pick_train = float(train_hit["dist_sq"]) < edx * edx + edz * edz
+		if pick_train:
+			var tc: TrainSystem.TrainCar = train_hit["car"]
+			_struck_cars.append(tc)
+			var at := Vector3(float(train_hit["x"]), float(train_hit["y"]), float(train_hit["z"]))
+			_add_bolt(from, at)
+			train.strike_car(train_hit["train"], tc, stats.coil_damage, TrainSystem.DMG_SHOCK, at.x, at.z)
+			from = at
+			cur_x = at.x
+			cur_z = at.z
+		else:
+			from = _strike(raider, from, stats, enemies, on_arc)
+			cur_x = raider.x
+			cur_z = raider.z
 
 	# Lightning Rod: a net is a conductor, so every netted raider in reach is struck too.
 	if stats.lightning_rod:
@@ -1158,12 +1214,13 @@ func update_rockets(
 	smoke: SmokeSystem,
 	on_explode: Callable,
 	on_launch: Callable,
+	train: TrainSystem = null,
 ) -> void:
 	_rocket_trails.step(dt)
 	if stats.rocket_interval > 0.0:
 		_rocket_cooldown = minf(_rocket_cooldown - dt * cycle_scale, stats.rocket_interval)
 		if _rocket_cooldown <= 0.0:
-			if _launch_rockets(car, stats, enemies):
+			if _launch_rockets(car, stats, enemies, train):
 				_rocket_cooldown += stats.rocket_interval
 				if on_launch.is_valid():
 					on_launch.call()
@@ -1181,13 +1238,25 @@ func update_rockets(
 			raider = null
 			r.target = null
 			r.last_dist = INF
-		if raider == null:
-			# Its raider is gone: look for another one nearby, else fly on.
+		var tcar := r.train_car
+		if tcar != null and (r.train_ref == null or r.train_ref.state != TrainSystem.ST_HUNTING):
+			tcar = null
+			r.train_car = null
+			r.train_ref = null
+			r.last_dist = INF
+		if raider == null and tcar == null:
+			# Its target is gone: look for another one nearby, else fly on.
 			r.retarget_timer -= dt
 			if r.retarget_timer <= 0.0:
 				r.retarget_timer = ROCKET_RETARGET_INTERVAL
 				r.target = enemies.first_within(r.x, r.z, ROCKET_RETARGET_RANGE)
 				raider = r.target
+				if raider == null and train != null:
+					var found := train.find_nearest_car(r.x, r.z, ROCKET_RETARGET_RANGE)
+					if not found.is_empty():
+						r.train_ref = found["train"]
+						r.train_car = found["car"]
+						tcar = r.train_car
 
 		var want_y := DesertTerrain.ground_height(r.x, r.z) + ROCKET_CRUISE_HEIGHT
 		if raider != null:
@@ -1201,13 +1270,33 @@ func update_rockets(
 			var turn := ROCKET_TURN_RATE * dt
 			r.heading += clampf(SimMath.wrap_angle(atan2(dx, dz) - r.heading), -turn, turn)
 			want_y += minf(ROCKET_LOFT_MAX, dist * ROCKET_LOFT)
+		elif tcar != null:
+			var tx := tcar.bar.x if tcar.alive else tcar.x
+			var tz := tcar.bar.z if tcar.alive else tcar.z
+			var dx := tx - r.x
+			var dz := tz - r.z
+			var dist := sqrt(dx * dx + dz * dz)
+			var passing := dist > r.last_dist and dist < r.radius
+			if dist <= TrainSystem.HALF_WIDTH + ROCKET_HIT_PAD or passing:
+				blown = true
+			r.last_dist = dist
+			var turn := ROCKET_TURN_RATE * dt
+			r.heading += clampf(SimMath.wrap_angle(atan2(dx, dz) - r.heading), -turn, turn)
+			want_y = maxf(want_y, tcar.y + tcar.roof * 0.55) + minf(ROCKET_LOFT_MAX, dist * ROCKET_LOFT)
+
+		if not blown and train != null:
+			var hit := train.check_projectile_hit(r.x, r.z, ROCKET_HIT_PAD)
+			if not hit.is_empty():
+				r.train_ref = hit["train"]
+				r.train_car = hit["car"]
+				blown = true
 
 		if blown:
 			_rocket_trails.release(r.trail)
 			r.trail = null
 			_rockets[i] = _rockets[_rockets.size() - 1]
 			_rockets.pop_back()
-			_blow_rocket(r, enemies, on_explode)
+			_blow_rocket(r, enemies, on_explode, train)
 			continue
 
 		r.speed = move_toward(r.speed, ROCKET_TOP_SPEED, ROCKET_ACCEL * dt)
@@ -1221,20 +1310,52 @@ func update_rockets(
 		_rocket_trails.move(r.trail, r.x - sin(r.heading) * 1.15, r.y, r.z - cos(r.heading) * 1.15)
 
 
-# Picks a raider for each rocket of the volley, toughest first, and fires.
-# Returns false, firing nothing, when no raider is in range.
-func _launch_rockets(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) -> bool:
+# Picks a target for each rocket of the volley, toughest first (including live
+# train weak points), and fires. Returns false when nothing is in range.
+func _launch_rockets(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem, train: TrainSystem = null) -> bool:
 	_struck.clear()
+	_struck_cars.clear()
+	var targets: Array[Dictionary] = []
 	for _n in stats.rocket_count:
-		var best: EnemySystem.Enemy = null
+		var best_score := -1.0
+		var best_enemy: EnemySystem.Enemy = null
+		var best_train: TrainSystem.Train = null
+		var best_car: TrainSystem.TrainCar = null
 		for enemy in enemies.active:
 			var lock_range := ROCKET_RANGE * 1.4 if (stats.magnetized and enemy.ferro_timer > 0.0) else ROCKET_RANGE
-			if (best == null or enemy.hp > best.hp) and _within(enemy, car.x, car.z, lock_range) and not _struck.has(enemy):
-				best = enemy
-		if best == null:
+			if enemy.hp > best_score and _within(enemy, car.x, car.z, lock_range) and not _struck.has(enemy):
+				best_score = enemy.hp
+				best_enemy = enemy
+		if train != null:
+			var lock_r := ROCKET_RANGE + TrainSystem.HALF_WIDTH
+			var lock_r_sq := lock_r * lock_r
+			for t in train.trains:
+				if t.state != TrainSystem.ST_HUNTING:
+					continue
+				for c in t.cars:
+					if _struck_cars.has(c):
+						continue
+					var tx := c.bar.x if c.alive else c.x
+					var tz := c.bar.z if c.alive else c.z
+					var dx := tx - car.x
+					var dz := tz - car.z
+					if dx * dx + dz * dz > lock_r_sq:
+						continue
+					var score := (c.weak_hp * 2.2) if c.alive else (t.hp * 0.35)
+					if score > best_score:
+						best_score = score
+						best_enemy = null
+						best_train = t
+						best_car = c
+		if best_enemy != null:
+			_struck.append(best_enemy)
+			targets.append({ "enemy": best_enemy })
+		elif best_car != null:
+			_struck_cars.append(best_car)
+			targets.append({ "train": best_train, "car": best_car })
+		else:
 			break
-		_struck.append(best)
-	if _struck.is_empty():
+	if targets.is_empty():
 		return false
 
 	var count := stats.rocket_count
@@ -1242,16 +1363,25 @@ func _launch_rockets(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) 
 	for n in count:
 		if _rockets.size() >= MAX_ROCKETS:
 			break
-		var raider := _struck[n % _struck.size()]
+		var entry: Dictionary = targets[n % targets.size()]
 		var fan := 0.0 if count == 1 else (float(n) / float(count - 1) - 0.5) * ROCKET_FAN * float(count - 1)
 		var r := Rocket.new()
 		r.x = car.x
 		r.y = base_y
 		r.z = car.z
-		r.heading = atan2(raider.x - car.x, raider.z - car.z) + fan
+		if entry.has("enemy"):
+			var raider: EnemySystem.Enemy = entry["enemy"]
+			r.target = raider
+			r.heading = atan2(raider.x - car.x, raider.z - car.z) + fan
+		else:
+			var tc: TrainSystem.TrainCar = entry["car"]
+			r.train_ref = entry["train"]
+			r.train_car = tc
+			var tx := tc.bar.x if tc.alive else tc.x
+			var tz := tc.bar.z if tc.alive else tc.z
+			r.heading = atan2(tx - car.x, tz - car.z) + fan
 		r.speed = ROCKET_LAUNCH_SPEED + car.speed * 0.5
 		r.life = ROCKET_LIFE
-		r.target = raider
 		r.trail = _rocket_trails.acquire(r.x - sin(r.heading) * 1.15, r.y, r.z - cos(r.heading) * 1.15)
 		r.radius = stats.rocket_radius
 		r.damage = stats.rocket_damage
@@ -1261,11 +1391,13 @@ func _launch_rockets(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem) 
 	return true
 
 
-func _blow_rocket(r: Rocket, enemies: EnemySystem, on_explode: Callable) -> void:
+func _blow_rocket(r: Rocket, enemies: EnemySystem, on_explode: Callable, train: TrainSystem = null) -> void:
 	var raider := r.target
-	# Tankbuster: the raider it was sent at takes the warhead itself as well as the blast.
+	# Tankbuster: the target it was sent at takes the warhead itself as well as the blast.
 	if r.direct > 1.0 and raider != null and raider.life == EnemySystem.LIFE_ACTIVE and _within(raider, r.x, r.z, r.radius):
 		enemies.hurt(raider, r.damage * (r.direct - 1.0))
+	elif r.direct > 1.0 and train != null and r.train_car != null and r.train_ref != null and r.train_ref.state == TrainSystem.ST_HUNTING:
+		train.strike_car(r.train_ref, r.train_car, r.damage * (r.direct - 1.0), TrainSystem.DMG_BLAST, r.x, r.z)
 	# Lit before the blast lands, so what the blast kills dies burning.
 	if r.ignite:
 		enemies.ignite_area(r.x, r.z, r.radius, ROCKET_BURN_SECONDS)

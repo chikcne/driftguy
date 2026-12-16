@@ -18,6 +18,8 @@ const OIL_IGNITE_GAP := 0.28
 const ZAP_GAP := 0.09
 const SAW_GAP := 0.07
 const TRAIN_SHOT_GAP := 0.05
+const TRAIN_WEAK_HIT_GAP := 0.055
+const TRAIN_HULL_HIT_GAP := 0.065
 const SFX_POOL_SIZE := 18
 
 var muted := false
@@ -47,6 +49,8 @@ var _last_oil_ignite := -1.0
 var _last_zap := -1.0
 var _last_saw := -1.0
 var _last_train_shot := -1.0
+var _last_train_weak_hit := -1.0
+var _last_train_hull_hit := -1.0
 
 var _engine_freq := 42.0
 var _engine_cutoff := 500.0
@@ -293,6 +297,23 @@ func train_throw(strength: float, loudness: float) -> void:
 	if loudness <= 0.03:
 		return
 	_play_sfx("grenade_toss", 0.2 * strength * loudness, randf_range(0.8, 0.95), "Master")
+
+
+func train_weak_hit(strength: float, hurt_frac: float, loudness: float) -> void:
+	if loudness <= 0.03 or _clock - _last_train_weak_hit < TRAIN_WEAK_HIT_GAP:
+		return
+	_last_train_weak_hit = _clock
+	var s := clampf(strength, 0.0, 1.0)
+	var pitch := lerpf(0.92, 1.32, clampf(hurt_frac, 0.0, 1.0)) * randf_range(0.96, 1.04)
+	_play_sfx("train_weak_hit", (0.34 + s * 0.34) * loudness, pitch, "Impacts")
+
+
+func train_hull_hit(strength: float, loudness: float) -> void:
+	if loudness <= 0.03 or _clock - _last_train_hull_hit < TRAIN_HULL_HIT_GAP:
+		return
+	_last_train_hull_hit = _clock
+	var s := clampf(strength, 0.0, 1.0)
+	_play_sfx("train_hull_hit", (0.24 + s * 0.26) * loudness, randf_range(0.88, 1.12), "Impacts")
 
 
 # A sandworm gathering itself under the sand, and going back down into it.
@@ -689,6 +710,23 @@ func _generate_all_streams() -> void:
 	_mix_sine_drop(ts_buf, 0.0, 0.09, 250.0, 70.0, 0.7)
 	_mix_sweep(ts_buf, 0.0, 0.1, 3000.0, 520.0, 0.5, true, rng)
 	_streams["train_shot"] = _make_wav(ts_buf, false)
+
+	# 25b. War Train weak-point hit: crisp steel crack + resonant tank crit ping
+	var twh_buf := _zero_buf(0.18)
+	_mix_sine_drop(twh_buf, 0.0, 0.065, 310.0, 115.0, 0.52)
+	_mix_sweep(twh_buf, 0.0, 0.055, 5200.0, 1400.0, 0.44, true, rng)
+	_mix_notes_into(twh_buf, [
+		[880.0, 0.0, 0.13, 0.34, 2],
+		[1320.0, 0.008, 0.14, 0.26, 0],
+	])
+	_streams["train_weak_hit"] = _make_wav(twh_buf, false)
+
+	# 25c. War Train hull hit: shorter, duller armoured steel clang/ricochet
+	var thh_buf := _zero_buf(0.12)
+	_mix_sine_drop(thh_buf, 0.0, 0.055, 220.0, 88.0, 0.48)
+	_mix_sweep(thh_buf, 0.0, 0.05, 3200.0, 900.0, 0.34, true, rng)
+	_mix_clatter(thh_buf, 0.0, 2, 0.055, 0.18, rng)
+	_streams["train_hull_hit"] = _make_wav(thh_buf, false)
 
 	# 28. War Train gun: a deep report with a long rolling tail
 	var ta_buf := _zero_buf(1.1)
