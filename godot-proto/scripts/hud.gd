@@ -201,6 +201,8 @@ var _levels_snapshot: Dictionary = {}
 var _card_buttons: Array[Button] = []
 var _selected_card := 0
 var _pulse_clock := 0.0
+const LEVEL_UP_TAP_GUARD_S := 0.56
+var _levelup_guard := 0.0
 
 
 class EnemyHealthBarsLayer:
@@ -487,6 +489,12 @@ class TwinStickTouchLayer:
 	var _edit_finger := NO_FINGER
 	var _edit_key := ""
 	var _edit_grab_offset := Vector2.ZERO
+	var _safe_left := 0.0
+	var _safe_right := 0.0
+	var _safe_top := 0.0
+	var _safe_bottom := 0.0
+	var _edit_top_clearance := 0.0
+	var _reserved_rects: Array[Rect2] = []
 
 	func _init() -> void:
 		reset_all_layouts(false)
@@ -498,14 +506,37 @@ class TwinStickTouchLayer:
 	func _active_layout() -> Dictionary:
 		return _layout_landscape if _is_landscape() else _layout_portrait
 
+	func set_safe_insets(left: float, right: float, top: float, bottom: float) -> void:
+		_safe_left = maxf(0.0, left)
+		_safe_right = maxf(0.0, right)
+		_safe_top = maxf(0.0, top)
+		_safe_bottom = maxf(0.0, bottom)
+		queue_redraw()
+
+	func set_edit_top_clearance(y: float) -> void:
+		var next_y := maxf(0.0, y)
+		if absf(next_y - _edit_top_clearance) > 0.5:
+			_edit_top_clearance = next_y
+			if edit_mode:
+				queue_redraw()
+
+	func set_reserved_rects(rects: Array[Rect2]) -> void:
+		_reserved_rects = rects.duplicate()
+
 	func _top_ignore_y() -> float:
-		return 82.0 if _is_landscape() else 136.0
+		return maxf(82.0 if _is_landscape() else 136.0, _safe_top + 68.0)
+
+	func _edit_min_y() -> float:
+		var top_clear := _top_ignore_y()
+		if edit_mode and _edit_top_clearance > 0.0:
+			top_clear = maxf(top_clear, _edit_top_clearance + 10.0)
+		return top_clear + BTN_RADIUS
 
 	func _bottom_safe() -> float:
-		return 18.0 if _is_landscape() else 28.0
+		return maxf(18.0 if _is_landscape() else 28.0, _safe_bottom + 8.0)
 
 	func _side_safe() -> float:
-		return 36.0 if _is_landscape() else 14.0
+		return maxf(36.0 if _is_landscape() else 14.0, maxf(_safe_left, _safe_right) + 12.0)
 
 	func set_edit_mode(enabled: bool) -> void:
 		edit_mode = enabled
@@ -674,12 +705,27 @@ class TwinStickTouchLayer:
 			clampf(n.y * vp.y, _top_ignore_y() + BTN_RADIUS, vp.y - _bottom_safe() - BTN_RADIUS),
 		)
 
-	func _snap_to_edit_grid(px: Vector2, vp: Vector2) -> Vector2:
+	func _is_button_pos_clear(pos: Vector2, key: String) -> bool:
+		var pad_r := BTN_RADIUS + 8.0
+		for rect in _reserved_rects:
+			if rect.grow(pad_r).has_point(pos):
+				return false
+		var min_sep := BTN_RADIUS * 2.0 + 10.0
+		for other_key: String in ["nitro", "brake", "dash"]:
+			if other_key == key:
+				continue
+			if pos.distance_to(get_button_center(other_key)) < min_sep:
+				return false
+		return true
+
+	func _snap_to_edit_grid(px: Vector2, vp: Vector2, key: String = "") -> Vector2:
 		var side := _side_safe()
 		var min_x := BTN_RADIUS + side
 		var max_x := vp.x - BTN_RADIUS - side
-		var min_y := _top_ignore_y() + BTN_RADIUS
+		var min_y := _edit_min_y()
 		var max_y := vp.y - _bottom_safe() - BTN_RADIUS
+		if max_y < min_y:
+			min_y = _top_ignore_y() + BTN_RADIUS
 
 		var mid_x := vp.x * 0.5
 		var sx := mid_x + roundf((px.x - mid_x) / EDIT_GRID_STEP) * EDIT_GRID_STEP
@@ -692,13 +738,32 @@ class TwinStickTouchLayer:
 			sy = ceilf(min_y / EDIT_GRID_STEP) * EDIT_GRID_STEP
 		elif sy > max_y:
 			sy = floorf(max_y / EDIT_GRID_STEP) * EDIT_GRID_STEP
-		return Vector2(clampf(sx, min_x, max_x), clampf(sy, min_y, max_y))
+		var candidate := Vector2(clampf(sx, min_x, max_x), clampf(sy, min_y, max_y))
+		if key == "" or _is_button_pos_clear(candidate, key):
+			return candidate
+
+		var k_min := int(ceilf((min_x - mid_x) / EDIT_GRID_STEP))
+		var k_max := int(floorf((max_x - mid_x) / EDIT_GRID_STEP))
+		var j_min := int(ceilf(min_y / EDIT_GRID_STEP))
+		var j_max := int(floorf(max_y / EDIT_GRID_STEP))
+		var best := candidate
+		var best_d2 := INF
+		for k in range(k_min, k_max + 1):
+			var gx := mid_x + float(k) * EDIT_GRID_STEP
+			for j in range(j_min, j_max + 1):
+				var gy := float(j) * EDIT_GRID_STEP
+				var p := Vector2(gx, gy)
+				var d2 := p.distance_squared_to(px)
+				if d2 < best_d2 and _is_button_pos_clear(p, key):
+					best_d2 = d2
+					best = p
+		return best
 
 	func set_button_center(key: String, px: Vector2) -> void:
 		var vp := size
 		if vp.x < 10.0 or vp.y < 10.0:
 			vp = Vector2(590.0, 1278.0)
-		var snapped := _snap_to_edit_grid(px, vp)
+		var snapped := _snap_to_edit_grid(px, vp, key)
 		var norm := Vector2(snapped.x / vp.x, snapped.y / vp.y)
 		if _is_landscape():
 			_layout_landscape[key] = norm
@@ -889,7 +954,7 @@ class TwinStickTouchLayer:
 		var side := _side_safe()
 		var min_x := BTN_RADIUS + side
 		var max_x := size.x - BTN_RADIUS - side
-		var min_y := _top_ignore_y() + BTN_RADIUS
+		var min_y := _edit_min_y()
 		var max_y := size.y - _bottom_safe() - BTN_RADIUS
 		if max_x <= min_x or max_y <= min_y:
 			return
@@ -923,10 +988,13 @@ class TwinStickTouchLayer:
 
 	func _draw_right_drift_preview(font: Font) -> void:
 		var r := _calc_right_radius()
-		var center := Vector2(size.x * 0.5, size.y * (0.62 if _is_landscape() else 0.58))
-		var pct := int(round(drift_scale * 100.0))
 		var track_h := 29.0
 		var half_h := track_h * 0.5
+		var min_center_y := (_edit_top_clearance + half_h + 36.0) if _edit_top_clearance > 0.0 else (size.y * 0.55)
+		var max_center_y := maxf(min_center_y, size.y - _bottom_safe() - half_h - 14.0)
+		var center_y := clampf(maxf(size.y * (0.62 if _is_landscape() else 0.58), min_center_y), min_center_y, max_center_y)
+		var center := Vector2(size.x * 0.5, center_y)
+		var pct := int(round(drift_scale * 100.0))
 		var max_half_w := maxf(24.0, minf(center.x - 16.0, size.x - 16.0 - center.x))
 		var draw_r := minf(r, max_half_w)
 		var left_pt := Vector2(center.x - draw_r, center.y)
@@ -958,12 +1026,17 @@ class TwinStickTouchLayer:
 		var half_w := _right_radius
 		var track_h := 29.0
 		var half_h := track_h * 0.5
-		var left_pt := Vector2(_right_origin.x - half_w, _right_origin.y)
-		var right_pt := Vector2(_right_origin.x + half_w, _right_origin.y)
+		var draw_origin := _right_origin
+		var min_ox := half_w + 10.0
+		var max_ox := size.x - half_w - 10.0
+		if max_ox >= min_ox:
+			draw_origin.x = clampf(draw_origin.x, min_ox, max_ox)
+		var left_pt := Vector2(draw_origin.x - half_w, draw_origin.y)
+		var right_pt := Vector2(draw_origin.x + half_w, draw_origin.y)
 
 		# Pill rail backing + end caps
 		var backing := _with_pad_alpha(Color(0.28, 0.10, 0.09, 0.30))
-		draw_rect(Rect2(left_pt.x, _right_origin.y - half_h, half_w * 2.0, track_h), backing)
+		draw_rect(Rect2(left_pt.x, draw_origin.y - half_h, half_w * 2.0, track_h), backing)
 		draw_circle(left_pt, half_h, backing)
 		draw_circle(right_pt, half_h, backing)
 
@@ -973,15 +1046,15 @@ class TwinStickTouchLayer:
 			rail_col = Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.62)
 		rail_col = _with_pad_alpha(rail_col)
 		var rail_w := 3.0 if (active_tail or active_steer) else 2.2
-		draw_line(Vector2(left_pt.x, _right_origin.y - half_h), Vector2(right_pt.x, _right_origin.y - half_h), rail_col, rail_w, true)
-		draw_line(Vector2(left_pt.x, _right_origin.y + half_h), Vector2(right_pt.x, _right_origin.y + half_h), rail_col, rail_w, true)
+		draw_line(Vector2(left_pt.x, draw_origin.y - half_h), Vector2(right_pt.x, draw_origin.y - half_h), rail_col, rail_w, true)
+		draw_line(Vector2(left_pt.x, draw_origin.y + half_h), Vector2(right_pt.x, draw_origin.y + half_h), rail_col, rail_w, true)
 		draw_arc(left_pt, half_h, PI * 0.5, PI * 1.5, 16, rail_col, rail_w, true)
 		draw_arc(right_pt, half_h, -PI * 0.5, PI * 0.5, 16, rail_col, rail_w, true)
 
 		# Center tick mark
 		draw_line(
-			Vector2(_right_origin.x, _right_origin.y - half_h + 5.0),
-			Vector2(_right_origin.x, _right_origin.y + half_h - 5.0),
+			Vector2(draw_origin.x, draw_origin.y - half_h + 5.0),
+			Vector2(draw_origin.x, draw_origin.y + half_h - 5.0),
 			_with_pad_alpha(Color(0.984, 0.945, 0.875, 0.42)),
 			2.0,
 			true,
@@ -990,26 +1063,26 @@ class TwinStickTouchLayer:
 		# Dual-zone grip-steer / drift divider ticks
 		var split_dx := half_w * DRIFT_PAD_GRIP_ZONE
 		var split_col := _with_pad_alpha(Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.55))
-		draw_line(Vector2(_right_origin.x - split_dx, _right_origin.y - half_h + 3.0), Vector2(_right_origin.x - split_dx, _right_origin.y + half_h - 3.0), split_col, 1.8, true)
-		draw_line(Vector2(_right_origin.x + split_dx, _right_origin.y - half_h + 3.0), Vector2(_right_origin.x + split_dx, _right_origin.y + half_h - 3.0), split_col, 1.8, true)
+		draw_line(Vector2(draw_origin.x - split_dx, draw_origin.y - half_h + 3.0), Vector2(draw_origin.x - split_dx, draw_origin.y + half_h - 3.0), split_col, 1.8, true)
+		draw_line(Vector2(draw_origin.x + split_dx, draw_origin.y - half_h + 3.0), Vector2(draw_origin.x + split_dx, draw_origin.y + half_h - 3.0), split_col, 1.8, true)
 
 		# Left / right directional chevrons inside rail ends
 		var l_col := _with_pad_alpha(Palette.PAPER if right_axis_x < -0.05 else Color(0.984, 0.945, 0.875, 0.32))
 		var r_col := _with_pad_alpha(Palette.PAPER if right_axis_x > 0.05 else Color(0.984, 0.945, 0.875, 0.32))
 		var lx := left_pt.x + 2.0
-		draw_line(Vector2(lx + 6.0, _right_origin.y - 6.0), Vector2(lx - 2.0, _right_origin.y), l_col, 2.2, true)
-		draw_line(Vector2(lx + 6.0, _right_origin.y + 6.0), Vector2(lx - 2.0, _right_origin.y), l_col, 2.2, true)
+		draw_line(Vector2(lx + 6.0, draw_origin.y - 6.0), Vector2(lx - 2.0, draw_origin.y), l_col, 2.2, true)
+		draw_line(Vector2(lx + 6.0, draw_origin.y + 6.0), Vector2(lx - 2.0, draw_origin.y), l_col, 2.2, true)
 		var rx_end := right_pt.x - 2.0
-		draw_line(Vector2(rx_end - 6.0, _right_origin.y - 6.0), Vector2(rx_end + 2.0, _right_origin.y), r_col, 2.2, true)
-		draw_line(Vector2(rx_end - 6.0, _right_origin.y + 6.0), Vector2(rx_end + 2.0, _right_origin.y), r_col, 2.2, true)
+		draw_line(Vector2(rx_end - 6.0, draw_origin.y - 6.0), Vector2(rx_end + 2.0, draw_origin.y), r_col, 2.2, true)
+		draw_line(Vector2(rx_end - 6.0, draw_origin.y + 6.0), Vector2(rx_end + 2.0, draw_origin.y), r_col, 2.2, true)
 
 		# Active horizontal fill from center to knob.x
-		var knob := _right_origin + _right_knob
+		var knob := draw_origin + _right_knob
 		if active_tail or active_steer:
-			var fill_x := minf(_right_origin.x, knob.x)
-			var fill_w := absf(knob.x - _right_origin.x)
+			var fill_x := minf(draw_origin.x, knob.x)
+			var fill_w := absf(knob.x - draw_origin.x)
 			var fill_col := Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.78) if active_tail else Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.72)
-			draw_rect(Rect2(fill_x, _right_origin.y - 7.0, fill_w, 14.0), _with_pad_alpha(fill_col))
+			draw_rect(Rect2(fill_x, draw_origin.y - 7.0, fill_w, 14.0), _with_pad_alpha(fill_col))
 
 		# Sliding thumb knob
 		var ink_col := _with_pad_alpha(Palette.INK)
@@ -1685,6 +1758,12 @@ func play_ui_back() -> void:
 
 func _process(delta: float) -> void:
 	_pulse_clock += delta
+	if _levelup_guard > 0.0:
+		_levelup_guard = maxf(0.0, _levelup_guard - delta)
+		if _levelup_guard <= 0.0:
+			for card in _card_buttons:
+				if is_instance_valid(card):
+					card.mouse_filter = Control.MOUSE_FILTER_STOP
 	if _hit_flash > 0.0:
 		_hit_flash = maxf(0.0, _hit_flash - delta * 2.8)
 		_hit_mat.set_shader_parameter("intensity", _hit_flash)
@@ -1740,6 +1819,12 @@ func _apply_responsive_layout() -> void:
 		_pause_btn.offset_right = p_left + p_w
 		_pause_btn.offset_bottom = -p_bottom
 		_pause_btn.offset_top = -p_bottom - p_h
+		if _touch_layer != null:
+			var pause_rect := Rect2(p_left, vp.y - p_bottom - p_h, p_w, p_h)
+			_touch_layer.set_reserved_rects([pause_rect])
+
+	if _touch_layer != null:
+		_touch_layer.set_safe_insets(safe_left, safe_right, safe_top, safe_bottom)
 
 	_xp_bg.offset_top = top_safe if not landscape else 0.0
 	_xp_bg.offset_bottom = _xp_bg.offset_top + 7.0
@@ -1760,8 +1845,10 @@ func _apply_responsive_layout() -> void:
 
 	_layout_edit_bar.offset_left = side_safe
 	_layout_edit_bar.offset_right = -side_safe
-	_layout_edit_bar.offset_top = top_safe + 10.0
-	_layout_edit_bar.offset_bottom = top_safe + 228.0
+	_layout_edit_bar.offset_top = top_safe + 8.0
+	_layout_edit_bar.offset_bottom = top_safe + 8.0
+	if _touch_layer != null:
+		_touch_layer.set_edit_top_clearance(_layout_edit_bar.get_rect().end.y)
 
 	if _car_arcs != null:
 		_car_arcs.queue_redraw()
@@ -2059,7 +2146,7 @@ func _set_overlay(next: int) -> void:
 func _refresh_pause_btn() -> void:
 	if _pause_btn == null:
 		return
-	var pausable := _current_phase == GamePhase.PLAYING or _current_phase == GamePhase.PAUSED or _current_phase == GamePhase.DYING
+	var pausable := _current_phase == GamePhase.PLAYING or _current_phase == GamePhase.PAUSED
 	_pause_btn.visible = pausable and _overlay == OVERLAY_NONE
 
 
@@ -2516,6 +2603,7 @@ func open_level_up(choices: Array[Upgrades.UpgradeDef], levels: Dictionary) -> v
 	_choices = choices
 	_levels_snapshot = levels
 	_selected_card = mini(1, choices.size() - 1)
+	_levelup_guard = LEVEL_UP_TAP_GUARD_S
 	_card_buttons.clear()
 	_levelup_slots.text = "WEAPONS %d / %d  ·  MODS %d / %d" % [
 		Upgrades.slots_used(levels, Upgrades.SLOT_WEAPON), Upgrades.WEAPON_SLOTS,
@@ -2690,8 +2778,12 @@ func open_level_up(choices: Array[Upgrades.UpgradeDef], levels: Dictionary) -> v
 				info.add_child(hint)
 
 		var idx := i
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.mouse_entered.connect(func() -> void: _select_card(idx))
-		card.pressed.connect(func() -> void: upgrade_picked.emit(_choices[idx]))
+		card.pressed.connect(func() -> void:
+			if _levelup_guard <= 0.0:
+				upgrade_picked.emit(_choices[idx])
+		)
 		_cards_container.add_child(card)
 		_card_buttons.append(card)
 
@@ -2711,6 +2803,8 @@ func move_selection(direction: int) -> void:
 
 
 func confirm_selection() -> void:
+	if _levelup_guard > 0.0:
+		return
 	if _selected_card >= 0 and _selected_card < _choices.size():
 		if _selected_card < _card_buttons.size():
 			var card := _card_buttons[_selected_card]
@@ -2919,24 +3013,21 @@ func _build_layout_edit_bar() -> void:
 	st.border_width_bottom = 3
 	st.border_color = Palette.SCRAP
 	st.set_corner_radius_all(10)
-	st.content_margin_left = 14
-	st.content_margin_right = 14
-	st.content_margin_top = 10
-	st.content_margin_bottom = 10
+	st.content_margin_left = 12
+	st.content_margin_right = 12
+	st.content_margin_top = 8
+	st.content_margin_bottom = 8
 	_layout_edit_bar.add_theme_stylebox_override("panel", st)
 	_root.add_child(_layout_edit_bar)
+	_layout_edit_bar.resized.connect(func() -> void:
+		if _touch_layer != null:
+			_touch_layer.set_edit_top_clearance(_layout_edit_bar.get_rect().end.y)
+	)
 
 	var col := VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation", 8)
+	col.add_theme_constant_override("separation", 4)
 	_layout_edit_bar.add_child(col)
-
-	var info := Label.new()
-	info.text = "DRAG BUTTONS (SNAP TO GRID) · RESIZE CONTROLS"
-	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	info.add_theme_font_size_override("font_size", 11)
-	info.add_theme_color_override("font_color", Palette.PAPER)
-	col.add_child(info)
 
 	var drift_row := HBoxContainer.new()
 	drift_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2951,6 +3042,7 @@ func _build_layout_edit_bar() -> void:
 	drift_row.add_child(_drift_size_label)
 
 	var d_minus_btn := _make_pill_button("-", Color("#3c2823"), Palette.PAPER)
+	d_minus_btn.custom_minimum_size = Vector2(38.0, 34.0)
 	d_minus_btn.pressed.connect(func() -> void: set_drift_scale(get_drift_scale() - 0.10))
 	drift_row.add_child(d_minus_btn)
 
@@ -2959,12 +3051,13 @@ func _build_layout_edit_bar() -> void:
 	_drift_size_slider.max_value = TwinStickTouchLayer.DRIFT_SCALE_MAX
 	_drift_size_slider.step = 0.05
 	_drift_size_slider.value = get_drift_scale()
-	_drift_size_slider.custom_minimum_size = Vector2(150.0, 22.0)
+	_drift_size_slider.custom_minimum_size = Vector2(160.0, 30.0)
 	_drift_size_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_drift_size_slider.value_changed.connect(func(v: float) -> void: set_drift_scale(v))
 	drift_row.add_child(_drift_size_slider)
 
 	var d_plus_btn := _make_pill_button("+", Color("#3c2823"), Palette.PAPER)
+	d_plus_btn.custom_minimum_size = Vector2(38.0, 34.0)
 	d_plus_btn.pressed.connect(func() -> void: set_drift_scale(get_drift_scale() + 0.10))
 	drift_row.add_child(d_plus_btn)
 
@@ -2981,6 +3074,7 @@ func _build_layout_edit_bar() -> void:
 	opacity_row.add_child(_pad_opacity_label)
 
 	var o_minus_btn := _make_pill_button("-", Color("#3c2823"), Palette.PAPER)
+	o_minus_btn.custom_minimum_size = Vector2(38.0, 34.0)
 	o_minus_btn.pressed.connect(func() -> void: set_pad_opacity(get_pad_opacity() - 0.10))
 	opacity_row.add_child(o_minus_btn)
 
@@ -2989,12 +3083,13 @@ func _build_layout_edit_bar() -> void:
 	_pad_opacity_slider.max_value = TwinStickTouchLayer.PAD_OPACITY_MAX
 	_pad_opacity_slider.step = 0.05
 	_pad_opacity_slider.value = get_pad_opacity()
-	_pad_opacity_slider.custom_minimum_size = Vector2(150.0, 22.0)
+	_pad_opacity_slider.custom_minimum_size = Vector2(160.0, 30.0)
 	_pad_opacity_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_pad_opacity_slider.value_changed.connect(func(v: float) -> void: set_pad_opacity(v))
 	opacity_row.add_child(_pad_opacity_slider)
 
 	var o_plus_btn := _make_pill_button("+", Color("#3c2823"), Palette.PAPER)
+	o_plus_btn.custom_minimum_size = Vector2(38.0, 34.0)
 	o_plus_btn.pressed.connect(func() -> void: set_pad_opacity(get_pad_opacity() + 0.10))
 	opacity_row.add_child(o_plus_btn)
 
@@ -3011,6 +3106,7 @@ func _build_layout_edit_bar() -> void:
 	btn_opacity_row.add_child(_btn_opacity_label)
 
 	var bo_minus_btn := _make_pill_button("-", Color("#3c2823"), Palette.PAPER)
+	bo_minus_btn.custom_minimum_size = Vector2(38.0, 34.0)
 	bo_minus_btn.pressed.connect(func() -> void: set_button_opacity(get_button_opacity() - 0.10))
 	btn_opacity_row.add_child(bo_minus_btn)
 
@@ -3019,12 +3115,13 @@ func _build_layout_edit_bar() -> void:
 	_btn_opacity_slider.max_value = TwinStickTouchLayer.BTN_OPACITY_MAX
 	_btn_opacity_slider.step = 0.05
 	_btn_opacity_slider.value = get_button_opacity()
-	_btn_opacity_slider.custom_minimum_size = Vector2(150.0, 22.0)
+	_btn_opacity_slider.custom_minimum_size = Vector2(160.0, 30.0)
 	_btn_opacity_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_btn_opacity_slider.value_changed.connect(func(v: float) -> void: set_button_opacity(v))
 	btn_opacity_row.add_child(_btn_opacity_slider)
 
 	var bo_plus_btn := _make_pill_button("+", Color("#3c2823"), Palette.PAPER)
+	bo_plus_btn.custom_minimum_size = Vector2(38.0, 34.0)
 	bo_plus_btn.pressed.connect(func() -> void: set_button_opacity(get_button_opacity() + 0.10))
 	btn_opacity_row.add_child(bo_plus_btn)
 
@@ -3035,11 +3132,13 @@ func _build_layout_edit_bar() -> void:
 
 	_edit_buttons_btn = _make_pill_button("BUTTONS: OFF", Color("#3c2823"), Palette.PAPER)
 	_edit_buttons_btn.theme_type_variation = &"ToggleButton"
+	_edit_buttons_btn.custom_minimum_size.y = 38.0
 	_edit_buttons_btn.pressed.connect(toggle_action_buttons)
 	row.add_child(_edit_buttons_btn)
 
 	var reset_btn := _make_pill_button("RESET DEFAULT", Color("#5a241d"), Palette.PAPER)
 	reset_btn.theme_type_variation = &"BackButton"
+	reset_btn.custom_minimum_size.y = 38.0
 	reset_btn.pressed.connect(func() -> void:
 		_touch_layer.reset_current_layout(true)
 		_sync_drift_scale_ui()
@@ -3050,6 +3149,7 @@ func _build_layout_edit_bar() -> void:
 
 	var done_btn := _make_pill_button("DONE", Palette.SCRAP, Palette.INK)
 	done_btn.theme_type_variation = &"CtaButton"
+	done_btn.custom_minimum_size = Vector2(88.0, 38.0)
 	done_btn.pressed.connect(end_layout_edit)
 	row.add_child(done_btn)
 
@@ -3062,10 +3162,19 @@ func _build_title_screen() -> void:
 	_title_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_title_screen.add_child(_title_margin)
 
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_title_margin.add_child(scroll)
+
 	var center := VBoxContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
 	center.add_theme_constant_override("separation", 14)
-	_title_margin.add_child(center)
+	scroll.add_child(center)
 
 	var eyebrow := Label.new()
 	eyebrow.text = "A WASTELAND DRIFT SURVIVAL"
@@ -3103,7 +3212,6 @@ func _build_title_screen() -> void:
 	])
 	card.custom_minimum_size = Vector2(440.0, 0.0)
 	card_wrap.add_child(card)
-	var card_grid := card.get_node("VBox/Grid") as GridContainer
 
 	var btn_wrap := HBoxContainer.new()
 	btn_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -3111,29 +3219,39 @@ func _build_title_screen() -> void:
 	center.add_child(btn_wrap)
 
 	_title_btn = _make_cta_button("TAP TO DRIVE")
+	_title_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	_title_btn.pressed.connect(func() -> void: start_pressed.emit())
 	btn_wrap.add_child(_title_btn)
 
-	var move_row := HBoxContainer.new()
-	move_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	move_row.add_theme_constant_override("separation", 8)
+	var move_row := HFlowContainer.new()
+	move_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	move_row.add_theme_constant_override("h_separation", 10)
+	move_row.add_theme_constant_override("v_separation", 8)
 	center.add_child(move_row)
 
 	_title_invert_btn = _make_pill_button("INVERT DRIFT: OFF", Color("#3c2823"), Palette.PAPER)
 	_title_invert_btn.theme_type_variation = &"ToggleButton"
+	_title_invert_btn.custom_minimum_size.y = 42.0
+	_title_invert_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	_title_invert_btn.pressed.connect(toggle_drift_inverted)
 	move_row.add_child(_title_invert_btn)
 
 	var move_btn := _make_pill_button("LAYOUT & STICK", Color("#3c2823"), Palette.PAPER)
+	move_btn.custom_minimum_size.y = 42.0
+	move_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	move_btn.pressed.connect(begin_layout_edit)
 	move_row.add_child(move_btn)
 
 	var stats_btn := _make_pill_button("STATS", Color("#4e2d20"), Palette.SCRAP)
+	stats_btn.custom_minimum_size.y = 42.0
+	stats_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	stats_btn.pressed.connect(open_stats_screen)
 	move_row.add_child(stats_btn)
 
 	if not OS.has_feature("mobile"):
 		var creator_btn := _make_pill_button("SMOKE CREATOR", Color("#1f4550"), Palette.NITRO_CYAN)
+		creator_btn.custom_minimum_size.y = 42.0
+		creator_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 		creator_btn.pressed.connect(func() -> void: smoke_creator_pressed.emit())
 		move_row.add_child(creator_btn)
 
@@ -3188,34 +3306,51 @@ func _build_pause_screen() -> void:
 	_pause_screen.visible = false
 	_root.add_child(_pause_screen)
 
-	var scroll := ScrollContainer.new()
-	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_pause_screen.add_child(scroll)
-
 	_pause_margin = MarginContainer.new()
-	_pause_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pause_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_pause_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_pause_margin.add_theme_constant_override("margin_left", 68)
 	_pause_margin.add_theme_constant_override("margin_right", 68)
 	_pause_margin.add_theme_constant_override("margin_top", 36)
 	_pause_margin.add_theme_constant_override("margin_bottom", 28)
-	scroll.add_child(_pause_margin)
+	_pause_screen.add_child(_pause_margin)
 
-	var center := VBoxContainer.new()
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_theme_constant_override("separation", 14)
-	_pause_margin.add_child(center)
+	var outer := VBoxContainer.new()
+	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_theme_constant_override("separation", 12)
+	_pause_margin.add_child(outer)
+
+	var header := HBoxContainer.new()
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_theme_constant_override("separation", 12)
+	outer.add_child(header)
 
 	var h2 := Label.new()
 	h2.text = "PAUSED"
-	h2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	h2.add_theme_font_size_override("font_size", 46)
+	h2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h2.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	h2.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h2.add_theme_font_size_override("font_size", 40)
 	h2.add_theme_color_override("font_color", Palette.PAPER)
-	center.add_child(h2)
+	header.add_child(h2)
+
+	var resume_btn := _make_cta_button("RESUME")
+	resume_btn.custom_minimum_size = Vector2(150.0, 48.0)
+	resume_btn.pressed.connect(func() -> void: resume_pressed.emit())
+	header.add_child(resume_btn)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	outer.add_child(scroll)
+
+	var center := VBoxContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.alignment = BoxContainer.ALIGNMENT_BEGIN
+	center.add_theme_constant_override("separation", 12)
+	scroll.add_child(center)
 
 	# Whole UPGRADES bar is a single pressable button that opens Build & Smoke
 	_pause_loadout_card = PanelContainer.new()
@@ -3226,6 +3361,7 @@ func _build_pause_screen() -> void:
 
 	var lc_btn := Button.new()
 	lc_btn.focus_mode = Control.FOCUS_NONE
+	lc_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	lc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lc_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	lc_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -3284,83 +3420,91 @@ func _build_pause_screen() -> void:
 	_loadout_flow.add_theme_constant_override("v_separation", 6)
 	lc_col.add_child(_loadout_flow)
 
-	var drift_opt_row := HBoxContainer.new()
-	drift_opt_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	drift_opt_row.add_theme_constant_override("separation", 10)
-	center.add_child(drift_opt_row)
+	var run_lbl := _make_caption("RUN ACTIONS")
+	run_lbl.add_theme_color_override("font_color", Palette.SCRAP)
+	center.add_child(run_lbl)
 
-	_pause_gyro_btn = _make_pause_button("Gyro Steer: OFF", Color("#4e2d20"), Palette.SCRAP)
-	_pause_gyro_btn.theme_type_variation = &"ToggleButton"
-	_pause_gyro_btn.pressed.connect(toggle_gyro_steering)
-	drift_opt_row.add_child(_pause_gyro_btn)
-
-	_pause_invert_btn = _make_pause_button("Invert Drift: OFF", Color("#3c2823"), Palette.PAPER)
-	_pause_invert_btn.theme_type_variation = &"ToggleButton"
-	_pause_invert_btn.pressed.connect(toggle_drift_inverted)
-	drift_opt_row.add_child(_pause_invert_btn)
-
-	var tune_row := HBoxContainer.new()
-	tune_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tune_row.add_theme_constant_override("separation", 10)
-	center.add_child(tune_row)
-
-	_pause_drift_size_btn = _make_pause_button("Drift Bar: 100%", Color("#3c2823"), Palette.PAPER)
-	_pause_drift_size_btn.theme_type_variation = &"ToggleButton"
-	_pause_drift_size_btn.pressed.connect(cycle_drift_scale)
-	tune_row.add_child(_pause_drift_size_btn)
-
-	_pause_pad_opacity_btn = _make_pause_button("Pad Opacity: 100%", Color("#3c2823"), Palette.PAPER)
-	_pause_pad_opacity_btn.theme_type_variation = &"ToggleButton"
-	_pause_pad_opacity_btn.pressed.connect(cycle_pad_opacity)
-	tune_row.add_child(_pause_pad_opacity_btn)
-
-	var btn_row := HBoxContainer.new()
-	btn_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_row.add_theme_constant_override("separation", 10)
-	center.add_child(btn_row)
-
-	_pause_buttons_btn = _make_pause_button("Action Buttons: OFF", Color("#3c2823"), Palette.PAPER)
-	_pause_buttons_btn.theme_type_variation = &"ToggleButton"
-	_pause_buttons_btn.pressed.connect(toggle_action_buttons)
-	btn_row.add_child(_pause_buttons_btn)
-
-	_pause_btn_opacity_btn = _make_pause_button("Button Opacity: 50%", Color("#3c2823"), Palette.PAPER)
-	_pause_btn_opacity_btn.theme_type_variation = &"ToggleButton"
-	_pause_btn_opacity_btn.pressed.connect(cycle_button_opacity)
-	btn_row.add_child(_pause_btn_opacity_btn)
-
-	var layout_row := HBoxContainer.new()
-	layout_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	layout_row.add_theme_constant_override("separation", 10)
-	center.add_child(layout_row)
+	var run_grid := GridContainer.new()
+	run_grid.columns = 2
+	run_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	run_grid.add_theme_constant_override("h_separation", 10)
+	run_grid.add_theme_constant_override("v_separation", 10)
+	center.add_child(run_grid)
 
 	var move_btn := _make_pause_button("Layout & Controls", Color("#4e2d20"), Palette.SCRAP)
+	move_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	move_btn.pressed.connect(begin_layout_edit)
-	layout_row.add_child(move_btn)
-
-	var debug_btn := _make_pause_button("Debug Menu", Color("#213f47"), Palette.NITRO_CYAN)
-	debug_btn.pressed.connect(func() -> void: open_debug_screen(_debug_levels))
-	layout_row.add_child(debug_btn)
-
-	if not OS.has_feature("mobile"):
-		var creator_btn := _make_pause_button("Smoke Creator", Color("#1f4550"), Palette.NITRO_CYAN)
-		creator_btn.pressed.connect(func() -> void: smoke_creator_pressed.emit())
-		layout_row.add_child(creator_btn)
-
-	var row := HBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 10)
-	center.add_child(row)
+	run_grid.add_child(move_btn)
 
 	_pause_mute_btn = _make_pause_button("Audio: ON", Color("#3c2823"), Palette.PAPER)
 	_pause_mute_btn.theme_type_variation = &"ToggleButton"
+	_pause_mute_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	_pause_mute_btn.pressed.connect(func() -> void: mute_pressed.emit())
-	row.add_child(_pause_mute_btn)
+	run_grid.add_child(_pause_mute_btn)
+
+	var debug_btn := _make_pause_button("Debug Menu", Color("#213f47"), Palette.NITRO_CYAN)
+	debug_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	debug_btn.pressed.connect(func() -> void: open_debug_screen(_debug_levels))
+	run_grid.add_child(debug_btn)
 
 	var restart_btn := _make_pause_button("Restart Run", Color("#5a241d"), Palette.PAPER)
 	restart_btn.theme_type_variation = &"BackButton"
+	restart_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	restart_btn.pressed.connect(func() -> void: retry_pressed.emit())
-	row.add_child(restart_btn)
+	run_grid.add_child(restart_btn)
+
+	if not OS.has_feature("mobile"):
+		var creator_btn := _make_pause_button("Smoke Creator", Color("#1f4550"), Palette.NITRO_CYAN)
+		creator_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+		creator_btn.pressed.connect(func() -> void: smoke_creator_pressed.emit())
+		run_grid.add_child(creator_btn)
+
+	var ctrl_lbl := _make_caption("TOUCH & STEERING")
+	ctrl_lbl.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
+	center.add_child(ctrl_lbl)
+
+	var ctrl_grid := GridContainer.new()
+	ctrl_grid.columns = 2
+	ctrl_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ctrl_grid.add_theme_constant_override("h_separation", 10)
+	ctrl_grid.add_theme_constant_override("v_separation", 10)
+	center.add_child(ctrl_grid)
+
+	_pause_gyro_btn = _make_pause_button("Gyro Steer: OFF", Color("#4e2d20"), Palette.SCRAP)
+	_pause_gyro_btn.theme_type_variation = &"ToggleButton"
+	_pause_gyro_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	_pause_gyro_btn.pressed.connect(toggle_gyro_steering)
+	ctrl_grid.add_child(_pause_gyro_btn)
+
+	_pause_invert_btn = _make_pause_button("Invert Drift: OFF", Color("#3c2823"), Palette.PAPER)
+	_pause_invert_btn.theme_type_variation = &"ToggleButton"
+	_pause_invert_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	_pause_invert_btn.pressed.connect(toggle_drift_inverted)
+	ctrl_grid.add_child(_pause_invert_btn)
+
+	_pause_drift_size_btn = _make_pause_button("Drift Bar: 100%", Color("#3c2823"), Palette.PAPER)
+	_pause_drift_size_btn.theme_type_variation = &"ToggleButton"
+	_pause_drift_size_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	_pause_drift_size_btn.pressed.connect(cycle_drift_scale)
+	ctrl_grid.add_child(_pause_drift_size_btn)
+
+	_pause_pad_opacity_btn = _make_pause_button("Pad Opacity: 100%", Color("#3c2823"), Palette.PAPER)
+	_pause_pad_opacity_btn.theme_type_variation = &"ToggleButton"
+	_pause_pad_opacity_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	_pause_pad_opacity_btn.pressed.connect(cycle_pad_opacity)
+	ctrl_grid.add_child(_pause_pad_opacity_btn)
+
+	_pause_buttons_btn = _make_pause_button("Action Buttons: OFF", Color("#3c2823"), Palette.PAPER)
+	_pause_buttons_btn.theme_type_variation = &"ToggleButton"
+	_pause_buttons_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	_pause_buttons_btn.pressed.connect(toggle_action_buttons)
+	ctrl_grid.add_child(_pause_buttons_btn)
+
+	_pause_btn_opacity_btn = _make_pause_button("Button Opacity: 50%", Color("#3c2823"), Palette.PAPER)
+	_pause_btn_opacity_btn.theme_type_variation = &"ToggleButton"
+	_pause_btn_opacity_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	_pause_btn_opacity_btn.pressed.connect(cycle_button_opacity)
+	ctrl_grid.add_child(_pause_btn_opacity_btn)
 
 
 func _build_gameover_screen() -> void:
@@ -3374,10 +3518,25 @@ func _build_gameover_screen() -> void:
 	_gameover_margin.add_theme_constant_override("margin_right", 68)
 	_gameover_screen.add_child(_gameover_margin)
 
+	var outer := VBoxContainer.new()
+	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_theme_constant_override("separation", 12)
+	_gameover_margin.add_child(outer)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	outer.add_child(scroll)
+
 	var center := VBoxContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_theme_constant_override("separation", 18)
-	_gameover_margin.add_child(center)
+	center.add_theme_constant_override("separation", 16)
+	scroll.add_child(center)
 
 	var eyebrow := Label.new()
 	eyebrow.text = "THE WASTELAND TAKES ITS DUE"
@@ -3423,13 +3582,14 @@ func _build_gameover_screen() -> void:
 	var btn_wrap := HBoxContainer.new()
 	btn_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
 	btn_wrap.add_theme_constant_override("separation", 12)
-	center.add_child(btn_wrap)
+	outer.add_child(btn_wrap)
 
 	_retry_btn = _make_cta_button("ROLL OUT AGAIN")
 	_retry_btn.pressed.connect(func() -> void: retry_pressed.emit())
 	btn_wrap.add_child(_retry_btn)
 
 	var all_time_btn := _make_pill_button("ALL-TIME STATS", Color("#4e2d20"), Palette.SCRAP)
+	all_time_btn.custom_minimum_size.y = 50.0
 	all_time_btn.pressed.connect(open_stats_screen)
 	btn_wrap.add_child(all_time_btn)
 
@@ -3452,15 +3612,28 @@ func _build_stats_screen() -> void:
 	outer.add_theme_constant_override("separation", 12)
 	_stats_margin.add_child(outer)
 
+	var top_bar := HBoxContainer.new()
+	top_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_theme_constant_override("separation", 10)
+	outer.add_child(top_bar)
+
 	var h := Label.new()
 	h.text = "ALL-TIME STATS"
-	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	h.add_theme_font_size_override("font_size", 30)
+	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	h.add_theme_font_size_override("font_size", 28)
 	h.add_theme_color_override("font_color", Palette.PAPER)
 	h.add_theme_color_override("font_shadow_color", Palette.CAR_STRIPE)
 	h.add_theme_constant_override("shadow_offset_x", 3)
 	h.add_theme_constant_override("shadow_offset_y", 3)
-	outer.add_child(h)
+	top_bar.add_child(h)
+
+	var back := _make_pill_button("BACK", Color("#4e2d20"), Palette.PAPER)
+	back.theme_type_variation = &"BackButton"
+	back.custom_minimum_size = Vector2(88.0, 42.0)
+	back.add_theme_font_size_override("font_size", 13)
+	back.pressed.connect(close_stats_screen)
+	top_bar.add_child(back)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -3475,14 +3648,6 @@ func _build_stats_screen() -> void:
 	_stats_body = VBoxContainer.new()
 	_stats_body.add_theme_constant_override("separation", 12)
 	scroll_center.add_child(_stats_body)
-
-	var btn_wrap := HBoxContainer.new()
-	btn_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
-	outer.add_child(btn_wrap)
-	var back := _make_cta_button("BACK")
-	back.theme_type_variation = &"BackButton"
-	back.pressed.connect(close_stats_screen)
-	btn_wrap.add_child(back)
 
 
 func _build_debug_screen() -> void:
@@ -3503,13 +3668,19 @@ func _build_debug_screen() -> void:
 	outer.add_theme_constant_override("separation", 10)
 	_debug_margin.add_child(outer)
 
+	var top_bar := HBoxContainer.new()
+	top_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_theme_constant_override("separation", 10)
+	outer.add_child(top_bar)
+
 	var header := VBoxContainer.new()
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_theme_constant_override("separation", 2)
-	outer.add_child(header)
+	top_bar.add_child(header)
 
 	var h := Label.new()
 	h.text = "DEBUG"
-	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	h.add_theme_font_size_override("font_size", 26)
 	h.add_theme_color_override("font_color", Palette.NITRO_CYAN)
 	h.add_theme_color_override("font_shadow_color", Palette.INK)
@@ -3519,10 +3690,19 @@ func _build_debug_screen() -> void:
 
 	var sub := Label.new()
 	sub.text = "Advance run duration or adjust upgrades at any time (bypasses level & prereq gates)"
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.add_theme_font_size_override("font_size", 11)
 	sub.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.78))
 	header.add_child(sub)
+
+	var top_back_btn := _make_pill_button("BACK", Color("#4e2d20"), Palette.PAPER)
+	top_back_btn.theme_type_variation = &"BackButton"
+	top_back_btn.custom_minimum_size = Vector2(88.0, 42.0)
+	top_back_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top_back_btn.add_theme_font_size_override("font_size", 13)
+	top_back_btn.pressed.connect(close_debug_screen)
+	top_bar.add_child(top_back_btn)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -3593,21 +3773,14 @@ func _build_debug_screen() -> void:
 
 	var reset_btn := _make_pill_button("RESET ALL", Color("#5a241d"), Palette.PAPER)
 	reset_btn.theme_type_variation = &"BackButton"
-	reset_btn.custom_minimum_size = Vector2(108.0, 38.0)
+	reset_btn.custom_minimum_size = Vector2(112.0, 42.0)
 	reset_btn.add_theme_font_size_override("font_size", 13)
 	reset_btn.pressed.connect(func() -> void: debug_upgrades_reset.emit())
 	btn_wrap.add_child(reset_btn)
 
-	var back_btn := _make_pill_button("BACK", Color("#3c2823"), Palette.PAPER)
-	back_btn.theme_type_variation = &"BackButton"
-	back_btn.custom_minimum_size = Vector2(96.0, 38.0)
-	back_btn.add_theme_font_size_override("font_size", 13)
-	back_btn.pressed.connect(close_debug_screen)
-	btn_wrap.add_child(back_btn)
-
 	var resume_btn := _make_pill_button("RESUME", Palette.SCRAP, Palette.INK)
 	resume_btn.theme_type_variation = &"CtaButton"
-	resume_btn.custom_minimum_size = Vector2(124.0, 38.0)
+	resume_btn.custom_minimum_size = Vector2(128.0, 42.0)
 	resume_btn.add_theme_font_size_override("font_size", 13)
 	resume_btn.pressed.connect(func() -> void:
 		close_debug_screen()
@@ -3695,7 +3868,8 @@ func _make_debug_time_row() -> PanelContainer:
 		var lbl: String = step[0]
 		var delta_s: float = step[1]
 		var btn := _make_pill_button(lbl, Palette.NITRO_CYAN, Palette.INK)
-		btn.custom_minimum_size = Vector2(46.0, 32.0)
+		btn.custom_minimum_size = Vector2(48.0, 38.0)
+		btn.mouse_filter = Control.MOUSE_FILTER_PASS
 		btn.add_theme_font_size_override("font_size", 11)
 		btn.pressed.connect(func() -> void: debug_time_advanced.emit(delta_s))
 		controls.add_child(btn)
@@ -3746,7 +3920,8 @@ func _make_debug_train_row() -> PanelContainer:
 	info.add_child(desc)
 
 	var btn := _make_pill_button("Send now", Palette.NITRO_CYAN, Palette.INK)
-	btn.custom_minimum_size = Vector2(84.0, 32.0)
+	btn.custom_minimum_size = Vector2(88.0, 38.0)
+	btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	btn.add_theme_font_size_override("font_size", 11)
 	btn.pressed.connect(func() -> void: debug_train_requested.emit())
@@ -3830,7 +4005,8 @@ func _make_debug_upgrade_row(u: Upgrades.UpgradeDef, accent: Color) -> PanelCont
 
 	if not is_patch:
 		minus_btn = _make_pill_button("-", Color("#3c2823"), Palette.PAPER)
-		minus_btn.custom_minimum_size = Vector2(30.0, 32.0)
+		minus_btn.custom_minimum_size = Vector2(36.0, 38.0)
+		minus_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 		minus_btn.add_theme_font_size_override("font_size", 13)
 		minus_btn.pressed.connect(func() -> void:
 			var cur: int = int(_debug_levels.get(u.id, 0))
@@ -3841,7 +4017,8 @@ func _make_debug_upgrade_row(u: Upgrades.UpgradeDef, accent: Color) -> PanelCont
 
 	var plus_label := "+%d" % int(Upgrades.PATCH_HEAL) if is_patch else "+1"
 	var plus_btn := _make_pill_button(plus_label, accent, Palette.INK)
-	plus_btn.custom_minimum_size = Vector2(44.0 if is_patch else 36.0, 32.0)
+	plus_btn.custom_minimum_size = Vector2(48.0 if is_patch else 40.0, 38.0)
+	plus_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	plus_btn.add_theme_font_size_override("font_size", 12)
 	plus_btn.pressed.connect(func() -> void:
 		if is_patch:
@@ -3855,7 +4032,8 @@ func _make_debug_upgrade_row(u: Upgrades.UpgradeDef, accent: Color) -> PanelCont
 
 	if not is_patch:
 		max_btn = _make_pill_button("MAX", Color("#4e2d20"), Palette.SCRAP)
-		max_btn.custom_minimum_size = Vector2(42.0, 32.0)
+		max_btn.custom_minimum_size = Vector2(46.0, 38.0)
+		max_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 		max_btn.add_theme_font_size_override("font_size", 10)
 		max_btn.pressed.connect(func() -> void:
 			var cur: int = int(_debug_levels.get(u.id, 0))
@@ -3931,6 +4109,8 @@ func _build_build_screen() -> void:
 
 	var back_btn := _make_pill_button("BACK", Color("#4e2d20"), Palette.PAPER)
 	back_btn.theme_type_variation = &"BackButton"
+	back_btn.custom_minimum_size = Vector2(88.0, 42.0)
+	back_btn.add_theme_font_size_override("font_size", 13)
 	back_btn.pressed.connect(close_build_screen)
 	top_bar.add_child(back_btn)
 
