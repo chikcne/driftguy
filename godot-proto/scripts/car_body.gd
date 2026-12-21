@@ -53,7 +53,7 @@ const TYRE_FULL_SLIP := 21.0 # Sliding speed (m/s) whose equilibrium surface tem
 const TYRE_FLASH_SHARE := 0.08
 const TYRE_FLASH_RATE := 6.0
 const TYRE_BULK_HEAT_RATE := 0.72 # Bulk warms smoothly over ~3 s of solid drifting (1/s)
-const TYRE_BULK_COOL_RATE := 0.34 # Cools across long straights while keeping heat through short gaps
+const TYRE_BULK_COOL_RATE := 1.5 # Rapid straight-line cooling once sliding stops
 const TYRE_SMOKE_TEMP := 0.3 # Normalised surface temp where rubber starts to smoke
 const TYRE_SMOKE_SCRUB_SLIP := 1.5 # Sliding speed needed to shed vapour at full rate
 const TYRE_BURNOUT_SLIP := 28.0 # Wheelspin surface speed at full burnout
@@ -66,7 +66,7 @@ const TYRE_SOAK_START := 0.55 # Heat input (~11.5 m/s sliding) above which heat 
 const TYRE_SOAK_CAP := 1.1 # Max stored carcass soak (lets 17-22 m/s drifts still reach max heat)
 const TYRE_SOAK_RATE := 0.32 # Soak gain per second at full slip (heat_in = 1.0)
 const TYRE_SOAK_DRIVE_MAX := 1.25 # Cap overdrive so nitrous/burnouts still ramp smoothly over ~3 s
-const TYRE_SOAK_COOL_RATE := 0.30 # Straight-line soak cooling (scaled down during crossovers)
+const TYRE_SOAK_COOL_RATE := 1.4 # Aggressive straight-line soak cooling (scaled down during crossovers)
 const SLIDE_SCRUB := 0.38
 const HANDBRAKE_DRIFT_ANGLE_LIMIT := 1.25
 const DRIFT_CATCH_STIFFNESS := 16.0
@@ -587,7 +587,7 @@ func _update_tyre_heat(dt: float, hb_amount: float) -> void:
 	else:
 		var cool_f := 1.0 - heat_in / TYRE_SOAK_START
 		_rear_soak *= exp(-TYRE_SOAK_COOL_RATE * cool_f * dt)
-	_rear_soak = clampf(_rear_soak, 0.0, TYRE_SOAK_CAP)
+	_rear_soak = clampf(_rear_soak, 0.0, minf(TYRE_SOAK_CAP, maxf(0.0, TYRE_MAX_HEAT - rear_tyre_temp)))
 	rear_tyre_heat = minf(TYRE_MAX_HEAT, rear_tyre_temp + _rear_soak)
 
 
