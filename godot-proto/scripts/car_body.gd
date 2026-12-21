@@ -47,24 +47,26 @@ const DRIFT_ANGLE_LIMIT := 0.8
 # normalised: 1.0 = equilibrium surface temp at TYRE_FULL_SLIP sliding speed.
 #  - Flash layer: thin surface skin, heats/cools almost instantly.
 #  - Bulk layer: tread carcass, slow to heat and slow to cool (thermal inertia).
-# Calibrated from sim: left-stick-only drifts sustain ~18-22 m/s rear sliding,
-# full drift-stick drifts ~30-33 m/s, manji crossovers dip to ~6-12 m/s briefly.
-const TYRE_FULL_SLIP := 23.0 # Sliding speed (m/s) whose equilibrium temp = 1.0 (max smoke)
-const TYRE_FLASH_SHARE := 0.3
-const TYRE_FLASH_RATE := 9.0
-const TYRE_BULK_HEAT_RATE := 1.1 # Bulk warms toward its target with this rate (1/s)
-const TYRE_BULK_COOL_RATE := 0.375 # ...and cools more slowly (heat soaks into the carcass)
+# Calibrated from sim: steady swipe/gyro drifts sustain ~17-24 m/s rear sliding,
+# manji crossovers dip to ~9-12 m/s briefly, mild non-drift turns stay ~5-6 m/s.
+const TYRE_FULL_SLIP := 21.0 # Sliding speed (m/s) whose equilibrium surface temp = 1.0
+const TYRE_FLASH_SHARE := 0.22
+const TYRE_FLASH_RATE := 8.0
+const TYRE_BULK_HEAT_RATE := 0.55 # Bulk warms toward its target with this rate (1/s)
+const TYRE_BULK_COOL_RATE := 0.14 # ...and cools slowly so chained drifts keep their warmth
 const TYRE_SMOKE_TEMP := 0.3 # Normalised surface temp where rubber starts to smoke
 const TYRE_SMOKE_SCRUB_SLIP := 1.5 # Sliding speed needed to shed vapour at full rate
 const TYRE_BURNOUT_SLIP := 28.0 # Wheelspin surface speed at full burnout
 const TYRE_REVERSE_DASH_SLIP := 0.32 # Reverse-dash wheelspin as a fraction of speed
-# Heat soak: sustained hard sliding (beyond what left-stick drifts reach) stores
-# extra heat on top of the surface temp, up to TYRE_MAX_HEAT. Stored heat
-# raises smoke output above the 1.0 baseline and drives drift-gate XP.
-const TYRE_MAX_HEAT := 1.8 # Max stored heat (normalised; 1.0 = old smoke cap)
-const TYRE_SOAK_START := 0.8 # Heat input (~25 m/s sliding) above which heat soaks in
-const TYRE_SOAK_RATE := 0.14 # Soak gain per second at full drift-stick input
-const TYRE_SOAK_COOL_RATE := 0.3
+# Heat soak: sustained or chained drifting stores extra carcass heat on top of
+# surface temp, up to TYRE_MAX_HEAT. Stored heat raises smoke output above the
+# 1.0 baseline and drives drift-gate XP.
+const TYRE_MAX_HEAT := 1.8 # Max stored heat (normalised; 1.0 = baseline smoke)
+const TYRE_SOAK_START := 0.55 # Heat input (~11.5 m/s sliding) above which heat soaks in
+const TYRE_SOAK_CAP := 1.1 # Max stored carcass soak (lets 17-22 m/s drifts still reach max heat)
+const TYRE_SOAK_RATE := 0.095 # Soak gain per second at full slip (heat_in = 1.0)
+const TYRE_SOAK_DRIVE_MAX := 1.8 # Cap overdrive so nitrous/burnouts ramp instead of spiking
+const TYRE_SOAK_COOL_RATE := 0.09 # Slow straight-line soak cooling so brief gaps don't wipe progress
 const SLIDE_SCRUB := 0.38
 const HANDBRAKE_DRIFT_ANGLE_LIMIT := 1.25
 const DRIFT_CATCH_STIFFNESS := 16.0
@@ -576,16 +578,16 @@ func _update_tyre_heat(dt: float, hb_amount: float) -> void:
 			long_slip = maxf(long_slip, absf(forward_speed) * (0.45 * hb_amount if arcade_drift else hb_amount))
 	rear_tyre_slip = sqrt(rear_lat * rear_lat + long_slip * long_slip)
 	var heat_in := rear_tyre_slip / TYRE_FULL_SLIP
-	var rear := _heat_layers(dt, heat_in, _rear_bulk, rear_tyre_temp)
+	var rear := _heat_layers(dt, minf(1.0, heat_in), _rear_bulk, rear_tyre_temp)
 	_rear_bulk = rear.x
 	rear_tyre_temp = rear.y
-	var soak_cap := TYRE_MAX_HEAT - 1.0
 	if heat_in > TYRE_SOAK_START:
-		var drive := (heat_in - TYRE_SOAK_START) / (1.0 - TYRE_SOAK_START)
-		_rear_soak += TYRE_SOAK_RATE * drive * (1.0 - _rear_soak / soak_cap) * dt
+		var drive := minf(TYRE_SOAK_DRIVE_MAX, (heat_in - TYRE_SOAK_START) / (1.0 - TYRE_SOAK_START))
+		_rear_soak += TYRE_SOAK_RATE * drive * dt
 	else:
-		_rear_soak *= exp(-TYRE_SOAK_COOL_RATE * dt)
-	_rear_soak = clampf(_rear_soak, 0.0, soak_cap)
+		var cool_f := 1.0 - heat_in / TYRE_SOAK_START
+		_rear_soak *= exp(-TYRE_SOAK_COOL_RATE * cool_f * dt)
+	_rear_soak = clampf(_rear_soak, 0.0, TYRE_SOAK_CAP)
 	rear_tyre_heat = minf(TYRE_MAX_HEAT, rear_tyre_temp + _rear_soak)
 
 
