@@ -50,10 +50,10 @@ const DRIFT_ANGLE_LIMIT := 0.8
 # Calibrated from sim: steady swipe/gyro drifts sustain ~17-24 m/s rear sliding,
 # manji crossovers dip to ~9-12 m/s briefly, mild non-drift turns stay ~5-6 m/s.
 const TYRE_FULL_SLIP := 21.0 # Sliding speed (m/s) whose equilibrium surface temp = 1.0
-const TYRE_FLASH_SHARE := 0.22
-const TYRE_FLASH_RATE := 8.0
-const TYRE_BULK_HEAT_RATE := 0.55 # Bulk warms toward its target with this rate (1/s)
-const TYRE_BULK_COOL_RATE := 0.14 # ...and cools slowly so chained drifts keep their warmth
+const TYRE_FLASH_SHARE := 0.08
+const TYRE_FLASH_RATE := 6.0
+const TYRE_BULK_HEAT_RATE := 0.72 # Bulk warms smoothly over ~3 s of solid drifting (1/s)
+const TYRE_BULK_COOL_RATE := 0.34 # Cools across long straights while keeping heat through short gaps
 const TYRE_SMOKE_TEMP := 0.3 # Normalised surface temp where rubber starts to smoke
 const TYRE_SMOKE_SCRUB_SLIP := 1.5 # Sliding speed needed to shed vapour at full rate
 const TYRE_BURNOUT_SLIP := 28.0 # Wheelspin surface speed at full burnout
@@ -64,9 +64,9 @@ const TYRE_REVERSE_DASH_SLIP := 0.32 # Reverse-dash wheelspin as a fraction of s
 const TYRE_MAX_HEAT := 1.8 # Max stored heat (normalised; 1.0 = baseline smoke)
 const TYRE_SOAK_START := 0.55 # Heat input (~11.5 m/s sliding) above which heat soaks in
 const TYRE_SOAK_CAP := 1.1 # Max stored carcass soak (lets 17-22 m/s drifts still reach max heat)
-const TYRE_SOAK_RATE := 0.095 # Soak gain per second at full slip (heat_in = 1.0)
-const TYRE_SOAK_DRIVE_MAX := 1.8 # Cap overdrive so nitrous/burnouts ramp instead of spiking
-const TYRE_SOAK_COOL_RATE := 0.09 # Slow straight-line soak cooling so brief gaps don't wipe progress
+const TYRE_SOAK_RATE := 0.32 # Soak gain per second at full slip (heat_in = 1.0)
+const TYRE_SOAK_DRIVE_MAX := 1.25 # Cap overdrive so nitrous/burnouts still ramp smoothly over ~3 s
+const TYRE_SOAK_COOL_RATE := 0.30 # Straight-line soak cooling (scaled down during crossovers)
 const SLIDE_SCRUB := 0.38
 const HANDBRAKE_DRIFT_ANGLE_LIMIT := 1.25
 const DRIFT_CATCH_STIFFNESS := 16.0

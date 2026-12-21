@@ -395,8 +395,10 @@ func _emit_pulse() -> void:
 
 
 func _emit_puff(pos: Vector2, velocity: Vector2, intensity: float, pulse: bool) -> void:
-	var amount := minf(intensity, 1.0)
-	var size := lerpf(0.12, 1.0, amount * sqrt(amount)) + maxf(0.0, intensity - 1.0) * 0.35
+	const MAX_INT := (CarBody.TYRE_MAX_HEAT - CarBody.TYRE_SMOKE_TEMP) / (1.0 - CarBody.TYRE_SMOKE_TEMP)
+	const MAX_SIZE := 1.0 + (MAX_INT - 1.0) * 0.35
+	var amount := minf(intensity, 1.0) if pulse else clampf(intensity / MAX_INT, 0.0, 1.0)
+	var size := lerpf(0.12, 1.0 if pulse else MAX_SIZE, amount * sqrt(amount))
 	var density := 0.9 * lerpf(0.35, 1.0, amount)
 	var growth := 1.25 * size * _stats.smoke_spread
 	var lifetime := _stats.smoke_life * lerpf(0.55, 1.0, amount)

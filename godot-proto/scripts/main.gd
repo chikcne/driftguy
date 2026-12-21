@@ -42,6 +42,8 @@ const SMOKE_MIN_SIZE_SCALE := 0.12 # Puff radius/growth multiplier at near-zero 
 const SMOKE_MIN_DENSITY_SCALE := 0.35
 const SMOKE_MIN_LIFE_SCALE := 0.55
 const SMOKE_OVERHEAT_GROWTH := 0.35 # Extra puff size per unit of smoke above 1.0
+const SMOKE_MAX_INTENSITY := (CarBody.TYRE_MAX_HEAT - CarBody.TYRE_SMOKE_TEMP) / (1.0 - CarBody.TYRE_SMOKE_TEMP)
+const SMOKE_MAX_SIZE_SCALE := 1.0 + (SMOKE_MAX_INTENSITY - 1.0) * SMOKE_OVERHEAT_GROWTH
 const OIL_LEAK_REAR := 2.20
 const OIL_LEAK_STEP := 1.15
 const DUST_PER_METRE := 0.3
@@ -1872,15 +1874,13 @@ func _emit_tyre_smoke(dt: float) -> void:
 			_smoke_acc[w] += SMOKE_PUFFS_PER_SECOND * intensity * _stats.smoke_rate * dt
 			var n := int(floor(_smoke_acc[w]))
 			_smoke_acc[w] -= float(n)
-			# Weak smoke makes tiny, thin, short-lived wisps; only near-max
-			# intensity builds full-size clouds. Size follows intensity^1.5 for a
-			# spread of intermediate puff sizes.
-			# Above 1.0 (heat-soaked tyres) puffs keep growing a little and the
-			# emission rate keeps rising.
-			var size_t := SimMath.saturate(intensity)
-			var size_scale := lerpf(SMOKE_MIN_SIZE_SCALE, 1.0, size_t * sqrt(size_t)) + maxf(0.0, intensity - 1.0) * SMOKE_OVERHEAT_GROWTH
-			var puff_density := lerpf(SMOKE_MIN_DENSITY_SCALE, 1.0, size_t)
-			var life_scale := lerpf(SMOKE_MIN_LIFE_SCALE, 1.0, size_t)
+			# Weak smoke makes tiny, thin, short-lived wisps; size, density, and
+			# lifetime scale smoothly all the way to full heat-soaked intensity
+			# so a sustained drift visibly ramps from small puffs to max volume.
+			var ramp := SimMath.saturate(intensity / SMOKE_MAX_INTENSITY)
+			var size_scale := lerpf(SMOKE_MIN_SIZE_SCALE, SMOKE_MAX_SIZE_SCALE, ramp * sqrt(ramp))
+			var puff_density := lerpf(SMOKE_MIN_DENSITY_SCALE, 1.0, ramp)
+			var life_scale := lerpf(SMOKE_MIN_LIFE_SCALE, 1.0, ramp)
 			for i in n:
 				var t := (float(i) + randf()) / float(n)
 				var sx := lerpf(from_x, spot.x, t)
