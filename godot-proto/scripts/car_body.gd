@@ -51,8 +51,9 @@ const DRIFT_ANGLE_LIMIT := 0.8
 # full drift-stick drifts ~30-33 m/s, manji crossovers dip to ~6-12 m/s briefly.
 const TYRE_FULL_SLIP := 23.0 # Sliding speed (m/s) whose equilibrium temp = 1.0 (max smoke)
 const TYRE_FLASH_SHARE := 0.3
-const TYRE_FLASH_RATE := 18.0
-const TYRE_BULK_HEAT_RATE := 2.2 # Bulk warms toward its target with this rate (1/s)
+const TYRE_FLASH_HEAT_RATE := 9.0
+const TYRE_FLASH_COOL_RATE := 18.0
+const TYRE_BULK_HEAT_RATE := 1.1 # Bulk warms toward its target with this rate (1/s)
 const TYRE_BULK_COOL_RATE := 0.75 # ...and cools more slowly (heat soaks into the carcass)
 const TYRE_SMOKE_TEMP := 0.3 # Normalised surface temp where rubber starts to smoke
 const TYRE_SMOKE_SCRUB_SLIP := 1.5 # Sliding speed needed to shed vapour at full rate
@@ -63,7 +64,7 @@ const TYRE_REVERSE_DASH_SLIP := 0.32 # Reverse-dash wheelspin as a fraction of s
 # raises smoke output above the 1.0 baseline and drives drift-gate XP.
 const TYRE_MAX_HEAT := 1.8 # Max stored heat (normalised; 1.0 = old smoke cap)
 const TYRE_SOAK_START := 0.8 # Heat input (~25 m/s sliding) above which heat soaks in
-const TYRE_SOAK_RATE := 0.28 # Soak gain per second at full drift-stick input
+const TYRE_SOAK_RATE := 0.14 # Soak gain per second at full drift-stick input
 const TYRE_SOAK_COOL_RATE := 0.6
 const SLIDE_SCRUB := 0.38
 const HANDBRAKE_DRIFT_ANGLE_LIMIT := 1.25
@@ -595,7 +596,9 @@ func _heat_layers(dt: float, heat: float, bulk: float, surface: float) -> Vector
 	var bulk_rate := TYRE_BULK_HEAT_RATE if bulk_target > bulk else TYRE_BULK_COOL_RATE
 	bulk = lerpf(bulk, bulk_target, 1.0 - exp(-bulk_rate * dt))
 	var flash := surface - bulk
-	flash = lerpf(flash, TYRE_FLASH_SHARE * heat, 1.0 - exp(-TYRE_FLASH_RATE * dt))
+	var flash_target := TYRE_FLASH_SHARE * heat
+	var flash_rate := TYRE_FLASH_HEAT_RATE if flash_target > flash else TYRE_FLASH_COOL_RATE
+	flash = lerpf(flash, flash_target, 1.0 - exp(-flash_rate * dt))
 	return Vector2(bulk, bulk + maxf(0.0, flash))
 
 
