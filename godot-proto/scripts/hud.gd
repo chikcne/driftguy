@@ -122,6 +122,7 @@ var _pad_opacity_slider: HSlider
 var _btn_opacity_label: Label
 var _btn_opacity_slider: HSlider
 var _edit_buttons_btn: Button
+var _edit_pro_btn: Button
 
 # Scratch buffers for set_enemy_indicators(), reused every frame.
 var _pts_scrap := PackedFloat64Array()
@@ -171,6 +172,17 @@ var _pause_btn_opacity_btn: Button
 var _pause_buttons_btn: Button
 var _pause_mute_btn: Button
 var _pause_gyro_btn: Button
+var _pause_pro_btn: Button
+var _pause_ctrl_mode_hint: Label
+var _pause_dz_val: Label
+var _pause_dz_slider: HSlider
+var _pause_dz_reset: Button
+var _pause_sens_val: Label
+var _pause_sens_slider: HSlider
+var _pause_sens_reset: Button
+var _pause_expo_val: Label
+var _pause_expo_slider: HSlider
+var _pause_expo_reset: Button
 var _gameover_screen: Control
 var _gameover_margin: MarginContainer
 var _gameover_survived: Label
@@ -404,6 +416,7 @@ class TwinStickTouchLayer:
 	const EDIT_GRID_STEP := 20.0
 	const BTN_GREY := Color(0.42, 0.42, 0.44, 0.78)
 	const BTN_BROWN := Color(0.55, 0.28, 0.14, 0.96)
+	const BTN_ORANGE := Color(0.98, 0.56, 0.16, 0.96)
 	const BTN_RED := Color(0.92, 0.30, 0.24, 0.96)
 	const BTN_BLUE := Color(0.11, 0.68, 0.98, 0.96)
 	const BTN_BLUE_BURN := Color(0.56, 0.90, 1.0, 1.0)
@@ -417,26 +430,40 @@ class TwinStickTouchLayer:
 	const BTN_OPACITY_MIN := 0.0
 	const BTN_OPACITY_MAX := 1.0
 	const BTN_OPACITY_DEFAULT := 0.50
-	const STICK_DEADZONE_MM := 1.7
+	const STEER_DEADZONE_MIN := 0.0
+	const STEER_DEADZONE_MAX := 0.15
+	const STEER_DEADZONE_DEFAULT := 0.06
+	const STEER_SENS_MIN := 0.50
+	const STEER_SENS_MAX := 2.00
+	const STEER_SENS_DEFAULT := 1.00
+	const STEER_EXPO_MIN := 0.60
+	const STEER_EXPO_MAX := 2.20
+	const STEER_EXPO_DEFAULT := 1.15
 
 	const DEFAULT_PORTRAIT := {
 		"nitro": Vector2(0.20, 0.925),
 		"brake": Vector2(0.50, 0.925),
 		"dash": Vector2(0.80, 0.925),
+		"handbrake": Vector2(0.80, 0.78),
 	}
 	const DEFAULT_LANDSCAPE := {
 		"nitro": Vector2(0.68, 0.855),
 		"brake": Vector2(0.80, 0.855),
 		"dash": Vector2(0.92, 0.855),
+		"handbrake": Vector2(0.86, 0.60),
 	}
 
 	var edit_mode := false
 	var show_action_buttons := true
 	var gyro_steering := false
+	var pro_controls := false
 	var drift_inverted := false
 	var drift_scale := DRIFT_SCALE_DEFAULT
 	var pad_opacity := PAD_OPACITY_DEFAULT
 	var button_opacity := BTN_OPACITY_DEFAULT
+	var steer_deadzone := STEER_DEADZONE_DEFAULT
+	var steer_sensitivity := STEER_SENS_DEFAULT
+	var steer_expo := STEER_EXPO_DEFAULT
 
 	# Live outputs
 	# The drift pad is held exactly while a finger owns it (_right_finger).
@@ -448,6 +475,7 @@ class TwinStickTouchLayer:
 	var dash_held := false
 	var nitro_held := false
 	var brake_held := false
+	var handbrake_held := false
 
 	# Visual feedback
 	var _shown_throttle := 0.0
@@ -476,6 +504,7 @@ class TwinStickTouchLayer:
 	const OWNER_NITRO := 2
 	const OWNER_DASH := 3
 	const OWNER_BRAKE := 4
+	const OWNER_HANDBRAKE := 5
 	var _finger_owner: Dictionary = {}
 
 	# The floating drift pad. _right_finger is the finger that owns it
@@ -484,7 +513,6 @@ class TwinStickTouchLayer:
 	var _right_origin := Vector2.ZERO
 	var _right_knob := Vector2.ZERO
 	var _right_radius := 88.0
-	var _right_deadzone := 10.0
 
 	# Layout editor drag state
 	var _edit_finger := NO_FINGER
@@ -566,24 +594,33 @@ class TwinStickTouchLayer:
 			save_layout()
 		queue_redraw()
 
+	func _active_button_keys() -> Array[String]:
+		if pro_controls:
+			return ["nitro", "brake", "dash", "handbrake"]
+		return ["nitro", "brake", "dash"]
+
 	func save_layout() -> void:
 		var cfg := ConfigFile.new()
-		for k: String in ["nitro", "brake", "dash"]:
-			cfg.set_value("portrait", k, _layout_portrait[k])
-			cfg.set_value("landscape", k, _layout_landscape[k])
+		for k: String in ["nitro", "brake", "dash", "handbrake"]:
+			cfg.set_value("portrait", k, _layout_portrait.get(k, DEFAULT_PORTRAIT[k]))
+			cfg.set_value("landscape", k, _layout_landscape.get(k, DEFAULT_LANDSCAPE[k]))
 		cfg.set_value("settings", "drift_inverted", drift_inverted)
 		cfg.set_value("settings", "drift_scale", drift_scale)
 		cfg.set_value("settings", "pad_opacity", pad_opacity)
 		cfg.set_value("settings", "button_opacity", button_opacity)
 		cfg.set_value("settings", "show_action_buttons", show_action_buttons)
 		cfg.set_value("settings", "gyro_steering", gyro_steering)
+		cfg.set_value("settings", "pro_controls", pro_controls)
+		cfg.set_value("settings", "steer_deadzone", steer_deadzone)
+		cfg.set_value("settings", "steer_sensitivity", steer_sensitivity)
+		cfg.set_value("settings", "steer_expo", steer_expo)
 		cfg.save(LAYOUT_SAVE_PATH)
 
 	func load_layout() -> void:
 		var cfg := ConfigFile.new()
 		if cfg.load(LAYOUT_SAVE_PATH) != OK:
 			return
-		for k: String in ["nitro", "brake", "dash"]:
+		for k: String in ["nitro", "brake", "dash", "handbrake"]:
 			var vp_pos: Variant = cfg.get_value("portrait", k, DEFAULT_PORTRAIT[k])
 			if vp_pos is Vector2:
 				_layout_portrait[k] = Vector2(clampf(vp_pos.x, 0.06, 0.94), clampf(vp_pos.y, 0.14, 0.96))
@@ -608,6 +645,18 @@ class TwinStickTouchLayer:
 		var saved_gyro: Variant = cfg.get_value("settings", "gyro_steering", false)
 		if saved_gyro is bool:
 			gyro_steering = saved_gyro
+		var saved_pro: Variant = cfg.get_value("settings", "pro_controls", false)
+		if saved_pro is bool:
+			pro_controls = saved_pro
+		var saved_dz: Variant = cfg.get_value("settings", "steer_deadzone", STEER_DEADZONE_DEFAULT)
+		if saved_dz is float or saved_dz is int:
+			steer_deadzone = clampf(float(saved_dz), STEER_DEADZONE_MIN, STEER_DEADZONE_MAX)
+		var saved_sens: Variant = cfg.get_value("settings", "steer_sensitivity", STEER_SENS_DEFAULT)
+		if saved_sens is float or saved_sens is int:
+			steer_sensitivity = clampf(float(saved_sens), STEER_SENS_MIN, STEER_SENS_MAX)
+		var saved_expo: Variant = cfg.get_value("settings", "steer_expo", STEER_EXPO_DEFAULT)
+		if saved_expo is float or saved_expo is int:
+			steer_expo = clampf(float(saved_expo), STEER_EXPO_MIN, STEER_EXPO_MAX)
 
 	func set_drift_scale(scale_val: float, save_now: bool = true) -> void:
 		var next_scale := clampf(scale_val, DRIFT_SCALE_MIN, DRIFT_SCALE_MAX)
@@ -615,7 +664,6 @@ class TwinStickTouchLayer:
 			return
 		drift_scale = next_scale
 		_right_radius = _calc_right_radius()
-		_right_deadzone = minf(STICK_DEADZONE_MM * _units_per_mm(), _right_radius * 0.14)
 		if save_now:
 			save_layout()
 		queue_redraw()
@@ -653,6 +701,50 @@ class TwinStickTouchLayer:
 		if save_now:
 			save_layout()
 
+	func set_pro_controls(enabled: bool, save_now: bool = true) -> void:
+		if pro_controls == enabled:
+			return
+		pro_controls = enabled
+		if pro_controls:
+			show_action_buttons = true
+		else:
+			handbrake_held = false
+			if _edit_key == "handbrake":
+				_edit_finger = NO_FINGER
+				_edit_key = ""
+		_right_radius = _calc_right_radius()
+		if save_now:
+			save_layout()
+		queue_redraw()
+
+	func set_steer_deadzone(val: float, save_now: bool = true) -> void:
+		var next_val := clampf(snappedf(val, 0.01), STEER_DEADZONE_MIN, STEER_DEADZONE_MAX)
+		if absf(steer_deadzone - next_val) < 0.0005:
+			return
+		steer_deadzone = next_val
+		if save_now:
+			save_layout()
+		queue_redraw()
+
+	func set_steer_sensitivity(val: float, save_now: bool = true) -> void:
+		var next_val := clampf(snappedf(val, 0.05), STEER_SENS_MIN, STEER_SENS_MAX)
+		if absf(steer_sensitivity - next_val) < 0.0005:
+			return
+		steer_sensitivity = next_val
+		_right_radius = _calc_right_radius()
+		if save_now:
+			save_layout()
+		queue_redraw()
+
+	func set_steer_expo(val: float, save_now: bool = true) -> void:
+		var next_val := clampf(snappedf(val, 0.05), STEER_EXPO_MIN, STEER_EXPO_MAX)
+		if absf(steer_expo - next_val) < 0.0005:
+			return
+		steer_expo = next_val
+		if save_now:
+			save_layout()
+		queue_redraw()
+
 	func set_show_action_buttons(enabled: bool, save_now: bool = true) -> void:
 		if show_action_buttons == enabled:
 			return
@@ -661,7 +753,8 @@ class TwinStickTouchLayer:
 			dash_held = false
 			nitro_held = false
 			brake_held = false
-			if _edit_key == "nitro" or _edit_key == "brake" or _edit_key == "dash":
+			handbrake_held = false
+			if _edit_key == "nitro" or _edit_key == "brake" or _edit_key == "dash" or _edit_key == "handbrake":
 				_edit_finger = NO_FINGER
 				_edit_key = ""
 		if save_now:
@@ -712,7 +805,7 @@ class TwinStickTouchLayer:
 			if rect.grow(pad_r).has_point(pos):
 				return false
 		var min_sep := BTN_RADIUS * 2.0 + 10.0
-		for other_key: String in ["nitro", "brake", "dash"]:
+		for other_key: String in _active_button_keys():
 			if other_key == key:
 				continue
 			if pos.distance_to(get_button_center(other_key)) < min_sep:
@@ -782,6 +875,7 @@ class TwinStickTouchLayer:
 		dash_held = false
 		nitro_held = false
 		brake_held = false
+		handbrake_held = false
 		queue_redraw()
 
 	func _notification(what: int) -> void:
@@ -793,7 +887,7 @@ class TwinStickTouchLayer:
 			return ""
 		var best := ""
 		var best_dist := INF
-		for k: String in ["nitro", "brake", "dash"]:
+		for k: String in _active_button_keys():
 			var d := pos.distance_to(get_button_center(k))
 			if d <= BTN_RADIUS + extra_pad and d < best_dist:
 				best = k
@@ -844,6 +938,8 @@ class TwinStickTouchLayer:
 				nitro_triggered.emit()
 			elif hit == "brake":
 				_finger_owner[idx] = OWNER_BRAKE
+			elif hit == "handbrake":
+				_finger_owner[idx] = OWNER_HANDBRAKE
 			else:
 				_finger_owner[idx] = OWNER_DASH
 				dash_triggered.emit()
@@ -874,7 +970,7 @@ class TwinStickTouchLayer:
 		var owner: int = _finger_owner.get(idx, OWNER_NONE)
 		_finger_owner.erase(idx)
 		match owner:
-			OWNER_NITRO, OWNER_BRAKE, OWNER_DASH:
+			OWNER_NITRO, OWNER_BRAKE, OWNER_DASH, OWNER_HANDBRAKE:
 				_recompute_buttons()
 			OWNER_RIGHT_STICK:
 				_right_finger = NO_FINGER
@@ -886,6 +982,7 @@ class TwinStickTouchLayer:
 		var dsh := false
 		var ni := false
 		var brk := false
+		var hb := false
 		for owner: int in _finger_owner.values():
 			if owner == OWNER_DASH:
 				dsh = true
@@ -893,9 +990,12 @@ class TwinStickTouchLayer:
 				ni = true
 			elif owner == OWNER_BRAKE:
 				brk = true
+			elif owner == OWNER_HANDBRAKE:
+				hb = true
 		dash_held = dsh
 		nitro_held = ni
 		brake_held = brk
+		handbrake_held = hb
 		queue_redraw()
 
 	func _units_per_mm() -> float:
@@ -912,12 +1012,13 @@ class TwinStickTouchLayer:
 			short_side = 590.0
 		var upm := _units_per_mm()
 		var base_r := clampf(THUMB_DRIFT_HALF_WIDTH_MM * upm, short_side * 0.119, short_side * 0.204)
-		return clampf(base_r * drift_scale, short_side * 0.075, short_side * 0.34)
+		var r := clampf(base_r * drift_scale, short_side * 0.075, short_side * 0.34)
+		if pro_controls and steer_sensitivity < 0.999:
+			r = clampf(r / maxf(STEER_SENS_MIN, steer_sensitivity), short_side * 0.075, short_side * 0.42)
+		return r
 
 	func _grab_right(finger: int, at: Vector2) -> void:
-		var upm := _units_per_mm()
 		_right_radius = _calc_right_radius()
-		_right_deadzone = minf(STICK_DEADZONE_MM * upm, _right_radius * 0.14)
 		_right_finger = finger
 		_right_origin = at
 		_right_knob = Vector2.ZERO
@@ -933,12 +1034,7 @@ class TwinStickTouchLayer:
 			_right_origin.x = px - signf(raw_dx) * _right_radius
 		var dx := clampf(px - _right_origin.x, -_right_radius, _right_radius)
 		_right_knob = Vector2(dx, 0.0)
-		var adx := absf(dx)
-		if adx <= _right_deadzone:
-			right_axis_x = 0.0
-		else:
-			var mag := clampf((adx - _right_deadzone) / maxf(1.0, _right_radius - _right_deadzone), 0.0, 1.0)
-			right_axis_x = signf(dx) * mag
+		right_axis_x = clampf(dx / maxf(1.0, _right_radius), -1.0, 1.0)
 		queue_redraw()
 
 	func _draw() -> void:
@@ -951,11 +1047,13 @@ class TwinStickTouchLayer:
 		elif _right_finger != NO_FINGER:
 			_draw_right_thumb_slider()
 
-		# 2. Moveable Minimal Transparent Action Buttons (NITRO, BRAKE, BACK DASH)
+		# 2. Moveable Minimal Transparent Action Buttons (NITRO, BRAKE, BACK DASH, + Pro HANDBRAKE)
 		if show_action_buttons:
 			_draw_nitro_button(get_button_center("nitro"), edit_mode and _edit_key == "nitro")
 			_draw_brake_button(get_button_center("brake"), edit_mode and _edit_key == "brake")
 			_draw_dash_button(get_button_center("dash"), edit_mode and _edit_key == "dash")
+			if pro_controls:
+				_draw_handbrake_button(get_button_center("handbrake"), edit_mode and _edit_key == "handbrake")
 
 	func _draw_edit_grid() -> void:
 		var side := _side_safe()
@@ -1019,7 +1117,7 @@ class TwinStickTouchLayer:
 			draw_line(Vector2(center.x, center.y - half_h + 5.0), Vector2(center.x, center.y + half_h - 5.0), _with_pad_alpha(Color(0.984, 0.945, 0.875, 0.45)), 2.0, true)
 			draw_circle(center, 19.0, _with_pad_alpha(Color(Palette.CAR_STRIPE.r, Palette.CAR_STRIPE.g, Palette.CAR_STRIPE.b, 0.82)))
 			draw_arc(center, 19.0, 0.0, TAU, 32, _with_pad_alpha(Palette.INK), 2.2, true)
-		var lbl := "DRIFT BAR %d%%" % pct
+		var lbl := ("STEER BAR %d%%" if pro_controls else "DRIFT BAR %d%%") % pct
 		var ts := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
 		draw_string(font, Vector2(center.x - ts.x * 0.5, center.y - half_h - 14.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.CAR_STRIPE)
 
@@ -1027,8 +1125,9 @@ class TwinStickTouchLayer:
 		if pad_opacity <= 0.001:
 			return
 		var abs_x := absf(right_axis_x)
-		var active_tail := abs_x > DRIFT_PAD_GRIP_ZONE
-		var active_steer := abs_x > 0.05 and not active_tail
+		var dz := maxf(0.01, steer_deadzone)
+		var active_tail := (handbrake_held and abs_x > dz) if pro_controls else (abs_x >= DRIFT_PAD_GRIP_ZONE)
+		var active_steer := abs_x > dz and not active_tail
 		var accent := _with_pad_alpha(Palette.CAR_STRIPE if active_tail else (Palette.SCRAP if active_steer else Color(0.984, 0.945, 0.875, 0.76)))
 		var half_w := _right_radius
 		var track_h := 29.0
@@ -1067,15 +1166,22 @@ class TwinStickTouchLayer:
 			true,
 		)
 
-		# Dual-zone grip-steer / drift divider ticks
-		var split_dx := half_w * DRIFT_PAD_GRIP_ZONE
-		var split_col := _with_pad_alpha(Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.55))
-		draw_line(Vector2(draw_origin.x - split_dx, draw_origin.y - half_h + 3.0), Vector2(draw_origin.x - split_dx, draw_origin.y + half_h - 3.0), split_col, 1.8, true)
-		draw_line(Vector2(draw_origin.x + split_dx, draw_origin.y - half_h + 3.0), Vector2(draw_origin.x + split_dx, draw_origin.y + half_h - 3.0), split_col, 1.8, true)
+		# Zone divider ticks: dual-zone drift threshold in Standard, or high-sensitivity full-lock ticks in Pro.
+		if not pro_controls:
+			var split_dx := half_w * DRIFT_PAD_GRIP_ZONE
+			var split_col := _with_pad_alpha(Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.55))
+			draw_line(Vector2(draw_origin.x - split_dx, draw_origin.y - half_h + 3.0), Vector2(draw_origin.x - split_dx, draw_origin.y + half_h - 3.0), split_col, 1.8, true)
+			draw_line(Vector2(draw_origin.x + split_dx, draw_origin.y - half_h + 3.0), Vector2(draw_origin.x + split_dx, draw_origin.y + half_h - 3.0), split_col, 1.8, true)
+		elif steer_sensitivity > 1.02:
+			var lock_frac := clampf(1.0 / steer_sensitivity, dz + 0.08, 0.96)
+			var lock_dx := half_w * lock_frac
+			var lock_col := _with_pad_alpha(Color(Palette.SCRAP.r, Palette.SCRAP.g, Palette.SCRAP.b, 0.52))
+			draw_line(Vector2(draw_origin.x - lock_dx, draw_origin.y - half_h + 4.0), Vector2(draw_origin.x - lock_dx, draw_origin.y + half_h - 4.0), lock_col, 1.8, true)
+			draw_line(Vector2(draw_origin.x + lock_dx, draw_origin.y - half_h + 4.0), Vector2(draw_origin.x + lock_dx, draw_origin.y + half_h - 4.0), lock_col, 1.8, true)
 
 		# Left / right directional chevrons inside rail ends
-		var l_col := _with_pad_alpha(Palette.PAPER if right_axis_x < -0.05 else Color(0.984, 0.945, 0.875, 0.32))
-		var r_col := _with_pad_alpha(Palette.PAPER if right_axis_x > 0.05 else Color(0.984, 0.945, 0.875, 0.32))
+		var l_col := _with_pad_alpha(Palette.PAPER if right_axis_x < -dz else Color(0.984, 0.945, 0.875, 0.32))
+		var r_col := _with_pad_alpha(Palette.PAPER if right_axis_x > dz else Color(0.984, 0.945, 0.875, 0.32))
 		var lx := left_pt.x + 2.0
 		draw_line(Vector2(lx + 6.0, draw_origin.y - 6.0), Vector2(lx - 2.0, draw_origin.y), l_col, 2.2, true)
 		draw_line(Vector2(lx + 6.0, draw_origin.y + 6.0), Vector2(lx - 2.0, draw_origin.y), l_col, 2.2, true)
@@ -1199,6 +1305,36 @@ class TwinStickTouchLayer:
 			])
 			draw_polyline(c1, icon_col, stroke, true)
 			draw_polyline(c2, icon_col, stroke, true)
+
+		if edit_mode:
+			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
+
+	func _draw_handbrake_button(center: Vector2, selected_edit: bool) -> void:
+		if button_opacity > 0.001:
+			var icon_col := _with_btn_alpha(BTN_ORANGE)
+
+			# Transparent interior; warm amber glow while held
+			if handbrake_held:
+				draw_circle(center, BTN_RADIUS, Color(BTN_ORANGE.r, BTN_ORANGE.g, BTN_ORANGE.b, 0.20 * button_opacity))
+
+			# Circular outline matching Nitro, Brake & Back Dash
+			draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, icon_col, 4.8 if handbrake_held else 3.8, true)
+
+			# Minimal geometric drift handbrake lever icon: pivot + angled pull handle + upward pull arc
+			var pivot := center + Vector2(-10.5, 11.5)
+			var mid := center + Vector2(1.0, 0.0)
+			var tip := center + Vector2(12.0, -11.0)
+			draw_line(pivot, mid, icon_col, 3.6, true)
+			draw_line(mid, tip, icon_col, 6.4, true)
+			draw_circle(tip + Vector2(2.6, -2.6), 2.4, icon_col)
+			draw_circle(pivot, 5.2, icon_col)
+			draw_line(center + Vector2(-15.5, 16.5), center + Vector2(11.0, 16.5), icon_col, 2.8, true)
+
+			# Curved upward pull motion arc on the upper-left
+			draw_arc(pivot, 19.0, -PI * 0.54, -PI * 0.24, 14, icon_col, 2.6, true)
+			var arr_tip := pivot + Vector2(cos(-PI * 0.54), sin(-PI * 0.54)) * 19.0
+			draw_line(arr_tip, arr_tip + Vector2(-4.5, 4.2), icon_col, 2.4, true)
+			draw_line(arr_tip, arr_tip + Vector2(4.2, 4.5), icon_col, 2.4, true)
 
 		if edit_mode:
 			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
@@ -1697,6 +1833,8 @@ func setup() -> void:
 	_sync_button_opacity_ui()
 	_sync_action_buttons_ui()
 	_sync_gyro_ui()
+	_sync_pro_controls_ui()
+	_sync_steer_tuning_ui()
 
 
 func apply_ui_theme(ui_theme: Theme) -> void:
@@ -1917,6 +2055,125 @@ func toggle_gyro_steering() -> void:
 func _sync_gyro_ui() -> void:
 	if _pause_gyro_btn != null:
 		_pause_gyro_btn.text = "Gyro Steer: ON" if is_gyro_steering() else "Gyro Steer: OFF"
+	_sync_steer_tuning_ui()
+
+
+func is_pro_controls() -> bool:
+	return _touch_layer.pro_controls if _touch_layer != null else false
+
+
+func set_pro_controls(enabled: bool) -> void:
+	if _touch_layer != null:
+		_touch_layer.set_pro_controls(enabled, true)
+	_sync_pro_controls_ui()
+	_sync_action_buttons_ui()
+	_sync_drift_scale_ui()
+	_sync_steer_tuning_ui()
+
+
+func toggle_pro_controls() -> void:
+	set_pro_controls(not is_pro_controls())
+
+
+func _sync_pro_controls_ui() -> void:
+	var pro := is_pro_controls()
+	if _pause_pro_btn != null:
+		_pause_pro_btn.text = "Pro Controls: ON  (Manual Handbrake)" if pro else "Pro Controls: OFF  (Smart Drift)"
+		var bg := Color("#5c311b") if pro else Color("#3c2823")
+		var fg := Palette.SCRAP if pro else Palette.PAPER
+		_pause_pro_btn.add_theme_color_override("font_color", fg)
+		_pause_pro_btn.add_theme_color_override("font_hover_color", fg)
+		_pause_pro_btn.add_theme_color_override("font_pressed_color", fg)
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(bg.r, bg.g, bg.b, 0.94)
+		st.set_corner_radius_all(10)
+		st.content_margin_left = 14
+		st.content_margin_right = 14
+		st.content_margin_top = 12
+		st.content_margin_bottom = 12
+		if pro:
+			st.set_border_width_all(2)
+			st.border_color = TwinStickTouchLayer.BTN_ORANGE
+		_pause_pro_btn.add_theme_stylebox_override("normal", st)
+		var pressed: StyleBoxFlat = st.duplicate()
+		pressed.bg_color = bg.lightened(0.18)
+		_pause_pro_btn.add_theme_stylebox_override("pressed", pressed)
+		_pause_pro_btn.add_theme_stylebox_override("hover", pressed)
+	if _pause_ctrl_mode_hint != null:
+		_pause_ctrl_mode_hint.text = (
+			"Full-range pure steering + dedicated moveable HB button (drag in Layout & Controls)."
+			if pro
+			else "Dual-zone Drift Bar: inner zone steers, outer zone progressively ramps handbrake."
+		)
+	if _edit_pro_btn != null:
+		_edit_pro_btn.text = "PRO HB: ON" if pro else "PRO HB: OFF"
+
+
+func get_steer_deadzone() -> float:
+	return _touch_layer.steer_deadzone if _touch_layer != null else TwinStickTouchLayer.STEER_DEADZONE_DEFAULT
+
+
+func set_steer_deadzone(val: float) -> void:
+	if _touch_layer != null:
+		_touch_layer.set_steer_deadzone(val, true)
+	_sync_steer_tuning_ui()
+
+
+func get_steer_sensitivity() -> float:
+	return _touch_layer.steer_sensitivity if _touch_layer != null else TwinStickTouchLayer.STEER_SENS_DEFAULT
+
+
+func set_steer_sensitivity(val: float) -> void:
+	if _touch_layer != null:
+		_touch_layer.set_steer_sensitivity(val, true)
+	_sync_steer_tuning_ui()
+
+
+func get_steer_expo() -> float:
+	return _touch_layer.steer_expo if _touch_layer != null else TwinStickTouchLayer.STEER_EXPO_DEFAULT
+
+
+func set_steer_expo(val: float) -> void:
+	if _touch_layer != null:
+		_touch_layer.set_steer_expo(val, true)
+	_sync_steer_tuning_ui()
+
+
+func _sync_steer_tuning_ui() -> void:
+	var dz := get_steer_deadzone()
+	var dz_mod := absf(dz - TwinStickTouchLayer.STEER_DEADZONE_DEFAULT) > 0.001
+	if _pause_dz_val != null:
+		_pause_dz_val.text = "%d%%" % int(round(dz * 100.0))
+		_pause_dz_val.add_theme_color_override("font_color", Palette.NITRO_CYAN if dz_mod else Palette.SCRAP)
+	if _pause_dz_slider != null and absf(_pause_dz_slider.value - dz) > 0.0005:
+		_pause_dz_slider.set_value_no_signal(dz)
+	if _pause_dz_reset != null:
+		_pause_dz_reset.disabled = not dz_mod
+
+	var sens := get_steer_sensitivity()
+	var sens_mod := absf(sens - TwinStickTouchLayer.STEER_SENS_DEFAULT) > 0.005
+	if _pause_sens_val != null:
+		var pct := int(round(sens * 100.0))
+		if is_gyro_steering():
+			var eff_deg := int(round(clampf(DevTuning.gyro_pad_range_deg / maxf(0.1, sens), 15.0, 90.0)))
+			_pause_sens_val.text = "%d%% · %d°" % [pct, eff_deg]
+		else:
+			_pause_sens_val.text = "%d%%" % pct
+		_pause_sens_val.add_theme_color_override("font_color", Palette.NITRO_CYAN if sens_mod else Palette.SCRAP)
+	if _pause_sens_slider != null and absf(_pause_sens_slider.value - sens) > 0.001:
+		_pause_sens_slider.set_value_no_signal(sens)
+	if _pause_sens_reset != null:
+		_pause_sens_reset.disabled = not sens_mod
+
+	var expo := get_steer_expo()
+	var expo_mod := absf(expo - TwinStickTouchLayer.STEER_EXPO_DEFAULT) > 0.005
+	if _pause_expo_val != null:
+		_pause_expo_val.text = "%.2f (Linear)" % expo if absf(expo - 1.0) < 0.01 else "%.2f" % expo
+		_pause_expo_val.add_theme_color_override("font_color", Palette.NITRO_CYAN if expo_mod else Palette.SCRAP)
+	if _pause_expo_slider != null and absf(_pause_expo_slider.value - expo) > 0.001:
+		_pause_expo_slider.set_value_no_signal(expo)
+	if _pause_expo_reset != null:
+		_pause_expo_reset.disabled = not expo_mod
 
 
 func _sync_action_buttons_ui() -> void:
@@ -1949,12 +2206,13 @@ func cycle_drift_scale() -> void:
 
 func _sync_drift_scale_ui() -> void:
 	var pct := int(round(get_drift_scale() * 100.0))
+	var pro := is_pro_controls()
 	if _drift_size_label != null:
-		_drift_size_label.text = "DRIFT BAR: %d%%" % pct
+		_drift_size_label.text = ("STEER BAR: %d%%" if pro else "DRIFT BAR: %d%%") % pct
 	if _drift_size_slider != null and absf(_drift_size_slider.value - get_drift_scale()) > 0.005:
 		_drift_size_slider.set_value_no_signal(get_drift_scale())
 	if _pause_drift_size_btn != null:
-		_pause_drift_size_btn.text = "Drift Bar: %d%%" % pct
+		_pause_drift_size_btn.text = ("Steer Bar: %d%%" if pro else "Drift Bar: %d%%") % pct
 
 
 func get_pad_opacity() -> float:
@@ -2837,6 +3095,12 @@ func _build_layout_edit_bar() -> void:
 	row.add_theme_constant_override("separation", 8)
 	col.add_child(row)
 
+	_edit_pro_btn = _make_pill_button("PRO HB: OFF", Color("#4e2d20"), Palette.SCRAP)
+	_edit_pro_btn.theme_type_variation = &"ToggleButton"
+	_edit_pro_btn.custom_minimum_size.y = 38.0
+	_edit_pro_btn.pressed.connect(toggle_pro_controls)
+	row.add_child(_edit_pro_btn)
+
 	_edit_buttons_btn = _make_pill_button("BUTTONS: OFF", Color("#3c2823"), Palette.PAPER)
 	_edit_buttons_btn.theme_type_variation = &"ToggleButton"
 	_edit_buttons_btn.custom_minimum_size.y = 38.0
@@ -3112,6 +3376,20 @@ func _build_pause_screen() -> void:
 	ctrl_lbl.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
 	center.add_child(ctrl_lbl)
 
+	_pause_pro_btn = _make_pause_button("Pro Controls: OFF  (Smart Drift)", Color("#3c2823"), Palette.PAPER)
+	_pause_pro_btn.theme_type_variation = &"ToggleButton"
+	_pause_pro_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	_pause_pro_btn.pressed.connect(toggle_pro_controls)
+	center.add_child(_pause_pro_btn)
+
+	_pause_ctrl_mode_hint = Label.new()
+	_pause_ctrl_mode_hint.text = "Dual-zone Drift Bar: inner zone steers, outer zone progressively ramps handbrake."
+	_pause_ctrl_mode_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_pause_ctrl_mode_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause_ctrl_mode_hint.add_theme_font_size_override("font_size", 11)
+	_pause_ctrl_mode_hint.add_theme_color_override("font_color", Color(0.984, 0.945, 0.875, 0.68))
+	center.add_child(_pause_ctrl_mode_hint)
+
 	var ctrl_grid := GridContainer.new()
 	ctrl_grid.columns = 2
 	ctrl_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3154,6 +3432,171 @@ func _build_pause_screen() -> void:
 	_pause_btn_opacity_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	_pause_btn_opacity_btn.pressed.connect(cycle_button_opacity)
 	ctrl_grid.add_child(_pause_btn_opacity_btn)
+
+	var tuning_lbl := _make_caption("STEERING TUNING")
+	tuning_lbl.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
+	center.add_child(tuning_lbl)
+
+	var dz_row := _make_tuning_slider_row(
+		"Deadzone",
+		"Center neutral zone before steering engages (0% = instant)",
+		TwinStickTouchLayer.STEER_DEADZONE_MIN,
+		TwinStickTouchLayer.STEER_DEADZONE_MAX,
+		0.01,
+		TwinStickTouchLayer.STEER_DEADZONE_DEFAULT,
+		get_steer_deadzone,
+		set_steer_deadzone,
+	)
+	_pause_dz_val = dz_row["val"]
+	_pause_dz_slider = dz_row["slider"]
+	_pause_dz_reset = dz_row["reset"]
+	center.add_child(dz_row["root"])
+
+	var sens_row := _make_tuning_slider_row(
+		"Sensitivity / Range",
+		"Steering throw & gyro tilt range (higher = faster full lock)",
+		TwinStickTouchLayer.STEER_SENS_MIN,
+		TwinStickTouchLayer.STEER_SENS_MAX,
+		0.05,
+		TwinStickTouchLayer.STEER_SENS_DEFAULT,
+		get_steer_sensitivity,
+		set_steer_sensitivity,
+	)
+	_pause_sens_val = sens_row["val"]
+	_pause_sens_slider = sens_row["slider"]
+	_pause_sens_reset = sens_row["reset"]
+	center.add_child(sens_row["root"])
+
+	var expo_row := _make_tuning_slider_row(
+		"Linearity (Expo)",
+		"1.00 = linear · higher = finer center control · lower = snappier turn-in",
+		TwinStickTouchLayer.STEER_EXPO_MIN,
+		TwinStickTouchLayer.STEER_EXPO_MAX,
+		0.05,
+		TwinStickTouchLayer.STEER_EXPO_DEFAULT,
+		get_steer_expo,
+		set_steer_expo,
+	)
+	_pause_expo_val = expo_row["val"]
+	_pause_expo_slider = expo_row["slider"]
+	_pause_expo_reset = expo_row["reset"]
+	center.add_child(expo_row["root"])
+
+
+func _make_tuning_slider_row(
+	title: String,
+	desc_text: String,
+	min_v: float,
+	max_v: float,
+	step_v: float,
+	default_v: float,
+	getter: Callable,
+	setter: Callable,
+) -> Dictionary:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.18, 0.12, 0.105, 0.90)
+	st.border_width_left = 3
+	st.border_color = Palette.CAR_STRIPE_ALT
+	st.set_corner_radius_all(8)
+	st.content_margin_left = 12
+	st.content_margin_right = 10
+	st.content_margin_top = 8
+	st.content_margin_bottom = 8
+	card.add_theme_stylebox_override("panel", st)
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 4)
+	card.add_child(col)
+
+	var top := HBoxContainer.new()
+	top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(top)
+
+	var name_lbl := Label.new()
+	name_lbl.text = title
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_lbl.add_theme_font_size_override("font_size", 14)
+	name_lbl.add_theme_color_override("font_color", Palette.PAPER)
+	top.add_child(name_lbl)
+
+	var val_lbl := Label.new()
+	val_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	val_lbl.add_theme_font_size_override("font_size", 14)
+	val_lbl.add_theme_color_override("font_color", Palette.SCRAP)
+	top.add_child(val_lbl)
+
+	var desc := Label.new()
+	desc.text = desc_text
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	desc.add_theme_font_size_override("font_size", 10)
+	desc.add_theme_color_override("font_color", Color(0.984, 0.945, 0.875, 0.65))
+	col.add_child(desc)
+
+	var ctrl_row := HBoxContainer.new()
+	ctrl_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ctrl_row.add_theme_constant_override("separation", 6)
+	col.add_child(ctrl_row)
+
+	var minus_btn := _make_pill_button("−", Color("#3c2823"), Palette.PAPER)
+	minus_btn.custom_minimum_size = Vector2(40.0, 34.0)
+	minus_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	minus_btn.pressed.connect(func() -> void: setter.call(float(getter.call()) - step_v))
+	ctrl_row.add_child(minus_btn)
+
+	var slider := HSlider.new()
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.custom_minimum_size.y = 28.0
+	slider.min_value = min_v
+	slider.max_value = max_v
+	slider.step = step_v
+	slider.value = float(getter.call())
+	slider.scrollable = false
+	var s_bg := StyleBoxFlat.new()
+	s_bg.bg_color = Palette.INK
+	s_bg.set_corner_radius_all(4)
+	s_bg.content_margin_top = 4
+	s_bg.content_margin_bottom = 4
+	var s_fill := StyleBoxFlat.new()
+	s_fill.bg_color = Palette.CAR_STRIPE_ALT
+	s_fill.set_corner_radius_all(4)
+	s_fill.content_margin_top = 4
+	s_fill.content_margin_bottom = 4
+	slider.add_theme_stylebox_override("slider", s_bg)
+	slider.add_theme_stylebox_override("grabber_area", s_fill)
+	slider.add_theme_stylebox_override("grabber_area_highlight", s_fill)
+	slider.value_changed.connect(func(v: float) -> void: setter.call(v))
+	ctrl_row.add_child(slider)
+
+	var plus_btn := _make_pill_button("+", Color("#3c2823"), Palette.PAPER)
+	plus_btn.custom_minimum_size = Vector2(40.0, 34.0)
+	plus_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	plus_btn.pressed.connect(func() -> void: setter.call(float(getter.call()) + step_v))
+	ctrl_row.add_child(plus_btn)
+
+	var reset_btn := _make_pill_button("↺", Color("#4e2d20"), Palette.PAPER)
+	reset_btn.theme_type_variation = &"BackButton"
+	reset_btn.custom_minimum_size = Vector2(40.0, 34.0)
+	reset_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	reset_btn.add_theme_color_override("font_disabled_color", Color(Palette.PAPER, 0.35))
+	var dis_st := StyleBoxFlat.new()
+	dis_st.bg_color = Color(Color("#4e2d20"), 0.40)
+	dis_st.set_corner_radius_all(6)
+	dis_st.content_margin_left = 9
+	dis_st.content_margin_right = 9
+	dis_st.content_margin_top = 6
+	dis_st.content_margin_bottom = 6
+	reset_btn.add_theme_stylebox_override("disabled", dis_st)
+	reset_btn.pressed.connect(func() -> void: setter.call(default_v))
+	ctrl_row.add_child(reset_btn)
+
+	return {"root": card, "val": val_lbl, "slider": slider, "reset": reset_btn}
 
 
 func _build_gameover_screen() -> void:
@@ -3748,7 +4191,10 @@ func _build_dev_mode_screen() -> void:
 	_dev_mode_ui.sync_test_requested.connect(func(url: String) -> void: dev_sync_test_requested.emit(url))
 	_dev_mode_ui.sync_push_requested.connect(func(url: String) -> void: dev_sync_push_requested.emit(url))
 	_dev_mode_ui.sync_pull_requested.connect(func(url: String) -> void: dev_sync_pull_requested.emit(url))
-	_dev_mode_ui.tuning_changed.connect(func() -> void: dev_tuning_changed.emit())
+	_dev_mode_ui.tuning_changed.connect(func() -> void:
+		_sync_steer_tuning_ui()
+		dev_tuning_changed.emit()
+	)
 
 
 func is_dev_mode_open() -> bool:

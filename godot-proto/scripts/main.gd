@@ -331,6 +331,8 @@ var _last_tail_drifting := false
 var _last_throttle := 0.0
 var _left_in_brake_zone := false
 var _brake_haptic_cd := 0.0
+var _hb_was_held := false
+var _hb_haptic_cd := 0.0
 var _second_thumb_hold := 0.0
 var _haptic_echo_timer := 0.0
 var _haptic_echo_ms := 0
@@ -899,6 +901,7 @@ func _set_phase(new_phase: int) -> void:
 			_gyro_zone = GYRO_ZONE_CENTER
 		_touch_zone = GYRO_ZONE_CENTER
 		_touch_sign = 0.0
+		_hb_was_held = false
 	if new_phase != GamePhase.PLAYING and _dashing():
 		_end_reverse_dash()
 	if new_phase == GamePhase.DYING:
@@ -1028,6 +1031,7 @@ func _simulate(dt: float) -> void:
 	var key_dash := Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_C)
 
 	_brake_haptic_cd = maxf(0.0, _brake_haptic_cd - dt)
+	_hb_haptic_cd = maxf(0.0, _hb_haptic_cd - dt)
 	_train_ring_cd = maxf(0.0, _train_ring_cd - dt)
 	if _train_haptic_cd > 0.0:
 		_train_haptic_cd = maxf(0.0, _train_haptic_cd - dt)
@@ -1067,6 +1071,7 @@ func _simulate(dt: float) -> void:
 	var manual_drive := pad_connected or key_left or key_right or key_throttle or key_brake
 	if manual_drive:
 		_left_in_brake_zone = false
+		_hb_was_held = false
 		_second_thumb_hold = 0.0
 		_touch_zone = GYRO_ZONE_CENTER
 		_touch_sign = 0.0
@@ -1265,6 +1270,33 @@ func _simulate(dt: float) -> void:
 		_set_phase(GamePhase.LEVELUP)
 
 
+func _steer_deadzone() -> float:
+	return _hud.get_steer_deadzone() if _hud != null else DRIFT_STICK_DEADZONE
+
+
+func _steer_sensitivity() -> float:
+	return _hud.get_steer_sensitivity() if _hud != null else 1.0
+
+
+func _steer_expo() -> float:
+	return _hud.get_steer_expo() if _hud != null else DevTuning.drift_pad_steer_expo
+
+
+func _is_pro_controls() -> bool:
+	return _hud.is_pro_controls() if _hud != null else false
+
+
+func _effective_steer_full(dz: float, for_gyro: bool = false) -> float:
+	var pro := _is_pro_controls()
+	if for_gyro:
+		# Gyro sensitivity already scales the phone's full-tilt roll range.
+		return 1.0 if pro else maxf(dz + 0.05, DevTuning.drift_pad_steer_full)
+	var sens := maxf(0.1, _steer_sensitivity())
+	if pro:
+		return clampf(1.0 / sens, dz + 0.08, 1.0)
+	return clampf(DevTuning.drift_pad_steer_full / sens, dz + 0.08, 0.96)
+
+
 # Blends tilt steering (x) and tilt drift handbrake (y) in under any
 # stick/key/drift-bar steer, and drives the camera roll.
 func _apply_gyro_steer(dt: float, steer: float, key_left: bool, key_right: bool) -> Vector2:
@@ -1281,25 +1313,44 @@ func _apply_gyro_steer(dt: float, steer: float, key_left: bool, key_right: bool)
 	_view_roll = _stabilizer.display_roll
 	if absf(steer) > 0.01 or not _stabilizer.has_hardware_imu:
 		return Vector2(steer, 0.0)
-	var x := clampf(_stabilizer.roll / deg_to_rad(maxf(5.0, DevTuning.gyro_pad_range_deg)), -1.0, 1.0)
+	var range_deg := clampf(DevTuning.gyro_pad_range_deg / maxf(0.1, _steer_sensitivity()), 15.0, 90.0)
+	var x := clampf(_stabilizer.roll / deg_to_rad(range_deg), -1.0, 1.0)
 	_update_gyro_detents(dt, absf(x))
-	return Vector2(_drift_bar_steer(x), _drift_bar_handbrake(absf(x)))
+	var hb := 0.0 if _is_pro_controls() else _drift_bar_handbrake(absf(x))
+	return Vector2(_drift_bar_steer(x, true), hb)
 
 
-func _classify_detent_zone(mag: float, prev_zone: int) -> int:
+func _classify_detent_zone(mag: float, prev_zone: int, for_gyro: bool = false) -> int:
+	var dz := _steer_deadzone()
+	var center_edge := maxf(0.025, dz)
+	var center_hyst := minf(GYRO_DETENT_HYST, center_edge * 0.45)
+	if _is_pro_controls():
+		var lock_edge := maxf(center_edge + 0.08, minf(0.96, _effective_steer_full(dz, for_gyro)))
+		var zone := GYRO_ZONE_CENTER
+		if mag >= lock_edge:
+			zone = GYRO_ZONE_LOCK
+		elif mag > center_edge:
+			zone = GYRO_ZONE_TURNING
+		if zone < prev_zone:
+			if prev_zone == GYRO_ZONE_LOCK and mag > lock_edge - GYRO_DETENT_HYST:
+				zone = GYRO_ZONE_LOCK
+			elif prev_zone == GYRO_ZONE_TURNING and mag > center_edge - center_hyst:
+				zone = GYRO_ZONE_TURNING
+		return zone
 	var lock_edge := DevTuning.drift_pad_lock
 	var zone := GYRO_ZONE_CENTER
 	if mag >= lock_edge:
 		zone = GYRO_ZONE_LOCK
 	elif mag >= GameHud.DRIFT_PAD_GRIP_ZONE:
 		zone = GYRO_ZONE_DRIFT
-	elif mag > DRIFT_STICK_DEADZONE:
+	elif mag > center_edge:
 		zone = GYRO_ZONE_TURNING
 	# Hysteresis: only step down a zone once clearly past its edge.
 	if zone < prev_zone:
-		var edges := [DRIFT_STICK_DEADZONE, GameHud.DRIFT_PAD_GRIP_ZONE, lock_edge]
+		var edges := [center_edge, GameHud.DRIFT_PAD_GRIP_ZONE, lock_edge]
 		var held_edge: float = edges[prev_zone - 1]
-		if mag > held_edge - GYRO_DETENT_HYST:
+		var h := center_hyst if prev_zone == GYRO_ZONE_TURNING else GYRO_DETENT_HYST
+		if mag > held_edge - h:
 			zone = prev_zone
 	return zone
 
@@ -1328,7 +1379,7 @@ func _play_zone_detent(zone: int, prev: int, cd: float) -> bool:
 
 func _update_gyro_detents(dt: float, mag: float) -> void:
 	_gyro_detent_cd = maxf(0.0, _gyro_detent_cd - dt)
-	var zone := _classify_detent_zone(mag, _gyro_zone)
+	var zone := _classify_detent_zone(mag, _gyro_zone, true)
 	if zone == _gyro_zone:
 		return
 	var prev := _gyro_zone
@@ -1344,12 +1395,13 @@ func _update_touch_detents(dt: float, axis_x: float, active: bool) -> void:
 		_touch_sign = 0.0
 		return
 	var mag := absf(axis_x)
-	var cur_sign := signf(axis_x) if mag > DRIFT_STICK_DEADZONE else 0.0
+	var center_edge := maxf(0.025, _steer_deadzone())
+	var cur_sign := signf(axis_x) if mag > center_edge else 0.0
 	var crossed_center := cur_sign != 0.0 and _touch_sign != 0.0 and cur_sign != _touch_sign
 	if cur_sign != 0.0:
 		_touch_sign = cur_sign
 	var prev := GYRO_ZONE_CENTER if crossed_center else _touch_zone
-	var zone := _classify_detent_zone(mag, prev)
+	var zone := _classify_detent_zone(mag, prev, false)
 	if zone == _touch_zone and not crossed_center:
 		return
 	_touch_zone = zone
@@ -1364,14 +1416,15 @@ func _update_touch_detents(dt: float, axis_x: float, active: bool) -> void:
 		_touch_detent_cd = GYRO_DETENT_COOLDOWN
 
 
-# Drift bar position (-1..1) -> steer: full steer by DRIFT_PAD_STEER_FULL.
-func _drift_bar_steer(x: float) -> float:
+# Drift bar position (-1..1) -> steer: full steer by _effective_steer_full().
+func _drift_bar_steer(x: float, for_gyro: bool = false) -> float:
+	var dz := _steer_deadzone()
 	var abs_x := absf(x)
-	if abs_x <= DRIFT_STICK_DEADZONE:
+	if abs_x <= dz:
 		return 0.0
-	var steer_full := maxf(DRIFT_STICK_DEADZONE + 0.05, DevTuning.drift_pad_steer_full)
-	var norm := clampf((abs_x - DRIFT_STICK_DEADZONE) / (steer_full - DRIFT_STICK_DEADZONE), 0.0, 1.0)
-	return pow(norm, DevTuning.drift_pad_steer_expo) * signf(x)
+	var steer_full := _effective_steer_full(dz, for_gyro)
+	var norm := clampf((abs_x - dz) / maxf(0.05, steer_full - dz), 0.0, 1.0)
+	return pow(norm, _steer_expo()) * signf(x)
 
 
 # Drift bar |position| -> handbrake: ramps in past the grip zone, full at the lock.
@@ -1382,15 +1435,15 @@ func _drift_bar_handbrake(mag: float) -> float:
 
 
 func _sample_touch_drive(dt: float) -> Vector3:
-	# Auto-Gas + Absolute Drift Swipe Pad + Foot Brake Button:
+	# Auto-Gas + Absolute Drift Swipe Pad + Foot Brake Button (+ Manual HB in Pro Controls):
 	# - Car auto-accelerates at 100% throttle by default.
-	# - Swipe Pad inner zone (0..48%): full steering & countersteering.
-	# - Swipe Pad outer zone (48..94%): progressive handbrake turning.
+	# - Standard mode: inner zone (0..48%) steers; outer zone (48..94%) ramps handbrake.
+	# - Pro mode: full bar steers linearly/expo; dedicated HB button controls handbrake.
 	# - Brake button: progressive foot brakes (45% on tap -> 100% held over 0.22s).
 	var pad := _hud.get_touch_layer()
 	_update_touch_detents(dt, pad.right_axis_x, pad.right_active)
 
-	var steer := _drift_bar_steer(pad.right_axis_x) if pad.right_active else 0.0
+	var steer := _drift_bar_steer(pad.right_axis_x, false) if pad.right_active else 0.0
 
 	var throttle := 1.0
 	var brake := 0.0
@@ -1408,13 +1461,21 @@ func _sample_touch_drive(dt: float) -> Vector3:
 		_brake_haptic_cd = BRAKE_HAPTIC_COOLDOWN
 	_left_in_brake_zone = in_brake
 
+	var hb_held := _is_pro_controls() and pad.handbrake_held
+	if hb_held and not _hb_was_held and _hb_haptic_cd <= 0.0:
+		_haptic_detent(GYRO_HAPTIC_DRIFT)
+		_hb_haptic_cd = GYRO_DETENT_COOLDOWN
+	_hb_was_held = hb_held
+
 	return Vector3(steer, throttle, brake)
 
 
 func _sample_touch_handbrake() -> float:
+	var pad := _hud.get_touch_layer()
+	if _is_pro_controls():
+		return 1.0 if pad.handbrake_held else 0.0
 	# Outer zone of the swipe pad (48..94%) applies progressive handbrake for crisp
 	# drift initiation and tight handbrake turns; easing back into 0..48% glides on throttle.
-	var pad := _hud.get_touch_layer()
 	if not pad.right_active:
 		return 0.0
 	return _drift_bar_handbrake(absf(pad.right_axis_x))
