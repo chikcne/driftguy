@@ -1286,6 +1286,10 @@ func _is_pro_controls() -> bool:
 	return _hud.is_pro_controls() if _hud != null else false
 
 
+func _are_haptic_detents_enabled() -> bool:
+	return _hud.are_haptic_detents_enabled() if _hud != null else false
+
+
 func _effective_steer_full(dz: float, for_gyro: bool = false) -> float:
 	var pro := _is_pro_controls()
 	if for_gyro:
@@ -1379,6 +1383,9 @@ func _play_zone_detent(zone: int, prev: int, cd: float) -> bool:
 
 func _update_gyro_detents(dt: float, mag: float) -> void:
 	_gyro_detent_cd = maxf(0.0, _gyro_detent_cd - dt)
+	if not _are_haptic_detents_enabled():
+		_gyro_zone = GYRO_ZONE_CENTER
+		return
 	var zone := _classify_detent_zone(mag, _gyro_zone, true)
 	if zone == _gyro_zone:
 		return
@@ -1390,7 +1397,7 @@ func _update_gyro_detents(dt: float, mag: float) -> void:
 
 func _update_touch_detents(dt: float, axis_x: float, active: bool) -> void:
 	_touch_detent_cd = maxf(0.0, _touch_detent_cd - dt)
-	if not active:
+	if not active or not _are_haptic_detents_enabled():
 		_touch_zone = GYRO_ZONE_CENTER
 		_touch_sign = 0.0
 		return

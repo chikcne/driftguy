@@ -172,6 +172,7 @@ var _pause_btn_opacity_btn: Button
 var _pause_buttons_btn: Button
 var _pause_mute_btn: Button
 var _pause_gyro_btn: Button
+var _pause_detents_btn: Button
 var _pause_pro_btn: Button
 var _pause_ctrl_mode_hint: Label
 var _pause_dz_val: Label
@@ -456,6 +457,7 @@ class TwinStickTouchLayer:
 	var edit_mode := false
 	var show_action_buttons := true
 	var gyro_steering := false
+	var haptic_detents := false
 	var pro_controls := false
 	var drift_inverted := false
 	var drift_scale := DRIFT_SCALE_DEFAULT
@@ -610,6 +612,7 @@ class TwinStickTouchLayer:
 		cfg.set_value("settings", "button_opacity", button_opacity)
 		cfg.set_value("settings", "show_action_buttons", show_action_buttons)
 		cfg.set_value("settings", "gyro_steering", gyro_steering)
+		cfg.set_value("settings", "haptic_detents", haptic_detents)
 		cfg.set_value("settings", "pro_controls", pro_controls)
 		cfg.set_value("settings", "steer_deadzone", steer_deadzone)
 		cfg.set_value("settings", "steer_sensitivity", steer_sensitivity)
@@ -645,6 +648,9 @@ class TwinStickTouchLayer:
 		var saved_gyro: Variant = cfg.get_value("settings", "gyro_steering", false)
 		if saved_gyro is bool:
 			gyro_steering = saved_gyro
+		var saved_detents: Variant = cfg.get_value("settings", "haptic_detents", false)
+		if saved_detents is bool:
+			haptic_detents = saved_detents
 		var saved_pro: Variant = cfg.get_value("settings", "pro_controls", false)
 		if saved_pro is bool:
 			pro_controls = saved_pro
@@ -698,6 +704,13 @@ class TwinStickTouchLayer:
 		if gyro_steering == enabled:
 			return
 		gyro_steering = enabled
+		if save_now:
+			save_layout()
+
+	func set_haptic_detents(enabled: bool, save_now: bool = true) -> void:
+		if haptic_detents == enabled:
+			return
+		haptic_detents = enabled
 		if save_now:
 			save_layout()
 
@@ -1833,6 +1846,7 @@ func setup() -> void:
 	_sync_button_opacity_ui()
 	_sync_action_buttons_ui()
 	_sync_gyro_ui()
+	_sync_haptic_detents_ui()
 	_sync_pro_controls_ui()
 	_sync_steer_tuning_ui()
 
@@ -2056,6 +2070,25 @@ func _sync_gyro_ui() -> void:
 	if _pause_gyro_btn != null:
 		_pause_gyro_btn.text = "Gyro Steer: ON" if is_gyro_steering() else "Gyro Steer: OFF"
 	_sync_steer_tuning_ui()
+
+
+func are_haptic_detents_enabled() -> bool:
+	return _touch_layer.haptic_detents if _touch_layer != null else false
+
+
+func set_haptic_detents(enabled: bool) -> void:
+	if _touch_layer != null:
+		_touch_layer.set_haptic_detents(enabled, true)
+	_sync_haptic_detents_ui()
+
+
+func toggle_haptic_detents() -> void:
+	set_haptic_detents(not are_haptic_detents_enabled())
+
+
+func _sync_haptic_detents_ui() -> void:
+	if _pause_detents_btn != null:
+		_pause_detents_btn.text = "Haptic Detents: ON" if are_haptic_detents_enabled() else "Haptic Detents: OFF"
 
 
 func is_pro_controls() -> bool:
@@ -3432,6 +3465,12 @@ func _build_pause_screen() -> void:
 	_pause_btn_opacity_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	_pause_btn_opacity_btn.pressed.connect(cycle_button_opacity)
 	ctrl_grid.add_child(_pause_btn_opacity_btn)
+
+	_pause_detents_btn = _make_pause_button("Haptic Detents: OFF", Color("#3c2823"), Palette.PAPER)
+	_pause_detents_btn.theme_type_variation = &"ToggleButton"
+	_pause_detents_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	_pause_detents_btn.pressed.connect(toggle_haptic_detents)
+	center.add_child(_pause_detents_btn)
 
 	var tuning_lbl := _make_caption("STEERING TUNING")
 	tuning_lbl.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
