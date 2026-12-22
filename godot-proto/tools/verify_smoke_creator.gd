@@ -2,6 +2,9 @@ extends SceneTree
 
 # godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_smoke_creator.gd
 const TMP_PATH := "user://verify_smoke_overrides_tmp.json"
+# A throttle-on turn held long enough to warm cold tyres past the smoke threshold.
+const DRIFT_KEYS: Array[Key] = [KEY_W, KEY_D]
+const DRIFT_FRAMES := 90
 const PAIR := SmokeMixtures.BIT_EMBER | SmokeMixtures.BIT_COOLANT
 
 var _failures := 0
@@ -99,12 +102,15 @@ func _verify_game() -> void:
 	}
 	for mode: int in modes:
 		ui.emit_mode_changed.emit(mode)
-		if mode == SmokeCreatorStage.EMIT_DRIVE:
-			_key(KEY_W, true)
-		for i in 30:
+		var driving := mode == SmokeCreatorStage.EMIT_DRIVE
+		if driving:
+			for key: Key in DRIFT_KEYS:
+				_key(key, true)
+		for i in DRIFT_FRAMES if driving else 30:
 			await process_frame
-		if mode == SmokeCreatorStage.EMIT_DRIVE:
-			_key(KEY_W, false)
+		if driving:
+			for key: Key in DRIFT_KEYS:
+				_key(key, false)
 		_check(stage.get_emit_mode() == mode and main._smoke.count > 0, "%s emits smoke" % modes[mode])
 
 	ui.emit_mode_changed.emit(SmokeCreatorStage.EMIT_PLUME)
@@ -138,12 +144,13 @@ func _verify_game() -> void:
 	var active := SmokeMixtures.active_mix(main._levels)
 	_check(main._phase == GamePhase.PLAYING and active != null and active.mask == PAIR
 		and Input.emulate_touch_from_mouse, "Test drive applies the pair and restores touch")
-	# At full intensity, base radii are 0.7–1.0 and density is 0.9.
-	main._car.rear_tyre_heat = 1.0
-	main._car.rear_tyre_slip = CarBody.TYRE_SMOKE_SCRUB_SLIP
+	# At full intensity, base radii are 0.7–1.0 times the tuned maximum and density is 0.9.
+	var full_size := 2.0 * DevTuning.smoke_max_size_scale()
+	main._car.rear_tyre_heat = DevTuning.tyre_max_heat
+	main._car.rear_tyre_slip = DevTuning.tyre_smoke_scrub_slip
 	main._emit_tyre_smoke(0.05)
-	_check(main._smoke.count > 0 and main._smoke.start_radius[0] >= 1.39
-		and main._smoke.start_radius[0] <= 2.0 and is_equal_approx(main._smoke.density[0], 0.45),
+	_check(main._smoke.count > 0 and main._smoke.start_radius[0] >= 0.7 * full_size - 0.01
+		and main._smoke.start_radius[0] <= full_size + 0.01 and is_equal_approx(main._smoke.density[0], 0.45),
 		"Test drive uses edited puff size and density")
 	_key(KEY_F2, true)
 	_key(KEY_F2, false)
