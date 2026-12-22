@@ -3791,7 +3791,7 @@ func show_dev_sync_result(ok: bool, message: String, data: Dictionary = {}) -> v
 		_dev_mode_ui.show_sync_result(ok, message, data)
 
 
-# Everything on the car, each with its picture running. One row holds the
+# Everything on the car, each with its recording running. One row holds the
 # weapons and the smoke, the other the mods: the sockets of the LoadoutStrip.
 func _build_build_screen() -> void:
 	_build_screen = _make_screen_backdrop()
@@ -3896,6 +3896,12 @@ func refresh_debug_time(seconds: float) -> void:
 	_debug_time_desc.text = "%s · HP ×%.2f · DMG ×%.2f" % [EnemySystem.Spawner.describe(_debug_time_s), hp_scale, dmg_scale]
 
 
+static func _debug_note(u: Upgrades.UpgradeDef, level: int) -> String:
+	if u.category == "weapon":
+		return "%s · %s" % [u.describe(level), Upgrades.weapon_stat_line(u.id, level)]
+	return u.describe(level)
+
+
 func refresh_debug_upgrades(levels: Dictionary) -> void:
 	_debug_levels = levels.duplicate()
 	for id: String in _debug_rows.keys():
@@ -3914,9 +3920,9 @@ func refresh_debug_upgrades(levels: Dictionary) -> void:
 		var maxed := lv >= u.max_level
 		pips.text = "%s (%d/%d)" % ["●".repeat(lv) + "○".repeat(maxi(0, u.max_level - lv)), lv, u.max_level]
 		if maxed:
-			desc.text = "MAXED · %s" % u.describe(u.max_level)
+			desc.text = "MAXED · %s" % _debug_note(u, u.max_level)
 		else:
-			desc.text = "Next: %s" % u.describe(lv + 1)
+			desc.text = "Next: %s" % _debug_note(u, lv + 1)
 		if minus_btn != null:
 			minus_btn.disabled = lv <= 0
 			minus_btn.modulate.a = 0.35 if lv <= 0 else 1.0

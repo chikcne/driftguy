@@ -1,8 +1,8 @@
 class_name UpgradeCard
 extends Button
 
-# One upgrade on the level-up screen: its picture (UpgradeArt), its name, and
-# marks for what is left to say. No sentence and no number.
+# One upgrade on the level-up screen: a recording of it (UpgradeClip), its name,
+# a sentence (Upgrades.describe) and marks for what needs no words:
 #
 #   pips      tiers owned, the one this pick adds (blinking), and those to come
 #   recipe    after a weapon's pips: the emblem of its evolution's partner, dim
@@ -10,7 +10,7 @@ extends Button
 #   gauges    what a weapon tier moves and by how much (Upgrades.tier_changes)
 #   border    the colour of its kind; pink for an evolution
 
-const SIZE := Vector2(252.0, 298.0)
+const SIZE := Vector2(252.0, 352.0)
 const EMPTY := Color(0.98, 0.94, 0.87, 0.24)
 
 var upgrade: Upgrades.UpgradeDef
@@ -78,11 +78,10 @@ static func _make_face(u: Upgrades.UpgradeDef, levels: Dictionary, offer: bool) 
 	col.add_theme_constant_override("separation", 9 if offer else 5)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	var art := UpgradeArt.new()
-	art.setup(u, levels)
-	art.size_flags_vertical = Control.SIZE_FILL
-	art.custom_minimum_size = Vector2(0.0, 151.0 if offer else 104.0)
-	col.add_child(art)
+	var clip := UpgradeClip.new()
+	clip.setup(u.id)
+	clip.custom_minimum_size = Vector2(0.0, 151.0 if offer else 96.0)
+	col.add_child(clip)
 
 	var nm := Label.new()
 	nm.text = u.name.to_upper()
@@ -90,6 +89,18 @@ static func _make_face(u: Upgrades.UpgradeDef, levels: Dictionary, offer: bool) 
 	nm.add_theme_font_size_override("font_size", 18 if offer else 13)
 	nm.add_theme_color_override("font_color", Palette.PAPER)
 	col.add_child(nm)
+
+	var says := Label.new()
+	# A fitted weapon says what it is; on a card its next tier says what it adds.
+	says.text = u.describe(1 if u.category == "weapon" and not offer else int(levels.get(u.id, 1)))
+	says.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	says.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	says.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	says.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	says.add_theme_font_size_override("font_size", 14 if offer else 11)
+	says.add_theme_constant_override("line_spacing", 1)
+	says.add_theme_color_override("font_color", Color(Palette.PAPER, 0.82))
+	col.add_child(says)
 
 	var marks := Marks.new()
 	marks.setup(u, levels, offer)

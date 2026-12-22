@@ -13,12 +13,12 @@ extends RefCounted
 #   Overtune     the filler once nothing else is left to offer; it stacks
 #                without limit. Field Repair fills what is still empty.
 #
-# What the player is told about an upgrade is its name and a moving picture of
-# it (UpgradeArt), never a sentence. Something that cannot be shown that way
-# gets a different mechanic, not a caption. Upgrades that touch in the world
-# (fire on oil, fire on frost, an arc through shock smoke or a net, a hit on
-# frozen raiders) react there, where it can be seen, and are listed nowhere.
-# The numbers in describe() are for the designer's debug menu.
+# A card shows a recording of the upgrade at work (UpgradeClip) and one short
+# sentence, describe(). What the card draws is not said again in words: the tier
+# is pips, what a weapon tier raises is gauges, an evolution's partner is an
+# emblem. Upgrades that touch in the world (fire on oil, fire on frost, an arc
+# through shock smoke or a net, a hit on frozen raiders) react there, where it
+# can be seen, and are listed nowhere.
 
 const RARITY_COMMON := "common"
 const RARITY_RARE := "rare"
@@ -117,6 +117,90 @@ const ROCKET_INTERVAL := [0.0, 3.2, 2.6, 2.6, 2.6, 2.1, 2.1]
 const ROCKET_COUNT := [0, 1, 1, 2, 2, 2, 3]
 const ROCKET_DAMAGE := [0.0, 45.0, 45.0, 45.0, 60.0, 60.0, 60.0]
 const ROCKET_RADIUS := [0.0, 3.6, 3.6, 3.6, 4.4, 4.4, 4.4]
+
+# What a weapon is, then what each later tier adds.
+const TIER_NOTES := {
+	"gun": [
+		"Roof machine gun sweeping in a spiral",
+		"+1 barrel",
+		"Faster sweep",
+		"Heavier rounds",
+		"+1 barrel",
+		"Faster sweep, and rounds punch through a raider",
+	],
+	"ram": [
+		"Armoured plow: shrugs off head-on hits, rams harder, shoves wrecks and plants aside",
+		"Thicker plating",
+		"Heavier blade",
+		"Thicker plating",
+		"Heavier blade",
+		"Dozer blade: the heaviest and the thickest",
+	],
+	"mines": [
+		"Lays proximity mines behind the car",
+		"Faster chute",
+		"Bigger blast",
+		"Faster chute",
+		"Bigger blast",
+		"Faster chute, and hair triggers set them off from further away",
+	],
+	"grenades": [
+		"Tosses bouncing grenades off the rear",
+		"Faster toss",
+		"Bigger blast",
+		"Faster toss",
+		"Bigger blast",
+		"Rapid toss",
+	],
+	"net": [
+		"Fires a capture net over crowded raiders",
+		"Wider net",
+		"Longer hold",
+		"Faster reload",
+		"Wider net",
+		"Longer hold, and netted raiders take +30% damage",
+	],
+	"oil": [
+		"Leaks an oil slick behind the car: raiders lose grip and spin out",
+		"Longer-lasting slick",
+		"Wider and slicker",
+		"Longer-lasting slick",
+		"Wider and slicker",
+		"Flood valve: the widest, longest slick",
+	],
+	"flamethrower": [
+		"Auto-aiming flamethrower that sets raiders and oil slicks alight",
+		"Hotter jet",
+		"Longer reach",
+		"Hotter jet, wider cone",
+		"Longer reach",
+		"Hotter jet, wider cone",
+	],
+	"saws": [
+		"Saw blades orbit the car and rip into anything they touch",
+		"+1 blade",
+		"Wider, faster orbit",
+		"Sharper teeth",
+		"+1 blade",
+		"Wider, faster orbit and sharper teeth",
+	],
+	"coil": [
+		"Lightning arcs from raider to raider. Drifting charges it up to 2.5x faster",
+		"+1 arc jump",
+		"Faster charge, stronger arcs",
+		"+1 arc jump, longer reach",
+		"Faster charge, stronger arcs",
+		"+1 arc jump, longer reach, and arcs stagger raiders",
+	],
+	"rockets": [
+		"Homing rockets that hunt the toughest raider in range",
+		"Faster reload",
+		"+1 rocket",
+		"Bigger warhead",
+		"Faster reload",
+		"+1 rocket",
+	],
+}
 
 # What a weapon's tiers move, as the gauges on its card: [gauge, table]. The
 # INTERVAL tables count seconds between shots, so less is more.
@@ -289,12 +373,12 @@ class UpgradeDef:
 			weight *= COMBO_WEIGHT
 		return weight
 
-	# For the designer: the debug menu and nothing else.
+	# What this level does, in a sentence.
 	func describe(next_level: int) -> String:
 		if is_evolution():
 			return evolution_text
 		if category == "weapon":
-			return Upgrades.weapon_stat_line(id, clampi(next_level, 1, WEAPON_TIERS))
+			return TIER_NOTES[id][clampi(next_level, 1, WEAPON_TIERS) - 1]
 		match id:
 			"engine": return "+12% acceleration"
 			"gearing": return "+8% top speed"
@@ -304,12 +388,12 @@ class UpgradeDef:
 			"sifter": return "+%d%% scrap from everything you collect" % int(round(SIFTER_XP * 100.0))
 			"overdrive": return "+%d nitrous tanks, and the burn torches what is behind it" % int(AFTERBURNER_TANKS[next_level])
 			"rich": return "+%d%% smoke volume, +%d%% smoke damage" % [int(round(RICH_VOLUME * 100.0)), int(round(RICH_DAMAGE * 100.0))]
-			"fan": return "+16% spread, stronger rear fan"
+			"fan": return "Rear fan blows the smoke outward, 16% wider"
 			"linger": return "Smoke lasts 25% longer"
-			"ember": return "Raiders killed in it explode: %d damage, %.1fm" % [int(EMBER_DAMAGE[next_level]), float(EMBER_RADIUS[next_level])]
-			"toxic": return "%d damage/s for 3s after leaving it" % int(TOXIC_DPS[next_level])
-			"static": return "Jolts for %d damage, arcs to a neighbour" % int(STATIC_JOLT_DAMAGE[next_level])
-			"coolant": return "Slows, then freezes for %.1fs. Frozen raiders shatter when hit hard: %d damage around them" % [float(COOLANT_SEIZE_DURATION[next_level]), int(SHATTER_DAMAGE[next_level])]
+			"ember": return "Raiders that die in this smoke explode for %d damage" % int(EMBER_DAMAGE[next_level])
+			"toxic": return "Smoke that clings: %d damage a second for 3 s after a raider leaves it" % int(TOXIC_DPS[next_level])
+			"static": return "Smoke that jolts raiders for %d damage and arcs to a neighbour" % int(STATIC_JOLT_DAMAGE[next_level])
+			"coolant": return "Smoke that slows raiders, then freezes them for %.1f s. A hard hit shatters them for %d damage" % [float(COOLANT_SEIZE_DURATION[next_level]), int(SHATTER_DAMAGE[next_level])]
 			"hotloads": return "+%d%% damage on every weapon" % int(round(HOTLOADS_DAMAGE * 100.0))
 			"beltfeed": return "Every weapon reloads %d%% faster" % int(round(BELTFEED_COOLDOWN * 100.0))
 			"overbore": return "+%d%% blast radius, net size and weapon reach" % int(round(OVERBORE_AREA * 100.0))
@@ -579,7 +663,8 @@ static func empty_levels() -> Dictionary:
 	return levels
 
 
-# The numbers behind a weapon tier, before any mod touches them.
+# The numbers behind a weapon tier, before any mod touches them. For the
+# designer's debug menu; a card shows them as gauges.
 static func weapon_stat_line(id: String, tier: int) -> String:
 	match id:
 		"gun":
