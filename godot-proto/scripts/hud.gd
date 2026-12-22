@@ -925,7 +925,13 @@ class TwinStickTouchLayer:
 		queue_redraw()
 
 	func _follow_right(pos: Vector2) -> void:
-		var dx := clampf(pos.x - _right_origin.x, -_right_radius, _right_radius)
+		var px := clampf(pos.x, 0.0, maxf(1.0, size.x))
+		var raw_dx := px - _right_origin.x
+		# Origin leash: dragging past full lock pulls the bar's anchor along so
+		# reversing direction to countersteer responds immediately with no dead travel.
+		if absf(raw_dx) > _right_radius:
+			_right_origin.x = px - signf(raw_dx) * _right_radius
+		var dx := clampf(px - _right_origin.x, -_right_radius, _right_radius)
 		_right_knob = Vector2(dx, 0.0)
 		var adx := absf(dx)
 		if adx <= _right_deadzone:

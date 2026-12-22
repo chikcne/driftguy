@@ -297,6 +297,9 @@ var _gyro_was_on := false
 var _view_roll := 0.0
 var _gyro_zone := GYRO_ZONE_CENTER
 var _gyro_detent_cd := 0.0
+var _touch_zone := GYRO_ZONE_CENTER
+var _touch_sign := 0.0
+var _touch_detent_cd := 0.0
 var _dust_acc := 0.0
 var _oil_leak_acc := 0.0
 var _napalm_timer := 0.0
@@ -894,6 +897,8 @@ func _set_phase(new_phase: int) -> void:
 			_stabilizer.recenter()
 			_gyro_was_on = true
 			_gyro_zone = GYRO_ZONE_CENTER
+		_touch_zone = GYRO_ZONE_CENTER
+		_touch_sign = 0.0
 	if new_phase != GamePhase.PLAYING and _dashing():
 		_end_reverse_dash()
 	if new_phase == GamePhase.DYING:
@@ -1063,6 +1068,9 @@ func _simulate(dt: float) -> void:
 	if manual_drive:
 		_left_in_brake_zone = false
 		_second_thumb_hold = 0.0
+		_touch_zone = GYRO_ZONE_CENTER
+		_touch_sign = 0.0
+		_touch_detent_cd = maxf(0.0, _touch_detent_cd - dt)
 		var key_steer := (1.0 if key_right else 0.0) - (1.0 if key_left else 0.0)
 		steer = pad_steer if absf(pad_steer) > 0.01 else key_steer
 		if brake <= 0.0:
@@ -1278,9 +1286,7 @@ func _apply_gyro_steer(dt: float, steer: float, key_left: bool, key_right: bool)
 	return Vector2(_drift_bar_steer(x), _drift_bar_handbrake(absf(x)))
 
 
-func _update_gyro_detents(dt: float, mag: float) -> void:
-	_gyro_detent_cd = maxf(0.0, _gyro_detent_cd - dt)
-	var h := GYRO_DETENT_HYST
+func _classify_detent_zone(mag: float, prev_zone: int) -> int:
 	var lock_edge := DevTuning.drift_pad_lock
 	var zone := GYRO_ZONE_CENTER
 	if mag >= lock_edge:
@@ -1290,15 +1296,15 @@ func _update_gyro_detents(dt: float, mag: float) -> void:
 	elif mag > DRIFT_STICK_DEADZONE:
 		zone = GYRO_ZONE_TURNING
 	# Hysteresis: only step down a zone once clearly past its edge.
-	if zone < _gyro_zone:
+	if zone < prev_zone:
 		var edges := [DRIFT_STICK_DEADZONE, GameHud.DRIFT_PAD_GRIP_ZONE, lock_edge]
-		var held_edge: float = edges[_gyro_zone - 1]
-		if mag > held_edge - h:
-			zone = _gyro_zone
-	if zone == _gyro_zone:
-		return
-	var prev := _gyro_zone
-	_gyro_zone = zone
+		var held_edge: float = edges[prev_zone - 1]
+		if mag > held_edge - GYRO_DETENT_HYST:
+			zone = prev_zone
+	return zone
+
+
+func _play_zone_detent(zone: int, prev: int, cd: float) -> bool:
 	if zone > prev:
 		# Stepping out: each threshold reached gets its own click (drift and lock
 		# always fire; the light centre tick respects the cooldown).
@@ -1306,17 +1312,56 @@ func _update_gyro_detents(dt: float, mag: float) -> void:
 			_haptic_detent(GYRO_HAPTIC_LOCK)
 			if _haptics != null:
 				_haptics.call("play", 0.7, 0.0, GYRO_LOCK_RUMBLE_SECONDS)
-		elif zone == GYRO_ZONE_DRIFT:
+			return true
+		if zone == GYRO_ZONE_DRIFT:
 			_haptic_detent(GYRO_HAPTIC_DRIFT)
-		elif _gyro_detent_cd <= 0.0:
+			return true
+		if cd <= 0.0:
 			_haptic_detent(GYRO_HAPTIC_LEAVE_CENTER)
-		else:
-			return
-	elif zone == GYRO_ZONE_CENTER and _gyro_detent_cd <= 0.0:
+			return true
+		return false
+	if zone == GYRO_ZONE_CENTER and cd <= 0.0:
 		_haptic_detent(GYRO_HAPTIC_CENTER)
-	else:
-		return # Easing out of drift or lock: silent.
-	_gyro_detent_cd = GYRO_DETENT_COOLDOWN
+		return true
+	return false # Easing out of drift or lock: silent.
+
+
+func _update_gyro_detents(dt: float, mag: float) -> void:
+	_gyro_detent_cd = maxf(0.0, _gyro_detent_cd - dt)
+	var zone := _classify_detent_zone(mag, _gyro_zone)
+	if zone == _gyro_zone:
+		return
+	var prev := _gyro_zone
+	_gyro_zone = zone
+	if _play_zone_detent(zone, prev, _gyro_detent_cd):
+		_gyro_detent_cd = GYRO_DETENT_COOLDOWN
+
+
+func _update_touch_detents(dt: float, axis_x: float, active: bool) -> void:
+	_touch_detent_cd = maxf(0.0, _touch_detent_cd - dt)
+	if not active:
+		_touch_zone = GYRO_ZONE_CENTER
+		_touch_sign = 0.0
+		return
+	var mag := absf(axis_x)
+	var cur_sign := signf(axis_x) if mag > DRIFT_STICK_DEADZONE else 0.0
+	var crossed_center := cur_sign != 0.0 and _touch_sign != 0.0 and cur_sign != _touch_sign
+	if cur_sign != 0.0:
+		_touch_sign = cur_sign
+	var prev := GYRO_ZONE_CENTER if crossed_center else _touch_zone
+	var zone := _classify_detent_zone(mag, prev)
+	if zone == _touch_zone and not crossed_center:
+		return
+	_touch_zone = zone
+	if zone == GYRO_ZONE_CENTER:
+		_touch_sign = 0.0
+	if crossed_center and zone == GYRO_ZONE_TURNING:
+		if _touch_detent_cd <= 0.0:
+			_haptic_detent(GYRO_HAPTIC_CENTER)
+			_touch_detent_cd = GYRO_DETENT_COOLDOWN
+		return
+	if _play_zone_detent(zone, prev, _touch_detent_cd):
+		_touch_detent_cd = GYRO_DETENT_COOLDOWN
 
 
 # Drift bar position (-1..1) -> steer: full steer by DRIFT_PAD_STEER_FULL.
@@ -1343,6 +1388,7 @@ func _sample_touch_drive(dt: float) -> Vector3:
 	# - Swipe Pad outer zone (48..94%): progressive handbrake turning.
 	# - Brake button: progressive foot brakes (45% on tap -> 100% held over 0.22s).
 	var pad := _hud.get_touch_layer()
+	_update_touch_detents(dt, pad.right_axis_x, pad.right_active)
 
 	var steer := _drift_bar_steer(pad.right_axis_x) if pad.right_active else 0.0
 
