@@ -388,7 +388,7 @@ func _steer_camel(
 				if randf() < 0.3:
 					e.ai_side = -e.ai_side
 	e.mon_anim = SimMath.damp(e.mon_anim, 1.0 if rearing else 0.0, 9.0 if rearing else 14.0, dt)
-	_enemies._drive_toward(e, dt, target_x, target_z, stats, world, speed_mult, false)
+	_enemies.drive_toward(e, dt, target_x, target_z, stats, world, speed_mult)
 
 
 func _spit(e: EnemySystem.Enemy, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:

@@ -1438,6 +1438,89 @@ func _hold_frozen(dt: float) -> void:
 			enemy.vz *= hold
 
 
+static func _commit_avoid(enemy: Enemy, seconds: float) -> void:
+	enemy.avoid_state = AVOID_COMMITTED
+	enemy.avoid_timer = seconds
+
+
+static func _tick_avoid(enemy: Enemy, dt: float) -> void:
+	enemy.avoid_timer = maxf(0.0, enemy.avoid_timer - dt)
+	if enemy.avoid_timer <= 0.0:
+		enemy.avoid_state = AVOID_FREE
+
+
+func _look_for_obstacles(enemy: Enemy, toward: float, world: World) -> void:
+	if enemy.avoid_cached and ((enemy.avoid_phase + _frame) & 1) != 0:
+		return
+	var spec := enemy.spec
+	var speed := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
+	var prev_side := enemy.avoid_side if enemy.avoid_state == AVOID_COMMITTED else 0.0
+	world.steer_around_obstacles(
+		enemy.x, enemy.z, enemy.heading, toward, spec.radius,
+		maxf(speed, spec.speed * 0.6), spec.mass, spec.turn, INF, prev_side, _avoid,
+	)
+	enemy.avoid_cached = true
+	enemy.avoid_hit = _avoid.avoiding
+	enemy.avoid_delta = SimMath.wrap_angle(_avoid.heading - toward)
+	enemy.avoid_speed = _avoid.speed_factor
+	enemy.avoid_bias = _avoid.side_bias
+
+
+func drive_toward(enemy: Enemy, dt: float, target_x: float, target_z: float, stats: Upgrades.Stats, world: World, speed_mult: float) -> void:
+	var spec := enemy.spec
+	var loose := maxf(enemy.blind, enemy.reel) * spec.sway
+	var toward := atan2(target_x - enemy.x, target_z - enemy.z)
+	var avoid_speed := 1.0
+	var turn_boost := 1.0
+	var sight := clampf(1.0 - enemy.blind * BLIND_SIGHT_LOSS, 0.0, 1.0)
+	if sight > SIGHT_MIN:
+		_look_for_obstacles(enemy, toward, world)
+	else:
+		enemy.avoid_cached = false
+	if sight > SIGHT_MIN and enemy.avoid_hit:
+		toward = SimMath.wrap_angle(toward + enemy.avoid_delta * sight)
+		avoid_speed = lerpf(1.0, enemy.avoid_speed, sight)
+		turn_boost = 1.25 if sight > SIGHT_SHARP else 1.0
+		enemy.avoid_side = enemy.avoid_bias
+		_commit_avoid(enemy, AVOID_SIGHT_SECONDS)
+	else:
+		_tick_avoid(enemy, dt)
+		if sight > SIGHT_MIN and enemy.avoid_state == AVOID_FREE:
+			enemy.avoid_side = 0.0
+
+	var desired := toward + sin(enemy.sway_phase) * SWAY_ANGLE * loose
+	if enemy.mix_timer > 0.0:
+		desired += sin(enemy.sway_phase * 2.3) * 0.36 * enemy.mix_sway
+	var err := SimMath.wrap_angle(desired - enemy.heading)
+	var chill_factor := 1.0 - stats.coolant_chill if enemy.chill_timer > 0.0 else 1.0
+	var turn := spec.turn * turn_boost * dt * (1.0 - REEL_STEER_LOSS * enemy.reel) * (1.0 - 0.55 * enemy.oil_slip) * chill_factor
+	if enemy.seize_timer > 0.0:
+		turn = 0.0
+	enemy.heading += clampf(err, -turn, turn)
+
+	var cap := spec.speed * speed_mult * avoid_speed
+	if enemy.blind_timer > 0.0:
+		cap *= BLINDED_SPEED_FACTOR
+	if enemy.mix_timer > 0.0:
+		cap *= 1.0 - clampf(enemy.mix_drag, 0.0, 0.45)
+	if enemy.pitch_timer > 0.0:
+		cap *= 0.45
+	if absf(err) > 1.2:
+		cap *= 0.65
+	var accel := spec.accel * (1.0 - OIL_ACCEL_LOSS * enemy.oil_slip) * chill_factor
+	if enemy.seize_timer > 0.0:
+		accel *= 0.15
+
+	var fx := sin(enemy.heading)
+	var fz := cos(enemy.heading)
+	var forward := move_toward(enemy.vx * fx + enemy.vz * fz, cap, accel * dt)
+	var grip := spec.grip * (1.0 - SWAY_GRIP_LOSS * loose) * (1.0 - maxf(stats.oil_slip, 0.8) * enemy.oil_slip)
+	var kick := cos(enemy.sway_phase) * SWAY_KICK * loose + enemy.oil_spin_dir * OIL_SIDE_KICK * enemy.oil_slip * (0.4 + 0.6 * spec.sway)
+	var side_slip := (enemy.vx * fz - enemy.vz * fx + kick * dt) * exp(-grip * dt)
+	enemy.vx = fx * forward + fz * side_slip
+	enemy.vz = fz * forward - fx * side_slip
+
+
 func render_all(time_s: float) -> void:
 	_coats.render(active, time_s)
 	_fast.set_view(
