@@ -2,7 +2,7 @@
 # Builds the SimAccel GDExtension (native C++ hot-path kernels for Driftguy).
 # Always compiles our simulation sources with -O3 even when linking the macOS
 # template_debug godot-cpp library for the desktop editor/headless binary.
-env = SConscript("../godot-cpp/SConstruct")
+env = SConscript("../godot_cpp_env.py")
 env.Append(CPPPATH=["src/"])
 env.Append(CXXFLAGS=["-O3", "-DNDEBUG"])
 

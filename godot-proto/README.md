@@ -77,6 +77,18 @@ The editor binary runs GDScript on Godot's debug engine library. The release lib
 godot --path . --headless --fixed-fps 60 -s res://tools/census.gd -- [minutes] [seed] [start_seconds]
 ```
 
+## Testing on Linux
+
+Put the official Godot 4.8 Linux x86_64 binary on `PATH` as `godot`. The Linux builds of both extensions are committed, so no compiler is needed unless the C++ changes; then rerun `native/haptics/build.sh` and `native/sim_accel/build.sh`, which build only the Linux library on a Linux host. A new checkout needs one import before anything else:
+
+```
+godot --headless --path godot-proto --import
+godot --headless --path godot-proto --quit
+godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_upgrades.gd
+```
+
+Leave out `--headless` to render on the GPU, which needs a desktop session. If the session is locked or its screen is off, vsync blocks forever: add `--display-driver x11 --disable-vsync`. Exporting to iOS still needs the Mac.
+
 ## Running & Exporting to iOS
 
 1. **Preview on macOS:** Open `godot-proto/project.godot` in Godot 4.8+ and press **Play** (`Cmd+B`).

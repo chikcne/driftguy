@@ -9,6 +9,8 @@ reloadable = false
 
 [libraries]
 
+linux.debug.x86_64 = "res://addons/haptics/bin/libhaptics.linux.template_debug.x86_64.so"
+linux.release.x86_64 = "res://addons/haptics/bin/libhaptics.linux.template_debug.x86_64.so"
 macos.debug = "res://addons/haptics/bin/libhaptics.macos.template_debug.framework"
 macos.release = "res://addons/haptics/bin/libhaptics.macos.template_debug.framework"
 ios.debug = "res://addons/haptics/bin/libhaptics.ios.template_release.xcframework"

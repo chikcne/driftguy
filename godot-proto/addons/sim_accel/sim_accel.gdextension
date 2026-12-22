@@ -11,6 +11,8 @@ reloadable = false
 
 [libraries]
 
+linux.debug.x86_64 = "res://addons/sim_accel/bin/libsim_accel.linux.template_debug.x86_64.so"
+linux.release.x86_64 = "res://addons/sim_accel/bin/libsim_accel.linux.template_debug.x86_64.so"
 macos.debug = "res://addons/sim_accel/bin/libsim_accel.macos.template_debug.framework"
 macos.release = "res://addons/sim_accel/bin/libsim_accel.macos.template_debug.framework"
 ios.debug = "res://addons/sim_accel/bin/libsim_accel.ios.template_release.xcframework"
