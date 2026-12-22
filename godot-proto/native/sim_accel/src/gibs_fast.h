@@ -3,6 +3,7 @@
 #include "smoke_fast.h"
 #include "terrain_fast.h"
 
+#include <string>
 #include <unordered_map>
 #include <vector>
 
