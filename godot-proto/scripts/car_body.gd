@@ -271,8 +271,9 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, h
 	var abs_f := absf(v_f)
 
 	if dash_state == DASH_POWERED:
+		var dash_spd := DevTuning.reverse_dash_speed
 		steer_angle = move_toward(steer_angle, 0.0, steer_speed * dt)
-		var next_vf := move_toward(v_f, -REVERSE_DASH_SPEED, REVERSE_DASH_ACCEL * dt)
+		var next_vf := move_toward(v_f, -dash_spd, REVERSE_DASH_ACCEL * dt)
 		var next_vr := v_r * exp(-REVERSE_DASH_LAT_DAMP * dt)
 		vx = fx * next_vf + rx * next_vr
 		vz = fz * next_vf + rz * next_vr
@@ -284,7 +285,7 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, h
 		speed = sqrt(vx * vx + vz * vz)
 		forward_speed = next_vf
 		lateral_speed = next_vr
-		var dash_ratio := absf(next_vf) / REVERSE_DASH_SPEED
+		var dash_ratio := absf(next_vf) / maxf(1.0, dash_spd)
 		rear_slip_speed = maxf(3.0, absf(next_vf) * 0.32)
 		front_slip_speed = maxf(2.0, absf(next_vf) * 0.20)
 		burnout = 0.0
@@ -307,7 +308,7 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, h
 	# kinetic slide plateau so you can glide and modulate drifts in the inner zone.
 	var slip_frac := _saturate((abs_slip - ARCADE_SLIDE_ENTER_RAD) / (ARCADE_SLIDE_FULL_RAD - ARCADE_SLIDE_ENTER_RAD))
 	var slide_target := maxf(hb, slip_frac) * _saturate((spd_now - 2.5) / 5.0)
-	var slide_rate := ARCADE_SLIDE_IN_RATE if slide_target > _drift_slide else ARCADE_SLIDE_OUT_RATE
+	var slide_rate := DevTuning.arcade_slide_in_rate if slide_target > _drift_slide else DevTuning.arcade_slide_out_rate
 	_drift_slide = lerpf(_drift_slide, slide_target, 1.0 - exp(-slide_rate * dt))
 
 	# When the player releases steering/handbrake in arcade mode, preserve the car's
@@ -352,14 +353,14 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, h
 	var eff_grip_rear := grip_rear * (ARCADE_REAR_GRIP_MULT if arcade_drift else 1.0)
 	var front_force := -eff_grip_front * WEIGHT_FRONT * front_load * _tyre_curve(eff_front_slip)
 
-	var speed_limit := top_speed * (1.0 + NITROUS_TOP_SPEED * boost)
+	var speed_limit := top_speed * (1.0 + DevTuning.nitrous_top_speed * boost)
 	var throttle_limit := speed_limit if boost > 0.01 else speed_limit * lerpf(0.18, 1.0, throttle)
 	var ratio := v_f / maxf(1.0, throttle_limit)
 	var headroom := maxf(0.0, 1.0 - ratio * ratio) if v_f > 0.0 else 1.0
 	var engine := 0.0
 	if brake <= 0.0:
-		var hb_engine_scale := lerpf(1.0, ARCADE_HANDBRAKE_ENGINE_KEEP, hb) if arcade_drift else (0.0 if in_handbrake else 1.0)
-		var drift_drive := 1.0 + (ARCADE_DRIFT_DRIVE_BONUS * _drift_slide if arcade_drift else 0.0)
+		var hb_engine_scale := lerpf(1.0, DevTuning.arcade_handbrake_engine_keep, hb) if arcade_drift else (0.0 if in_handbrake else 1.0)
+		var drift_drive := 1.0 + (DevTuning.arcade_drift_drive_bonus * _drift_slide if arcade_drift else 0.0)
 		engine = throttle * engine_accel * headroom * hb_engine_scale * drift_drive
 
 	var speed_gate := _saturate((spd_now - 4.0) / 9.0)
@@ -379,9 +380,9 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, h
 	if throttle <= 0.05:
 		rear_grip_factor *= 1.0 - LIFT_OFF_REAR_UNLOAD
 	if arcade_drift:
-		rear_grip_factor *= lerpf(1.0, ARCADE_SLIDE_REAR_GRIP, _drift_slide)
+		rear_grip_factor *= lerpf(1.0, DevTuning.arcade_slide_rear_grip, _drift_slide)
 		rear_grip_factor *= 1.0 - ARCADE_AUTO_DRIFT_GRIP_DROP * _auto_drift
-		rear_grip_factor *= lerpf(1.0, ARCADE_HANDBRAKE_REAR_GRIP, hb)
+		rear_grip_factor *= lerpf(1.0, DevTuning.arcade_handbrake_rear_grip, hb)
 	if tail_any_active:
 		rear_grip_factor *= lerpf(1.0, TAIL_DRIFT_MIN_REAR_GRIP, tail_any_mag)
 
@@ -401,15 +402,16 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, h
 			rear_lat_force = -rear_lat * scale
 			rear_long_force = -v_f * scale
 
-	var coasting := ENGINE_BRAKING if throttle <= 0.05 else (ENGINE_BRAKING * _saturate(1.0 - throttle) if v_f > throttle_limit else 0.0)
+	var eng_brake := DevTuning.car_engine_braking
+	var coasting := eng_brake if throttle <= 0.05 else (eng_brake * _saturate(1.0 - throttle) if v_f > throttle_limit else 0.0)
 	var drag_force := -((ROLLING_DRAG + coasting) * tanh(v_f) + LINEAR_DRAG * v_f + OVERSPEED_DRAG * maxf(0.0, v_f - speed_limit))
-	var force_long := engine + boost * NITROUS_THRUST * headroom + drag_force + rear_long_force - front_force * sd
+	var force_long := engine + boost * DevTuning.nitrous_thrust * headroom + drag_force + rear_long_force - front_force * sd
 	var force_lat := front_force * cd + rear_lat_force
 	# 4-wheel foot brake decelerates smoothly along the car's velocity vector so
 	# braking mid-drift shaves speed cleanly without snapping the drift angle.
 	if brake > 0.0 and spd_now > 0.05:
 		var brake_scale := lerpf(1.0, DRIFT_BRAKE_DECEL_MULT, _drift_slide) if arcade_drift else 1.0
-		var brake_mag := minf(brake * BRAKE_DECEL * brake_scale, spd_now / dt)
+		var brake_mag := minf(brake * DevTuning.car_brake_decel * brake_scale, spd_now / dt)
 		force_long -= brake_mag * (v_f / spd_now)
 		force_lat -= brake_mag * (v_r / spd_now)
 
@@ -428,19 +430,19 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, h
 		if in_handbrake:
 			var hb_room := _saturate(1.0 - abs_slip / ARCADE_HANDBRAKE_TARGET_SLIP)
 			var hb_authority := 1.0 if counter_dir else hb_room
-			arcade_yaw += in_steer * hb * hb_authority * ARCADE_HANDBRAKE_YAW * hb_speed_gate
+			arcade_yaw += in_steer * hb * hb_authority * DevTuning.arcade_handbrake_yaw * hb_speed_gate
 		if counter_dir:
 			# Crisp countersteer & manji transition authority
 			var cs_boost := 1.0 + 0.45 * _drift_slide
-			arcade_yaw += in_steer * ARCADE_COUNTERSTEER_YAW * cs_boost * hb_speed_gate
+			arcade_yaw += in_steer * DevTuning.arcade_countersteer_yaw * cs_boost * hb_speed_gate
 		elif throttle > 0.15 and brake <= 0.05:
 			if _drift_slide > 0.12 and absf(in_steer) > 0.14:
 				# Smooth drift-angle sustain on throttle once the tail is out
 				var hold_room := _saturate(1.0 - abs_slip / deg_to_rad(46.0))
-				arcade_yaw += in_steer * _drift_slide * hold_room * ARCADE_DRIFT_HOLD_YAW * hb_speed_gate
+				arcade_yaw += in_steer * _drift_slide * hold_room * DevTuning.arcade_drift_hold_yaw * hb_speed_gate
 			elif _auto_drift > 0.02:
 				var turn_room := _saturate(1.0 - abs_slip / deg_to_rad(30.0))
-				arcade_yaw += in_steer * _auto_drift * turn_room * ARCADE_TURN_IN_YAW * speed_gate
+				arcade_yaw += in_steer * _auto_drift * turn_room * DevTuning.arcade_turn_in_yaw * speed_gate
 		if brake > 0.02 and absf(in_steer) > 0.05:
 			var brake_room := 1.0 if counter_dir else _saturate(1.0 - abs_slip / deg_to_rad(48.0))
 			arcade_yaw += in_steer * brake * brake_room * TRAIL_BRAKE_YAW_ASSIST * hb_speed_gate
@@ -461,14 +463,14 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, h
 	)
 
 	var spd_total := sqrt(v_f * v_f + v_r * v_r)
-	var scrub_coeff := ARCADE_SLIDE_SCRUB if arcade_drift else SLIDE_SCRUB
+	var scrub_coeff := DevTuning.arcade_slide_scrub if arcade_drift else SLIDE_SCRUB
 	var scrub := 0.0 if (in_handbrake or tail_any_active) else (scrub_coeff * maxf(0.0, absf(rear_lat) - 2.0)) / (spd_total + 0.5)
 	if spd_total > speed_limit:
 		scrub += OVERSPEED_DRAG * (spd_total - speed_limit) / spd_total
 	if dash_state != DASH_OFF:
 		# Rapidly arrest any residual reverse-dash speed without ever reversing under normal controls.
 		# Accelerating forward halts the reverse dash significantly faster than normal acceleration.
-		var arrest_rate := REVERSE_DASH_STOP_DECEL + throttle * REVERSE_DASH_THROTTLE_ARREST_DECEL + brake * BRAKE_DECEL
+		var arrest_rate := REVERSE_DASH_STOP_DECEL + throttle * REVERSE_DASH_THROTTLE_ARREST_DECEL + brake * DevTuning.car_brake_decel
 		var next_vf := minf(0.0, v_f + arrest_rate * dt)
 		var next_vr := v_r * exp(-REVERSE_DASH_LAT_DAMP * dt)
 		vx = fx * next_vf + rx * next_vr
@@ -506,7 +508,7 @@ func _substep(dt: float, in_throttle: float, in_brake: float, in_steer: float, h
 					# Absolute Drift velocity carving: forward drive + cornering bite smoothly
 					# curves the travel vector toward the angled nose so drifts carve brisk,
 					# sweeping arcs and tight donuts instead of floating straight like a puck.
-					var carve_base := lerpf(ARCADE_DRIFT_CARVE_LOW, ARCADE_DRIFT_CARVE_HIGH, speed_fraction)
+					var carve_base := lerpf(DevTuning.arcade_drift_carve_low, DevTuning.arcade_drift_carve_high, speed_fraction)
 					var drive_scale := lerpf(0.35, 1.0, throttle) * lerpf(1.0, ARCADE_DRIFT_CARVE_HB_MULT, hb)
 					var carve_step := carve_base * drive_scale * _drift_slide * absf(sin(slip_after)) * dt
 					next_slip = move_toward(slip_after, 0.0, carve_step)
@@ -546,7 +548,7 @@ func _drift_catch(v_f: float, v_r: float, w: float, hb_amount: float, tail_mag: 
 	var damp: float
 	if arcade_drift or tail_mag > 0.05:
 		var tail_blend := maxf(hb_amount, _saturate(tail_mag / 0.6))
-		limit = lerpf(ARCADE_DRIFT_ANGLE_LIMIT, ARCADE_HANDBRAKE_ANGLE_LIMIT, tail_blend)
+		limit = lerpf(deg_to_rad(DevTuning.arcade_drift_angle_limit_deg), deg_to_rad(DevTuning.arcade_handbrake_angle_limit_deg), tail_blend)
 		stiff = ARCADE_DRIFT_CATCH_STIFFNESS
 		damp = ARCADE_DRIFT_CATCH_DAMPING
 	else:
@@ -568,7 +570,7 @@ func slide_intensity() -> float:
 
 func _update_tyre_heat(dt: float, hb_amount: float) -> void:
 	var rear_lat := absf(lateral_speed - AXLE_REAR * yaw_rate)
-	var long_slip := burnout * TYRE_BURNOUT_SLIP
+	var long_slip := burnout * DevTuning.tyre_burnout_slip
 	if dash_state == DASH_POWERED or dash_state == DASH_ARREST_FAST:
 		long_slip = maxf(long_slip, absf(forward_speed) * TYRE_REVERSE_DASH_SLIP)
 	else:
@@ -577,27 +579,30 @@ func _update_tyre_heat(dt: float, hb_amount: float) -> void:
 		if hb_amount > 0.02:
 			long_slip = maxf(long_slip, absf(forward_speed) * (0.45 * hb_amount if arcade_drift else hb_amount))
 	rear_tyre_slip = sqrt(rear_lat * rear_lat + long_slip * long_slip)
-	var heat_in := rear_tyre_slip / TYRE_FULL_SLIP
+	var heat_in := rear_tyre_slip / maxf(1.0, DevTuning.tyre_full_slip)
 	var rear := _heat_layers(dt, minf(1.0, heat_in), _rear_bulk, rear_tyre_temp)
 	_rear_bulk = rear.x
 	rear_tyre_temp = rear.y
-	if heat_in > TYRE_SOAK_START:
-		var drive := minf(TYRE_SOAK_DRIVE_MAX, (heat_in - TYRE_SOAK_START) / (1.0 - TYRE_SOAK_START))
-		_rear_soak += TYRE_SOAK_RATE * drive * dt
+	var soak_start := DevTuning.tyre_soak_start
+	var max_heat := DevTuning.tyre_max_heat
+	if heat_in > soak_start:
+		var drive := minf(DevTuning.tyre_soak_drive_max, (heat_in - soak_start) / maxf(0.05, 1.0 - soak_start))
+		_rear_soak += DevTuning.tyre_soak_rate * drive * dt
 	else:
-		var cool_f := 1.0 - heat_in / TYRE_SOAK_START
-		_rear_soak *= exp(-TYRE_SOAK_COOL_RATE * cool_f * dt)
-	_rear_soak = clampf(_rear_soak, 0.0, minf(TYRE_SOAK_CAP, maxf(0.0, TYRE_MAX_HEAT - rear_tyre_temp)))
-	rear_tyre_heat = minf(TYRE_MAX_HEAT, rear_tyre_temp + _rear_soak)
+		var cool_f := 1.0 - heat_in / maxf(0.05, soak_start)
+		_rear_soak *= exp(-DevTuning.tyre_soak_cool_rate * cool_f * dt)
+	_rear_soak = clampf(_rear_soak, 0.0, minf(DevTuning.tyre_soak_cap, maxf(0.0, max_heat - rear_tyre_temp)))
+	rear_tyre_heat = minf(max_heat, rear_tyre_temp + _rear_soak)
 
 
 # Returns (bulk, surface) temps after dt given normalised heat input.
 func _heat_layers(dt: float, heat: float, bulk: float, surface: float) -> Vector2:
-	var bulk_target := (1.0 - TYRE_FLASH_SHARE) * heat
-	var bulk_rate := TYRE_BULK_HEAT_RATE if bulk_target > bulk else TYRE_BULK_COOL_RATE
+	var flash_share := DevTuning.tyre_flash_share
+	var bulk_target := (1.0 - flash_share) * heat
+	var bulk_rate := DevTuning.tyre_bulk_heat_rate if bulk_target > bulk else DevTuning.tyre_bulk_cool_rate
 	bulk = lerpf(bulk, bulk_target, 1.0 - exp(-bulk_rate * dt))
 	var flash := surface - bulk
-	flash = lerpf(flash, TYRE_FLASH_SHARE * heat, 1.0 - exp(-TYRE_FLASH_RATE * dt))
+	flash = lerpf(flash, flash_share * heat, 1.0 - exp(-DevTuning.tyre_flash_rate * dt))
 	return Vector2(bulk, bulk + maxf(0.0, flash))
 
 
@@ -605,5 +610,6 @@ func _heat_layers(dt: float, heat: float, bulk: float, surface: float) -> Vector
 # the rubber is still sliding. 1.0 at heat 1.0, up to ~2.1 with fully soaked
 # tyres (TYRE_MAX_HEAT). Fronts never smoke.
 func smoke_intensity() -> float:
-	var hot := maxf(0.0, (rear_tyre_heat - TYRE_SMOKE_TEMP) / (1.0 - TYRE_SMOKE_TEMP))
-	return hot * _saturate(rear_tyre_slip / TYRE_SMOKE_SCRUB_SLIP)
+	var smoke_temp := DevTuning.tyre_smoke_temp
+	var hot := maxf(0.0, (rear_tyre_heat - smoke_temp) / maxf(0.05, 1.0 - smoke_temp))
+	return hot * _saturate(rear_tyre_slip / maxf(0.05, DevTuning.tyre_smoke_scrub_slip))

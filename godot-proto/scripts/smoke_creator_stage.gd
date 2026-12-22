@@ -94,6 +94,7 @@ var _orbit_yaw := 0.0
 var _orbit_pitch := 0.0
 var _cam_dist := 28.0
 var _cam_target := Vector3.ZERO
+var _touches: Dictionary = {} # finger index -> last Vector2 position
 
 var _pending_blasts: Array[PendingBlast] = []
 var _samples: Dictionary = {} # Enemy -> RaiderSample, including this step's casualties
@@ -268,6 +269,36 @@ func reset_camera() -> void:
 func handle_viewport_input(event: InputEvent) -> bool:
 	if not _active:
 		return false
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
+			_touches[touch.index] = touch.position
+		else:
+			_touches.erase(touch.index)
+		return true
+	if event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		var prev_pos: Vector2 = _touches.get(drag.index, drag.position - drag.relative)
+		if _touches.size() == 2:
+			var other_pos := Vector2.ZERO
+			for k: int in _touches.keys():
+				if k != drag.index:
+					other_pos = _touches[k]
+					break
+			var prev_dist: float = prev_pos.distance_to(other_pos)
+			var cur_dist: float = drag.position.distance_to(other_pos)
+			if prev_dist > 10.0 and cur_dist > 10.0:
+				_cam_dist = clampf(_cam_dist * (prev_dist / cur_dist), 10.0, 130.0)
+		else:
+			_orbit_yaw -= drag.relative.x * 0.0065
+			_orbit_pitch = clampf(_orbit_pitch + drag.relative.y * 0.0065, deg_to_rad(8.0), deg_to_rad(84.0))
+		_touches[drag.index] = drag.position
+		return true
+	if event is InputEventMagnifyGesture:
+		var mag := event as InputEventMagnifyGesture
+		if mag.factor > 0.01:
+			_cam_dist = clampf(_cam_dist / mag.factor, 10.0, 130.0)
+		return true
 	if event is InputEventMouseMotion:
 		if (event.button_mask & ORBIT_BUTTONS) == 0:
 			return false
@@ -368,11 +399,11 @@ func _set_donut_pose() -> void:
 func _emit_tyres(dt: float, intensity: float) -> void:
 	var forward := Vector2(sin(_car.heading), cos(_car.heading))
 	var right := Vector2(forward.y, -forward.x)
-	var fling := 1.5 + _car.burnout * 5.0 + minf(4.0, _car.rear_slip_speed * 0.3)
-	var velocity := Vector2(_car.vx, _car.vz) * 0.45 - forward * fling
+	var fling := DevTuning.smoke_fling + _car.burnout * 5.0 + minf(4.0, _car.rear_slip_speed * 0.3)
+	var velocity := Vector2(_car.vx, _car.vz) * DevTuning.smoke_carry - forward * fling
 	var sliding := _car.rear_slip_speed > 2.5 or _car.burnout > 0.3
 	if intensity > 0.04:
-		_puff_acc += 22.0 * intensity * _stats.smoke_rate * dt
+		_puff_acc += DevTuning.smoke_puffs_per_second * intensity * _stats.smoke_rate * dt
 	var count := floori(_puff_acc)
 	_puff_acc -= count
 	for side in 2:
@@ -395,13 +426,13 @@ func _emit_pulse() -> void:
 
 
 func _emit_puff(pos: Vector2, velocity: Vector2, intensity: float, pulse: bool) -> void:
-	const MAX_INT := (CarBody.TYRE_MAX_HEAT - CarBody.TYRE_SMOKE_TEMP) / (1.0 - CarBody.TYRE_SMOKE_TEMP)
-	const MAX_SIZE := 1.0 + (MAX_INT - 1.0) * 0.35
-	var amount := minf(intensity, 1.0) if pulse else clampf(intensity / MAX_INT, 0.0, 1.0)
-	var size := lerpf(0.12, 1.0 if pulse else MAX_SIZE, amount * sqrt(amount))
-	var density := 0.9 * lerpf(0.35, 1.0, amount)
-	var growth := 1.25 * size * _stats.smoke_spread
-	var lifetime := _stats.smoke_life * lerpf(0.55, 1.0, amount)
+	var max_int := DevTuning.smoke_max_intensity()
+	var max_size := DevTuning.smoke_max_size_scale()
+	var amount := minf(intensity, 1.0) if pulse else clampf(intensity / max_int, 0.0, 1.0)
+	var size := lerpf(DevTuning.smoke_min_size_scale, 1.0 if pulse else max_size, amount * sqrt(amount))
+	var density := 0.9 * lerpf(DevTuning.smoke_min_density_scale, 1.0, amount)
+	var growth := DevTuning.smoke_growth * size * _stats.smoke_spread
+	var lifetime := _stats.smoke_life * lerpf(DevTuning.smoke_min_life_scale, 1.0, amount)
 	var heat := 1.0
 	var kind := SmokeSystem.PUFF_WHITE
 	if _mix != null:
@@ -418,7 +449,7 @@ func _emit_puff(pos: Vector2, velocity: Vector2, intensity: float, pulse: bool) 
 	else:
 		size *= randf_range(0.7, 1.0)
 		growth *= randf_range(0.85, 1.15)
-		lifetime *= 5.5 * randf_range(0.8, 1.2)
+		lifetime *= DevTuning.smoke_life_seconds * randf_range(0.8, 1.2)
 		rise = randf_range(1.0, 2.6)
 	_smoke.emit(kind, pos.x, DesertTerrain.ground_height(pos.x, pos.y) + 0.35, pos.y,
 		velocity.x, rise, velocity.y, size, growth, lifetime, density, heat)

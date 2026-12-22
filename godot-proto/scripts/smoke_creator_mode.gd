@@ -3,6 +3,7 @@ extends Node
 
 signal exit_requested
 signal test_drive_requested(levels: Dictionary)
+signal push_to_dev_requested
 
 const DEFAULT_MASK := SmokeMixtures.BIT_ASH | SmokeMixtures.BIT_EMBER
 const PREVIEW_MODS := ["catalyst", "rich", "fan", "linger", "caustic"]
@@ -65,6 +66,7 @@ func setup(
 	_ui.ab_store_requested.connect(_store_snapshot)
 	_ui.ab_toggle_requested.connect(_toggle_snapshot)
 	_ui.save_requested.connect(_save)
+	_ui.push_to_dev_requested.connect(_push_to_dev)
 	_ui.test_drive_requested.connect(_test_drive)
 	_ui.copy_snippet_requested.connect(_copy_snippet)
 	_ui.reset_mix_requested.connect(_reset_mix)
@@ -340,12 +342,27 @@ func _finish_comparison() -> void:
 
 func _save() -> void:
 	_finish_comparison()
-	var result := SmokeMixtures.save_overrides()
+	var target := SmokeMixtures.OVERRIDES_USER_PATH if OS.has_feature("mobile") else ""
+	var result := SmokeMixtures.save_overrides(target)
 	_smoke.sync_mix_tables()
 	if bool(result["ok"]):
 		_ui.show_toast("Saved %d modified mixes to %s" % [int(result["count"]), str(result["path"])])
 	else:
 		_ui.show_toast("Save failed: %s" % str(result["error"]), Palette.CAR_STRIPE_ALT)
+
+
+func _push_to_dev() -> void:
+	_finish_comparison()
+	var target := SmokeMixtures.OVERRIDES_USER_PATH if OS.has_feature("mobile") else ""
+	SmokeMixtures.save_overrides(target)
+	_smoke.sync_mix_tables()
+	_ui.show_toast("Pushing to dev Mac over Tailscale...", Palette.NITRO_CYAN)
+	push_to_dev_requested.emit()
+
+
+func show_sync_toast(ok: bool, message: String) -> void:
+	if _active and _ui != null:
+		_ui.show_toast(message, Palette.REPAIR if ok else Palette.CAR_STRIPE_ALT)
 
 
 func _test_drive() -> void:

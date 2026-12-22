@@ -263,6 +263,8 @@ var _sun: DirectionalLight3D
 var _env: Environment
 var _hud: GameHud
 var _creator: Node = null
+var _creator_return_to_dev := false
+var _dev_sync: DevSyncClient = null
 var _saved_emulate_touch := true
 var _player_stats := PlayerStats.new()
 
@@ -456,16 +458,28 @@ func _ready() -> void:
 
 	_car.arcade_drift = true
 
+	DevTuning.ensure_init()
+	DevTuning.add_listener(Callable(self, "_on_dev_tuning_changed"))
+	_dev_sync = DevSyncClient.new()
+	_dev_sync.name = "DevSyncClient"
+	add_child(_dev_sync)
+	_dev_sync.sync_completed.connect(_on_dev_sync_completed)
+
 	_hud = GameHud.new()
 	_hud.name = "GameHud"
 	add_child(_hud)
 	_hud.setup()
 	_hud.apply_ui_theme(_audio.get_ui_theme())
 	_hud.set_player_stats(_player_stats)
+	_hud.set_dev_sync_url(_dev_sync.get_url())
 	_hud.start_pressed.connect(_start_run)
 	_hud.retry_pressed.connect(_start_run)
 	_hud.pause_pressed.connect(_toggle_pause)
 	_hud.smoke_creator_pressed.connect(_open_smoke_creator)
+	_hud.dev_sync_test_requested.connect(_on_dev_sync_test)
+	_hud.dev_sync_push_requested.connect(_on_dev_sync_push)
+	_hud.dev_sync_pull_requested.connect(_on_dev_sync_pull)
+	_hud.dev_tuning_changed.connect(func() -> void: _on_dev_tuning_changed("*"))
 	_hud.resume_pressed.connect(func() -> void: _set_phase(GamePhase.PLAYING))
 	_hud.mute_pressed.connect(_toggle_mute)
 	_hud.upgrade_picked.connect(_apply_upgrade)
@@ -523,7 +537,7 @@ func _ready() -> void:
 
 
 static func is_desktop_creator_available() -> bool:
-	return not OS.has_feature("mobile")
+	return true
 
 
 func open_smoke_creator(initial_mask: int = -1) -> void:
@@ -531,8 +545,7 @@ func open_smoke_creator(initial_mask: int = -1) -> void:
 
 
 func _open_smoke_creator(initial_mask: int = -1) -> void:
-	if not is_desktop_creator_available():
-		return
+	_creator_return_to_dev = _hud != null and _hud.is_dev_mode_open()
 	if _creator == null:
 		var creator_script := load("res://scripts/smoke_creator_mode.gd") as Script
 		_creator = creator_script.new()
@@ -542,6 +555,7 @@ func _open_smoke_creator(initial_mask: int = -1) -> void:
 			_gibs, _tracks, _enemy_tracks, _world, _rails, _camera, _audio)
 		_creator.connect("exit_requested", _close_smoke_creator)
 		_creator.connect("test_drive_requested", _test_drive_from_creator)
+		_creator.connect("push_to_dev_requested", _on_creator_push_to_dev)
 
 	var mask := initial_mask
 	if mask < 0:
@@ -557,12 +571,68 @@ func _open_smoke_creator(initial_mask: int = -1) -> void:
 
 
 func _close_smoke_creator() -> void:
+	var return_to_dev := _creator_return_to_dev
+	_creator_return_to_dev = false
 	if _creator != null:
 		_creator.call("exit")
 	Input.emulate_touch_from_mouse = _saved_emulate_touch
 	_reset_run()
 	_snap_camera()
 	_set_phase(GamePhase.TITLE)
+	if return_to_dev and _hud != null:
+		_hud.open_dev_mode_screen(DevModeUi.SCREEN_HUB)
+
+
+func _on_dev_tuning_changed(_id: String) -> void:
+	if _car == null:
+		return
+	_stats = Upgrades.derive_stats(_levels)
+	Upgrades.apply_to_car(_car, _stats)
+	if _phase in [GamePhase.TITLE, GamePhase.PAUSED]:
+		_update_camera(0.0)
+
+
+func _on_dev_sync_test(url: String) -> void:
+	if _dev_sync == null:
+		return
+	_dev_sync.set_url(url)
+	_hud.set_dev_sync_url(_dev_sync.get_url())
+	_hud.set_dev_sync_busy(true, "Testing connection to %s..." % _dev_sync.get_url())
+	_dev_sync.test_connection()
+
+
+func _on_dev_sync_push(url: String) -> void:
+	if _dev_sync == null:
+		return
+	_dev_sync.set_url(url)
+	_hud.set_dev_sync_url(_dev_sync.get_url())
+	_hud.set_dev_sync_busy(true, "Pushing tuning & smoke mixes to dev Mac...")
+	_dev_sync.push_to_dev(true)
+
+
+func _on_dev_sync_pull(url: String) -> void:
+	if _dev_sync == null:
+		return
+	_dev_sync.set_url(url)
+	_hud.set_dev_sync_url(_dev_sync.get_url())
+	_hud.set_dev_sync_busy(true, "Pulling latest tuning from dev Mac...")
+	_dev_sync.pull_from_dev()
+
+
+func _on_creator_push_to_dev() -> void:
+	if _dev_sync == null:
+		return
+	_dev_sync.push_to_dev(true)
+
+
+func _on_dev_sync_completed(action: String, ok: bool, message: String, data: Dictionary) -> void:
+	if action == "pull" and ok:
+		_smoke.sync_mix_tables()
+		_on_dev_tuning_changed("*")
+	if _hud != null:
+		_hud.show_dev_sync_result(ok, message, data)
+	if _phase == GamePhase.CREATOR and _creator != null:
+		_creator.call("show_sync_toast", ok, message)
 
 
 func _test_drive_from_creator(custom_levels: Dictionary) -> void:
@@ -621,6 +691,16 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if event.keycode == KEY_ESCAPE:
 			_hud.play_ui_back()
 			_hud.end_layout_edit()
+		return
+	if _hud.is_dev_mode_open():
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus is LineEdit:
+			if code == KEY_ESCAPE:
+				focus.release_focus()
+			return
+		if code == KEY_ESCAPE:
+			_hud.play_ui_back()
+			_hud.handle_dev_mode_back()
 		return
 	if _hud.is_debug_open():
 		if code == KEY_ESCAPE or code == KEY_QUOTELEFT or code == KEY_F1:
@@ -749,6 +829,11 @@ func _poll_gamepad_menus() -> void:
 		if pause_edge:
 			_hud.play_ui_back()
 			_hud.end_layout_edit()
+		return
+	if _hud.is_dev_mode_open():
+		if pause_edge:
+			_hud.play_ui_back()
+			_hud.handle_dev_mode_back()
 		return
 	if _hud.is_debug_open():
 		if pause_edge:
@@ -900,7 +985,7 @@ func _reset_run() -> void:
 	_car_model.sync_attachments(false, false, false, false, false, false, false, false)
 	_hud.set_loadout(_levels)
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, 0.0, false)
-	_hud.set_reverse_dash(GameHud.DASH_SHOW_READY, 0.0, REVERSE_DASH_COOLDOWN)
+	_hud.set_reverse_dash(GameHud.DASH_SHOW_READY, 0.0, DevTuning.reverse_dash_cooldown)
 	_hud.clear_enemy_health_bars()
 	_hud.clear_xp_popups()
 	_hud.reset_car_arcs(Vector3(_car.x, DesertTerrain.ground_height(_car.x, _car.z) + 0.85, -_car.z), _camera)
@@ -1027,7 +1112,7 @@ func _simulate(dt: float) -> void:
 		var moved_x := _car.x - prev_x
 		var moved_z := _car.z - prev_z
 		_reverse_dash_distance += sqrt(moved_x * moved_x + moved_z * moved_z)
-		if _reverse_dash_distance >= REVERSE_DASH_POWERED_DISTANCE:
+		if _reverse_dash_distance >= DevTuning.reverse_dash_distance:
 			_end_reverse_dash()
 	_check_drift_gates(dt, prev_x, prev_z)
 	_player_stats.tick(dt, _car, Vector2(_car.x - prev_x, _car.z - prev_z).length(), _last_tail_drifting, boost > 0.01)
@@ -1157,13 +1242,13 @@ func _simulate(dt: float) -> void:
 	var nitro_burning := _nitro_state == NITRO_BURNING
 	var nitro_fill := 0.0
 	if nitro_burning:
-		nitro_fill = _nitro_burn / NITROUS_SECONDS
+		nitro_fill = _nitro_burn / maxf(0.1, DevTuning.nitrous_seconds)
 	elif _nitro_tanks >= _stats.nitro_max_tanks:
 		nitro_fill = 1.0
 	else:
 		nitro_fill = _nitro_charge
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, nitro_fill, nitro_burning)
-	_hud.set_reverse_dash(_dash_show(), _reverse_dash_cooldown, REVERSE_DASH_COOLDOWN)
+	_hud.set_reverse_dash(_dash_show(), _reverse_dash_cooldown, DevTuning.reverse_dash_cooldown)
 	Perf.mark("hud.threats+nitro")
 
 	if _hp <= 0.0:
@@ -1193,7 +1278,7 @@ func _apply_gyro_steer(dt: float, steer: float, key_left: bool, key_right: bool)
 	_view_roll = _stabilizer.display_roll
 	if absf(steer) > 0.01 or not _stabilizer.has_hardware_imu:
 		return Vector2(steer, 0.0)
-	var x := clampf(_stabilizer.roll / deg_to_rad(GYRO_PAD_RANGE_DEG), -1.0, 1.0)
+	var x := clampf(_stabilizer.roll / deg_to_rad(maxf(5.0, DevTuning.gyro_pad_range_deg)), -1.0, 1.0)
 	_update_gyro_detents(dt, absf(x))
 	return Vector2(_drift_bar_steer(x), _drift_bar_handbrake(absf(x)))
 
@@ -1201,8 +1286,9 @@ func _apply_gyro_steer(dt: float, steer: float, key_left: bool, key_right: bool)
 func _update_gyro_detents(dt: float, mag: float) -> void:
 	_gyro_detent_cd = maxf(0.0, _gyro_detent_cd - dt)
 	var h := GYRO_DETENT_HYST
+	var lock_edge := DevTuning.drift_pad_lock
 	var zone := GYRO_ZONE_CENTER
-	if mag >= DRIFT_PAD_LOCK:
+	if mag >= lock_edge:
 		zone = GYRO_ZONE_LOCK
 	elif mag >= GameHud.DRIFT_PAD_GRIP_ZONE:
 		zone = GYRO_ZONE_DRIFT
@@ -1210,7 +1296,7 @@ func _update_gyro_detents(dt: float, mag: float) -> void:
 		zone = GYRO_ZONE_TURNING
 	# Hysteresis: only step down a zone once clearly past its edge.
 	if zone < _gyro_zone:
-		var edges := [DRIFT_STICK_DEADZONE, GameHud.DRIFT_PAD_GRIP_ZONE, DRIFT_PAD_LOCK]
+		var edges := [DRIFT_STICK_DEADZONE, GameHud.DRIFT_PAD_GRIP_ZONE, lock_edge]
 		var held_edge: float = edges[_gyro_zone - 1]
 		if mag > held_edge - h:
 			zone = _gyro_zone
@@ -1243,15 +1329,16 @@ func _drift_bar_steer(x: float) -> float:
 	var abs_x := absf(x)
 	if abs_x <= DRIFT_STICK_DEADZONE:
 		return 0.0
-	var norm := clampf((abs_x - DRIFT_STICK_DEADZONE) / (DRIFT_PAD_STEER_FULL - DRIFT_STICK_DEADZONE), 0.0, 1.0)
-	return pow(norm, DRIFT_PAD_STEER_EXPO) * signf(x)
+	var steer_full := maxf(DRIFT_STICK_DEADZONE + 0.05, DevTuning.drift_pad_steer_full)
+	var norm := clampf((abs_x - DRIFT_STICK_DEADZONE) / (steer_full - DRIFT_STICK_DEADZONE), 0.0, 1.0)
+	return pow(norm, DevTuning.drift_pad_steer_expo) * signf(x)
 
 
 # Drift bar |position| -> handbrake: ramps in past the grip zone, full at the lock.
 func _drift_bar_handbrake(mag: float) -> float:
 	if mag < GameHud.DRIFT_PAD_GRIP_ZONE:
 		return 0.0
-	return SimMath.smoothstep_f(GameHud.DRIFT_PAD_GRIP_ZONE, DRIFT_PAD_LOCK, mag)
+	return SimMath.smoothstep_f(GameHud.DRIFT_PAD_GRIP_ZONE, maxf(GameHud.DRIFT_PAD_GRIP_ZONE + 0.05, DevTuning.drift_pad_lock), mag)
 
 
 func _sample_touch_drive(dt: float) -> Vector3:
@@ -1268,9 +1355,9 @@ func _sample_touch_drive(dt: float) -> Vector3:
 	var brake := 0.0
 	if pad.brake_held:
 		_second_thumb_hold += dt
-		var ramp := clampf(_second_thumb_hold / SECOND_THUMB_BRAKE_RAMP, 0.0, 1.0)
+		var ramp := clampf(_second_thumb_hold / maxf(0.02, DevTuning.second_thumb_brake_ramp), 0.0, 1.0)
 		throttle = 0.0
-		brake = lerpf(SECOND_THUMB_BRAKE_MIN, 1.0, ramp * ramp * (3.0 - 2.0 * ramp))
+		brake = lerpf(DevTuning.second_thumb_brake_min, 1.0, ramp * ramp * (3.0 - 2.0 * ramp))
 	else:
 		_second_thumb_hold = 0.0
 
@@ -1356,7 +1443,7 @@ func _begin_reverse_dash() -> void:
 
 func _end_reverse_dash() -> void:
 	_dash_state = DASH_COOLDOWN
-	_reverse_dash_cooldown = REVERSE_DASH_COOLDOWN
+	_reverse_dash_cooldown = DevTuning.reverse_dash_cooldown
 	_car.end_reverse_dash()
 
 
@@ -1373,7 +1460,7 @@ func _update_nitrous(dt: float, trigger: bool) -> float:
 			_nitro_level = 0.0
 			return 0.0
 	_nitro_burn = maxf(0.0, _nitro_burn - dt)
-	var burned := NITROUS_SECONDS - _nitro_burn
+	var burned := DevTuning.nitrous_seconds - _nitro_burn
 	_nitro_level = minf(SimMath.saturate(burned / NITROUS_ATTACK), SimMath.saturate(_nitro_burn / NITROUS_FADE))
 	if _nitro_burn <= 0.0:
 		_nitro_state = NITRO_IDLE
@@ -1393,7 +1480,7 @@ func _ignite_nitrous() -> void:
 	var ez := _car.z - fz * CarModel.EXHAUST_REAR
 	_nitro_tanks -= 1
 	_nitro_state = NITRO_BURNING
-	_nitro_burn = NITROUS_SECONDS
+	_nitro_burn = DevTuning.nitrous_seconds
 	_nitro_kick = 1.0
 	_shake = maxf(_shake, 0.35)
 	_effects.spawn_ring(ex, ez, 8.0)
@@ -1410,7 +1497,7 @@ func _gather_nitrous(dt: float, slide: float) -> void:
 		return
 	if _car.dash_state != CarBody.DASH_OFF or _car.forward_speed <= 0.0 or slide <= 0.0:
 		return
-	_nitro_charge += (slide * dt / NITROUS_DRIFT_SECONDS_PER_TANK) * _stats.nitro_charge_scale
+	_nitro_charge += (slide * dt / maxf(0.25, DevTuning.nitrous_drift_seconds_per_tank)) * _stats.nitro_charge_scale
 	while _nitro_charge >= 1.0 and _nitro_tanks < _stats.nitro_max_tanks:
 		_nitro_charge -= 1.0
 		_nitro_tanks += 1
@@ -1450,8 +1537,9 @@ func _collide_car_with_world() -> void:
 		return
 	var impact := -into
 	var dash_hit := _car.has_dash_momentum()
-	_car.vx -= (1.0 + WALL_BOUNCE) * into * _contact.nx
-	_car.vz -= (1.0 + WALL_BOUNCE) * into * _contact.nz
+	var bounce := DevTuning.wall_bounce
+	_car.vx -= (1.0 + bounce) * into * _contact.nx
+	_car.vz -= (1.0 + bounce) * into * _contact.nz
 	_car.yaw_rate *= 0.6
 	if _dashing() and impact > 8.0:
 		var back_into := (-sin(_car.heading)) * _contact.nx + (-cos(_car.heading)) * _contact.nz
@@ -1461,15 +1549,17 @@ func _collide_car_with_world() -> void:
 		_shake = maxf(_shake, SimMath.saturate(impact / 25.0))
 		_audio.thud(impact / 25.0)
 		_haptic(100)
-	if _contact.hard and not dash_hit and impact > SOLID_DAMAGE_MIN_SPEED:
+	var min_dmg_spd := DevTuning.solid_damage_min_kmh / 3.6
+	if _contact.hard and not dash_hit and impact > min_dmg_spd:
 		var pfx := sin(_car.heading)
 		var pfz := cos(_car.heading)
 		var prx := pfz
 		var prz := -pfx
 		var hit_face := EnemySystem.classify_face(-_contact.nx, -_contact.nz, pfx, pfz, prx, prz)
 		var momentum := impact * EnemySystem.PLAYER_MASS
-		var min_momentum := SOLID_DAMAGE_MIN_SPEED * EnemySystem.PLAYER_MASS
-		var damage := minf((momentum - min_momentum) * SOLID_DAMAGE_PER_SPEED * EnemySystem.face_vuln(hit_face), SOLID_DAMAGE_MAX)
+		var min_momentum := min_dmg_spd * EnemySystem.PLAYER_MASS
+		var dmg_per_spd := DevTuning.solid_damage_at_ref / maxf(1.0, SOLID_DAMAGE_REF_SPEED - min_dmg_spd)
+		var damage := minf((momentum - min_momentum) * dmg_per_spd * EnemySystem.face_vuln(hit_face), DevTuning.solid_damage_max)
 		if damage >= SOLID_DAMAGE_FLOOR and _damage_player(damage):
 			_shake = maxf(_shake, 0.25 + SimMath.saturate(impact / 35.0) * 0.45)
 			var hx := _car.x - _contact.nx * CAR_RADIUS
@@ -1871,31 +1961,31 @@ func _emit_tyre_smoke(dt: float) -> void:
 		_tracks.mark(w, spot.x, spot.y, slip_spd > TRACK_SLIP_SPEED or (w >= 2 and _car.burnout > TRACK_BURNOUT_MIN))
 
 		if intensity > 0.04:
-			_smoke_acc[w] += SMOKE_PUFFS_PER_SECOND * intensity * _stats.smoke_rate * dt
+			_smoke_acc[w] += DevTuning.smoke_puffs_per_second * intensity * _stats.smoke_rate * dt
 			var n := int(floor(_smoke_acc[w]))
 			_smoke_acc[w] -= float(n)
 			# Weak smoke makes tiny, thin, short-lived wisps; size, density, and
 			# lifetime scale smoothly all the way to full heat-soaked intensity
 			# so a sustained drift visibly ramps from small puffs to max volume.
-			var ramp := SimMath.saturate(intensity / SMOKE_MAX_INTENSITY)
-			var size_scale := lerpf(SMOKE_MIN_SIZE_SCALE, SMOKE_MAX_SIZE_SCALE, ramp * sqrt(ramp))
-			var puff_density := lerpf(SMOKE_MIN_DENSITY_SCALE, 1.0, ramp)
-			var life_scale := lerpf(SMOKE_MIN_LIFE_SCALE, 1.0, ramp)
+			var ramp := SimMath.saturate(intensity / DevTuning.smoke_max_intensity())
+			var size_scale := lerpf(DevTuning.smoke_min_size_scale, DevTuning.smoke_max_size_scale(), ramp * sqrt(ramp))
+			var puff_density := lerpf(DevTuning.smoke_min_density_scale, 1.0, ramp)
+			var life_scale := lerpf(DevTuning.smoke_min_life_scale, 1.0, ramp)
 			for i in n:
 				var t := (float(i) + randf()) / float(n)
 				var sx := lerpf(from_x, spot.x, t)
 				var sz := lerpf(from_z, spot.y, t)
-				var fling := SMOKE_FLING + _car.burnout * 5.0 + minf(4.0, slip_spd * 0.3)
+				var fling := DevTuning.smoke_fling + _car.burnout * 5.0 + minf(4.0, slip_spd * 0.3)
 				var spill := (-1.0 if w % 2 == 0 else 1.0) * randf_range(0.2, 1.4)
 				_smoke.emit(
 					smoke_kind,
 					sx, DesertTerrain.ground_height(sx, sz) + 0.35, sz,
-					_car.vx * SMOKE_CARRY - fx * fling + fz * spill + SimMath.rand_signed(0.6),
+					_car.vx * DevTuning.smoke_carry - fx * fling + fz * spill + SimMath.rand_signed(0.6),
 					randf_range(1.0, 2.6),
-					_car.vz * SMOKE_CARRY - fz * fling - fx * spill + SimMath.rand_signed(0.6),
+					_car.vz * DevTuning.smoke_carry - fz * fling - fx * spill + SimMath.rand_signed(0.6),
 					randf_range(0.7, 1.0) * size_scale * mix_scale,
-					SMOKE_GROWTH * _stats.smoke_spread * mix_spread * size_scale * randf_range(0.85, 1.15),
-					SMOKE_LIFE_SECONDS * _stats.smoke_life * mix_life * life_scale * randf_range(0.8, 1.2),
+					DevTuning.smoke_growth * _stats.smoke_spread * mix_spread * size_scale * randf_range(0.85, 1.15),
+					DevTuning.smoke_life_seconds * _stats.smoke_life * mix_life * life_scale * randf_range(0.8, 1.2),
 					0.9 * puff_density * mix_density, mix_heat,
 				)
 		_prev_wheel[w * 2] = spot.x
@@ -2464,7 +2554,7 @@ func _update_crates(dt: float) -> void:
 func _check_drift_gates(_dt: float, prev_x: float, prev_z: float) -> void:
 	if _car.forward_speed <= 0.0 or _car.has_dash_momentum():
 		return
-	var heat_f := SimMath.saturate((_car.rear_tyre_heat - GATE_HEAT_MIN) / (CarBody.TYRE_MAX_HEAT - GATE_HEAT_MIN))
+	var heat_f := SimMath.saturate((_car.rear_tyre_heat - GATE_HEAT_MIN) / maxf(0.1, DevTuning.tyre_max_heat - GATE_HEAT_MIN))
 	var speed_f := SimMath.saturate((_car.speed - GATE_SPEED_MIN) / (GATE_SPEED_FULL - GATE_SPEED_MIN))
 	if heat_f <= 0.0 or speed_f <= 0.0:
 		return
@@ -2568,7 +2658,7 @@ func _sync_debug_hud() -> void:
 		Engine.get_frames_per_second(),
 	)
 	var nitro_burning := _nitro_state == NITRO_BURNING
-	var nitro_fill := _nitro_burn / NITROUS_SECONDS if nitro_burning else (1.0 if _nitro_tanks >= _stats.nitro_max_tanks else _nitro_charge)
+	var nitro_fill := _nitro_burn / maxf(0.1, DevTuning.nitrous_seconds) if nitro_burning else (1.0 if _nitro_tanks >= _stats.nitro_max_tanks else _nitro_charge)
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, nitro_fill, nitro_burning)
 
 
@@ -2676,9 +2766,9 @@ func _snap_camera() -> void:
 	_sync_orientation_camera()
 	var h := DesertTerrain.ground_height(_car.x, _car.z)
 	_cam_target = Vector3(_car.x, h, -_car.z)
-	_cam_distance = CAMERA_DISTANCE_LANDSCAPE_SLOW
-	_cam_pitch = CAMERA_PITCH_LANDSCAPE_SLOW_RAD
-	_cam_fov = CAMERA_FOV_LANDSCAPE_SLOW_DEG
+	_cam_distance = DevTuning.camera_distance_slow
+	_cam_pitch = deg_to_rad(DevTuning.camera_pitch_slow_deg)
+	_cam_fov = DevTuning.camera_fov_slow_deg
 	_cam_drift_zoom = 0.0
 	_cam_yaw = 0.0
 	_nitro_view = 0.0
@@ -2712,34 +2802,36 @@ func _update_camera(dt: float) -> void:
 	_nitro_pull_vel = nitro_pull_step.y
 	_nitro_kick = maxf(0.0, _nitro_kick - dt * 3.2)
 
-	var look_ahead := CAMERA_LOOK_AHEAD_LANDSCAPE + NITROUS_LOOK_AHEAD * _nitro_view
+	var look_ahead := DevTuning.camera_look_ahead + NITROUS_LOOK_AHEAD * _nitro_view
 	var aim_x := _car.x + _car.vx * look_ahead
 	var aim_z := _car.z + _car.vz * look_ahead
 	var aim_y := DesertTerrain.ground_height(_car.x, _car.z)
 	var abs_slip := absf(_car.get_drift_angle()) if _car.speed > CAMERA_DRIFT_MIN_SPEED else 0.0
 	var drift_factor := SimMath.smoothstep_f(CAMERA_DRIFT_ANGLE_MIN, CAMERA_DRIFT_ANGLE_FULL, abs_slip)
+	var pitch_slow := deg_to_rad(DevTuning.camera_pitch_slow_deg)
+	var pitch_fast := deg_to_rad(DevTuning.camera_pitch_fast_deg)
 
 	_cam_yaw = 0.0
 	if dt > 0.0:
-		_cam_target.x = SimMath.damp(_cam_target.x, aim_x, CAMERA_TARGET_FOLLOW_RATE, dt)
-		_cam_target.z = SimMath.damp(_cam_target.z, -aim_z, CAMERA_TARGET_FOLLOW_RATE, dt)
+		_cam_target.x = SimMath.damp(_cam_target.x, aim_x, DevTuning.camera_target_follow_rate, dt)
+		_cam_target.z = SimMath.damp(_cam_target.z, -aim_z, DevTuning.camera_target_follow_rate, dt)
 		_cam_target.y = SimMath.damp(_cam_target.y, aim_y, 3.0, dt)
 		var drift_zoom_target := drift_factor * speed_fraction
 		_cam_drift_zoom = SimMath.damp(_cam_drift_zoom, drift_zoom_target, 1.8 if drift_zoom_target > _cam_drift_zoom else 1.1, dt)
 		_cam_distance = SimMath.damp(
 			_cam_distance,
-			lerpf(CAMERA_DISTANCE_LANDSCAPE_SLOW, CAMERA_DISTANCE_LANDSCAPE_FAST, speed_fraction) + CAMERA_DRIFT_ZOOM_EXTRA * _cam_drift_zoom,
+			lerpf(DevTuning.camera_distance_slow, DevTuning.camera_distance_fast, speed_fraction) + DevTuning.camera_drift_zoom_extra * _cam_drift_zoom,
 			2.0,
 			dt,
 		)
-		_cam_pitch = SimMath.damp(_cam_pitch, lerpf(CAMERA_PITCH_LANDSCAPE_SLOW_RAD, CAMERA_PITCH_LANDSCAPE_FAST_RAD, forward_fraction), 2.2, dt)
-		_cam_fov = SimMath.damp(_cam_fov, lerpf(CAMERA_FOV_LANDSCAPE_SLOW_DEG, CAMERA_FOV_LANDSCAPE_FAST_DEG, forward_fraction), 2.2, dt)
+		_cam_pitch = SimMath.damp(_cam_pitch, lerpf(pitch_slow, pitch_fast, forward_fraction), 2.2, dt)
+		_cam_fov = SimMath.damp(_cam_fov, lerpf(DevTuning.camera_fov_slow_deg, DevTuning.camera_fov_fast_deg, forward_fraction), 2.2, dt)
 	else:
 		_cam_target = Vector3(aim_x, aim_y, -aim_z)
 		_cam_drift_zoom = 0.0
-		_cam_distance = CAMERA_DISTANCE_LANDSCAPE_SLOW
-		_cam_pitch = CAMERA_PITCH_LANDSCAPE_SLOW_RAD
-		_cam_fov = CAMERA_FOV_LANDSCAPE_SLOW_DEG
+		_cam_distance = DevTuning.camera_distance_slow
+		_cam_pitch = pitch_slow
+		_cam_fov = DevTuning.camera_fov_slow_deg
 
 	var sustain_shake := maxf(
 		NITROUS_SHAKE * _nitro_level,
@@ -2756,7 +2848,7 @@ func _update_camera(dt: float) -> void:
 	var sin_p := sin(_cam_pitch)
 	var cos_p := cos(_cam_pitch)
 	var cam_dir := Vector3(0.0, sin_p, cos_p)
-	var dist := _cam_distance + NITROUS_PULLBACK * _nitro_pull
+	var dist := _cam_distance + DevTuning.nitrous_pullback * _nitro_pull
 
 	_cam_foreshortening = sin_p
 	_camera.fov = _cam_fov + NITROUS_FOV_DEG * _nitro_view + NITROUS_FOV_KICK_DEG * _nitro_kick * _nitro_kick

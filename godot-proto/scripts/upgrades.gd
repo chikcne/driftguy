@@ -892,14 +892,14 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	var area: float = 1.0 + OVERBORE_AREA * float(int(levels.get("overbore", 0)))
 	var extra: int = SALVO_EXTRA[int(levels.get("salvo", 0))]
 
-	s.engine_accel = 13.0 * (1.0 + 0.12 * float(eng)) * speed_mult
-	s.top_speed = 33.0 * (1.0 + 0.08 * float(gear)) * speed_mult
-	s.grip_front = 12.5 * (1.0 + 0.05 * float(steering))
-	s.grip_rear = 11.0
-	s.steer_lock_low = 0.6 * (1.0 + 0.06 * float(steering))
-	s.steer_lock_high = 0.26 * (1.0 + 0.1 * float(steering))
-	s.steer_speed = 4.2 * (1.0 + 0.15 * float(steering))
-	s.yaw_response = 1.0 * (1.0 + 0.07 * float(steering))
+	s.engine_accel = DevTuning.car_engine_accel * (1.0 + 0.12 * float(eng)) * speed_mult
+	s.top_speed = DevTuning.car_top_speed * (1.0 + 0.08 * float(gear)) * speed_mult
+	s.grip_front = DevTuning.car_grip_front * (1.0 + 0.05 * float(steering))
+	s.grip_rear = DevTuning.car_grip_rear
+	s.steer_lock_low = DevTuning.car_steer_lock_low * (1.0 + 0.06 * float(steering))
+	s.steer_lock_high = DevTuning.car_steer_lock_high * (1.0 + 0.1 * float(steering))
+	s.steer_speed = DevTuning.car_steer_speed * (1.0 + 0.15 * float(steering))
+	s.yaw_response = DevTuning.car_yaw_response * (1.0 + 0.07 * float(steering))
 
 	s.max_hp = 100.0 + ARMOR_HP * float(arm)
 	s.magnet_radius = 9.0 * (1.0 + 0.4 * float(mag))

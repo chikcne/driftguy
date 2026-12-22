@@ -12,6 +12,10 @@ signal retry_pressed
 signal pause_pressed
 signal resume_pressed
 signal smoke_creator_pressed
+signal dev_sync_test_requested(url: String)
+signal dev_sync_push_requested(url: String)
+signal dev_sync_pull_requested(url: String)
+signal dev_tuning_changed
 signal mute_pressed
 signal upgrade_picked(upgrade: Upgrades.UpgradeDef)
 signal debug_upgrade_changed(upgrade: Upgrades.UpgradeDef, target_level: int)
@@ -77,6 +81,7 @@ const OVERLAY_LAYOUT_EDIT := 1
 const OVERLAY_STATS := 2
 const OVERLAY_DEBUG := 3
 const OVERLAY_BUILD := 4
+const OVERLAY_DEV_MODE := 5
 var _overlay := OVERLAY_NONE
 
 # Overlays
@@ -180,6 +185,8 @@ var _stats_body: VBoxContainer
 var _debug_screen: ColorRect
 var _debug_margin: MarginContainer
 var _debug_body: VBoxContainer
+var _dev_mode_ui: DevModeUi
+var _debug_return_to_dev := false
 var _build_screen: ColorRect
 var _build_margin: MarginContainer
 var _build_body: VBoxContainer
@@ -1728,6 +1735,7 @@ func setup() -> void:
 	_build_stats_screen()
 	_build_debug_screen()
 	_build_build_screen()
+	_build_dev_mode_screen()
 	_root.add_child(_pause_btn)
 
 	get_viewport().size_changed.connect(_apply_responsive_layout)
@@ -1897,6 +1905,8 @@ func _apply_responsive_layout() -> void:
 		_build_margin.add_theme_constant_override("margin_right", menu_side)
 		_build_margin.add_theme_constant_override("margin_top", menu_top)
 		_build_margin.add_theme_constant_override("margin_bottom", menu_bot)
+	if _dev_mode_ui != null:
+		_dev_mode_ui.apply_margins(menu_side, menu_top, menu_bot)
 
 	if changed and _touch_layer != null:
 		_touch_layer.release_all()
@@ -2097,7 +2107,7 @@ func show_phase(phase: int) -> void:
 	_levelup_screen.visible = phase == GamePhase.LEVELUP
 	_pause_screen.visible = phase == GamePhase.PAUSED
 	_gameover_screen.visible = phase == GamePhase.GAMEOVER
-	if _overlay == OVERLAY_STATS or ((_overlay == OVERLAY_DEBUG or _overlay == OVERLAY_BUILD) and phase != GamePhase.PAUSED):
+	if _overlay == OVERLAY_STATS or ((_overlay == OVERLAY_DEBUG or _overlay == OVERLAY_BUILD) and phase != GamePhase.PAUSED) or (_overlay == OVERLAY_DEV_MODE and phase != GamePhase.TITLE and phase != GamePhase.PAUSED):
 		_set_overlay(OVERLAY_NONE)
 	if _pause_btn != null:
 		_refresh_pause_btn()
@@ -2125,6 +2135,8 @@ func _set_overlay(next: int) -> void:
 	_debug_screen.visible = next == OVERLAY_DEBUG
 	if _build_screen != null:
 		_build_screen.visible = next == OVERLAY_BUILD
+	if _dev_mode_ui != null:
+		_dev_mode_ui.visible = next == OVERLAY_DEV_MODE
 	if editing:
 		# The editor works on the bare playing HUD, whatever the phase.
 		_title_screen.visible = false
@@ -3248,12 +3260,11 @@ func _build_title_screen() -> void:
 	stats_btn.pressed.connect(open_stats_screen)
 	move_row.add_child(stats_btn)
 
-	if not OS.has_feature("mobile"):
-		var creator_btn := _make_pill_button("SMOKE CREATOR", Color("#1f4550"), Palette.NITRO_CYAN)
-		creator_btn.custom_minimum_size.y = 42.0
-		creator_btn.mouse_filter = Control.MOUSE_FILTER_PASS
-		creator_btn.pressed.connect(func() -> void: smoke_creator_pressed.emit())
-		move_row.add_child(creator_btn)
+	var dev_btn := _make_pill_button("DEV MODE", Color("#1f4550"), Palette.NITRO_CYAN)
+	dev_btn.custom_minimum_size.y = 42.0
+	dev_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	dev_btn.pressed.connect(func() -> void: open_dev_mode_screen())
+	move_row.add_child(dev_btn)
 
 
 func _build_levelup_screen() -> void:
@@ -3442,22 +3453,16 @@ func _build_pause_screen() -> void:
 	_pause_mute_btn.pressed.connect(func() -> void: mute_pressed.emit())
 	run_grid.add_child(_pause_mute_btn)
 
-	var debug_btn := _make_pause_button("Debug Menu", Color("#213f47"), Palette.NITRO_CYAN)
-	debug_btn.mouse_filter = Control.MOUSE_FILTER_PASS
-	debug_btn.pressed.connect(func() -> void: open_debug_screen(_debug_levels))
-	run_grid.add_child(debug_btn)
+	var dev_btn := _make_pause_button("Dev Mode", Color("#1f4550"), Palette.NITRO_CYAN)
+	dev_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	dev_btn.pressed.connect(func() -> void: open_dev_mode_screen())
+	run_grid.add_child(dev_btn)
 
 	var restart_btn := _make_pause_button("Restart Run", Color("#5a241d"), Palette.PAPER)
 	restart_btn.theme_type_variation = &"BackButton"
 	restart_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	restart_btn.pressed.connect(func() -> void: retry_pressed.emit())
 	run_grid.add_child(restart_btn)
-
-	if not OS.has_feature("mobile"):
-		var creator_btn := _make_pause_button("Smoke Creator", Color("#1f4550"), Palette.NITRO_CYAN)
-		creator_btn.mouse_filter = Control.MOUSE_FILTER_PASS
-		creator_btn.pressed.connect(func() -> void: smoke_creator_pressed.emit())
-		run_grid.add_child(creator_btn)
 
 	var ctrl_lbl := _make_caption("TOUCH & STEERING")
 	ctrl_lbl.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
@@ -4057,9 +4062,10 @@ func is_debug_open() -> bool:
 	return _overlay == OVERLAY_DEBUG
 
 
-func open_debug_screen(levels: Dictionary = {}) -> void:
+func open_debug_screen(levels: Dictionary = {}, return_to_dev: bool = false) -> void:
 	if _debug_screen == null or _overlay == OVERLAY_LAYOUT_EDIT:
 		return
+	_debug_return_to_dev = return_to_dev
 	if not levels.is_empty():
 		_debug_levels = levels.duplicate()
 	refresh_debug_upgrades(_debug_levels)
@@ -4069,7 +4075,76 @@ func open_debug_screen(levels: Dictionary = {}) -> void:
 
 func close_debug_screen() -> void:
 	if _overlay == OVERLAY_DEBUG:
+		if _debug_return_to_dev:
+			_debug_return_to_dev = false
+			open_dev_mode_screen(DevModeUi.SCREEN_HUB)
+		else:
+			_set_overlay(OVERLAY_NONE)
+
+
+func _build_dev_mode_screen() -> void:
+	_dev_mode_ui = DevModeUi.new()
+	_dev_mode_ui.name = "DevModeUi"
+	_root.add_child(_dev_mode_ui)
+	_dev_mode_ui.setup()
+	_dev_mode_ui.close_requested.connect(close_dev_mode_screen)
+	_dev_mode_ui.resume_requested.connect(func() -> void:
 		_set_overlay(OVERLAY_NONE)
+		if _current_phase == GamePhase.PAUSED:
+			resume_pressed.emit()
+		elif _current_phase == GamePhase.TITLE:
+			start_pressed.emit()
+	)
+	_dev_mode_ui.smoke_creator_requested.connect(func() -> void:
+		smoke_creator_pressed.emit()
+	)
+	_dev_mode_ui.run_debug_requested.connect(func() -> void:
+		open_debug_screen(_debug_levels, true)
+	)
+	_dev_mode_ui.sync_test_requested.connect(func(url: String) -> void: dev_sync_test_requested.emit(url))
+	_dev_mode_ui.sync_push_requested.connect(func(url: String) -> void: dev_sync_push_requested.emit(url))
+	_dev_mode_ui.sync_pull_requested.connect(func(url: String) -> void: dev_sync_pull_requested.emit(url))
+	_dev_mode_ui.tuning_changed.connect(func() -> void: dev_tuning_changed.emit())
+
+
+func is_dev_mode_open() -> bool:
+	return _overlay == OVERLAY_DEV_MODE
+
+
+func open_dev_mode_screen(subscreen: String = "") -> void:
+	if _dev_mode_ui == null or _overlay == OVERLAY_LAYOUT_EDIT:
+		return
+	_dev_mode_ui.open(_current_phase == GamePhase.PAUSED, subscreen)
+	_set_overlay(OVERLAY_DEV_MODE)
+
+
+func close_dev_mode_screen() -> void:
+	if _overlay == OVERLAY_DEV_MODE:
+		_set_overlay(OVERLAY_NONE)
+
+
+func handle_dev_mode_back() -> bool:
+	if _overlay != OVERLAY_DEV_MODE:
+		return false
+	if _dev_mode_ui != null and _dev_mode_ui.handle_back():
+		return true
+	close_dev_mode_screen()
+	return true
+
+
+func set_dev_sync_url(url: String) -> void:
+	if _dev_mode_ui != null:
+		_dev_mode_ui.set_sync_url(url)
+
+
+func set_dev_sync_busy(busy: bool, message: String = "") -> void:
+	if _dev_mode_ui != null:
+		_dev_mode_ui.set_sync_busy(busy, message)
+
+
+func show_dev_sync_result(ok: bool, message: String, data: Dictionary = {}) -> void:
+	if _dev_mode_ui != null:
+		_dev_mode_ui.show_sync_result(ok, message, data)
 
 
 func _build_build_screen() -> void:

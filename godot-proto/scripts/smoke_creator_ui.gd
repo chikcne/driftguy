@@ -23,6 +23,7 @@ signal clear_smoke_requested
 signal ab_store_requested
 signal ab_toggle_requested(preview_a: bool)
 signal save_requested
+signal push_to_dev_requested
 signal test_drive_requested
 signal copy_snippet_requested(all_modified: bool)
 signal reset_mix_requested
@@ -56,6 +57,21 @@ var _camera_buttons: Array[Button]
 var _time_buttons: Array[Button]
 var _pause: Button
 var _tether: Button
+var _left_dock: PanelContainer
+var _right_dock: PanelContainer
+var _bottom_bar: PanelContainer
+var _top_bar: PanelContainer
+var _mobile_bar: PanelContainer
+var _mob_mix_btn: Button
+var _mob_edit_btn: Button
+var _mob_stage_btn: Button
+var _mob_emit_btn: Button
+var _mob_cam_btn: Button
+var _compact_mode := false
+var _drawer_state := 0 # 0=closed, 1=left(mix), 2=right(edit)
+var _stage_bar_open := false
+var _cur_emit_mode := 0
+var _cur_cam_preset := 0
 
 var _syncing := false
 var _swatch: _CreatorSwatch
@@ -180,9 +196,8 @@ func setup() -> void:
 	_chrome = Control.new()
 	_root.add_child(_chrome)
 	_chrome.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.resized.connect(_fit_chrome)
-	_fit_chrome()
 	_build_top()
+	_build_mobile_top()
 	var left := _dock(false, ["MIXER", "CATALOG"])
 	_build_mixer(left[0])
 	_build_catalog(left[1])
@@ -197,9 +212,12 @@ func setup() -> void:
 	_build_effects(_edit_pages[2])
 	_build_save(right[3])
 	_build_bottom()
-	_show_button = _button(_root, "Show UI [Tab]", toggle_chrome_hidden)
+	_root.resized.connect(_fit_chrome)
+	_fit_chrome()
+	_show_button = _button(_root, "Show UI" if OS.has_feature("mobile") else "Show UI [Tab]", toggle_chrome_hidden)
+	_show_button.custom_minimum_size = Vector2(96, 36) if OS.has_feature("mobile") else Vector2(0, 23)
 	_show_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_show_button.position += Vector2(-8, 6)
+	_show_button.position += Vector2(-14, 10)
 	_show_button.hide()
 	_toast = _label(_root, "", Palette.SCRAP, 12)
 	_toast.add_theme_stylebox_override("normal", _style(PANEL, EDGE, 10, 6))
@@ -218,10 +236,106 @@ func apply_ui_theme(ui_theme: Theme) -> void:
 
 
 func _fit_chrome() -> void:
-	# Preserve a useful stage between the docks on narrow desktop windows.
-	var factor := clampf(_root.size.x / 1060.0, 0.5, 1.0)
-	_chrome.scale = Vector2.ONE * factor
-	_chrome.size = _root.size / factor
+	if _root == null or _chrome == null:
+		return
+	var is_compact := OS.has_feature("mobile") or _root.size.x < 940.0
+	var mode_changed := is_compact != _compact_mode
+	_compact_mode = is_compact
+	if _compact_mode:
+		# Crisp 1:1 touch layout with single-drawer toggles so 60%+ stays open for 3D preview.
+		_chrome.scale = Vector2.ONE
+		_chrome.size = _root.size
+	else:
+		var factor := clampf(_root.size.x / 1060.0, 0.5, 1.0)
+		_chrome.scale = Vector2.ONE * factor
+		_chrome.size = _root.size / factor
+	_apply_layout_mode(mode_changed)
+
+
+func _apply_layout_mode(reset_drawers: bool = false) -> void:
+	if _top_bar == null or _mobile_bar == null or _left_dock == null or _right_dock == null or _bottom_bar == null:
+		return
+	var side_pad := 0.0
+	if _compact_mode:
+		var safe := DisplayServer.get_display_safe_area()
+		var win := Vector2(DisplayServer.window_get_size())
+		if win.x > 0.0 and safe.size.x > 0:
+			var sx := _root.size.x / win.x
+			var sl := maxf(0.0, float(safe.position.x) * sx)
+			var sr := maxf(0.0, float(win.x - float(safe.position.x + safe.size.x)) * sx)
+			side_pad = maxf(sl, sr)
+		side_pad = maxf(side_pad, 10.0)
+	_top_bar.visible = not _compact_mode
+	_mobile_bar.visible = _compact_mode
+	if _compact_mode:
+		if reset_drawers:
+			_drawer_state = 1
+			_stage_bar_open = false
+		_mobile_bar.offset_left = side_pad
+		_mobile_bar.offset_right = -side_pad
+		_mobile_bar.offset_top = 6
+		_mobile_bar.offset_bottom = 46
+		var drawer_w := clampf(_root.size.x * 0.42, 270.0, 355.0)
+		var bottom_y := -52 if _stage_bar_open else -8
+		_left_dock.offset_left = side_pad
+		_left_dock.offset_right = side_pad + drawer_w
+		_left_dock.offset_top = 50
+		_left_dock.offset_bottom = bottom_y
+		_right_dock.offset_left = -side_pad - drawer_w
+		_right_dock.offset_right = -side_pad
+		_right_dock.offset_top = 50
+		_right_dock.offset_bottom = bottom_y
+		_bottom_bar.offset_left = side_pad
+		_bottom_bar.offset_right = -side_pad
+		_bottom_bar.offset_top = -46
+		_bottom_bar.offset_bottom = -6
+		_left_dock.visible = _drawer_state == 1
+		_right_dock.visible = _drawer_state == 2
+		_bottom_bar.visible = _stage_bar_open
+		_telemetry.visible = not _stage_bar_open and _drawer_state == 0
+		if _mob_mix_btn != null:
+			_mob_mix_btn.set_pressed_no_signal(_drawer_state == 1)
+		if _mob_edit_btn != null:
+			_mob_edit_btn.set_pressed_no_signal(_drawer_state == 2)
+		if _mob_stage_btn != null:
+			_mob_stage_btn.set_pressed_no_signal(_stage_bar_open)
+	else:
+		_left_dock.offset_left = 0
+		_left_dock.offset_right = 246
+		_left_dock.offset_top = 40
+		_left_dock.offset_bottom = -6
+		_right_dock.offset_left = -298
+		_right_dock.offset_right = 0
+		_right_dock.offset_top = 40
+		_right_dock.offset_bottom = -6
+		_bottom_bar.offset_left = 254
+		_bottom_bar.offset_right = -306
+		_bottom_bar.offset_top = -40
+		_bottom_bar.offset_bottom = -6
+		_left_dock.visible = true
+		_right_dock.visible = true
+		_bottom_bar.visible = true
+		_telemetry.visible = true
+
+
+func _set_mobile_drawer(state: int) -> void:
+	_drawer_state = 0 if _drawer_state == state else state
+	_apply_layout_mode(false)
+
+
+func _toggle_mobile_stage_bar() -> void:
+	_stage_bar_open = not _stage_bar_open
+	_apply_layout_mode(false)
+
+
+func _cycle_mobile_emit() -> void:
+	var next := (_cur_emit_mode + 1) % 3 # Donut -> Plume -> Pulse (Drive via Test Drive)
+	emit_mode_changed.emit(next)
+
+
+func _cycle_mobile_cam() -> void:
+	var next := (_cur_cam_preset + 1) % 4
+	camera_preset_changed.emit(next)
 
 
 func _on_viewport_input(event: InputEvent) -> void:
@@ -333,7 +447,7 @@ func _button(parent: Control, caption: String, action: Callable, expand: bool = 
 	button.text = caption
 	button.focus_mode = Control.FOCUS_CLICK
 	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	button.custom_minimum_size.y = 23
+	button.custom_minimum_size.y = 32 if OS.has_feature("mobile") else 23
 	if expand:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.add_theme_font_size_override("font_size", 11)
@@ -376,6 +490,10 @@ func _pills(parent: Control, captions: Array[String], action: Callable, expand: 
 
 func _dock(right: bool, tabs: Array[String]) -> Array[VBoxContainer]:
 	var panel := _panel(_chrome)
+	if right:
+		_right_dock = panel
+	else:
+		_left_dock = panel
 	panel.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE if right else Control.PRESET_LEFT_WIDE)
 	panel.offset_left = -298 if right else 0
 	panel.offset_right = 0 if right else 246
@@ -401,6 +519,7 @@ func _dock(right: bool, tabs: Array[String]) -> Array[VBoxContainer]:
 
 func _build_top() -> void:
 	var bar := _panel(_chrome)
+	_top_bar = bar
 	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	bar.offset_bottom = 36
 	var row := _row(bar, 9)
@@ -420,8 +539,39 @@ func _build_top() -> void:
 	_button(row, "Exit [Esc]", exit_requested.emit).theme_type_variation = &"BackButton"
 
 
+func _build_mobile_top() -> void:
+	var bar := _panel(_chrome)
+	_mobile_bar = bar
+	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	bar.visible = false
+	var row := _row(bar, 6)
+	var back := _button(row, "‹ DEV", exit_requested.emit)
+	back.theme_type_variation = &"BackButton"
+	back.custom_minimum_size = Vector2(64, 32)
+	_mob_mix_btn = _button(row, "MIX", _set_mobile_drawer.bind(1))
+	_mob_mix_btn.theme_type_variation = &"ToggleButton"
+	_mob_mix_btn.toggle_mode = true
+	_mob_mix_btn.custom_minimum_size = Vector2(62, 32)
+	_mob_edit_btn = _button(row, "EDIT", _set_mobile_drawer.bind(2))
+	_mob_edit_btn.theme_type_variation = &"ToggleButton"
+	_mob_edit_btn.toggle_mode = true
+	_mob_edit_btn.custom_minimum_size = Vector2(62, 32)
+	_mob_stage_btn = _button(row, "STAGE", _toggle_mobile_stage_bar)
+	_mob_stage_btn.theme_type_variation = &"ToggleButton"
+	_mob_stage_btn.toggle_mode = true
+	_mob_stage_btn.custom_minimum_size = Vector2(66, 32)
+	row.add_spacer(false)
+	_mob_emit_btn = _button(row, "Donut", _cycle_mobile_emit)
+	_mob_emit_btn.custom_minimum_size = Vector2(64, 32)
+	_mob_cam_btn = _button(row, "Hero", _cycle_mobile_cam)
+	_mob_cam_btn.custom_minimum_size = Vector2(58, 32)
+	var hide_btn := _button(row, "Hide", toggle_chrome_hidden)
+	hide_btn.custom_minimum_size = Vector2(54, 32)
+
+
 func _build_bottom() -> void:
 	var bar := _panel(_chrome)
+	_bottom_bar = bar
 	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.offset_left = 254
 	bar.offset_right = -306
@@ -593,7 +743,7 @@ func _slider(parent: Control, low: float, high: float, increment: float) -> HSli
 	var slider := HSlider.new()
 	parent.add_child(slider)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.custom_minimum_size.y = 18
+	slider.custom_minimum_size.y = 26 if OS.has_feature("mobile") else 18
 	slider.min_value = low
 	slider.max_value = high
 	slider.step = increment
@@ -711,6 +861,10 @@ func _build_save(parent: Control) -> void:
 	save.custom_minimum_size.y = 36
 	save.add_theme_stylebox_override("normal", _style(Palette.SCRAP, Palette.SCRAP))
 	save.add_theme_color_override("font_color", Palette.INK)
+	var push_btn := _button(parent, "PUSH TO DEV MAC (TAILSCALE)", push_to_dev_requested.emit)
+	push_btn.custom_minimum_size.y = 36
+	push_btn.add_theme_stylebox_override("normal", _style(Color("#1f4550"), Palette.NITRO_CYAN))
+	push_btn.add_theme_color_override("font_color", Palette.NITRO_CYAN)
 	_button(parent, "TEST DRIVE IN GAME", test_drive_requested.emit).theme_type_variation = &"CtaButton"
 	_label(parent, "EXPORT", MUTED, 10)
 	_copy_one = _button(parent, "COPY MIX GDSCRIPT", copy_snippet_requested.emit.bind(false))
@@ -829,8 +983,16 @@ func _sync_editor(mix: SmokeMixtures.MixDef, levels: Dictionary) -> void:
 
 
 func sync_stage_controls(emit_mode: int, cam_preset: int, time_scale: float, paused: bool, tethered: bool) -> void:
+	_cur_emit_mode = emit_mode
+	_cur_cam_preset = cam_preset
 	_emit_buttons[emit_mode].button_pressed = true
 	_camera_buttons[cam_preset].button_pressed = true
+	if _mob_emit_btn != null:
+		const EMIT_NAMES := ["Donut", "Plume", "Pulse", "Drive"]
+		_mob_emit_btn.text = EMIT_NAMES[clampi(emit_mode, 0, EMIT_NAMES.size() - 1)]
+	if _mob_cam_btn != null:
+		const CAM_NAMES := ["Game", "Hero", "Top", "Close"]
+		_mob_cam_btn.text = CAM_NAMES[clampi(cam_preset, 0, CAM_NAMES.size() - 1)]
 	for i in TIMES.size():
 		if is_equal_approx(TIMES[i], time_scale):
 			_time_buttons[i].button_pressed = true

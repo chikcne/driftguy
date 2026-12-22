@@ -782,23 +782,53 @@ static func save_overrides(target_path: String = "") -> Dictionary:
 
 static func load_overrides(path_override: String = "") -> void:
 	ensure_init()
-	var path := path_override
-	if path == "":
-		if FileAccess.file_exists(OVERRIDES_RES_PATH):
-			path = OVERRIDES_RES_PATH
-		elif not OS.has_feature("mobile"):
-			path = OVERRIDES_USER_PATH
-	if path == "" or not FileAccess.file_exists(path):
-		return
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		return
-	var payload: Variant = JSON.parse_string(file.get_as_text())
-	file.close()
-	if not payload is Dictionary or not payload.get("mixes") is Array:
-		return
-	var entries: Array = payload["mixes"]
-	for entry: Variant in entries:
+	var paths: Array[String] = []
+	if path_override != "":
+		paths.append(path_override)
+	else:
+		# Layer committed repo overrides first, then local device edits on top (mobile + desktop).
+		paths.append(OVERRIDES_RES_PATH)
+		paths.append(OVERRIDES_USER_PATH)
+	var loaded_any := false
+	for path in paths:
+		if not FileAccess.file_exists(path):
+			continue
+		var file := FileAccess.open(path, FileAccess.READ)
+		if file == null:
+			continue
+		var payload: Variant = JSON.parse_string(file.get_as_text())
+		file.close()
+		if not payload is Dictionary or not payload.get("mixes") is Array:
+			continue
+		var entries: Array = payload["mixes"]
+		for entry: Variant in entries:
+			if not entry is Dictionary:
+				continue
+			var mask := int(MixDef._number(entry.get("mask", 0), 0.0))
+			if mask > 0:
+				var m := get_or_create_mix_for_mask(mask)
+				if m != null:
+					m.apply_dict(entry)
+					loaded_any = true
+	if loaded_any:
+		_rebuild_effective_contradicts()
+
+
+static func export_overrides_dict() -> Dictionary:
+	ensure_init()
+	var entries: Array[Dictionary] = []
+	for m in modified_mixes():
+		entries.append(m.to_dict())
+	return {"version": 1, "mixes": entries}
+
+
+static func import_overrides_dict(payload: Dictionary, save_local: bool = true) -> int:
+	ensure_init()
+	if not payload.get("mixes") is Array:
+		return 0
+	reset_all_overrides(false)
+	var count := 0
+	for entry: Variant in payload["mixes"]:
 		if not entry is Dictionary:
 			continue
 		var mask := int(MixDef._number(entry.get("mask", 0), 0.0))
@@ -806,7 +836,11 @@ static func load_overrides(path_override: String = "") -> void:
 			var m := get_or_create_mix_for_mask(mask)
 			if m != null:
 				m.apply_dict(entry)
+				count += 1
 	_rebuild_effective_contradicts()
+	if save_local:
+		save_overrides(OVERRIDES_USER_PATH)
+	return count
 
 
 static func reset_all_overrides(delete_files: bool = false) -> void:
