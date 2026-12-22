@@ -288,6 +288,8 @@ const GRID_SLACK := 2.0
 class EnemySpec:
 	extends FastEnemySpec
 
+	var ram_scale := 1.0
+
 	func _init(
 		p_kind: String, p_radius: float, p_hp: float, p_speed: float, p_accel: float,
 		p_turn: float, p_grip: float, p_damage: float, p_scrap: float, p_hl: float,
@@ -359,18 +361,14 @@ class Spawner:
 	const WAVE_FAR_SPEEDUP := 3.5
 	const STRAY_INTERVAL_MIN := 7.0
 	const STRAY_INTERVAL_MAX := 13.0
-	const WAR_PARTY_INTERVAL := 65.0
 	const WAR_PARTY_WARNING := 4.0
 	const WAR_PARTY_SPREAD := 0.22
 	const FIRE_PARTY_TIME := 150.0 # every third war party from here is molotov bikes
 	const PURSUIT_TIME := 420.0 # and another third are interceptor packs from here
 	const BOSS_FIRST_TIME := 180.0
-	const BOSS_INTERVAL := 165.0
 	const BOSS_WARNING := 6.0
 	const THREAT_ARRIVAL_DISTANCE := 42.0
 	const AHEAD_BIAS := 0.55
-	const HP_GROWTH_SECONDS := 190.0
-	const DAMAGE_GROWTH_SECONDS := 540.0
 	# The 12 minute mark. Everything monstrous is timed from here: dromedaries
 	# and sandworms join the specials, scarab swarms start crossing, and every
 	# other boss is an Elder Worm instead of a War Rig.
@@ -378,7 +376,6 @@ class Spawner:
 	const QUOTA_WARNING := 4.0
 	const QUOTA_CHECK_SECONDS := 0.5 # the head-counts are only taken this often
 	const SWARM_FIRST_TIME := MONSTER_TIME + 45.0
-	const SWARM_INTERVAL := 70.0
 	const SWARM_WARNING := 3.5
 	const SWARM_SIZE_MIN := 14
 	const SWARM_SIZE_MAX := 28
@@ -495,7 +492,7 @@ class Spawner:
 	var _wave_angles: Array[float] = []
 	var _wave_members: Array[Enemy] = []
 	var _stray_timer := 10.0
-	var _next_war_party := WAR_PARTY_INTERVAL
+	var _next_war_party := DevTuning.war_party_interval
 	var _party_count := 0
 	var _next_boss := BOSS_FIRST_TIME
 	var _elder_next := true # the next boss after MONSTER_TIME is an Elder Worm; they alternate with War Rigs
@@ -517,7 +514,7 @@ class Spawner:
 		_wave_angles.clear()
 		_wave_members.clear()
 		_stray_timer = randf_range(STRAY_INTERVAL_MIN, STRAY_INTERVAL_MAX)
-		_next_war_party = WAR_PARTY_INTERVAL
+		_next_war_party = DevTuning.war_party_interval
 		_party_count = 0
 		_next_boss = BOSS_FIRST_TIME
 		_elder_next = true
@@ -530,20 +527,20 @@ class Spawner:
 	# The clock was moved on (debug): drop whatever fell due in the gap.
 	func sync_to_time(time_s: float) -> void:
 		while _next_war_party < time_s:
-			_next_war_party += WAR_PARTY_INTERVAL
+			_next_war_party += DevTuning.war_party_interval
 			_party_count += 1
 		while _next_boss < time_s:
-			_next_boss += BOSS_INTERVAL
+			_next_boss += DevTuning.boss_interval
 		while _next_swarm < time_s:
-			_next_swarm += SWARM_INTERVAL
+			_next_swarm += DevTuning.swarm_interval
 		if _wave_state == WAVE_WAITING:
 			_wave_timer = minf(_wave_timer, WAVE_FIRST_DELAY)
 
-	func damage_scale(time_s: float) -> float:
-		return 1.0 + time_s / DAMAGE_GROWTH_SECONDS
+	static func damage_scale_at(time_s: float) -> float:
+		return DevTuning.enemy_damage_scale * (1.0 + time_s / DevTuning.enemy_damage_growth_seconds)
 
 	static func hp_scale_at(time_s: float) -> float:
-		return 1.0 + time_s / HP_GROWTH_SECONDS
+		return DevTuning.enemy_health_scale * (1.0 + time_s / DevTuning.enemy_health_growth_seconds)
 
 	static func _wave_row(minute: int) -> Array:
 		if minute < WAVES.size():
@@ -556,7 +553,7 @@ class Spawner:
 		var minute := int(floor(minutes))
 		var from: float = _wave_row(minute)[0]
 		var to: float = _wave_row(minute + 1)[0]
-		return minf(float(FIELD_MAX), lerpf(from, to, minutes - float(minute)))
+		return minf(float(FIELD_MAX), lerpf(from, to, minutes - float(minute)) * DevTuning.enemy_field_scale)
 
 	# The debug clock's readout: what is in the waves now, and what comes next.
 	static func describe(time_s: float) -> String:
@@ -597,7 +594,7 @@ class Spawner:
 		_update_quotas(dt, time_s, car, enemies, hp_scale)
 
 		if time_s >= _next_war_party - WAR_PARTY_WARNING:
-			_next_war_party += WAR_PARTY_INTERVAL
+			_next_war_party += DevTuning.war_party_interval
 			_party_count += 1
 			# Two war parties in three are bikers; the rest are molotov bikes
 			# and, later, interceptors, in smaller packs.
@@ -608,13 +605,13 @@ class Spawner:
 			else:
 				_announce("party", WAR_PARTY_WARNING, mini(24, 4 + int(floor(time_s / 35.0))), car)
 		if time_s >= _next_boss - BOSS_WARNING:
-			_next_boss += BOSS_INTERVAL
+			_next_boss += DevTuning.boss_interval
 			var elder := time_s >= MONSTER_TIME - BOSS_WARNING and _elder_next
 			if time_s >= MONSTER_TIME - BOSS_WARNING:
 				_elder_next = not _elder_next
 			_announce("elder" if elder else "boss", BOSS_WARNING, 1, car)
 		if time_s >= _next_swarm - SWARM_WARNING:
-			_next_swarm += SWARM_INTERVAL
+			_next_swarm += DevTuning.swarm_interval
 			var size := clampi(SWARM_SIZE_MIN + int((time_s - SWARM_FIRST_TIME) / SWARM_GROWTH_SECONDS), SWARM_SIZE_MIN, SWARM_SIZE_MAX)
 			# A swarm comes in across the car's bows, never from behind, where it could not catch up.
 			var bearing := randf() * TAU
@@ -686,7 +683,7 @@ class Spawner:
 			_wave_angles[j] = tmp
 
 		var ramp := clampf(time_s / WAVE_INTERVAL_RAMP, 0.0, 1.0)
-		_wave_timer = lerpf(WAVE_INTERVAL_START, WAVE_INTERVAL_MIN, ramp)
+		_wave_timer = lerpf(WAVE_INTERVAL_START, WAVE_INTERVAL_MIN, ramp) / DevTuning.enemy_wave_rate
 		_wave_state = WAVE_BURSTING
 
 	func _nearest_wave_distance(car: CarBody) -> float:
@@ -952,40 +949,8 @@ func setup(base_material: StandardMaterial3D) -> void:
 	_coats.name = "RaiderCoats"
 	add_child(_coats)
 	_coats.setup()
-	# Positional args: kind, radius, hp, speed, accel, turn, grip, damage, scrap, half_length, half_width, mass, sway, wreck_seconds, wreck_spin,
-	#                  front_armor, side_armor, rear_armor, front_bonus, side_bonus, rear_bonus, ram_arc
-	specs = {
-		"bike": EnemySpec.new("bike", 0.95, 8.0, 24.0, 16.0, 2.8, 3.6, PIPE_DAMAGE, 1.0, 0.9, 0.4, 0.2, 1.0, 0.9, 4.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 11.0, 1.75),
-		"buggy": EnemySpec.new("buggy", 1.55, 26.0, 18.2, 12.0, 2.1, 2.6, 7.0, 2.0, 1.5, 0.95, 0.6, 0.85, 1.25, 4.6, 18.0, 0.0, 0.0, 10.0, 0.0, 0.0, 14.0, 1.78),
-		"truck": EnemySpec.new("truck", 2.4, 110.0, 13.3, 7.0, 1.2, 2.0, 18.0, 7.0, 2.8, 1.2, 1.5, 0.5, 1.6, 2.4, 28.0, 6.0, 0.0, 16.0, 2.0, 0.0, 22.0, 2.45),
-		"interceptor": EnemySpec.new("interceptor", 1.7, 60.0, 24.5, 15.0, 1.9, 2.2, 14.0, 4.0, 2.2, 1.0, 0.9, 0.75, 1.35, 4.0, 20.0, 0.0, 0.0, 14.0, 0.0, 0.0, 16.0, 1.35),
-		"rig": EnemySpec.new("rig", 3.6, 900.0, 15.4, 6.0, 0.85, 1.8, 30.0, 45.0, 5.4, 1.5, 4.0, 0.25, 2.0, 1.1, 40.0, 10.0, 0.0, 22.0, 4.0, 0.0, 30.0, 3.95),
-	}
-	# A variant of the bike: everything that asks for kind "bike" treats it as one.
-	var firebike := EnemySpec.new("bike", 0.95, 14.0, 22.5, 15.0, 2.6, 3.6, MOLOTOV_BIKE_DAMAGE, 2.0, 0.9, 0.4, 0.22, 1.0, 0.9, 4.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 11.0, 1.75)
-	firebike.id = "firebike"
-	firebike.molotov = true
-	specs["firebike"] = firebike
-	for bike_id: String in ["bike", "firebike"]:
-		(specs[bike_id] as EnemySpec).fragile = true
-
-	# The monsters of MonsterSystem. `damage` is a dromedary's spit and a
-	# sandworm's breach; a scarab only has its collision. A sandworm's `speed`
-	# is how fast it tunnels.
-	var camel := EnemySpec.new("camel", 2.1, 190.0, 15.0, 9.0, 1.5, 5.0, 9.0, 16.0, 2.5, 1.05, 2.4, 0.35, 1.0, 0.0, 0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 14.0, 4.8)
-	var worm := EnemySpec.new("worm", 2.6, 300.0, 36.0, 0.0, 0.0, 0.0, 14.0, 30.0, 2.6, 2.6, 8.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 14.0, 9.0)
-	var elderworm := EnemySpec.new("worm", 4.2, 950.0, 36.0, 0.0, 0.0, 0.0, 20.0, 90.0, 4.2, 4.2, 14.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 14.0, 14.0)
-	elderworm.id = "elderworm"
-	var scarab := EnemySpec.new("scarab", 0.95, 9.0, 29.0, 30.0, 0.0, 6.0, 0.0, 0.6, 0.95, 0.6, 0.25, 0.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 14.0, 1.0)
-	scarab.fragile = true
-	scarab.hit_scale = 0.5
-	scarab.recycles = false
-	for monster: EnemySpec in [camel, worm, elderworm, scarab]:
-		monster.monster = true
-		specs[monster.id] = monster
-	for burrower: EnemySpec in [worm, elderworm]:
-		burrower.anchored = true
-		burrower.recycles = false
+	specs = build_specs()
+	apply_tuning()
 
 	# Duplicate base material: write stencil=1 on visible enemy fragments so the
 	# occluded silhouette next_pass never self-occludes or stacks alpha layers.
@@ -1051,6 +1016,71 @@ func setup(base_material: StandardMaterial3D) -> void:
 	_stats_buf.resize(44)
 	_cb_monster_steer = Callable(self, "_steer_monster_trampoline")
 	_sync_mix_table()
+
+
+static func build_specs() -> Dictionary:
+	# Positional args: kind, radius, hp, speed, accel, turn, grip, damage, scrap, half_length, half_width, mass, sway, wreck_seconds, wreck_spin,
+	#                  front_armor, side_armor, rear_armor, front_bonus, side_bonus, rear_bonus, ram_arc
+	var built := {
+		"bike": EnemySpec.new("bike", 0.95, 8.0, 24.0, 16.0, 2.8, 3.6, PIPE_DAMAGE, 1.0, 0.9, 0.4, 0.2, 1.0, 0.9, 4.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 11.0, 1.75),
+		"buggy": EnemySpec.new("buggy", 1.55, 26.0, 18.2, 12.0, 2.1, 2.6, 7.0, 2.0, 1.5, 0.95, 0.6, 0.85, 1.25, 4.6, 18.0, 0.0, 0.0, 10.0, 0.0, 0.0, 14.0, 1.78),
+		"truck": EnemySpec.new("truck", 2.4, 110.0, 13.3, 7.0, 1.2, 2.0, 18.0, 7.0, 2.8, 1.2, 1.5, 0.5, 1.6, 2.4, 28.0, 6.0, 0.0, 16.0, 2.0, 0.0, 22.0, 2.45),
+		"interceptor": EnemySpec.new("interceptor", 1.7, 60.0, 24.5, 15.0, 1.9, 2.2, 14.0, 4.0, 2.2, 1.0, 0.9, 0.75, 1.35, 4.0, 20.0, 0.0, 0.0, 14.0, 0.0, 0.0, 16.0, 1.35),
+		"rig": EnemySpec.new("rig", 3.6, 900.0, 15.4, 6.0, 0.85, 1.8, 30.0, 45.0, 5.4, 1.5, 4.0, 0.25, 2.0, 1.1, 40.0, 10.0, 0.0, 22.0, 4.0, 0.0, 30.0, 3.95),
+	}
+	# A variant of the bike: everything that asks for kind "bike" treats it as one.
+	var firebike := EnemySpec.new("bike", 0.95, 14.0, 22.5, 15.0, 2.6, 3.6, MOLOTOV_BIKE_DAMAGE, 2.0, 0.9, 0.4, 0.22, 1.0, 0.9, 4.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 11.0, 1.75)
+	firebike.id = "firebike"
+	firebike.molotov = true
+	built["firebike"] = firebike
+	for bike_id: String in ["bike", "firebike"]:
+		(built[bike_id] as EnemySpec).fragile = true
+
+	# The monsters of MonsterSystem. `damage` is a dromedary's spit and a
+	# sandworm's breach; a scarab only has its collision. A sandworm's `speed`
+	# is how fast it tunnels.
+	var camel := EnemySpec.new("camel", 2.1, 190.0, 15.0, 9.0, 1.5, 5.0, 9.0, 16.0, 2.5, 1.05, 2.4, 0.35, 1.0, 0.0, 0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 14.0, 4.8)
+	var worm := EnemySpec.new("worm", 2.6, 300.0, 36.0, 0.0, 0.0, 0.0, 14.0, 30.0, 2.6, 2.6, 8.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 14.0, 9.0)
+	var elderworm := EnemySpec.new("worm", 4.2, 950.0, 36.0, 0.0, 0.0, 0.0, 20.0, 90.0, 4.2, 4.2, 14.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 14.0, 14.0)
+	elderworm.id = "elderworm"
+	var scarab := EnemySpec.new("scarab", 0.95, 9.0, 29.0, 30.0, 0.0, 6.0, 0.0, 0.6, 0.95, 0.6, 0.25, 0.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 14.0, 1.0)
+	scarab.fragile = true
+	scarab.hit_scale = 0.5
+	scarab.recycles = false
+	for monster: EnemySpec in [camel, worm, elderworm, scarab]:
+		monster.monster = true
+		built[monster.id] = monster
+	for burrower: EnemySpec in [worm, elderworm]:
+		burrower.anchored = true
+		burrower.recycles = false
+	return built
+
+
+func apply_tuning() -> void:
+	for kind: String in specs:
+		var spec: EnemySpec = specs[kind]
+		var health := DevTuning.enemy_stat(kind, "hp", spec.hp)
+		_rescale_health(spec, health / spec.hp)
+		spec.hp = health
+		spec.ram_scale = DevTuning.enemy_stat(kind, "ram_scale", spec.ram_scale)
+		spec.damage = DevTuning.enemy_stat(kind, "damage", spec.damage)
+		spec.front_armor = DevTuning.enemy_stat(kind, "front_armor", spec.front_armor)
+		spec.speed = DevTuning.enemy_stat(kind, "speed", spec.speed)
+		spec.accel = DevTuning.enemy_stat(kind, "accel", spec.accel)
+		spec.turn = DevTuning.enemy_stat(kind, "turn", spec.turn)
+		spec.scrap = DevTuning.enemy_stat(kind, "scrap", spec.scrap)
+
+
+func _rescale_health(spec: EnemySpec, ratio: float) -> void:
+	if is_equal_approx(ratio, 1.0):
+		return
+	var living: Array[Enemy] = active.duplicate()
+	if monsters != null:
+		living.append_array(monsters.burrowed)
+	for enemy in living:
+		if enemy.spec == spec:
+			enemy.hp *= ratio
+			enemy.max_hp *= ratio
 
 
 func _sync_mix_table() -> void:

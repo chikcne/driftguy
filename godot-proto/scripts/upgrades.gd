@@ -650,7 +650,7 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	s.yaw_response = DevTuning.car_yaw_response * (1.0 + 0.07 * float(steering))
 
 	s.max_hp = 100.0 + ARMOR_HP * float(arm)
-	s.magnet_radius = 9.0 * (1.0 + 0.4 * float(mag))
+	s.magnet_radius = DevTuning.pickup_radius * (1.0 + 0.4 * float(mag))
 	s.xp_scale = 1.0 + SIFTER_XP * float(sifter)
 	s.nitro_max_tanks = BASE_NITROUS_MAX_TANKS + AFTERBURNER_TANKS[overdrive]
 	s.afterburner_dps = AFTERBURNER_DPS * might if overdrive > 0 else 0.0

@@ -3885,8 +3885,8 @@ func refresh_debug_time(seconds: float) -> void:
 	if _debug_time_value == null or _debug_time_desc == null:
 		return
 	_debug_time_value.text = _format_time(_debug_time_s)
-	var hp_scale := 1.0 + _debug_time_s / EnemySystem.Spawner.HP_GROWTH_SECONDS
-	var dmg_scale := 1.0 + _debug_time_s / EnemySystem.Spawner.DAMAGE_GROWTH_SECONDS
+	var hp_scale := EnemySystem.Spawner.hp_scale_at(_debug_time_s)
+	var dmg_scale := EnemySystem.Spawner.damage_scale_at(_debug_time_s)
 	_debug_time_desc.text = "%s · HP ×%.2f · DMG ×%.2f" % [EnemySystem.Spawner.describe(_debug_time_s), hp_scale, dmg_scale]
 
 

@@ -20,7 +20,7 @@ extends Node3D
 #
 # Smoke does not hurt the train itself, but it does hurt the crew: each has a
 # little health, smoke on them drains it fast, and one that drops is thrown
-# off. A replacement climbs up to the same post CREW_REPLACE_SECONDS later.
+# off. A replacement climbs up to the same post DevTuning.train_crew_replace_seconds later.
 #
 # While the car is too far off for any of the crew to reach it, the
 # locomotive's gun shells it instead. Each shell is announced by a target on
@@ -31,9 +31,9 @@ extends Node3D
 # train has an overall health pool. Ramming a band damages it and costs the
 # player nothing; hitting the hull anywhere else hurts the player like a wall
 # would, while still chipping away at the train's overall health. Explosions
-# and bullets damage the train anywhere they hit, and deal WEAK_DAMAGE_MULT
+# and bullets damage the train anywhere they hit, and deal DevTuning.train_weak_damage_mult
 # times as much overall damage when they hit a live weak point. Completely
-# destroying TRAIN_WEAK_KILL_FRAC of the weak points (e.g. 3 of 4) is enough to
+# destroying DevTuning.train_weak_kill_share of the weak points (e.g. 3 of 4) is enough to
 # destroy the entire train, or less when other parts of the train are damaged
 # too. A car whose band is destroyed loses its crew.
 
@@ -47,7 +47,7 @@ const ROLE_WRENCH := 2
 # A crew post (Crew.state).
 #
 #   FIGHTING --smoke drains its health--> DOWN (thrown off; the post stands empty)
-#   DOWN --CREW_REPLACE_SECONDS--> CLIMBING (a replacement hauls itself up)
+#   DOWN --DevTuning.train_crew_replace_seconds--> CLIMBING (a replacement hauls itself up)
 #   CLIMBING --CREW_CLIMB_SECONDS--> FIGHTING
 #   CLIMBING --smoke drains its health--> DOWN
 #
@@ -98,17 +98,13 @@ const DESPAWN_SCREENS := 2.5 # despawn once nearest car stays beyond this many s
 const DESPAWN_SECONDS := 12.0 # ...for this many consecutive seconds
 
 # Driving
-# The train runs the player down at CHASE_SPEED, brakes early as it draws
-# level, then holds the player's pace, up to MAX_SPEED. It can run backward
+# The train runs the player down at DevTuning.train_chase_speed, brakes early as it draws
+# level, then holds the player's pace, up to DevTuning.train_max_speed. It can run backward
 # as well as forward, but carries heavy inertia: throttle and brakes spool up
 # gradually and reversing pauses briefly at a halt, so baiting it to stop
 # opens a window to ram its weak points.
-const CHASE_SPEED := 58.0
-const MAX_SPEED := 48.0
 const REVERSE_SPEED := 34.0
-const ACCEL := 7.5
-const BRAKE := 10.5
-const BRAKE_PLAN := 8.0 # planned decel for the approach curve (below BRAKE to avoid overshoot)
+const BRAKE_PLAN_SHARE := 8.0 / 10.5 # of the brakes, planned on for the approach curve (below 1 to avoid overshoot)
 const ACCEL_RATE := 2.8 # how quickly throttle/brake force spools up (1/s)
 const HALT_PAUSE := 0.55 # brief standstill pause when shifting between forward and reverse
 # The engine roars when it has this much speed to gain and howls on its
@@ -134,10 +130,6 @@ const TRAIN_SAW_COOLDOWN := 0.11 # rapid rhythmic saw-tooth grind against steel
 const TRAIN_SAW_DAMAGE_SCALE := 0.48 # balanced against Combat.SAW_HIT_COOLDOWN (0.3s)
 const TRAIN_FIRE_FX_INTERVAL := 0.12 # rhythmic sizzle/blink/haptic ticks under sustained fire
 const BLINK_HZ := 14.0 # high-contrast strobe cadence while a weak point or hull takes damage
-const WEAK_HP := 70.0
-const WEAK_HP_PER_TRAIN := 14.0
-const WEAK_DAMAGE_MULT := 3.0 # weak-point damage deals this much to overall train health vs 1x on the hull
-const TRAIN_WEAK_KILL_FRAC := 0.75 # fraction of weak points whose amplified damage equals overall train HP (3 of 4)
 const HULL_BOUNCE := 0.35
 const WEAK_BOUNCE := 0.6
 const ENEMY_SHOVE := 9.0
@@ -151,17 +143,12 @@ const SIGHT_BLOCKED := 0.25 # smoke along the line of sight above this blinds
 const CHOKE_DENSITY := 0.6 # smoke on the crew member itself: throwers stop to cough
 # Crew health. Smoke hurts them as it does raiders (the player's smoke damage
 # times density), scaled up so a good cloud clears a post in a second or two.
-const CREW_HP := 20.0
-const CREW_HP_PER_TRAIN := 3.0
 const CREW_SMOKE_SCALE := 4.0
-const CREW_REPLACE_SECONDS := 8.0 # from a crew member dropping to the next one arriving
 const CREW_CLIMB_SECONDS := 0.7 # the replacement hauls itself up before it fights
 const CREW_CLIMB_DROP := 1.7
 const GUN_RANGE := 48.0
 const GUN_BURST := 4
 const GUN_BURST_STEP := 0.11
-const GUN_COOLDOWN := 1.7
-const GUN_DAMAGE := 3.0
 const GUN_SPREAD := 0.035
 const GUN_BLIND_SPREAD := 0.24
 const SHOT_SPEED := 62.0
@@ -170,20 +157,16 @@ const SHOT_HIT_RADIUS := 1.5
 const MAX_SHOTS := 160
 const MOLOTOV_RANGE := 40.0
 const MOLOTOV_MIN_RANGE := 6.0
-const MOLOTOV_COOLDOWN := 3.4
 const MOLOTOV_SPEED := 22.0
 const MOLOTOV_GRAVITY := 30.0
 const MAX_MOLOTOVS := 36
 const FIRE_SECONDS := 3.6
 const FIRE_RADIUS := 3.3
-const FIRE_DAMAGE := 6.0
 const FIRE_PUFFS_PER_SECOND := 13.0
 const MAX_FIRES := 24
 const WRENCH_RANGE := 32.0
 const WRENCH_MIN_RANGE := 3.0
-const WRENCH_COOLDOWN := 1.6
 const WRENCH_SPEED := 34.0
-const WRENCH_DAMAGE := 4.0
 const WRENCH_BLIND_SPREAD := 0.6
 const BLIND_AIM_ERROR := 4.0 # metres, growing with how long the car has been unseen
 const BLIND_AIM_ERROR_MAX := 14.0
@@ -199,10 +182,6 @@ const ARTILLERY_MIN_RANGE := 66.0
 const ARTILLERY_MAX_SCREENS := 1.5
 const ARTILLERY_SCREEN_FALLBACK := 100.0
 const ARTILLERY_FIRST_DELAY := 1.2
-const ARTILLERY_COOLDOWN := 2.5
-const ARTILLERY_WARN_SECONDS := 1.9 # from the target appearing to the shell landing
-const ARTILLERY_RADIUS := 6.5
-const ARTILLERY_DAMAGE := 16.0
 const ARTILLERY_SCATTER := 5.0
 const ARTILLERY_WHISTLE_SECONDS := 1.1
 const ARTILLERY_FALL_SECONDS := 0.45 # the shell is drawn dropping in for this long
@@ -391,6 +370,7 @@ class Train:
 	var halt_pause := 0.0
 	var threat: EnemySystem.Threat = null
 	var artillery_wait := 0.0
+	var weak_damage_mult := DevTuning.train_weak_damage_mult
 	var hp := 1.0
 	var max_hp := 1.0
 	var far_timer := 0.0
@@ -550,9 +530,9 @@ func setup(base_material: StandardMaterial3D) -> void:
 		_target_rings.append(ring)
 		_target_mats.append(mat)
 
-	_bar_spec = EnemySystem.EnemySpec.new("train", HALF_WIDTH, WEAK_HP, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.7, HALF_WIDTH, 10.0, 0.0, 1.0, 0.0)
-	_train_bar_spec = EnemySystem.EnemySpec.new("train_overall", HALF_WIDTH, WEAK_HP, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.7, HALF_WIDTH, 10.0, 0.0, 1.0, 0.0)
-	_crew_bar_spec = EnemySystem.EnemySpec.new("train_crew", 0.5, CREW_HP, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 1.0, 0.0, 1.0, 0.0)
+	_bar_spec = EnemySystem.EnemySpec.new("train", HALF_WIDTH, DevTuning.train_weak_hp, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.7, HALF_WIDTH, 10.0, 0.0, 1.0, 0.0)
+	_train_bar_spec = EnemySystem.EnemySpec.new("train_overall", HALF_WIDTH, DevTuning.train_weak_hp, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.7, HALF_WIDTH, 10.0, 0.0, 1.0, 0.0)
+	_crew_bar_spec = EnemySystem.EnemySpec.new("train_crew", 0.5, DevTuning.train_crew_hp, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 1.0, 0.0, 1.0, 0.0)
 	clear()
 
 
@@ -651,7 +631,7 @@ func update(
 			_line_timers[k] = randf_range(FIRST_TRAIN_MIN, FIRST_TRAIN_MAX)
 
 	if not trains.is_empty():
-		_concurrent_timer = maxf(0.0, _concurrent_timer - dt)
+		_concurrent_timer = maxf(0.0, _concurrent_timer - dt * DevTuning.train_spawn_rate)
 	else:
 		_concurrent_timer = 0.0
 
@@ -669,7 +649,7 @@ func update(
 				continue
 			if not trains.is_empty() and _concurrent_timer > 0.0:
 				break
-			_line_timers[k] -= dt
+			_line_timers[k] -= dt * DevTuning.train_spawn_rate
 			if _line_timers[k] <= 0.0:
 				_spawn_train_on_line(k, car)
 				occupied |= 1 << k
@@ -705,7 +685,7 @@ func update(
 				_shove_enemies(t, enemies)
 				_exhaust(t, dt, car, smoke)
 			ST_DYING:
-				t.speed = move_toward(t.speed, 0.0, BRAKE * dt)
+				t.speed = move_toward(t.speed, 0.0, DevTuning.train_brake * dt)
 				t.head_s += t.dir * t.speed * dt
 				_place_cars(t)
 				_update_car_reactions(t, dt, smoke, gibs)
@@ -740,14 +720,14 @@ func _spawn_train_on_line(line: int, car: CarBody, known_s: float = NAN) -> void
 		along = cos(car.heading - h)
 	t.dir = 1.0 if along >= 0.0 else -1.0
 	t.head_s = track_s - t.dir * SPAWN_DISTANCE
-	t.speed = CHASE_SPEED
+	t.speed = DevTuning.train_chase_speed
 	t.artillery_wait = ARTILLERY_FIRST_DELAY
 	_line_timers[line] = randf_range(NEXT_TRAIN_MIN, NEXT_TRAIN_MAX)
 	_concurrent_timer = randf_range(EXTRA_TRAIN_MIN, EXTRA_TRAIN_MAX)
 
 	var consist: Array = CONSISTS[mini(_trains_sent, CONSISTS.size() - 1)]
-	var weak_hp := WEAK_HP + WEAK_HP_PER_TRAIN * float(_trains_sent)
-	var crew_hp := CREW_HP + CREW_HP_PER_TRAIN * float(_trains_sent)
+	var weak_hp := DevTuning.train_weak_hp + DevTuning.train_weak_hp_per_train * float(_trains_sent)
+	var crew_hp := DevTuning.train_crew_hp + DevTuning.train_crew_hp_per_train * float(_trains_sent)
 	_trains_sent += 1
 	var back := 0.0
 	var total_weak_hp := 0.0
@@ -785,7 +765,7 @@ func _spawn_train_on_line(line: int, car: CarBody, known_s: float = NAN) -> void
 		c.bar.max_hp = c.weak_max
 		t.cars.append(c)
 	t.length = back - CAR_GAP
-	t.max_hp = total_weak_hp * WEAK_DAMAGE_MULT * TRAIN_WEAK_KILL_FRAC
+	t.max_hp = total_weak_hp * t.weak_damage_mult * DevTuning.train_weak_kill_share
 	t.hp = t.max_hp
 	t.bar = EnemySystem.Enemy.new()
 	t.bar.spec = _train_bar_spec
@@ -834,8 +814,8 @@ func _drive(t: Train, dt: float, car: CarBody) -> void:
 	# closing speed capped by what the brakes can actually shed over the
 	# remaining distance so the train settles smoothly instead of overshooting.
 	var pace := (car.vx * fx + car.vz * fz) if lateral < ENGAGE_RANGE else 0.0
-	var top := MAX_SPEED if (lateral < ENGAGE_RANGE and absf(ahead) < 30.0) else CHASE_SPEED
-	var close_mag := minf(absf(ahead) * PACE_GAIN, sqrt(2.0 * BRAKE_PLAN * absf(ahead)))
+	var top := DevTuning.train_max_speed if (lateral < ENGAGE_RANGE and absf(ahead) < 30.0) else DevTuning.train_chase_speed
+	var close_mag := minf(absf(ahead) * PACE_GAIN, sqrt(2.0 * DevTuning.train_brake * BRAKE_PLAN_SHARE * absf(ahead)))
 	var close := close_mag if ahead >= 0.0 else -close_mag
 	var target := clampf(pace + close, -REVERSE_SPEED, top)
 
@@ -846,7 +826,7 @@ func _drive(t: Train, dt: float, car: CarBody) -> void:
 		t.halt_pause = maxf(0.0, t.halt_pause - dt)
 		t.accel = 0.0
 	else:
-		var limit := ACCEL if gaining else BRAKE
+		var limit := DevTuning.train_accel if gaining else DevTuning.train_brake
 		var want_accel := clampf((target - t.speed) * 2.5, -limit, limit)
 		t.accel += (want_accel - t.accel) * (1.0 - exp(-ACCEL_RATE * dt))
 		var prev_speed := t.speed
@@ -876,7 +856,7 @@ func _drive(t: Train, dt: float, car: CarBody) -> void:
 	if t.chuff <= 0.0:
 		t.chuff += 1.0
 		if on_sound.is_valid() and dist < SOUND_RANGE:
-			on_sound.call("chuff", t.cars[0].x, t.cars[0].z, SimMath.saturate(absf(t.speed) / MAX_SPEED))
+			on_sound.call("chuff", t.cars[0].x, t.cars[0].z, SimMath.saturate(absf(t.speed) / DevTuning.train_max_speed))
 
 
 func _place_cars(t: Train) -> void:
@@ -1082,13 +1062,13 @@ func _update_artillery(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, da
 		if nearest < ARTILLERY_MIN_RANGE:
 			t.artillery_wait = ARTILLERY_FIRST_DELAY
 		return
-	t.artillery_wait = ARTILLERY_COOLDOWN * randf_range(0.85, 1.2)
-	var lead := ARTILLERY_WARN_SECONDS * randf_range(0.55, 1.0)
+	t.artillery_wait = DevTuning.train_artillery_cooldown * randf_range(0.85, 1.2)
+	var lead := DevTuning.train_artillery_warn_seconds * randf_range(0.55, 1.0)
 	var shell := Shell.new()
 	shell.x = car.x + car.vx * lead + SimMath.rand_signed(ARTILLERY_SCATTER)
 	shell.z = car.z + car.vz * lead + SimMath.rand_signed(ARTILLERY_SCATTER)
-	shell.left = ARTILLERY_WARN_SECONDS
-	shell.damage = ARTILLERY_DAMAGE * damage_scale
+	shell.left = DevTuning.train_artillery_warn_seconds
+	shell.damage = DevTuning.train_artillery_damage * damage_scale
 	_shells.append(shell)
 	var loco := t.cars[0]
 	var fx := sin(loco.heading)
@@ -1124,14 +1104,14 @@ func _update_shells(dt: float) -> void:
 			shell.trail = null
 			_shells.remove_at(i)
 			if on_shell_landed.is_valid():
-				on_shell_landed.call(shell.x, shell.z, ARTILLERY_RADIUS, shell.damage)
+				on_shell_landed.call(shell.x, shell.z, DevTuning.train_artillery_radius, shell.damage)
 
 
 func _kill_crew(t: Train, m: Crew, c: TrainCar) -> void:
 	m.hp = 0.0
 	m.bar.hp = 0.0
 	m.state = CREW_DOWN
-	m.timer = CREW_REPLACE_SECONDS
+	m.timer = DevTuning.train_crew_replace_seconds
 	m.burst_left = 0
 	m.choking = false
 	if on_crew_killed.is_valid():
@@ -1172,7 +1152,7 @@ func _tick_gunner(m: Crew, dt: float, car: CarBody, car_y: float, dist: float, d
 	m.burst_timer = GUN_BURST_STEP
 	m.burst_left -= 1
 	if m.burst_left <= 0:
-		m.cooldown = GUN_COOLDOWN * randf_range(0.85, 1.2) * (1.6 if m.blind else 1.0)
+		m.cooldown = DevTuning.train_gun_cooldown * randf_range(0.85, 1.2) * (1.6 if m.blind else 1.0)
 	if _shots.size() >= MAX_SHOTS:
 		return
 	var flight := clampf(dist / SHOT_SPEED, 0.05, 1.0)
@@ -1188,7 +1168,7 @@ func _tick_gunner(m: Crew, dt: float, car: CarBody, car_y: float, dist: float, d
 	s.vz = cos(yaw) * SHOT_SPEED
 	s.vy = (car_y - muzzle_y) / (reach / SHOT_SPEED)
 	s.life = SHOT_LIFE
-	s.damage = GUN_DAMAGE * damage_scale
+	s.damage = DevTuning.train_gun_damage * damage_scale
 	_shots.append(s)
 	m.aim = yaw
 	m.anim = 1.0
@@ -1197,7 +1177,7 @@ func _tick_gunner(m: Crew, dt: float, car: CarBody, car_y: float, dist: float, d
 
 
 func _throw_molotov(m: Crew, car: CarBody, damage_scale: float) -> void:
-	m.cooldown = MOLOTOV_COOLDOWN * randf_range(0.85, 1.2) * (1.5 if m.blind else 1.0)
+	m.cooldown = DevTuning.train_molotov_cooldown * randf_range(0.85, 1.2) * (1.5 if m.blind else 1.0)
 	if _molotovs.size() >= MAX_MOLOTOVS:
 		return
 	var dx := car.x - m.x
@@ -1213,7 +1193,7 @@ func _throw_molotov(m: Crew, car: CarBody, damage_scale: float) -> void:
 	b.vy = (DesertTerrain.ground_height(aim.x, aim.y) - b.y) / flight + 0.5 * MOLOTOV_GRAVITY * flight
 	b.spin = randf() * TAU
 	b.trail = _molotov_trails.acquire(b.x, b.y, b.z)
-	b.damage = FIRE_DAMAGE * damage_scale
+	b.damage = DevTuning.train_fire_damage * damage_scale
 	_molotovs.append(b)
 	m.aim = atan2(b.vx, b.vz)
 	m.anim = 1.0
@@ -1245,7 +1225,7 @@ func lob_molotov(x: float, y: float, z: float, aim_x: float, aim_z: float, damag
 
 
 func _throw_wrench(m: Crew, car: CarBody, car_y: float, damage_scale: float) -> void:
-	m.cooldown = WRENCH_COOLDOWN * randf_range(0.85, 1.25) * (1.5 if m.blind else 1.0)
+	m.cooldown = DevTuning.train_wrench_cooldown * randf_range(0.85, 1.25) * (1.5 if m.blind else 1.0)
 	if not on_throw_wrench.is_valid():
 		return
 	var dx := car.x - m.x
@@ -1264,7 +1244,7 @@ func _throw_wrench(m: Crew, car: CarBody, car_y: float, damage_scale: float) -> 
 		(car_y - hand_y) / flight + 0.5 * GibSystem.GRAVITY * flight,
 		cos(yaw) * horizontal,
 		yaw,
-		WRENCH_DAMAGE * damage_scale,
+		DevTuning.train_wrench_damage * damage_scale,
 		null,
 	)
 	m.aim = yaw
@@ -1474,7 +1454,7 @@ func collide_car(car: CarBody, radius: float, ram_scale: float, out: Hit) -> Hit
 				out.z = hz
 			if t.state == ST_HUNTING and impact > WEAK_MIN_IMPACT and c.hit_cooldown <= 0.0:
 				c.hit_cooldown = WEAK_HIT_COOLDOWN
-				var ram_damage := (WEAK_RAM_BASE + impact * WEAK_RAM_PER_SPEED) * ram_scale
+				var ram_damage := (WEAK_RAM_BASE + impact * WEAK_RAM_PER_SPEED) * ram_scale * DevTuning.train_ram_damage_taken
 				if weak:
 					_hurt_weak(t, c, ram_damage, DMG_RAM, hx, hz, _c_nx, _c_nz)
 				else:
@@ -1875,7 +1855,7 @@ func _hurt_weak(
 		_trigger_hit_feedback(t, c, damage, true, kind, px, pz, nx, nz)
 	if c.weak_hp <= 0.0:
 		_destroy_car(t, c)
-	_hurt_train(t, weak_dealt * WEAK_DAMAGE_MULT + spillover)
+	_hurt_train(t, weak_dealt * t.weak_damage_mult + spillover)
 
 
 func _hurt_train(
@@ -2175,15 +2155,15 @@ func render(time_s: float) -> void:
 			continue
 		var shell := _shells[i]
 		var ground := DesertTerrain.ground_height(shell.x, shell.z)
-		var u := SimMath.saturate(shell.left / ARTILLERY_WARN_SECONDS) # 1 just fired, 0 landing
+		var u := SimMath.saturate(shell.left / DevTuning.train_artillery_warn_seconds) # 1 just fired, 0 landing
 		# Flashes faster as the shell comes in.
 		var flash := 0.5 + 0.5 * sin(time_s * lerpf(34.0, 10.0, u))
 		var at := Vector3(shell.x, ground + 0.45, -shell.z)
 		blast_ring.visible = true
 		blast_ring.position = at
-		blast_ring.scale = Vector3(ARTILLERY_RADIUS, 0.6, ARTILLERY_RADIUS)
+		blast_ring.scale = Vector3(DevTuning.train_artillery_radius, 0.6, DevTuning.train_artillery_radius)
 		_target_mats[i * 2].albedo_color = Color(1.0, 0.16 + 0.3 * flash, 0.08, 0.85)
-		var closing := ARTILLERY_RADIUS * lerpf(1.0, ARTILLERY_CLOSING_SCALE, u)
+		var closing := DevTuning.train_artillery_radius * lerpf(1.0, ARTILLERY_CLOSING_SCALE, u)
 		closing_ring.visible = true
 		closing_ring.position = at
 		closing_ring.scale = Vector3(closing, 0.6, closing)

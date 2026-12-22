@@ -17,12 +17,18 @@ const SECTION_TYRE_SMOKE := "tyre_smoke"
 const SECTION_CAR_DRIFT := "car_drift"
 const SECTION_ABILITIES_INPUT := "abilities_input"
 const SECTION_CAMERA_IMPACTS := "camera_impacts"
+const SECTION_ENEMIES := "enemies"
+const SECTION_TRAIN := "train"
+const SECTION_WORLD := "world"
 
 const SECTION_ORDER: Array[String] = [
 	SECTION_TYRE_SMOKE,
 	SECTION_CAR_DRIFT,
 	SECTION_ABILITIES_INPUT,
 	SECTION_CAMERA_IMPACTS,
+	SECTION_ENEMIES,
+	SECTION_TRAIN,
+	SECTION_WORLD,
 ]
 
 const SECTION_META := {
@@ -46,7 +52,46 @@ const SECTION_META := {
 		"subtitle": "Chase distance, pitch, FOV, drift zoom, and wall collision damage",
 		"accent": Palette.REPAIR,
 	},
+	SECTION_ENEMIES: {
+		"title": "ENEMIES",
+		"subtitle": "Health, damage, speed, armor and scrap of every raider and monster, plus wave pacing",
+		"accent": Palette.CAR_STRIPE_ALT,
+	},
+	SECTION_TRAIN: {
+		"title": "WAR TRAIN",
+		"subtitle": "Weak points, crew, weapons, driving, arrival rate and drops",
+		"accent": Palette.SCRAP,
+	},
+	SECTION_WORLD: {
+		"title": "WORLD & PICKUPS",
+		"subtitle": "Enemy drops, how often pickups appear, and what they are worth",
+		"accent": Palette.REPAIR,
+	},
 }
+
+const ENEMY_TITLES := {
+	"bike": "PIPE BIKE",
+	"firebike": "MOLOTOV BIKE",
+	"buggy": "BUGGY",
+	"truck": "TRUCK",
+	"interceptor": "INTERCEPTOR",
+	"rig": "WAR RIG",
+	"camel": "DROMEDARY",
+	"worm": "SANDWORM",
+	"elderworm": "ELDER WORM",
+	"scarab": "SCARAB",
+}
+
+const ENEMY_ATTACKS := {
+	"bike": ["Pipe Damage", "Damage of each thrown pipe", "HP"],
+	"firebike": ["Molotov Fire Damage", "Damage per second standing in its fire", "HP/s"],
+	"camel": ["Spit Damage", "Damage when its spit lands on you", "HP"],
+	"worm": ["Breach Damage", "Damage when it comes up under you", "HP"],
+	"elderworm": ["Breach Damage", "Damage when it comes up under you", "HP"],
+}
+
+const SMALL_VALUE := 10.0
+const LARGE_HEALTH := 100.0
 
 # --- Fast static live mirrors (read directly by physics & game loop) ---
 
@@ -135,6 +180,61 @@ static var solid_damage_min_kmh := 60.0
 static var solid_damage_at_ref := 6.0
 static var solid_damage_max := 25.0
 
+static var enemy_health_scale := 1.0
+static var enemy_damage_scale := 1.0
+static var enemy_health_growth_seconds := 190.0
+static var enemy_damage_growth_seconds := 540.0
+static var enemy_field_scale := 1.0
+static var enemy_wave_rate := 1.0
+static var war_party_interval := 65.0
+static var boss_interval := 165.0
+static var swarm_interval := 70.0
+
+static var camel_spit_cooldown := 3.4
+static var worm_warn_seconds := 1.6
+static var worm_up_seconds := 4.5
+
+static var train_weak_hp := 70.0
+static var train_weak_hp_per_train := 14.0
+static var train_weak_damage_mult := 3.0
+static var train_weak_kill_share := 0.75
+static var train_ram_damage_taken := 1.0
+static var train_crew_hp := 20.0
+static var train_crew_hp_per_train := 3.0
+static var train_crew_replace_seconds := 8.0
+static var train_crash_damage := 1.0
+static var train_gun_damage := 3.0
+static var train_gun_cooldown := 1.7
+static var train_fire_damage := 6.0
+static var train_molotov_cooldown := 3.4
+static var train_wrench_damage := 4.0
+static var train_wrench_cooldown := 1.6
+static var train_artillery_damage := 16.0
+static var train_artillery_cooldown := 2.5
+static var train_artillery_radius := 6.5
+static var train_artillery_warn_seconds := 1.9
+static var train_chase_speed := 58.0
+static var train_max_speed := 48.0
+static var train_accel := 7.5
+static var train_brake := 10.5
+static var train_spawn_rate := 1.0
+static var train_car_scrap := 5.0
+static var train_kill_scrap := 30.0
+static var train_kill_repairs := 2.0
+
+static var enemy_scrap_scale := 1.0
+static var repair_drop_chance := 2.5
+static var repair_drop_value := 20.0
+static var repair_crate_interval := 65.0
+static var scrap_cache_rate := 1.0
+static var scrap_xp := 3.0
+static var repair_crate_value := 35.0
+static var scrap_cache_value := 1.0
+static var wreck_scrap_value := 1.0
+static var depot_hoard_reward := 3.0
+static var gate_xp_reward := 1.0
+static var pickup_radius := 9.0
+
 
 class ParamDef:
 	extends RefCounted
@@ -180,11 +280,9 @@ class ParamDef:
 	func format_value(v: float = INF) -> String:
 		var num := value if is_inf(v) else v
 		var decimals := 0
-		if step < 0.05:
+		if not is_equal_approx(step * 10.0, roundf(step * 10.0)):
 			decimals = 2
-		elif step < 0.5:
-			decimals = 1
-		elif step < 1.0:
+		elif not is_equal_approx(step, roundf(step)):
 			decimals = 1
 		var fmt := "%." + str(decimals) + "f"
 		var txt := fmt % num
@@ -338,6 +436,119 @@ static func _register_all() -> void:
 	_reg("solid_damage_at_ref", SECTION_CAMERA_IMPACTS, "IMPACTS", "100 km/h Impact Dmg", "Hull damage dealt by a head-on 100 km/h wall hit", 6.0, 1.0, 20.0, 0.5, "HP")
 	_reg("solid_damage_max", SECTION_CAMERA_IMPACTS, "IMPACTS", "Max Wall Damage", "Cap on single wall-collision damage", 25.0, 5.0, 60.0, 1.0, "HP")
 
+	_register_enemies()
+	_register_train()
+	_register_world()
+
+
+static func _register_enemies() -> void:
+	_reg("enemy_health_scale", SECTION_ENEMIES, "ALL ENEMIES", "Health", "Health of everything spawned from now on, the War Train aside", 1.0, 0.1, 5.0, 0.05, "x")
+	_reg("enemy_damage_scale", SECTION_ENEMIES, "ALL ENEMIES", "Damage", "All damage dealt to you by enemies and the War Train's weapons", 1.0, 0.0, 5.0, 0.05, "x")
+	_reg("enemy_health_growth_seconds", SECTION_ENEMIES, "ALL ENEMIES", "Health Growth Time", "Run time that adds another +100% enemy health; lower ramps faster", 190.0, 30.0, 900.0, 10.0, "s")
+	_reg("enemy_damage_growth_seconds", SECTION_ENEMIES, "ALL ENEMIES", "Damage Growth Time", "Run time that adds another +100% enemy damage; lower ramps faster", 540.0, 60.0, 1800.0, 10.0, "s")
+	_reg("enemy_field_scale", SECTION_ENEMIES, "ALL ENEMIES", "Enemy Count", "How many enemies the waves work to keep alive", 1.0, 0.1, 4.0, 0.05, "x")
+	_reg("enemy_wave_rate", SECTION_ENEMIES, "ALL ENEMIES", "Wave Rate", "How often waves arrive while the field is short", 1.0, 0.25, 4.0, 0.05, "x")
+	_reg("war_party_interval", SECTION_ENEMIES, "ALL ENEMIES", "War Party Every", "Time between war parties, from the next one on", 65.0, 15.0, 300.0, 5.0, "s")
+	_reg("boss_interval", SECTION_ENEMIES, "ALL ENEMIES", "Boss Every", "Time between bosses after the first at 3:00", 165.0, 30.0, 600.0, 5.0, "s")
+	_reg("swarm_interval", SECTION_ENEMIES, "ALL ENEMIES", "Scarab Swarm Every", "Time between scarab swarms, once they start", 70.0, 15.0, 300.0, 5.0, "s")
+
+	var specs := EnemySystem.build_specs()
+	for kind: String in ENEMY_TITLES:
+		_register_enemy_stats(kind, specs[kind])
+		match kind:
+			"camel":
+				_reg("camel_spit_cooldown", SECTION_ENEMIES, "DROMEDARY", "Spit Cooldown", "Time between spits", 3.4, 0.4, 12.0, 0.1, "s")
+			"worm":
+				_reg("worm_warn_seconds", SECTION_ENEMIES, "SANDWORM", "Breach Warning", "Time the ring shows before a breach (Elder Worms too)", 1.6, 1.0, 4.0, 0.1, "s")
+				_reg("worm_up_seconds", SECTION_ENEMIES, "SANDWORM", "Time Surfaced", "How long it stays up and can be hurt (Elder Worms too)", 4.5, 1.0, 15.0, 0.5, "s")
+
+
+static func _register_enemy_stats(kind: String, spec: EnemySystem.EnemySpec) -> void:
+	_reg_enemy(kind, "hp", "Health", "Health at the start of a run", spec.hp, 0.1, 5.0, 1.0 if spec.hp < LARGE_HEALTH else 10.0, "HP")
+	_reg_enemy(kind, "ram_scale", "Crash Damage", "Damage to you when you collide with it", spec.ram_scale, 0.0, 5.0, 0.05, "x")
+	if ENEMY_ATTACKS.has(kind):
+		var attack: Array = ENEMY_ATTACKS[kind]
+		_reg_enemy(kind, "damage", attack[0], attack[1], spec.damage, 0.0, 5.0, 0.5, attack[2])
+	if spec.front_armor > 0.0:
+		_reg_enemy(kind, "front_armor", "Front Armor", "Damage its front shrugs off when you ram it", spec.front_armor, 0.0, 3.0, 1.0, "HP")
+	_reg_enemy(kind, "speed", "Tunnel Speed" if spec.anchored else "Top Speed", "How fast it travels", spec.speed, 0.3, 2.0, 0.1, "m/s")
+	if spec.accel > 0.0:
+		_reg_enemy(kind, "accel", "Acceleration", "How hard it speeds up", spec.accel, 0.3, 3.0, 0.5, "m/s²")
+	if spec.turn > 0.0:
+		_reg_enemy(kind, "turn", "Turn Rate", "How sharply it steers", spec.turn, 0.3, 3.0, 0.05, "rad/s")
+	_reg_enemy(kind, "scrap", "Scrap Dropped", "Scrap it leaves when killed", spec.scrap, 0.0, 5.0, 0.2 if spec.scrap < SMALL_VALUE else 1.0)
+
+
+static func enemy_param_id(kind: String, stat: String) -> String:
+	return "enemy_%s_%s" % [kind, stat]
+
+
+static func enemy_stat(kind: String, stat: String, fallback: float) -> float:
+	var p := find(enemy_param_id(kind, stat))
+	return p.value if p != null else fallback
+
+
+static func _reg_enemy(
+	kind: String,
+	stat: String,
+	label: String,
+	desc: String,
+	default_val: float,
+	min_share: float,
+	max_share: float,
+	step: float,
+	unit: String = "",
+) -> void:
+	var lowest := snappedf(default_val * min_share, step)
+	if min_share > 0.0:
+		lowest = maxf(step, lowest)
+	_reg(enemy_param_id(kind, stat), SECTION_ENEMIES, ENEMY_TITLES[kind], label, desc, default_val, lowest, snappedf(default_val * max_share, step), step, unit)
+
+
+static func _register_train() -> void:
+	_reg("train_weak_hp", SECTION_TRAIN, "HEALTH", "Weak Point Health", "Health of each car's weak point, from the next train on", 70.0, 10.0, 500.0, 5.0, "HP")
+	_reg("train_weak_hp_per_train", SECTION_TRAIN, "HEALTH", "Weak Point Growth", "Extra weak point health for each train already met", 14.0, 0.0, 100.0, 1.0, "HP")
+	_reg("train_weak_damage_mult", SECTION_TRAIN, "HEALTH", "Hull Toughness", "Overall health per point of weak point health, from the next train on. Higher makes hull hits count for less", 3.0, 1.0, 8.0, 0.25, "x")
+	_reg("train_weak_kill_share", SECTION_TRAIN, "HEALTH", "Weak Points To Kill", "Share of the weak points to destroy to kill it, from the next train on", 0.75, 0.2, 1.0, 0.05)
+	_reg("train_ram_damage_taken", SECTION_TRAIN, "HEALTH", "Ram Damage Taken", "Damage it takes from being rammed by your car", 1.0, 0.0, 5.0, 0.05, "x")
+	_reg("train_crew_hp", SECTION_TRAIN, "HEALTH", "Crew Health", "Health of each crew member, from the next train on", 20.0, 2.0, 200.0, 1.0, "HP")
+	_reg("train_crew_hp_per_train", SECTION_TRAIN, "HEALTH", "Crew Health Growth", "Extra crew health for each train already met", 3.0, 0.0, 30.0, 0.5, "HP")
+	_reg("train_crew_replace_seconds", SECTION_TRAIN, "HEALTH", "Crew Replacement Time", "Time an emptied post stays empty", 8.0, 1.0, 60.0, 0.5, "s")
+	_reg("train_crash_damage", SECTION_TRAIN, "WEAPONS & DAMAGE", "Crash Damage", "Damage to you from hitting its hull", 1.0, 0.0, 5.0, 0.05, "x")
+	_reg("train_gun_damage", SECTION_TRAIN, "WEAPONS & DAMAGE", "Gun Damage", "Damage of each bullet", 3.0, 0.0, 20.0, 0.5, "HP")
+	_reg("train_gun_cooldown", SECTION_TRAIN, "WEAPONS & DAMAGE", "Gun Cooldown", "Time between a gunner's bursts", 1.7, 0.2, 8.0, 0.1, "s")
+	_reg("train_fire_damage", SECTION_TRAIN, "WEAPONS & DAMAGE", "Molotov Fire Damage", "Damage per second standing in a crew molotov's fire", 6.0, 0.0, 40.0, 0.5, "HP/s")
+	_reg("train_molotov_cooldown", SECTION_TRAIN, "WEAPONS & DAMAGE", "Molotov Cooldown", "Time between a thrower's molotovs", 3.4, 0.4, 12.0, 0.1, "s")
+	_reg("train_wrench_damage", SECTION_TRAIN, "WEAPONS & DAMAGE", "Wrench Damage", "Damage of each thrown wrench", 4.0, 0.0, 30.0, 0.5, "HP")
+	_reg("train_wrench_cooldown", SECTION_TRAIN, "WEAPONS & DAMAGE", "Wrench Cooldown", "Time between a thrower's wrenches", 1.6, 0.2, 8.0, 0.1, "s")
+	_reg("train_artillery_damage", SECTION_TRAIN, "WEAPONS & DAMAGE", "Artillery Damage", "Damage of each long-range shell", 16.0, 0.0, 80.0, 1.0, "HP")
+	_reg("train_artillery_cooldown", SECTION_TRAIN, "WEAPONS & DAMAGE", "Artillery Cooldown", "Time between shells", 2.5, 0.5, 12.0, 0.1, "s")
+	_reg("train_artillery_radius", SECTION_TRAIN, "WEAPONS & DAMAGE", "Artillery Blast Radius", "Size of each shell's blast", 6.5, 2.0, 15.0, 0.5, "m")
+	_reg("train_artillery_warn_seconds", SECTION_TRAIN, "WEAPONS & DAMAGE", "Artillery Warning", "Time from the target appearing to the shell landing", 1.9, 1.2, 5.0, 0.1, "s")
+	_reg("train_chase_speed", SECTION_TRAIN, "DRIVING", "Catch-Up Speed", "Top speed while it is far from you", 58.0, 20.0, 100.0, 1.0, "m/s")
+	_reg("train_max_speed", SECTION_TRAIN, "DRIVING", "Alongside Speed", "Top speed while it is level with you", 48.0, 15.0, 80.0, 1.0, "m/s")
+	_reg("train_accel", SECTION_TRAIN, "DRIVING", "Acceleration", "How hard it speeds up", 7.5, 1.0, 25.0, 0.5, "m/s²")
+	_reg("train_brake", SECTION_TRAIN, "DRIVING", "Braking", "How hard it slows down", 10.5, 2.0, 30.0, 0.5, "m/s²")
+	_reg("train_spawn_rate", SECTION_TRAIN, "ARRIVAL & DROPS", "Arrival Rate", "How fast the timers for the next train run", 1.0, 0.0, 8.0, 0.1, "x")
+	_reg("train_car_scrap", SECTION_TRAIN, "ARRIVAL & DROPS", "Scrap Per Car", "Scrap dropped by each destroyed car", 5.0, 0.0, 50.0, 0.5)
+	_reg("train_kill_scrap", SECTION_TRAIN, "ARRIVAL & DROPS", "Scrap On Kill", "Scrap dropped when the whole train dies", 30.0, 0.0, 200.0, 1.0)
+	_reg("train_kill_repairs", SECTION_TRAIN, "ARRIVAL & DROPS", "Repairs On Kill", "Repair pickups dropped when the whole train dies", 2.0, 0.0, 10.0, 1.0)
+
+
+static func _register_world() -> void:
+	_reg("enemy_scrap_scale", SECTION_WORLD, "ENEMY DROPS", "Scrap Dropped", "Multiplies the scrap left by every raider and monster", 1.0, 0.0, 5.0, 0.05, "x")
+	_reg("repair_drop_chance", SECTION_WORLD, "ENEMY DROPS", "Repair Drop Chance", "Chance a light enemy leaves a repair; heavier ones leave them more often", 2.5, 0.0, 50.0, 0.5, "%")
+	_reg("repair_drop_value", SECTION_WORLD, "ENEMY DROPS", "Dropped Repair Heals", "Health from a repair dropped by an enemy or the War Train", 20.0, 1.0, 100.0, 1.0, "HP")
+	_reg("repair_crate_interval", SECTION_WORLD, "PICKUP RATES", "Repair Crate Every", "Average time between repair crates appearing near you", 65.0, 5.0, 300.0, 5.0, "s")
+	_reg("scrap_cache_rate", SECTION_WORLD, "PICKUP RATES", "Scrap Lying Around", "How much scrap is laid out in ground you have not reached yet", 1.0, 0.0, 5.0, 0.1, "x")
+	_reg("scrap_xp", SECTION_WORLD, "PICKUP BONUSES", "XP Per Scrap", "XP for each unit of scrap collected, before upgrades", 3.0, 0.5, 15.0, 0.1, "XP")
+	_reg("repair_crate_value", SECTION_WORLD, "PICKUP BONUSES", "Repair Crate Heals", "Health from a repair crate, depot ones included", 35.0, 1.0, 200.0, 1.0, "HP")
+	_reg("scrap_cache_value", SECTION_WORLD, "PICKUP BONUSES", "Lying Scrap Value", "Scrap in each piece found lying around", 1.0, 0.0, 10.0, 0.1)
+	_reg("wreck_scrap_value", SECTION_WORLD, "PICKUP BONUSES", "Wreck Scrap Value", "Scrap in each piece knocked out of a wreck in the desert", 1.0, 0.0, 10.0, 0.1)
+	_reg("depot_hoard_reward", SECTION_WORLD, "PICKUP BONUSES", "Depot Hoard", "Size of the scrap hoard at a train depot", 3.0, 0.25, 10.0, 0.25, "x")
+	_reg("gate_xp_reward", SECTION_WORLD, "PICKUP BONUSES", "Drift Gate XP", "Levels' worth of XP a perfect drift gate pays", 1.0, 0.0, 5.0, 0.05, "lvl")
+	_reg("pickup_radius", SECTION_WORLD, "PICKUP BONUSES", "Pickup Range", "Distance pickups fly to you from, before Scrap Magnet", 9.0, 2.0, 40.0, 0.5, "m")
+
 
 static func _sync_static(id: String, val: float) -> void:
 	match id:
@@ -416,6 +627,57 @@ static func _sync_static(id: String, val: float) -> void:
 		"solid_damage_min_kmh": solid_damage_min_kmh = val
 		"solid_damage_at_ref": solid_damage_at_ref = val
 		"solid_damage_max": solid_damage_max = val
+		"enemy_health_scale": enemy_health_scale = val
+		"enemy_damage_scale": enemy_damage_scale = val
+		"enemy_health_growth_seconds": enemy_health_growth_seconds = val
+		"enemy_damage_growth_seconds": enemy_damage_growth_seconds = val
+		"enemy_field_scale": enemy_field_scale = val
+		"enemy_wave_rate": enemy_wave_rate = val
+		"war_party_interval": war_party_interval = val
+		"boss_interval": boss_interval = val
+		"swarm_interval": swarm_interval = val
+		"camel_spit_cooldown": camel_spit_cooldown = val
+		"worm_warn_seconds": worm_warn_seconds = val
+		"worm_up_seconds": worm_up_seconds = val
+		"train_weak_hp": train_weak_hp = val
+		"train_weak_hp_per_train": train_weak_hp_per_train = val
+		"train_weak_damage_mult": train_weak_damage_mult = val
+		"train_weak_kill_share": train_weak_kill_share = val
+		"train_ram_damage_taken": train_ram_damage_taken = val
+		"train_crew_hp": train_crew_hp = val
+		"train_crew_hp_per_train": train_crew_hp_per_train = val
+		"train_crew_replace_seconds": train_crew_replace_seconds = val
+		"train_crash_damage": train_crash_damage = val
+		"train_gun_damage": train_gun_damage = val
+		"train_gun_cooldown": train_gun_cooldown = val
+		"train_fire_damage": train_fire_damage = val
+		"train_molotov_cooldown": train_molotov_cooldown = val
+		"train_wrench_damage": train_wrench_damage = val
+		"train_wrench_cooldown": train_wrench_cooldown = val
+		"train_artillery_damage": train_artillery_damage = val
+		"train_artillery_cooldown": train_artillery_cooldown = val
+		"train_artillery_radius": train_artillery_radius = val
+		"train_artillery_warn_seconds": train_artillery_warn_seconds = val
+		"train_chase_speed": train_chase_speed = val
+		"train_max_speed": train_max_speed = val
+		"train_accel": train_accel = val
+		"train_brake": train_brake = val
+		"train_spawn_rate": train_spawn_rate = val
+		"train_car_scrap": train_car_scrap = val
+		"train_kill_scrap": train_kill_scrap = val
+		"train_kill_repairs": train_kill_repairs = val
+		"enemy_scrap_scale": enemy_scrap_scale = val
+		"repair_drop_chance": repair_drop_chance = val
+		"repair_drop_value": repair_drop_value = val
+		"repair_crate_interval": repair_crate_interval = val
+		"scrap_cache_rate": scrap_cache_rate = val
+		"scrap_xp": scrap_xp = val
+		"repair_crate_value": repair_crate_value = val
+		"scrap_cache_value": scrap_cache_value = val
+		"wreck_scrap_value": wreck_scrap_value = val
+		"depot_hoard_reward": depot_hoard_reward = val
+		"gate_xp_reward": gate_xp_reward = val
+		"pickup_radius": pickup_radius = val
 
 
 static func smoke_max_intensity() -> float:
@@ -438,6 +700,14 @@ static func params_in_section(section: String) -> Array[ParamDef]:
 	for p: ParamDef in _by_section.get(section, []):
 		result.append(p)
 	return result
+
+
+static func groups_in_section(section: String) -> Array[String]:
+	var groups: Array[String] = []
+	for p in params_in_section(section):
+		if not groups.has(p.group):
+			groups.append(p.group)
+	return groups
 
 
 static func find(id: String) -> ParamDef:
@@ -468,11 +738,11 @@ static func reset_param(id: String, persist: bool = true) -> void:
 	set_value(id, p.default_val, persist)
 
 
-static func reset_section(section: String, persist: bool = true) -> void:
+static func reset_section(section: String, persist: bool = true, group: String = "") -> void:
 	ensure_init()
 	var changed := false
 	for p: ParamDef in _by_section.get(section, []):
-		if p.is_modified():
+		if p.is_modified() and (group == "" or p.group == group):
 			p.value = p.default_val
 			_sync_static(p.id, p.default_val)
 			changed = true

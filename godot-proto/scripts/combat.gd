@@ -140,8 +140,6 @@ const MODE_GROUND := 1
 const PICKUP_LOOSE := 0
 const PICKUP_HOMING := 1
 
-const REPAIR_DROP_VALUE := 20.0
-const REPAIR_CRATE_VALUE := 35.0
 const MAX_PICKUPS := 500
 # Off-screen pickups are not drawn. Halo and beacon reach about 2.5 m out, and
 # the beacons cast no shadow, so this is generous.
@@ -153,7 +151,7 @@ const SCATTER_FRICTION := 3.5
 const HOVER_HEIGHT := 0.7
 const SCRAP_HOVER_HEIGHT := 1.4
 const SCRAP_RENDER_SCALE := 2.1
-const SCRAP_XP_MULTIPLIER := 3.0
+const SCRAP_XP_STANDARD := 3.0
 const BARREL_SCRAP_PIECES := 4
 
 

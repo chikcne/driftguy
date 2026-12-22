@@ -17,8 +17,8 @@ extends Node3D
 # sand, where nothing can touch it and only a furrow of dust and a moving
 # mound give it away, and comes up under the car.
 #
-#   TUNNEL --rested, within WORM_STRIKE_RANGE--> LOCK --WORM_WARN_SECONDS--> UP (breaches)
-#   UP --WORM_UP_SECONDS, or the car is long gone--> DIVE --WORM_DIVE_SECONDS--> TUNNEL
+#   TUNNEL --rested, within WORM_STRIKE_RANGE--> LOCK --DevTuning.worm_warn_seconds--> UP (breaches)
+#   UP --DevTuning.worm_up_seconds, or the car is long gone--> DIVE --WORM_DIVE_SECONDS--> TUNNEL
 #
 # LOCK shows a ring where it will come up. The ring runs ahead of the car for
 # the first part and stops WORM_COMMIT_SECONDS before the breach, which is the
@@ -53,7 +53,6 @@ const CAMEL_NEAR := 22.0 # closer than this it backs off
 const CAMEL_FAR := 40.0 # further than this it closes in; in between it circles
 const CAMEL_SPIT_MIN := 9.0
 const CAMEL_SPIT_MAX := 48.0
-const CAMEL_COOLDOWN := 3.4
 const CAMEL_WINDUP_SECONDS := 0.6
 const CAMEL_RECOVER_SECONDS := 0.45
 const CAMEL_HEAD_FORWARD := 3.6
@@ -74,7 +73,6 @@ const MAX_POOLS := 12
 
 # Sandworm
 const WORM_STRIKE_RANGE := 34.0
-const WORM_WARN_SECONDS := 1.6
 const WORM_COMMIT_SECONDS := 1.0
 const WORM_LEAD := 0.9
 const WORM_BREACH_PAD := 1.6 # the breach reaches this far beyond the worm's own radius
@@ -82,7 +80,6 @@ const WORM_CAR_PAD := 0.9
 const WORM_RAIDER_DAMAGE := 5.0 # times its breach damage, to raiders caught over it
 const WORM_KICK := 12.0
 const WORM_KICK_SPIN := 2.4
-const WORM_UP_SECONDS := 4.5
 const WORM_RISE_SECONDS := 0.32
 const WORM_DIVE_SECONDS := 0.55
 const WORM_ABANDON_RANGE := 110.0 # left this far behind, it goes back under at once
@@ -379,7 +376,7 @@ func _steer_camel(
 				_spit(e, car, smoke, damage_scale)
 				e.mon_state = CAMEL_RECOVER
 				e.mon_timer = CAMEL_RECOVER_SECONDS
-				e.mon_cooldown = CAMEL_COOLDOWN * randf_range(0.85, 1.2)
+				e.mon_cooldown = DevTuning.camel_spit_cooldown * randf_range(0.85, 1.2)
 		CAMEL_RECOVER:
 			speed_mult = 0.3
 			e.mon_timer -= dt
@@ -528,9 +525,9 @@ func _update_burrowed(
 		_tunnel(worm, car.x + car.vx * lead, car.z + car.vz * lead, pace, dt, smoke)
 		if worm.mon_cooldown <= 0.0 and dist < WORM_STRIKE_RANGE:
 			worm.mon_state = WORM_LOCK
-			worm.mon_timer = WORM_WARN_SECONDS
-			worm.mon_x = car.x + car.vx * WORM_WARN_SECONDS * WORM_LEAD
-			worm.mon_z = car.z + car.vz * WORM_WARN_SECONDS * WORM_LEAD
+			worm.mon_timer = DevTuning.worm_warn_seconds
+			worm.mon_x = car.x + car.vx * DevTuning.worm_warn_seconds * WORM_LEAD
+			worm.mon_z = car.z + car.vz * DevTuning.worm_warn_seconds * WORM_LEAD
 			if on_fx.is_valid():
 				on_fx.call("rumble", worm.mon_x, worm.mon_z, spec.radius)
 		return
@@ -582,7 +579,7 @@ func _breach(worm: EnemySystem.Enemy, index: int, car: CarBody, smoke: SmokeSyst
 	worm.vz = 0.0
 	worm.heading = atan2(car.x - worm.x, car.z - worm.z)
 	worm.mon_state = WORM_UP
-	worm.mon_timer = WORM_UP_SECONDS
+	worm.mon_timer = DevTuning.worm_up_seconds
 	worm.mon_anim = 0.0
 	worm.flinch = 0.0
 
@@ -722,7 +719,7 @@ func finish_render(time_s: float) -> void:
 				spec.radius * 1.15, spec.radius * 0.5 * heave, spec.radius * 1.5,
 			)
 		if locking:
-			_mark(worm.mon_x, worm.mon_z, spec.radius + WORM_BREACH_PAD, worm.mon_timer / WORM_WARN_SECONDS, WORM_RING, time_s)
+			_mark(worm.mon_x, worm.mon_z, spec.radius + WORM_BREACH_PAD, worm.mon_timer / DevTuning.worm_warn_seconds, WORM_RING, time_s)
 
 	for s in _spits:
 		var u := s.age / s.flight

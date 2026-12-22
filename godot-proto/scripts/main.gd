@@ -50,13 +50,14 @@ const DUST_PER_METRE := 0.3
 const HIT_INVULNERABILITY := 0.5
 const LEVEL_UP_GRACE := 0.6
 const DEATH_SECONDS := 1.3
-const REPAIR_DROP_CHANCE := 0.025
 const CRATE_INTERVAL_MIN := 50.0
 const CRATE_INTERVAL_MAX := 80.0
+const CRATE_INTERVAL_MEAN := (CRATE_INTERVAL_MIN + CRATE_INTERVAL_MAX) / 2.0
 const CRATE_DISTANCE_MIN := 45.0
 const CRATE_DISTANCE_MAX := 80.0
 const CRATE_HEADING_SPREAD := 1.2
 const CRATE_CLEARANCE := 2.5
+const CACHE_EXTRA_SPREAD := 2.0
 # A crate whose spot would be on screen is pushed further out along its
 # heading, in steps of this many metres, so it never appears in plain view.
 const CRATE_OFFSCREEN_STEP := 5.0
@@ -83,10 +84,8 @@ const TRAIN_DASH_RAM_SCALE := 1.4
 const TRAIN_CAR_BLAST_RADIUS := 6.5
 const TRAIN_CAR_BLAST_DAMAGE := 40.0
 const TRAIN_CAR_SCRAP_PIECES := 8
-const TRAIN_CAR_SCRAP_VALUE := 0.625
 const TRAIN_SHELL_ENEMY_DAMAGE := 40.0 # the train's shells do not care who is under them
 const TRAIN_KILL_SCRAP_PIECES := 12
-const TRAIN_KILL_SCRAP_VALUE := 2.5
 # A depot's hoard is worth this many levels at the level it is found, and
 # never less than the minimum (in XP). Each depot met in a run holds more
 # than the one before: another DEPOT_HOARD_LEVELS_STEP levels' worth, and
@@ -94,7 +93,6 @@ const TRAIN_KILL_SCRAP_VALUE := 2.5
 const DEPOT_HOARD_LEVELS := 2.0
 const DEPOT_HOARD_LEVELS_STEP := 1.0
 const DEPOT_HOARD_MIN_XP := 90.0
-const DEPOT_HOARD_REWARD_SCALE := 3.0 # finding a depot pays out triple the base hoard
 const EMBER_GIB_POWER := 1.9
 const RIDER_THROW_CARRY := 0.7
 const RIDER_THROW_SIDE := 4.0
@@ -191,7 +189,6 @@ const GATE_HEAT_MIN := 0.35 # Just past smoking
 const GATE_GAP_ZERO := 18.0 # Strictly above World.GATE_GAP_MAX (16 m) so even the widest spawned gate pays
 const GATE_SPEED_MIN := 40.0 / 3.6
 const GATE_SPEED_FULL := 130.0 / 3.6
-const GATE_XP_MAX_LEVEL_FRACTION := 1.0 # A perfect gate pays a whole level's worth
 const GATE_XP_MAX_MIN := 30.0
 
 # Reverse dash ability. This is when a dash may start and what ends it;
@@ -585,6 +582,7 @@ func _close_smoke_creator() -> void:
 func _on_dev_tuning_changed(_id: String) -> void:
 	if _car == null:
 		return
+	_enemies.apply_tuning()
 	_stats = Upgrades.derive_stats(_levels)
 	Upgrades.apply_to_car(_car, _stats)
 	if _phase in [GamePhase.TITLE, GamePhase.PAUSED]:
@@ -931,7 +929,7 @@ func _reset_run() -> void:
 	_train_haptic_prio = 0
 	_train_ring_cd = 0.0
 	_pending_blasts.clear()
-	_next_crate = randf_range(CRATE_INTERVAL_MIN, CRATE_INTERVAL_MAX)
+	_next_crate = _roll_crate_interval()
 	_nitro_state = NITRO_IDLE
 	_nitro_tanks = NITROUS_STARTING_TANKS
 	_nitro_charge = 0.0
@@ -1132,7 +1130,7 @@ func _simulate(dt: float) -> void:
 		_stats,
 		_world,
 		_smoke,
-		_spawner.damage_scale(_time),
+		EnemySystem.Spawner.damage_scale_at(_time),
 		_cb_player_hit,
 		_cb_wreck,
 		_cb_bump,
@@ -1144,12 +1142,12 @@ func _simulate(dt: float) -> void:
 		_cb_akira,
 		_cb_throw_molotov,
 	)
-	_monsters.update(dt, _car, _smoke, _spawner.damage_scale(_time))
+	_monsters.update(dt, _car, _smoke, EnemySystem.Spawner.damage_scale_at(_time))
 	Perf.mark("enemies.update")
 	_resolve_ram_shocks(dt)
 	_resolve_smoke_reactions()
 	_torch_with_exhaust(dt)
-	_train.update(dt, _car, _smoke, _gibs, _enemies, _spawner.damage_scale(_time), _stats.smoke_damage)
+	_train.update(dt, _car, _smoke, _gibs, _enemies, EnemySystem.Spawner.damage_scale_at(_time), _stats.smoke_damage)
 	Perf.mark("train.update")
 	_world.step_world(dt, _car.x, _car.z)
 	_process_wreck_events()
@@ -1594,7 +1592,7 @@ func _collide_car_with_train() -> void:
 	if hit.impact <= TRAIN_HULL_MIN_SPEED:
 		return
 	var damage := minf(TRAIN_HULL_DAMAGE_BASE + (hit.impact - TRAIN_HULL_MIN_SPEED) * TRAIN_HULL_DAMAGE_PER_SPEED, TRAIN_HULL_DAMAGE_MAX)
-	if _damage_player(damage):
+	if _damage_player(damage * DevTuning.train_crash_damage):
 		_shake = maxf(_shake, 0.3 + strength * 0.45)
 		_gibs.sparks(hit.x, y, hit.z, 5 + int(round(strength * 8.0)), 14.0, _car.vx * 0.35, _car.vz * 0.35)
 		_audio.crunch(0.4 + strength * 0.5, 0.95)
@@ -1817,15 +1815,15 @@ func _on_train_car_destroyed(car: TrainSystem.TrainCar, is_loco: bool, train_spe
 	_gibs.burst("truck", car.x, car.z, car.heading, fx * train_speed, fz * train_speed, 0.0, 0.0, 1.4, true)
 	_fireball(car.x, car.z, BOSS_BLAST_RADIUS if is_loco else TRAIN_CAR_BLAST_RADIUS)
 	_enemies.hurt_area(car.x, car.z, TRAIN_CAR_BLAST_RADIUS + 2.0, TRAIN_CAR_BLAST_DAMAGE)
-	_combat.drop_pickup("scrap", car.x, car.z, TRAIN_CAR_SCRAP_PIECES, TRAIN_CAR_SCRAP_VALUE)
+	_drop_scrap(car.x, car.z, TRAIN_CAR_SCRAP_PIECES, DevTuning.train_car_scrap)
 	var amp := maxf(0.5, _nearness_at(car.x, car.z))
 	_haptic_train(1.0 * amp, 0.55, 0.0, 160, amp, 4, 0.16, 0.92 * amp, 0.08, 0.15)
 
 
 func _on_train_destroyed(x: float, z: float) -> void:
 	_fireball(x, z, BOSS_BLAST_RADIUS)
-	_combat.drop_pickup("scrap", x, z, TRAIN_KILL_SCRAP_PIECES, TRAIN_KILL_SCRAP_VALUE)
-	_combat.drop_pickup("repair", x, z, 2, Combat.REPAIR_DROP_VALUE)
+	_drop_scrap(x, z, TRAIN_KILL_SCRAP_PIECES, DevTuning.train_kill_scrap)
+	_combat.drop_pickup("repair", x, z, int(DevTuning.train_kill_repairs), DevTuning.repair_drop_value)
 	_haptic_train(1.0, 0.45, 0.0, 300, 1.0, 5, 0.25, 1.0, 0.05, 0.24)
 
 
@@ -1877,7 +1875,7 @@ func _process_wreck_events() -> void:
 		var loud := _loudness_at(ev.x, ev.z)
 		var near := _nearness_at(ev.x, ev.z)
 		if ev.drops > 0:
-			_combat.drop_pickup("scrap", ev.x, ev.z, ev.drops, 1.0)
+			_drop_scrap(ev.x, ev.z, ev.drops, float(ev.drops) * DevTuning.wreck_scrap_value)
 		if ev.destroyed:
 			_effects.spawn_blast(ev.x, hy, ev.z, 2.6)
 			_gibs.burst("wreck", ev.x, ev.z, ev.yaw, ev.vx, ev.vz, ev.vx, ev.vz, 1.15, false)
@@ -2098,6 +2096,7 @@ func _damage_player(damage: float) -> bool:
 
 
 func _hurt_player(enemy: EnemySystem.Enemy, damage: float, closing_speed: float, plow_hit: bool = false) -> void:
+	damage *= (enemy.spec as EnemySystem.EnemySpec).ram_scale
 	if plow_hit:
 		var strength := SimMath.saturate((closing_speed - EnemySystem.COLLISION_MIN_SPEED) / 25.0)
 		var fx := sin(_car.heading)
@@ -2404,10 +2403,11 @@ func _on_enemy_akira(enemy: EnemySystem.Enemy) -> void:
 func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 	_kills += 1
 	var spec := enemy.spec
-	var pieces := mini(10, int(ceil(spec.scrap / 3.0)))
-	_combat.drop_pickup("scrap", enemy.x, enemy.z, pieces, spec.scrap / float(pieces))
-	if randf() < REPAIR_DROP_CHANCE * (1.0 + spec.mass * 2.0):
-		_combat.drop_pickup("repair", enemy.x, enemy.z, 1, Combat.REPAIR_DROP_VALUE)
+	var scrap := spec.scrap * DevTuning.enemy_scrap_scale
+	var pieces := mini(10, int(ceil(scrap / 3.0)))
+	_drop_scrap(enemy.x, enemy.z, pieces, scrap)
+	if randf() < DevTuning.repair_drop_chance / 100.0 * (1.0 + spec.mass * 2.0):
+		_combat.drop_pickup("repair", enemy.x, enemy.z, 1, DevTuning.repair_drop_value)
 
 	var y := DesertTerrain.ground_height(enemy.x, enemy.z) + 1.0
 	var ember := enemy.ember_timer > 0.0 and _stats.ember_damage > 0.0
@@ -2443,6 +2443,11 @@ func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 	else:
 		_audio.wreck(sz, _loudness_at(enemy.x, enemy.z))
 		_shake = maxf(_shake, (0.12 + 0.3 * sz) * _nearness_at(enemy.x, enemy.z))
+
+
+func _drop_scrap(x: float, z: float, pieces: int, total: float) -> void:
+	if total > 0.0:
+		_combat.drop_pickup("scrap", x, z, pieces, total / float(pieces))
 
 
 func _nearness_at(x: float, z: float) -> float:
@@ -2497,11 +2502,16 @@ func _fireball(x: float, z: float, radius: float) -> void:
 		_haptic(180)
 
 
+func _roll_crate_interval() -> float:
+	return randf_range(CRATE_INTERVAL_MIN, CRATE_INTERVAL_MAX) * DevTuning.repair_crate_interval / CRATE_INTERVAL_MEAN
+
+
 func _update_crates(dt: float) -> void:
-	_next_crate -= dt
+	var longest_wait := CRATE_INTERVAL_MAX * DevTuning.repair_crate_interval / CRATE_INTERVAL_MEAN
+	_next_crate = minf(_next_crate, longest_wait) - dt
 	if _next_crate > 0.0:
 		return
-	_next_crate = randf_range(CRATE_INTERVAL_MIN, CRATE_INTERVAL_MAX)
+	_next_crate = _roll_crate_interval()
 	var moving := sqrt(_car.vx * _car.vx + _car.vz * _car.vz) > 1.0
 	var heading := atan2(_car.vx, _car.vz) + SimMath.rand_signed(CRATE_HEADING_SPREAD) if moving else randf() * TAU
 	var dist := randf_range(CRATE_DISTANCE_MIN, CRATE_DISTANCE_MAX)
@@ -2511,7 +2521,7 @@ func _update_crates(dt: float) -> void:
 		dist += CRATE_OFFSCREEN_STEP
 	var spot := { "x": _car.x + sin(heading) * dist, "z": _car.z + cos(heading) * dist }
 	_world.resolve(spot, CRATE_CLEARANCE, _contact)
-	_combat.place_pickup("repair", spot["x"], spot["z"], Combat.REPAIR_CRATE_VALUE)
+	_combat.place_pickup("repair", spot["x"], spot["z"], DevTuning.repair_crate_value)
 
 
 func _check_drift_gates(_dt: float, prev_x: float, prev_z: float) -> void:
@@ -2525,7 +2535,7 @@ func _check_drift_gates(_dt: float, prev_x: float, prev_z: float) -> void:
 	if gate == null:
 		return
 	var gap_f := SimMath.saturate((GATE_GAP_ZERO - gate.width) / (GATE_GAP_ZERO - World.GATE_GAP_MIN))
-	var max_xp := maxf(GATE_XP_MAX_MIN, Upgrades.scrap_needed(_level) * GATE_XP_MAX_LEVEL_FRACTION)
+	var max_xp := maxf(GATE_XP_MAX_MIN, Upgrades.scrap_needed(_level)) * DevTuning.gate_xp_reward
 	var xp := maxf(1.0, roundf(max_xp * heat_f * gap_f * speed_f))
 	_world.clear_gate(gate)
 	_scrap += xp
@@ -2536,8 +2546,18 @@ func _check_drift_gates(_dt: float, prev_x: float, prev_z: float) -> void:
 
 
 func _on_spawn_cache(positions: PackedVector2Array) -> void:
+	if DevTuning.scrap_cache_value <= 0.0:
+		return
 	for pos in positions:
-		_combat.place_pickup("scrap", pos.x, pos.y, 1.0, true)
+		for copy in _whole_copies(DevTuning.scrap_cache_rate):
+			var offset := Vector2.ZERO if copy == 0 else Vector2(SimMath.rand_signed(CACHE_EXTRA_SPREAD), SimMath.rand_signed(CACHE_EXTRA_SPREAD))
+			_combat.place_pickup("scrap", pos.x + offset.x, pos.y + offset.y, DevTuning.scrap_cache_value, true)
+
+
+func _whole_copies(rate: float) -> int:
+	var whole := int(floor(rate))
+	var leftover := rate - float(whole)
+	return whole + int(leftover > 0.0 and randf() < leftover)
 
 
 # A train depot streamed in for the first time this run: lay out its scrap
@@ -2552,17 +2572,17 @@ func _on_spawn_depot(depot: Vector3) -> void:
 		while t <= Rails.HOARD_T_MAX + 0.01:
 			spots.append(Rails.depot_point(depot, n, t))
 			t += Rails.HOARD_T_STEP
-	var hoard_xp := maxf(DEPOT_HOARD_MIN_XP, Upgrades.scrap_needed(_level) * DEPOT_HOARD_LEVELS) * levels / DEPOT_HOARD_LEVELS * DEPOT_HOARD_REWARD_SCALE
-	var each := hoard_xp / Combat.SCRAP_XP_MULTIPLIER / float(spots.size())
+	var hoard_xp := maxf(DEPOT_HOARD_MIN_XP, Upgrades.scrap_needed(_level) * DEPOT_HOARD_LEVELS) * levels / DEPOT_HOARD_LEVELS * DevTuning.depot_hoard_reward
+	var each := hoard_xp / Combat.SCRAP_XP_STANDARD / float(spots.size())
 	for spot in spots:
 		_combat.place_pickup("scrap", spot.x, spot.y, each, false)
 	var crate := Rails.depot_point(depot, Rails.HOARD_REPAIR.x, Rails.HOARD_REPAIR.y)
-	_combat.place_pickup("repair", crate.x, crate.y, Combat.REPAIR_CRATE_VALUE, false)
+	_combat.place_pickup("repair", crate.x, crate.y, DevTuning.repair_crate_value, false)
 
 
 func _collect(kind: String, value: float) -> void:
 	if kind == "scrap":
-		_scrap += value * Combat.SCRAP_XP_MULTIPLIER * _stats.xp_scale
+		_scrap += value * DevTuning.scrap_xp * _stats.xp_scale
 		_audio.pickup(minf(8.0, value))
 	else:
 		_hp = minf(_stats.max_hp, _hp + value)

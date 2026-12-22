@@ -155,7 +155,7 @@ func _setup_run() -> void:
 func _top_up_enemies() -> void:
 	var enemies: EnemySystem = _main._enemies
 	var car: CarBody = _main._car
-	var hp_scale := 1.0 + float(_main._time) / EnemySystem.Spawner.HP_GROWTH_SECONDS
+	var hp_scale := EnemySystem.Spawner.hp_scale_at(float(_main._time))
 	while enemies.active.size() < _hold_enemies:
 		var kind: String = _main._spawner._pick_kind(_main._time, enemies)
 		var angle := randf() * TAU

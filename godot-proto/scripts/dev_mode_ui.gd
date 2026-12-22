@@ -3,7 +3,7 @@ extends ColorRect
 
 # Mobile- & desktop-friendly Dev Mode overlay with dedicated subscreens:
 #   - Hub: entry cards for every Dev Mode subscreen
-#   - 4 live parameter tuning subscreens (Tyre & Smoke, Car & Drift, Abilities & Input, Camera & Impacts)
+#   - One live parameter tuning subscreen per DevTuning section, with group tabs on the long ones
 #   - Smoke Creator launcher (returns back here on exit)
 #   - Run Debug launcher (returns back here on exit)
 #   - Sync & Export over Tailscale HTTPS (push/pull directly to dev machine repo)
@@ -19,6 +19,7 @@ signal tuning_changed
 
 const SCREEN_HUB := "hub"
 const SCREEN_SYNC := "sync"
+const MAX_GROUPS_WITHOUT_TABS := 3
 
 const BG_BACKDROP := Color(0.105, 0.072, 0.066, 0.96)
 const BG_CARD := Color(0.185, 0.125, 0.11, 0.96)
@@ -41,6 +42,7 @@ var _scroll: ScrollContainer
 var _screen := SCREEN_HUB
 var _last_subscreen := SCREEN_HUB
 var _only_modified := false
+var _group_by_screen := {}
 var _in_run := false
 var _sync_url := DevSyncClient.DEFAULT_URL
 var _sync_busy := false
@@ -257,7 +259,7 @@ func _rebuild_body() -> void:
 
 func _build_hub() -> void:
 	var sub := Label.new()
-	sub.text = "Live-tune physics, tyre heat, smoke, camera, or launch studios. All edits apply immediately and save locally; export over Tailscale to commit."
+	sub.text = "Live-tune physics, smoke, camera, enemies, pickups, or launch studios. All edits apply immediately and save locally; export over Tailscale to commit."
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.add_theme_font_size_override("font_size", 11)
 	sub.add_theme_color_override("font_color", MUTED)
@@ -404,10 +406,15 @@ func _hub_card(title: String, desc: String, tag: String, accent: Color, on_press
 
 func _build_param_screen(section: String, accent: Color) -> void:
 	var params := DevTuning.params_in_section(section)
+	var open_group := _open_group()
+	if open_group != "":
+		_body.add_child(_make_group_tabs(section, open_group, accent))
 	var shown := 0
 	var current_group := ""
 	for p in params:
 		if _only_modified and not p.is_modified():
+			continue
+		if open_group != "" and p.group != open_group:
 			continue
 		if p.group != current_group:
 			current_group = p.group
@@ -422,6 +429,37 @@ func _build_param_screen(section: String, accent: Color) -> void:
 		empty.add_theme_font_size_override("font_size", 13)
 		empty.add_theme_color_override("font_color", MUTED)
 		_body.add_child(empty)
+
+
+func _open_group() -> String:
+	if _only_modified or _screen not in DevTuning.SECTION_ORDER:
+		return ""
+	var groups := DevTuning.groups_in_section(_screen)
+	if groups.size() <= MAX_GROUPS_WITHOUT_TABS:
+		return ""
+	return _group_by_screen.get(_screen, groups[0])
+
+
+func _make_group_tabs(section: String, open_group: String, accent: Color) -> HFlowContainer:
+	var modified_groups := {}
+	for p in DevTuning.modified_params(section):
+		modified_groups[p.group] = true
+	var tabs := HFlowContainer.new()
+	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.add_theme_constant_override("h_separation", 6)
+	tabs.add_theme_constant_override("v_separation", 6)
+	for group in DevTuning.groups_in_section(section):
+		var is_open := group == open_group
+		var caption := group + " •" if modified_groups.has(group) else group
+		var tab := _pill(caption, accent if is_open else BG_CTRL, Palette.INK if is_open else Palette.PAPER, Vector2(0.0, 38.0))
+		tab.mouse_filter = Control.MOUSE_FILTER_PASS
+		tab.pressed.connect(func() -> void:
+			_group_by_screen[section] = group
+			_rebuild_body()
+			_scroll.scroll_vertical = 0
+		)
+		tabs.add_child(tab)
+	return tabs
 
 
 func _make_param_row(p: DevTuning.ParamDef, accent: Color) -> PanelContainer:
@@ -589,7 +627,7 @@ func _refresh_param_widgets() -> void:
 
 func _on_reset_section() -> void:
 	if _screen in DevTuning.SECTION_ORDER:
-		DevTuning.reset_section(_screen, true)
+		DevTuning.reset_section(_screen, true, _open_group())
 		_rebuild_body()
 		tuning_changed.emit()
 
