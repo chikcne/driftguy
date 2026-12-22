@@ -3,7 +3,7 @@
 Tailscale Dev Sync server for Driftguy.
 
 Receives live tuning parameters (dev_tuning.json) and Smoke Creator overrides
-(smoke_mix_overrides.json) from mobile/desktop builds over Tailscale HTTPS and
+(smoke_mixtures_overrides.json) from mobile/desktop builds over Tailscale HTTPS and
 writes them directly into godot-proto/data/ so they can be inspected with
 `git diff` and committed.
 
@@ -28,7 +28,7 @@ GODOT_DIR = SCRIPT_DIR.parent
 REPO_DIR = GODOT_DIR.parent
 DATA_DIR = GODOT_DIR / "data"
 TUNING_FILE = DATA_DIR / "dev_tuning.json"
-SMOKE_FILE = DATA_DIR / "smoke_mix_overrides.json"
+SMOKE_FILE = DATA_DIR / "smoke_mixtures_overrides.json" # SmokeMixtures.OVERRIDES_RES_PATH
 MAX_BODY_BYTES = 2 * 1024 * 1024
 
 
@@ -214,7 +214,7 @@ code,pre{{background:#2c1f1c;padding:4px 8px;border-radius:6px;color:#78e8f5}}</
             mixes_count = len(mixes_list)
             if mixes_count > 0 or SMOKE_FILE.exists():
                 atomic_write_json(SMOKE_FILE, {"version": 1, "mixes": mixes_list})
-                written.append("godot-proto/data/smoke_mix_overrides.json")
+                written.append(f"godot-proto/data/{SMOKE_FILE.name}")
 
         if not written:
             self._send_json(400, {"ok": False, "error": "No tuning or smoke_mixes payload provided"})
