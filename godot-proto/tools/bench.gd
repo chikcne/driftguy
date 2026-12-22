@@ -136,7 +136,7 @@ func _setup_run() -> void:
 		for upgrade in Upgrades.all_upgrades():
 			levels[upgrade.id] = upgrade.max_level
 	else:
-		for id: String in ["rich", "fan", "linger", "ash", "ember", "toxic", "gun", "mines", "grenades"]:
+		for id: String in ["rich", "fan", "linger", "ember", "toxic", "gun", "mines", "grenades"]:
 			levels[id] = 3
 		levels["salvo"] = 1
 	_main._stats = Upgrades.derive_stats(levels)

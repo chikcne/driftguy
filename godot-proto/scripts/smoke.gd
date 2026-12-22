@@ -6,17 +6,8 @@ extends Node3D
 # Hot simulation & MultiMesh packing run in native C++ (FastSmoke / SimAccel).
 
 const PUFF_WHITE := 0
-const PUFF_ASH := 1
-const PUFF_EMBER := 2
-const PUFF_TOXIC := 3
-const PUFF_VAPOR := 4
-const PUFF_STATIC := 5
-const PUFF_COOLANT := 6
-const PUFF_FERRO := 7
-const PUFF_BRIMSTONE := 8
-const PUFF_RESIN := 9
 const PUFF_STEAM := 10
-const PUFF_MIX_START := 11 # 11..62: 52 unique 2- and 3-compound amalgamations (SmokeMixtures)
+# 1..9 and 11..16 are the coloured smokes (SmokeMixtures).
 const SMOKE_DAMAGE_KINDS := SmokeMixtures.MIX_TOTAL_KINDS
 
 const PUFF_OIL := 160
@@ -31,18 +22,6 @@ const PUFF_SOOT := 166
 const PUFF_SPARK := 167
 const PUFF_MIST := 168
 const TOTAL_KINDS := 169
-
-const REACT_NONE := 0
-const REACT_VAPOR_POP := 1
-const REACT_STATIC_SURGE := 2
-const REACT_SURGE_COOLDOWN := 3
-
-const VAPOR_SPREAD_DELAY := 0.035
-const VAPOR_SPREAD_REACH := 2.4
-const STATIC_SPREAD_DELAY := 0.025
-const STATIC_SPREAD_REACH := 2.6
-const STATIC_SURGE_COOLDOWN := 0.55
-const DRY_LIGHTNING_INTERVAL := 0.45
 
 const OIL_SETTLE_SECONDS := 0.22
 const OIL_MAX_RADIUS := 3.1
@@ -160,10 +139,9 @@ var _kind_ambient_fx := PackedInt32Array()
 var _kind_ambient_fx_rate := PackedFloat32Array()
 
 # World-space cloud reaction queues drained by main.gd each step
-var vapor_blasts := PackedVector2Array()
 var steam_flashes := PackedVector2Array()
 var static_surges := PackedVector2Array()
-var dry_lightning_bolts := PackedVector2Array()
+var cloud_bolts := PackedVector2Array()
 
 var _dense_mm: MultiMesh
 var _dense_mmi: MultiMeshInstance3D
@@ -331,20 +309,15 @@ func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Ve
 	_fast.setup(_dense_mm.get_rid(), _dust_mm.get_rid())
 
 
-func set_mix_flags(dry_lightning: bool, black_ice: bool, blister_cloud: bool, pitch_pit: bool) -> void:
-	_fast.set_mix_flags(dry_lightning, black_ice, blister_cloud, pitch_pit)
-
-
 static func _is_slick(k: int) -> bool:
 	return k >= PUFF_OIL and k <= PUFF_PITCH
 
 
 func clear() -> void:
 	_fast.clear()
-	vapor_blasts.clear()
 	steam_flashes.clear()
 	static_surges.clear()
-	dry_lightning_bolts.clear()
+	cloud_bolts.clear()
 	if _dense_mmi != null:
 		_dense_mmi.visible = false
 	if _dust_mmi != null:
@@ -383,9 +356,6 @@ func emit_kill_puffs(x: float, y: float, z: float, vx: float, vz: float, radius:
 func _sync_reactions() -> void:
 	if not _fast.has_reactions():
 		return
-	var vb := _fast.drain_vapor_blasts()
-	if not vb.is_empty():
-		vapor_blasts.append_array(vb)
 	var sf := _fast.drain_steam_flashes()
 	if not sf.is_empty():
 		steam_flashes.append_array(sf)
@@ -394,7 +364,7 @@ func _sync_reactions() -> void:
 		static_surges.append_array(ss)
 	var dl := _fast.drain_dry_lightning_bolts()
 	if not dl.is_empty():
-		dry_lightning_bolts.append_array(dl)
+		cloud_bolts.append_array(dl)
 
 
 func update_smoke(
@@ -448,15 +418,19 @@ func sample_density(x: float, z: float) -> float:
 
 
 func ignite_oil_at(x: float, z: float, reach_pad: float) -> int:
-	return trigger_heat_at(x, z, reach_pad, false, false)
+	return trigger_heat_at(x, z, reach_pad, false)
 
 
-func trigger_heat_at(x: float, z: float, reach_pad: float, allow_vapor: bool, allow_steam: bool, allow_oil: bool = true) -> int:
-	var ignited := _fast.trigger_heat_at(x, z, reach_pad, allow_vapor, allow_steam, allow_oil)
+# Fire at a point: lights oil slicks and, with allow_steam, flashes frost smoke
+# into steam. Returns how many slicks it lit.
+func trigger_heat_at(x: float, z: float, reach_pad: float, allow_steam: bool) -> int:
+	var ignited := _fast.trigger_heat_at(x, z, reach_pad, false, allow_steam, true)
 	_sync_reactions()
 	return ignited
 
 
+# Lightning at a point: with allow_conduit it surges on through shock smoke,
+# with allow_spark_oil it lights oil slicks. Returns how many slicks it lit.
 func trigger_arc_at(x: float, z: float, reach_pad: float, allow_conduit: bool, allow_spark_oil: bool) -> int:
 	return _fast.trigger_arc_at(x, z, reach_pad, allow_conduit, allow_spark_oil)
 

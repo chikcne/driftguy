@@ -171,7 +171,6 @@ func exit() -> void:
 	_tether_raiders = true
 	_time_scale = 1.0
 	_clear_systems()
-	_smoke.set_mix_flags(false, false, false, false)
 	_world.on_spawn_cache = _spawn_cache
 	_world.on_spawn_depot = _spawn_depot
 	_reset_car()
@@ -210,12 +209,6 @@ func set_active_design(levels: Dictionary, mix: SmokeMixtures.MixDef) -> void:
 	_mix = mix
 	_car_model.sync_attachments(false, int(_levels.get("fan", 0)) > 0, false)
 	_smoke.sync_mix_tables()
-	_smoke.set_mix_flags(
-		_stats.dry_lightning,
-		_stats.black_ice or (mix != null and (mix.mask & SmokeMixtures.BIT_COOLANT) != 0),
-		_stats.blister_cloud,
-		_stats.pitch_pit or (mix != null and (mix.mask & SmokeMixtures.BIT_RESIN) != 0),
-	)
 
 
 func set_emit_mode(mode: int) -> void:
@@ -602,7 +595,7 @@ func _on_kill(enemy: EnemySystem.Enemy) -> void:
 
 func trigger_heat_blast() -> void:
 	var center := _smoke_center()
-	_smoke.trigger_heat_at(center.x, center.y, 12.0, true, true, true)
+	_smoke.trigger_heat_at(center.x, center.y, 12.0, true)
 	_fireball(center, 6.0)
 
 
@@ -682,15 +675,6 @@ func _update_smoke(dt: float) -> void:
 
 
 func _resolve_reactions(dt: float) -> void:
-	for spot in _enemies.flashovers:
-		_pending_blasts.append(PendingBlast.new(spot, _stats.flashover_damage, _stats.flashover_radius, 0.0, 0.0))
-	_enemies.flashovers.clear()
-
-	var blast_scale := _mix.blast_radius_mult if _mix != null else 1.0
-	for spot in _smoke.vapor_blasts:
-		_pending_blasts.append(PendingBlast.new(spot, maxf(_stats.vapor_blast_damage, 26.0),
-			maxf(_stats.vapor_blast_radius, 4.2) * blast_scale, 1.5, 0.0))
-	_smoke.vapor_blasts.clear()
 	# Heat can queue steam immediately. Resolve it after all due blasts.
 	for i in range(_pending_blasts.size() - 1, -1, -1):
 		var blast := _pending_blasts[i]
@@ -701,15 +685,14 @@ func _resolve_reactions(dt: float) -> void:
 		var spot := blast.pos
 		if blast.burn > 0.0:
 			_enemies.ignite_area(spot.x, spot.y, blast.radius, blast.burn)
-			_smoke.trigger_heat_at(spot.x, spot.y, blast.radius, true, true, true)
+			_smoke.trigger_heat_at(spot.x, spot.y, blast.radius, true)
 		_fireball(spot, blast.radius)
 		_enemies.hurt_area(spot.x, spot.y, blast.radius, blast.damage)
 
 	for spot in _smoke.steam_flashes:
-		_effects.spawn_ring(spot.x, spot.y, Upgrades.THERMAL_SHOCK_RADIUS * 1.3)
+		_effects.spawn_ring(spot.x, spot.y, Upgrades.STEAM_RADIUS * 1.3)
 		_gibs.sparks(spot.x, DesertTerrain.ground_height(spot.x, spot.y) + 0.9, spot.y, 4, 12.0, 0.0, 0.0)
-		if _stats.thermal_shock_damage > 0.0:
-			_enemies.hurt_area(spot.x, spot.y, Upgrades.THERMAL_SHOCK_RADIUS, _stats.thermal_shock_damage)
+	_enemies.hurt_once_near(_smoke.steam_flashes, Upgrades.STEAM_RADIUS, _stats.steam_damage)
 	_smoke.steam_flashes.clear()
 
 	for spot in _smoke.static_surges:
@@ -721,18 +704,17 @@ func _resolve_reactions(dt: float) -> void:
 		_gibs.sparks(spot.x, y, spot.y, 5, 16.0, 0.0, 0.0)
 	_smoke.static_surges.clear()
 
-	var spark_damage := _mix.spark_damage * _stats.compound_power if _mix != null else 0.0
-	var damage := maxf(_stats.dry_lightning_damage, spark_damage)
-	for spot in _smoke.dry_lightning_bolts:
+	var damage := _mix.spark_damage if _mix != null else 0.0
+	for spot in _smoke.cloud_bolts:
 		var y := DesertTerrain.ground_height(spot.x, spot.y) + 0.8
 		var sky := Vector3(spot.x + SimMath.rand_signed(2.0), y + 10.2, spot.y + SimMath.rand_signed(2.0))
 		_bolt(sky, Vector3(spot.x, y, spot.y))
-		_effects.spawn_ring(spot.x, spot.y, Upgrades.DRY_LIGHTNING_RADIUS)
+		_effects.spawn_ring(spot.x, spot.y, Upgrades.CLOUD_BOLT_RADIUS)
 		_gibs.sparks(spot.x, y, spot.y, 6, 18.0, 0.0, 0.0)
 		if damage > 0.0:
-			_enemies.hurt_area(spot.x, spot.y, Upgrades.DRY_LIGHTNING_RADIUS, damage)
+			_enemies.hurt_area(spot.x, spot.y, Upgrades.CLOUD_BOLT_RADIUS, damage)
 		_smoke.ignite_oil_at(spot.x, spot.y, 2.2)
-	_smoke.dry_lightning_bolts.clear()
+	_smoke.cloud_bolts.clear()
 
 	for spot in _enemies.static_jolts:
 		_jolts += 1
@@ -868,29 +850,17 @@ func get_raider_overlays() -> Array[Dictionary]:
 		var tags: Array[String] = []
 		if enemy.blind_timer > 0.0:
 			tags.append("Blind")
-		if enemy.slow_timer > 0.0:
-			tags.append("Slow")
 		if enemy.ember_timer > 0.0:
 			tags.append("Ember")
 		if enemy.toxic_timer > 0.0:
 			tags.append("Toxic")
-		if enemy.vapor_timer > 0.0:
-			tags.append("Vapor")
 		if enemy.static_charge > 0.0:
 			tags.append("Charged")
 		if enemy.seize_timer > 0.0:
 			tags.append("Seized")
 		elif enemy.chill_timer > 0.0:
 			tags.append("Chill")
-		if enemy.ferro_timer > 0.0:
-			tags.append("Ferro")
-		if enemy.brimstone_timer > 0.0:
-			tags.append("Brimstone")
-		if enemy.resin_timer > 0.0:
-			tags.append("Resin")
-		if enemy.black_ice_timer > 0.0:
-			tags.append("Ice")
-		elif enemy.pitch_timer > 0.0:
+		if enemy.pitch_timer > 0.0:
 			tags.append("Pitch")
 		elif enemy.oil_timer > 0.0:
 			tags.append("Oil")

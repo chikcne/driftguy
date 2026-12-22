@@ -2,7 +2,6 @@ class_name SmokeCreatorUi
 extends CanvasLayer
 
 signal compound_toggled(compound_id: String)
-signal unlock_clashes_changed(unlocked: bool)
 signal mix_selected(mask: int)
 signal mix_field_changed(field: String, value: Variant)
 signal mix_blend_color_requested
@@ -36,7 +35,7 @@ const TILE := Color("#483330")
 const EDGE := Color("#715046")
 const MUTED := Color("#d9ba9c")
 const TIMES: Array[float] = [0.25, 0.5, 1.0, 2.0]
-const FILTERS: Array[String] = ["ALL", "1", "2", "3", "MOD", "CUST"]
+const FILTERS: Array[String] = ["ALL", "1", "2", "MOD"]
 const FX := {
 	"Cinders": SmokeMixtures.FX_CINDERS, "Sparks": SmokeMixtures.FX_SPARKS,
 	"Soot": SmokeMixtures.FX_SOOT, "Frost Mist": SmokeMixtures.FX_FROST_MIST,
@@ -80,7 +79,6 @@ var _tier: Label
 var _modified: Label
 var _summary: Label
 var _compounds: Dictionary = {}
-var _unlock: CheckBox
 var _levels: Dictionary = {}
 var _snapshot: Button
 var _compare: Button
@@ -617,7 +615,7 @@ func _build_mixer(parent: Control) -> void:
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_summary.max_lines_visible = 2
 	_summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var grid := _grid(parent, 3)
+	var grid := _grid(parent, 2)
 	for cid in SmokeMixtures.COMPOUND_IDS:
 		var button := _button(grid, "", compound_toggled.emit.bind(cid), true)
 		button.theme_type_variation = &"ToggleButton"
@@ -631,18 +629,14 @@ func _build_mixer(parent: Control) -> void:
 		icons.alignment = BoxContainer.ALIGNMENT_CENTER
 		var dot := _label(icons, "●")
 		_label(icons, Upgrades.find(cid).glyph, Palette.PAPER)
-		var clash := _label(icons, "CLASH", Palette.SAND_DARK, 8)
-		var name_label := _label(content, cid.capitalize(), Palette.PAPER, 10)
+		var name_label := _label(content, Upgrades.find(cid).name, Palette.PAPER, 10)
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_compounds[cid] = [button, dot, clash, name_label]
-	_unlock = _check(parent, "Unlock Clashes (Custom Mix)", unlock_clashes_changed.emit)
+		_compounds[cid] = [button, dot]
 	_label(parent, "PREVIEW BUILD SCALING", Palette.SCRAP, 10)
 	_level(parent, "compound_tier", "Compound Tier", 1, 3)
-	_level(parent, "catalyst", "Catalyst", 0, 2)
 	_level(parent, "rich", "Rich", 0, 5)
 	_level(parent, "fan", "Fan", 0, 5)
 	_level(parent, "linger", "Linger", 0, 4)
-	_level(parent, "caustic", "Caustic", 0, 5)
 	_label(parent, "A/B COMPARE", Palette.SCRAP, 10)
 	var compare := _row(parent)
 	_snapshot = _button(compare, "Snapshot A", ab_store_requested.emit, true)
@@ -722,8 +716,7 @@ func _sync_catalog() -> void:
 			_catalog_rows[mix.mask] = [button, dot, caption]
 		var parts: Array = _catalog_rows[mix.mask]
 		var item: Button = parts[0]
-		item.visible = (_filter == 0 or _filter == mix.tier or (_filter == 4 and modified)
-			or (_filter == 5 and mix.is_custom)) and (query.is_empty()
+		item.visible = (_filter == 0 or _filter == mix.tier or (_filter == 3 and modified)) and (query.is_empty()
 			or query in mix.name.to_lower() or query in mix.id.to_lower())
 		if item.visible:
 			var color_dot: Label = parts[1]
@@ -841,7 +834,6 @@ func _build_effects(parent: Control) -> void:
 	_number(parent, "spark_interval", "Auto-Bolt Interval", 0, 2)
 	_number(parent, "spark_damage", "Auto-Bolt Damage", 0, 60, 0.1)
 	_number(parent, "pull_force", "Vortex Pull Force", 0, 25, 0.1)
-	_number(parent, "blast_radius_mult", "Blast Radius Mult", 0.5, 2)
 	_number(parent, "drag_bonus", "Extra Drag", 0, 0.5)
 	_number(parent, "vuln_bonus", "Extra Vuln", 0, 0.5)
 	_number(parent, "sway_bonus", "Wild Swerve", 0, 3)
@@ -873,17 +865,16 @@ func _build_save(parent: Control) -> void:
 	_reset_one = _button(parent, "RESET THIS MIX", reset_mix_requested.emit)
 	_reset_one.theme_type_variation = &"BackButton"
 	_button(parent, "RESET ALL OVERRIDES", reset_all_requested.emit).theme_type_variation = &"BackButton"
-	var tip := _label(parent, "Reset removes custom mixes. Save to Game writes the current changes to disk.", MUTED)
+	var tip := _label(parent, "Save to Game writes the current changes to disk.", MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
-func sync_state(mix: SmokeMixtures.MixDef, active_mask: int, unlock_clashes: bool,
+func sync_state(mix: SmokeMixtures.MixDef, active_mask: int,
 		preview_levels: Dictionary, all_mixes: Array[SmokeMixtures.MixDef],
 		has_ab_snapshot: bool, previewing_a: bool) -> void:
 	_syncing = true
 	_mask = active_mask
 	_mixes = all_mixes
-	_unlock.set_pressed_no_signal(unlock_clashes)
 	_snapshot.disabled = mix == null or previewing_a
 	_compare.disabled = mix == null or not has_ab_snapshot
 	_compare.set_pressed_no_signal(previewing_a)
@@ -894,8 +885,6 @@ func sync_state(mix: SmokeMixtures.MixDef, active_mask: int, unlock_clashes: boo
 	_tier.text = "WHITE SMOKE"
 	if mix != null:
 		_tier.text = "BASE COMPOUND" if mix.tier == 1 else "%d-MIX" % mix.tier
-		if mix.is_custom:
-			_tier.text = "CUSTOM"
 	_modified.visible = previewing_a or SmokeMixtures.is_mix_modified(mix)
 	_modified.text = "PREVIEWING A" if previewing_a else "* MODIFIED"
 	_summary.text = mix.effect_text if mix != null else "Pick a compound to start mixing."
@@ -911,16 +900,10 @@ func sync_state(mix: SmokeMixtures.MixDef, active_mask: int, unlock_clashes: boo
 		if selected:
 			_swatch.ingredients.append(tint)
 			tier = int(preview_levels.get(cid, tier))
-		var blocked := not selected and not unlock_clashes and SmokeMixtures.mask_has_default_clash(
-			active_mask | bit) and SmokeMixtures.by_mask(active_mask | bit) == null
 		var parts: Array = _compounds[cid]
 		var button: Button = parts[0]
 		var dot: Label = parts[1]
-		var clash: Label = parts[2]
-		var caption: Label = parts[3]
 		dot.add_theme_color_override("font_color", tint)
-		clash.visible = blocked
-		caption.modulate.a = 0.5 if blocked else 1.0
 		var normal := _style(TILE.lerp(tint, 0.24) if selected else TILE, tint if selected else EDGE)
 		if selected:
 			normal.set_border_width_all(2)
@@ -934,12 +917,8 @@ func sync_state(mix: SmokeMixtures.MixDef, active_mask: int, unlock_clashes: boo
 		_notices[i].visible = mix == null
 	if mix != null:
 		_sync_editor(mix, preview_levels)
-	var custom := 0
-	for item in all_mixes:
-		if item.is_custom:
-			custom += 1
-	_save_status.text = "%d modified   ·   %d custom\n%s\nFallback: %s" % [
-		SmokeMixtures.modified_mixes().size(), custom,
+	_save_status.text = "%d modified\n%s\nFallback: %s" % [
+		SmokeMixtures.modified_mixes().size(),
 		SmokeMixtures.OVERRIDES_RES_PATH, SmokeMixtures.OVERRIDES_USER_PATH]
 	_sync_catalog()
 	_syncing = false
@@ -977,7 +956,7 @@ func _sync_editor(mix: SmokeMixtures.MixDef, levels: Dictionary) -> void:
 		tag = "LOW"
 	_rise.text = tag
 	var stats := Upgrades.derive_stats(levels)
-	var dps := stats.smoke_damage * mix.damage_mult + stats.compound_power * mix.bonus_dps
+	var dps := stats.smoke_damage * mix.damage_mult + mix.bonus_dps
 	_stats.text = "Eff Life     %.2f×      Eff Spread    %.2f×\nEff DPS    %.1f/s     Rise    %s" % [
 		stats.smoke_life * mix.life_mult, stats.smoke_spread * mix.spread_mult, dps, tag]
 

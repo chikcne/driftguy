@@ -105,8 +105,8 @@ var _timer_label: Label
 var _kills_label: Label
 var _pause_btn: Button
 var _pause_icon: Control
-var _loadout_flow: HFlowContainer
-var _pause_loadout_card: PanelContainer
+var _pause_strip: LoadoutStrip
+var _pause_strip_btn: Button
 var _enemy_health_bars: EnemyHealthBarsLayer
 var _enemy_arrows: Control
 var _arrow_pool: Array[IndicatorArrow] = []
@@ -160,9 +160,8 @@ var _title_btn: Button
 var _title_invert_btn: Button
 var _levelup_screen: Control
 var _levelup_margin: MarginContainer
-var _levelup_heading: Label
-var _levelup_slots: Label
-var _cards_container: BoxContainer
+var _levelup_strip: LoadoutStrip
+var _cards_container: HBoxContainer
 var _pause_screen: Control
 var _pause_margin: MarginContainer
 var _pause_invert_btn: Button
@@ -189,13 +188,8 @@ var _dev_mode_ui: DevModeUi
 var _debug_return_to_dev := false
 var _build_screen: ColorRect
 var _build_margin: MarginContainer
-var _build_body: VBoxContainer
-var _build_tip_panel: PanelContainer
-var _build_tip_style: StyleBoxFlat
-var _build_tip_title: Label
-var _build_tip_body: Label
-var _build_tip_pinned: Control = null
-var _build_tip_pinned_data: Array = []
+var _build_grid: GridContainer
+var _build_overtune: Label
 var _debug_rows: Dictionary = {}
 var _debug_levels: Dictionary = {}
 var _debug_time_s := 0.0
@@ -204,11 +198,11 @@ var _debug_time_desc: Label
 var _player_stats: PlayerStats
 
 var _choices: Array[Upgrades.UpgradeDef] = []
-var _levels_snapshot: Dictionary = {}
-var _card_buttons: Array[Button] = []
+var _card_buttons: Array[UpgradeCard] = []
 var _selected_card := 0
 var _pulse_clock := 0.0
 const LEVEL_UP_TAP_GUARD_S := 0.56
+const NARROW_SCREEN := 1000.0
 var _levelup_guard := 0.0
 
 
@@ -1665,55 +1659,6 @@ class ThreatMarker:
 	var shown_kind: String = ""
 
 
-class SmokeSwatch:
-	extends Control
-	var cloud_color: Color = Color(0.96, 0.95, 0.92)
-	var glow_amount: float = 0.0
-	var comp_colors: Array[Color] = []
-
-	func _init() -> void:
-		custom_minimum_size = Vector2(72.0, 72.0)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var r := minf(size.x, size.y) * 0.34
-		# Emissive glow halo behind the smoke lump
-		if glow_amount > 0.02:
-			var halo_col := Color(cloud_color.r, cloud_color.g, cloud_color.b, clampf(glow_amount * 0.65, 0.10, 0.34))
-			draw_circle(c, r * 1.48, halo_col)
-			draw_circle(c, r * 1.24, Color(cloud_color.r, cloud_color.g, cloud_color.b, halo_col.a * 0.8))
-		# Soft dark base ring
-		var shadow_col := cloud_color.darkened(0.42)
-		var mid_col := cloud_color.darkened(0.14)
-		var hi_col := cloud_color.lightened(0.28)
-		var puffs := [
-			[Vector2(-r * 0.52, r * 0.22), r * 0.64],
-			[Vector2(r * 0.54, r * 0.20), r * 0.62],
-			[Vector2(0.0, r * 0.26), r * 0.72],
-			[Vector2(-r * 0.26, -r * 0.24), r * 0.68],
-			[Vector2(r * 0.28, -r * 0.20), r * 0.62],
-			[Vector2(0.0, -r * 0.04), r * 0.76],
-		]
-		for p in puffs:
-			draw_circle(c + p[0] + Vector2(0.0, 3.0), p[1], shadow_col)
-		for p in puffs:
-			draw_circle(c + p[0], p[1] * 0.94, mid_col)
-		draw_circle(c + Vector2(-r * 0.14, -r * 0.22), r * 0.54, cloud_color)
-		draw_circle(c + Vector2(r * 0.22, -r * 0.16), r * 0.44, cloud_color)
-		draw_circle(c + Vector2(-r * 0.20, -r * 0.32), r * 0.28, hi_col)
-		# Small ingredient color dots orbiting the bottom edge
-		if comp_colors.size() >= 2:
-			var n := comp_colors.size()
-			var spacing := 14.0
-			var start_x := c.x - float(n - 1) * spacing * 0.5
-			var dot_y := size.y - 7.0
-			for i in n:
-				var pos := Vector2(start_x + float(i) * spacing, dot_y)
-				draw_circle(pos, 5.2, Color(0.12, 0.08, 0.07, 0.95))
-				draw_circle(pos, 3.8, comp_colors[i])
-
-
 func setup() -> void:
 	layer = 10
 
@@ -1878,7 +1823,6 @@ func _apply_responsive_layout() -> void:
 	_levelup_margin.add_theme_constant_override("margin_right", int(ceil(side_safe + 8.0)))
 	_levelup_margin.add_theme_constant_override("margin_top", maxi(menu_top, 20 if landscape else 70))
 	_levelup_margin.add_theme_constant_override("margin_bottom", maxi(menu_bot, 20 if landscape else 44))
-	_levelup_heading.add_theme_font_size_override("font_size", 36 if landscape else 30)
 
 	if _pause_margin != null:
 		_pause_margin.add_theme_constant_override("margin_left", menu_side)
@@ -1910,8 +1854,6 @@ func _apply_responsive_layout() -> void:
 
 	if changed and _touch_layer != null:
 		_touch_layer.release_all()
-	if changed and _levelup_screen.visible and not _choices.is_empty():
-		open_level_up(_choices, _levels_snapshot)
 	_touch_layer.queue_redraw()
 
 
@@ -2365,81 +2307,8 @@ func set_loadout(levels: Dictionary) -> void:
 		refresh_debug_upgrades(_debug_levels)
 	if _overlay == OVERLAY_BUILD:
 		refresh_build_screen(_debug_levels)
-	if _loadout_flow == null:
-		return
-	for child in _loadout_flow.get_children():
-		child.queue_free()
-	var shown_count := 0
-	for u in Upgrades.all_upgrades():
-		var lv: int = int(levels.get(u.id, 0))
-		if lv <= 0:
-			continue
-		shown_count += 1
-		var accent: Color = Upgrades.CATEGORY_COLORS[u.category]
-		var panel := PanelContainer.new()
-		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0.22, 0.15, 0.13, 0.92)
-		st.border_width_left = 3
-		st.border_color = accent
-		st.set_corner_radius_all(5)
-		st.content_margin_left = 8
-		st.content_margin_right = 8
-		st.content_margin_top = 4
-		st.content_margin_bottom = 4
-		panel.add_theme_stylebox_override("panel", st)
-		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 5)
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		panel.add_child(row)
-
-		var nm := Label.new()
-		nm.text = u.name.to_upper()
-		nm.add_theme_font_size_override("font_size", 12)
-		nm.add_theme_color_override("font_color", Palette.PAPER)
-		row.add_child(nm)
-
-		var pips := Label.new()
-		pips.text = "✦" if u.is_evolution() else "●".repeat(lv) + "○".repeat(maxi(0, u.max_level - lv))
-		pips.add_theme_font_size_override("font_size", 12)
-		pips.add_theme_color_override("font_color", accent)
-		row.add_child(pips)
-
-		_loadout_flow.add_child(panel)
-	var overtunes := int(levels.get("overtune", 0))
-	if overtunes > 0:
-		_loadout_flow.add_child(_make_loadout_note("OVERTUNE ×%d" % overtunes, Upgrades.CATEGORY_COLORS["tune"]))
-	var active_mix := SmokeMixtures.active_mix(levels)
-	if active_mix != null and active_mix.tier >= 2:
-		var mix_col := active_mix.color.lerp(Palette.PAPER, 0.28)
-		_loadout_flow.add_child(_make_loadout_note("☁ %s" % active_mix.name.to_upper(), mix_col))
-	for synergy in Upgrades.active_synergies(levels):
-		_loadout_flow.add_child(_make_loadout_note("⚡ %s" % synergy.name.to_upper(), Palette.SCRAP))
-	if _pause_loadout_card != null:
-		_pause_loadout_card.visible = shown_count > 0
-
-
-# A loadout chip with no tier pips: an active synergy, or the Overtune count.
-func _make_loadout_note(text: String, accent: Color) -> PanelContainer:
-	var panel := PanelContainer.new()
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.22, 0.15, 0.13, 0.92)
-	st.set_border_width_all(1)
-	st.border_color = accent
-	st.set_corner_radius_all(5)
-	st.content_margin_left = 8
-	st.content_margin_right = 8
-	st.content_margin_top = 4
-	st.content_margin_bottom = 4
-	panel.add_theme_stylebox_override("panel", st)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var label := Label.new()
-	label.text = text
-	label.add_theme_font_size_override("font_size", 12)
-	label.add_theme_color_override("font_color", accent)
-	panel.add_child(label)
-	return panel
+	_pause_strip.set_levels(levels)
+	_pause_strip_btn.visible = Upgrades.total_upgrades_acquired(levels) > 0
 
 
 func clear_enemy_health_bars() -> void:
@@ -2613,193 +2482,31 @@ func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING, 
 
 func open_level_up(choices: Array[Upgrades.UpgradeDef], levels: Dictionary) -> void:
 	_choices = choices
-	_levels_snapshot = levels
-	_selected_card = mini(1, choices.size() - 1)
 	_levelup_guard = LEVEL_UP_TAP_GUARD_S
+	for card in _card_buttons:
+		_cards_container.remove_child(card)
+		card.queue_free()
 	_card_buttons.clear()
-	_levelup_slots.text = "WEAPONS %d / %d  ·  MODS %d / %d" % [
-		Upgrades.slots_used(levels, Upgrades.SLOT_WEAPON), Upgrades.WEAPON_SLOTS,
-		Upgrades.slots_used(levels, Upgrades.SLOT_MOD), Upgrades.MOD_SLOTS,
-	]
+	_levelup_strip.set_levels(levels)
 
-	# Switch cards container between HBox (landscape) and VBox (portrait)
-	var parent := _cards_container.get_parent()
-	var idx_in_parent := _cards_container.get_index()
-	parent.remove_child(_cards_container)
-	_cards_container.queue_free()
-	if _is_landscape:
-		var hbox := HBoxContainer.new()
-		hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-		hbox.add_theme_constant_override("separation", 16)
-		_cards_container = hbox
-	else:
-		var vbox := VBoxContainer.new()
-		vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-		vbox.add_theme_constant_override("separation", 12)
-		_cards_container = vbox
-	parent.add_child(_cards_container)
-	parent.move_child(_cards_container, idx_in_parent)
-
+	# A narrow screen (an iPad) gets narrower cards; the pictures shrink with them.
+	var gaps := float(_cards_container.get_theme_constant("separation") * (choices.size() - 1))
+	var side := float(_levelup_margin.get_theme_constant("margin_left") * 2)
+	var room := (get_viewport().get_visible_rect().size.x - side - gaps) / float(choices.size())
 	for i in choices.size():
-		var u := choices[i]
-		var next_lv: int = int(levels.get(u.id, 0)) + 1
-		var is_rare := u.rarity == Upgrades.RARITY_RARE
-		var accent: Color = Upgrades.CATEGORY_COLORS[u.category]
-		var card := Button.new()
-		card.theme_type_variation = &"UpgradeCard"
-		card.focus_mode = Control.FOCUS_NONE
-
-		var margin := MarginContainer.new()
-		margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-		margin.add_theme_constant_override("margin_left", 14)
-		margin.add_theme_constant_override("margin_right", 14)
-		margin.add_theme_constant_override("margin_top", 12)
-		margin.add_theme_constant_override("margin_bottom", 12)
-		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_child(margin)
-
-		var base_cat: String = Upgrades.CATEGORY_LABELS[u.category]
-		var cat_txt := ("★ RARE · %s" % base_cat) if is_rare else base_cat
-		var tier_txt := "NEW" if next_lv == 1 else "TIER %d / %d" % [next_lv, u.max_level]
-		if u.is_evolution():
-			cat_txt = "✦ %s" % base_cat
-			tier_txt = "REPLACES %s" % Upgrades.find(u.evolves).name.to_upper()
-		elif u.id == "overtune":
-			tier_txt = "STACK %d" % next_lv
-		elif u.max_level >= 999:
-			tier_txt = "INSTANT"
-		var hint_txt := "\n".join(Upgrades.card_hints(u, levels))
-
-		if _is_landscape:
-			card.custom_minimum_size = Vector2(236.0, 236.0)
-			var col := VBoxContainer.new()
-			col.alignment = BoxContainer.ALIGNMENT_CENTER
-			col.add_theme_constant_override("separation", 7)
-			col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			margin.add_child(col)
-
-			var g := Label.new()
-			g.text = u.glyph
-			g.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			g.add_theme_font_size_override("font_size", 40)
-			g.add_theme_color_override("font_color", accent)
-			col.add_child(g)
-
-			var c := Label.new()
-			c.text = cat_txt
-			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			c.add_theme_font_size_override("font_size", 11)
-			c.add_theme_color_override("font_color", Palette.SCRAP if is_rare else accent)
-			col.add_child(c)
-
-			var nm := Label.new()
-			nm.text = u.name.to_upper()
-			nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			nm.add_theme_font_size_override("font_size", 17)
-			nm.add_theme_color_override("font_color", Palette.PAPER)
-			col.add_child(nm)
-
-			var desc := Label.new()
-			desc.text = u.describe(next_lv)
-			desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			desc.add_theme_font_size_override("font_size", 12)
-			desc.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.9))
-			col.add_child(desc)
-
-			if hint_txt != "":
-				var hint := Label.new()
-				hint.text = hint_txt
-				hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-				hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-				hint.add_theme_font_size_override("font_size", 10)
-				hint.add_theme_color_override("font_color", Palette.SCRAP)
-				col.add_child(hint)
-
-			var tr := Label.new()
-			tr.text = tier_txt
-			tr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			tr.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			tr.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-			tr.add_theme_font_size_override("font_size", 11)
-			tr.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.72))
-			col.add_child(tr)
-		else:
-			card.custom_minimum_size = Vector2(0.0, 134.0)
-			card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			var row := HBoxContainer.new()
-			row.alignment = BoxContainer.ALIGNMENT_BEGIN
-			row.add_theme_constant_override("separation", 14)
-			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			margin.add_child(row)
-
-			var g := Label.new()
-			g.text = u.glyph
-			g.custom_minimum_size = Vector2(52.0, 0.0)
-			g.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			g.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			g.add_theme_font_size_override("font_size", 40)
-			g.add_theme_color_override("font_color", accent)
-			row.add_child(g)
-
-			var info := VBoxContainer.new()
-			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			info.alignment = BoxContainer.ALIGNMENT_CENTER
-			info.add_theme_constant_override("separation", 4)
-			info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			row.add_child(info)
-
-			var top_line := HBoxContainer.new()
-			top_line.add_theme_constant_override("separation", 8)
-			top_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			info.add_child(top_line)
-
-			var c := Label.new()
-			c.text = cat_txt
-			c.add_theme_font_size_override("font_size", 11)
-			c.add_theme_color_override("font_color", Palette.SCRAP if is_rare else accent)
-			top_line.add_child(c)
-
-			var tr := Label.new()
-			tr.text = tier_txt
-			tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			tr.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			tr.add_theme_font_size_override("font_size", 11)
-			tr.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.72))
-			top_line.add_child(tr)
-
-			var nm := Label.new()
-			nm.text = u.name.to_upper()
-			nm.add_theme_font_size_override("font_size", 19)
-			nm.add_theme_color_override("font_color", Palette.PAPER)
-			info.add_child(nm)
-
-			var desc := Label.new()
-			desc.text = u.describe(next_lv)
-			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			desc.add_theme_font_size_override("font_size", 13)
-			desc.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.9))
-			info.add_child(desc)
-
-			if hint_txt != "":
-				var hint := Label.new()
-				hint.text = hint_txt
-				hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-				hint.add_theme_font_size_override("font_size", 11)
-				hint.add_theme_color_override("font_color", Palette.SCRAP)
-				info.add_child(hint)
-
-		var idx := i
+		var card := UpgradeCard.new()
+		card.setup(choices[i], levels)
+		card.custom_minimum_size.x = minf(card.custom_minimum_size.x, room)
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.mouse_entered.connect(func() -> void: _select_card(idx))
+		card.mouse_entered.connect(func() -> void: _select_card(i))
 		card.pressed.connect(func() -> void:
 			if _levelup_guard <= 0.0:
-				upgrade_picked.emit(_choices[idx])
+				upgrade_picked.emit(_choices[i])
 		)
 		_cards_container.add_child(card)
 		_card_buttons.append(card)
 
-	_select_card(_selected_card)
+	_select_card(mini(1, choices.size() - 1))
 
 
 func move_selection(direction: int) -> void:
@@ -2827,26 +2534,8 @@ func confirm_selection() -> void:
 func _select_card(index: int) -> void:
 	_selected_card = index
 	for i in _card_buttons.size():
-		var card := _card_buttons[i]
-		var accent: Color = Upgrades.CATEGORY_COLORS[_choices[i].category]
-		var selected := i == index
-		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0.22, 0.145, 0.125, 0.96) if selected else Color(0.168, 0.114, 0.102, 0.9)
-		st.set_corner_radius_all(10)
-		if _is_landscape:
-			st.border_width_top = 4
-			st.border_width_left = 3 if selected else 1
-			st.border_width_right = 3 if selected else 1
-			st.border_width_bottom = 3 if selected else 1
-		else:
-			st.border_width_left = 5
-			st.border_width_top = 2 if selected else 1
-			st.border_width_right = 2 if selected else 1
-			st.border_width_bottom = 2 if selected else 1
-		st.border_color = accent if selected else Color(accent.r, accent.g, accent.b, 0.45)
-		card.add_theme_stylebox_override("normal", st)
-		card.add_theme_stylebox_override("hover", st)
-		card.add_theme_stylebox_override("pressed", st)
+		_card_buttons[i].set_selected(i == index)
+	_levelup_strip.set_preview(_choices[index])
 
 
 func _build_vignettes() -> void:
@@ -3278,38 +2967,16 @@ func _build_levelup_screen() -> void:
 
 	var center := VBoxContainer.new()
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_theme_constant_override("separation", 14)
+	center.add_theme_constant_override("separation", 22)
 	_levelup_margin.add_child(center)
 
-	var eyebrow := Label.new()
-	eyebrow.text = "SCRAP WELDED"
-	eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	eyebrow.add_theme_font_size_override("font_size", 13)
-	eyebrow.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
-	center.add_child(eyebrow)
-
-	_levelup_heading = Label.new()
-	_levelup_heading.text = "CHOOSE AN UPGRADE"
-	_levelup_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_levelup_heading.add_theme_font_size_override("font_size", 32)
-	_levelup_heading.add_theme_color_override("font_color", Palette.PAPER)
-	center.add_child(_levelup_heading)
-
-	_cards_container = VBoxContainer.new()
+	_cards_container = HBoxContainer.new()
+	_cards_container.alignment = BoxContainer.ALIGNMENT_CENTER
+	_cards_container.add_theme_constant_override("separation", 16)
 	center.add_child(_cards_container)
 
-	_levelup_slots = Label.new()
-	_levelup_slots.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_levelup_slots.add_theme_font_size_override("font_size", 12)
-	_levelup_slots.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
-	center.add_child(_levelup_slots)
-
-	var hint := Label.new()
-	hint.text = "TAP A CARD TO BOLT IT ON"
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 12)
-	hint.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.78))
-	center.add_child(hint)
+	_levelup_strip = LoadoutStrip.new()
+	center.add_child(_levelup_strip)
 
 
 func _build_pause_screen() -> void:
@@ -3363,73 +3030,44 @@ func _build_pause_screen() -> void:
 	center.add_theme_constant_override("separation", 12)
 	scroll.add_child(center)
 
-	# Whole UPGRADES bar is a single pressable button that opens Build & Smoke
-	_pause_loadout_card = PanelContainer.new()
-	_pause_loadout_card.visible = false
-	_pause_loadout_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_pause_loadout_card.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	center.add_child(_pause_loadout_card)
+	# What the car carries. The whole bar is one button, into the build screen.
+	_pause_strip_btn = Button.new()
+	_pause_strip_btn.visible = false
+	_pause_strip_btn.focus_mode = Control.FOCUS_NONE
+	_pause_strip_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	_pause_strip_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_strip_btn.custom_minimum_size = Vector2(0.0, LoadoutStrip.HEIGHT + 22.0)
+	_pause_strip_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var strip_colors := {
+		"normal": Color(0.14, 0.095, 0.085, 0.90),
+		"hover": Color(0.20, 0.135, 0.115, 0.95),
+		"pressed": Color(0.25, 0.165, 0.13, 0.98),
+	}
+	for state: String in strip_colors:
+		var st := StyleBoxFlat.new()
+		st.bg_color = strip_colors[state]
+		st.border_width_top = 3
+		st.border_color = Palette.SCRAP
+		st.set_corner_radius_all(8)
+		_pause_strip_btn.add_theme_stylebox_override(state, st)
+	_pause_strip_btn.pressed.connect(func() -> void: open_build_screen(_debug_levels))
+	center.add_child(_pause_strip_btn)
 
-	var lc_btn := Button.new()
-	lc_btn.focus_mode = Control.FOCUS_NONE
-	lc_btn.mouse_filter = Control.MOUSE_FILTER_PASS
-	lc_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lc_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	lc_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var lc_norm := StyleBoxFlat.new()
-	lc_norm.bg_color = Color(0.14, 0.095, 0.085, 0.90)
-	lc_norm.border_width_top = 3
-	lc_norm.border_color = Palette.SCRAP
-	lc_norm.set_corner_radius_all(8)
-	var lc_hov: StyleBoxFlat = lc_norm.duplicate()
-	lc_hov.bg_color = Color(0.20, 0.135, 0.115, 0.95)
-	var lc_prs: StyleBoxFlat = lc_norm.duplicate()
-	lc_prs.bg_color = Color(0.25, 0.165, 0.13, 0.98)
-	lc_btn.add_theme_stylebox_override("normal", lc_norm)
-	lc_btn.add_theme_stylebox_override("hover", lc_hov)
-	lc_btn.add_theme_stylebox_override("pressed", lc_prs)
-	lc_btn.pressed.connect(func() -> void: open_build_screen(_debug_levels))
-	_pause_loadout_card.add_child(lc_btn)
+	var strip_row := HBoxContainer.new()
+	strip_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
+	_pause_strip_btn.add_child(strip_row)
 
-	var lc_pad := MarginContainer.new()
-	lc_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lc_pad.add_theme_constant_override("margin_left", 14)
-	lc_pad.add_theme_constant_override("margin_right", 14)
-	lc_pad.add_theme_constant_override("margin_top", 10)
-	lc_pad.add_theme_constant_override("margin_bottom", 12)
-	_pause_loadout_card.add_child(lc_pad)
+	_pause_strip = LoadoutStrip.new()
+	_pause_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	strip_row.add_child(_pause_strip)
 
-	var lc_col := VBoxContainer.new()
-	lc_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lc_col.add_theme_constant_override("separation", 8)
-	lc_pad.add_child(lc_col)
-
-	var lc_head_row := HBoxContainer.new()
-	lc_head_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lc_head_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lc_col.add_child(lc_head_row)
-
-	var lc_head := Label.new()
-	lc_head.text = "UPGRADES"
-	lc_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lc_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lc_head.add_theme_font_size_override("font_size", 12)
-	lc_head.add_theme_color_override("font_color", Palette.SCRAP)
-	lc_head_row.add_child(lc_head)
-
-	var lc_chev := Label.new()
-	lc_chev.text = "›"
-	lc_chev.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lc_chev.add_theme_font_size_override("font_size", 16)
-	lc_chev.add_theme_color_override("font_color", Palette.SCRAP)
-	lc_head_row.add_child(lc_chev)
-
-	_loadout_flow = HFlowContainer.new()
-	_loadout_flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_loadout_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_loadout_flow.add_theme_constant_override("h_separation", 8)
-	_loadout_flow.add_theme_constant_override("v_separation", 6)
-	lc_col.add_child(_loadout_flow)
+	var chevron := Label.new()
+	chevron.text = "›"
+	chevron.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chevron.add_theme_font_size_override("font_size", 28)
+	chevron.add_theme_color_override("font_color", Palette.SCRAP)
+	strip_row.add_child(chevron)
 
 	var run_lbl := _make_caption("RUN ACTIONS")
 	run_lbl.add_theme_color_override("font_color", Palette.SCRAP)
@@ -4147,6 +3785,8 @@ func show_dev_sync_result(ok: bool, message: String, data: Dictionary = {}) -> v
 		_dev_mode_ui.show_sync_result(ok, message, data)
 
 
+# Everything on the car, each with its picture running. One row holds the
+# weapons and the smoke, the other the mods: the sockets of the LoadoutStrip.
 func _build_build_screen() -> void:
 	_build_screen = _make_screen_backdrop()
 	_build_screen.color = Color(0.145, 0.098, 0.088, 0.96)
@@ -4155,32 +3795,20 @@ func _build_build_screen() -> void:
 
 	_build_margin = MarginContainer.new()
 	_build_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_build_margin.add_theme_constant_override("margin_left", 68)
-	_build_margin.add_theme_constant_override("margin_right", 68)
-	_build_margin.add_theme_constant_override("margin_top", 22)
-	_build_margin.add_theme_constant_override("margin_bottom", 18)
 	_build_screen.add_child(_build_margin)
 
 	var outer := VBoxContainer.new()
-	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outer.add_theme_constant_override("separation", 12)
 	_build_margin.add_child(outer)
 
 	var top_bar := HBoxContainer.new()
-	top_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_bar.add_theme_constant_override("separation", 10)
 	outer.add_child(top_bar)
 
-	var title := Label.new()
-	title.text = "BUILD & SMOKE"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 24)
-	title.add_theme_color_override("font_color", Palette.SCRAP)
-	title.add_theme_color_override("font_shadow_color", Palette.INK)
-	title.add_theme_constant_override("shadow_offset_x", 2)
-	title.add_theme_constant_override("shadow_offset_y", 2)
-	top_bar.add_child(title)
+	_build_overtune = Label.new()
+	_build_overtune.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_build_overtune.add_theme_font_size_override("font_size", 16)
+	_build_overtune.add_theme_color_override("font_color", Upgrades.CATEGORY_COLORS["tune"])
+	top_bar.add_child(_build_overtune)
 
 	var back_btn := _make_pill_button("BACK", Color("#4e2d20"), Palette.PAPER)
 	back_btn.theme_type_variation = &"BackButton"
@@ -4190,139 +3818,16 @@ func _build_build_screen() -> void:
 	top_bar.add_child(back_btn)
 
 	var scroll := ScrollContainer.new()
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	scroll.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _reset_build_tip())
-	scroll.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-			_reset_build_tip()
-	)
 	outer.add_child(scroll)
 
-	_build_body = VBoxContainer.new()
-	_build_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_build_body.add_theme_constant_override("separation", 12)
-	scroll.add_child(_build_body)
-
-	# Floating tooltip popover positioned next to the hovered/tapped attribute
-	_build_tip_panel = PanelContainer.new()
-	_build_tip_panel.visible = false
-	_build_tip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_build_tip_panel.custom_minimum_size = Vector2(220.0, 0.0)
-	_build_tip_style = StyleBoxFlat.new()
-	_build_tip_style.bg_color = Color(0.10, 0.068, 0.062, 0.97)
-	_build_tip_style.set_border_width_all(1)
-	_build_tip_style.border_width_left = 3
-	_build_tip_style.border_color = Palette.SCRAP
-	_build_tip_style.set_corner_radius_all(7)
-	_build_tip_style.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
-	_build_tip_style.shadow_size = 8
-	_build_tip_style.content_margin_left = 10
-	_build_tip_style.content_margin_right = 10
-	_build_tip_style.content_margin_top = 7
-	_build_tip_style.content_margin_bottom = 7
-	_build_tip_panel.add_theme_stylebox_override("panel", _build_tip_style)
-	_build_screen.add_child(_build_tip_panel)
-
-	var tip_col := VBoxContainer.new()
-	tip_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tip_col.add_theme_constant_override("separation", 2)
-	_build_tip_panel.add_child(tip_col)
-
-	_build_tip_title = Label.new()
-	_build_tip_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_build_tip_title.add_theme_font_size_override("font_size", 11)
-	_build_tip_title.add_theme_color_override("font_color", Palette.SCRAP)
-	tip_col.add_child(_build_tip_title)
-
-	_build_tip_body = Label.new()
-	_build_tip_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_build_tip_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_build_tip_body.custom_minimum_size = Vector2(240.0, 0.0)
-	_build_tip_body.add_theme_font_size_override("font_size", 12)
-	_build_tip_body.add_theme_color_override("font_color", Palette.PAPER)
-	tip_col.add_child(_build_tip_body)
-
-
-func _reset_build_tip() -> void:
-	_build_tip_pinned = null
-	_build_tip_pinned_data.clear()
-	if _build_tip_panel != null:
-		_build_tip_panel.visible = false
-
-
-func _show_build_tip(ctrl: Control, tip_title: String, tip_body: String, accent: Color) -> void:
-	if _build_tip_panel == null or _build_tip_title == null or _build_tip_body == null or ctrl == null or not is_instance_valid(ctrl):
-		return
-	_build_tip_title.text = tip_title.to_upper()
-	_build_tip_title.add_theme_color_override("font_color", accent)
-	_build_tip_title.visible = tip_title != ""
-	_build_tip_body.text = tip_body
-	if _build_tip_style != null:
-		_build_tip_style.border_color = accent
-	_build_tip_panel.visible = true
-	_build_tip_panel.reset_size()
-	_position_build_tip.call_deferred(ctrl)
-
-
-func _position_build_tip(ctrl: Control) -> void:
-	if _build_tip_panel == null or not _build_tip_panel.visible or ctrl == null or not is_instance_valid(ctrl):
-		return
-	var vp_ctrl := get_viewport()
-	if vp_ctrl == null:
-		return
-	var vp := vp_ctrl.get_visible_rect().size
-	var tip_sz := _build_tip_panel.get_combined_minimum_size()
-	tip_sz.x = minf(maxf(tip_sz.x, 240.0), minf(310.0, vp.x - 140.0))
-	_build_tip_panel.size = tip_sz
-	var rect := ctrl.get_global_rect()
-	var pad_x := float(_build_margin.get_theme_constant("margin_left")) if _build_margin != null else 68.0
-	var pad_top := float(_build_margin.get_theme_constant("margin_top")) if _build_margin != null else 22.0
-	var pad_bot := float(_build_margin.get_theme_constant("margin_bottom")) if _build_margin != null else 18.0
-	var gap := 8.0
-	var x := rect.position.x + (rect.size.x - tip_sz.x) * 0.5
-	x = clampf(x, pad_x, maxf(pad_x, vp.x - pad_x - tip_sz.x))
-	# Prefer above the control so a finger doesn't cover it; flip below if too close to the top.
-	var y := rect.position.y - tip_sz.y - gap
-	if y < pad_top:
-		y = rect.end.y + gap
-	y = clampf(y, pad_top, maxf(pad_top, vp.y - pad_bot - tip_sz.y))
-	_build_tip_panel.position = Vector2(x, y)
-
-
-static func _ignore_child_mouse(node: Node) -> void:
-	for ch in node.get_children():
-		if ch is Control:
-			ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_ignore_child_mouse(ch)
-
-
-func _bind_build_tip(ctrl: Control, tip_title: String, tip_body: String, accent: Color) -> void:
-	_ignore_child_mouse(ctrl)
-	ctrl.mouse_filter = Control.MOUSE_FILTER_STOP
-	ctrl.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	ctrl.mouse_entered.connect(func() -> void:
-		ctrl.play_theme_sound(ctrl.get_theme_sound(&"hover_sound", &"BaseButton"))
-		_show_build_tip(ctrl, tip_title, tip_body, accent)
-	)
-	ctrl.mouse_exited.connect(func() -> void:
-		if _build_tip_pinned != null and is_instance_valid(_build_tip_pinned) and _build_tip_pinned_data.size() == 3:
-			_show_build_tip(_build_tip_pinned, _build_tip_pinned_data[0], _build_tip_pinned_data[1], _build_tip_pinned_data[2])
-		else:
-			_reset_build_tip()
-	)
-	ctrl.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-			ctrl.play_theme_sound(ctrl.get_theme_sound(&"pressed_sound", &"BaseButton"))
-			if _build_tip_pinned == ctrl:
-				_reset_build_tip()
-			else:
-				_build_tip_pinned = ctrl
-				_build_tip_pinned_data = [tip_title, tip_body, accent]
-				_show_build_tip(ctrl, tip_title, tip_body, accent)
-	)
+	_build_grid = GridContainer.new()
+	_build_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_build_grid.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
+	_build_grid.add_theme_constant_override("h_separation", 10)
+	_build_grid.add_theme_constant_override("v_separation", 14)
+	scroll.add_child(_build_grid)
 
 
 func is_build_open() -> bool:
@@ -4344,602 +3849,35 @@ func close_build_screen() -> void:
 
 
 func refresh_build_screen(levels: Dictionary) -> void:
-	if _build_body == null:
-		return
-	_reset_build_tip()
-	for child in _build_body.get_children():
+	_build_grid.columns = 6 if get_viewport().get_visible_rect().size.x >= NARROW_SCREEN else 4
+	for child in _build_grid.get_children():
+		_build_grid.remove_child(child)
 		child.queue_free()
-
-	var stats := Upgrades.derive_stats(levels)
-	var mix := SmokeMixtures.active_mix(levels)
-	var owned_comps := SmokeMixtures.owned_compound_ids(levels)
-
-	# --- 1. SMOKE MIXTURE HERO CARD ---
-	var mix_accent := (mix.color.lerp(Palette.PAPER, 0.22)) if mix != null else Palette.PAPER
-	var smoke_card := _make_build_section_card(mix_accent)
-	_build_body.add_child(smoke_card)
-
-	var sc := VBoxContainer.new()
-	sc.add_theme_constant_override("separation", 10)
-	smoke_card.add_child(sc)
-
-	# Header row: custom SmokeSwatch + Name / Tier / Catalyst badge
-	var hero := HBoxContainer.new()
-	hero.add_theme_constant_override("separation", 12)
-	sc.add_child(hero)
-
-	var swatch := SmokeSwatch.new()
-	if mix != null:
-		swatch.cloud_color = mix.color
-		swatch.glow_amount = mix.glow
-		for cid in owned_comps:
-			var base_m := SmokeMixtures.by_puff_kind(SmokeMixtures.compound_index(cid) + 1)
-			if base_m != null:
-				swatch.comp_colors.append(base_m.color)
-	_bind_build_tip(
-		swatch,
-		mix.name if mix != null else "White Tyre Smoke",
-		mix.effect_text if mix != null else "Plain smoke blinds raiders and deals steady smoke damage.",
-		mix_accent,
-	)
-	hero.add_child(swatch)
-
-	var hero_info := VBoxContainer.new()
-	hero_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hero_info.alignment = BoxContainer.ALIGNMENT_CENTER
-	hero_info.add_theme_constant_override("separation", 4)
-	hero.add_child(hero_info)
-
-	var badge_row := HBoxContainer.new()
-	badge_row.add_theme_constant_override("separation", 6)
-	hero_info.add_child(badge_row)
-
-	var tier_lbl := "PLAIN SMOKE"
-	if mix != null:
-		if mix.tier == 1:
-			tier_lbl = "BASE COMPOUND"
-		elif mix.tier == 2:
-			tier_lbl = "2-COMPOUND MIX"
-		else:
-			tier_lbl = "3-COMPOUND MIX"
-	var tier_badge := _make_tiny_badge(tier_lbl, mix_accent, Color(0.24, 0.16, 0.14, 0.95))
-	_bind_build_tip(tier_badge, tier_lbl, "Up to 3 compatible compounds fuse into one unique smoke type.", mix_accent)
-	badge_row.add_child(tier_badge)
-
-	var cat_lv: int = int(levels.get("catalyst", 0))
-	if cat_lv > 0:
-		var p_pct := int(round((stats.compound_power - 1.0) * 100.0))
-		var l_pct := int(round((stats.compound_linger_scale - 1.0) * 100.0))
-		var cat_badge := _make_tiny_badge("✦ CATALYST +%d%% PWR · +%d%% LINGER" % [p_pct, l_pct], Palette.SCRAP, Color(0.28, 0.20, 0.12, 0.95))
-		_bind_build_tip(cat_badge, "Volatile Catalyst", "All smoke compounds +%d%% potency and +%d%% linger duration." % [p_pct, l_pct], Palette.SCRAP)
-		badge_row.add_child(cat_badge)
-
-	var mix_title := Label.new()
-	mix_title.text = mix.name.to_upper() if mix != null else "WHITE TYRE SMOKE"
-	mix_title.add_theme_font_size_override("font_size", 22)
-	mix_title.add_theme_color_override("font_color", mix_accent)
-	hero_info.add_child(mix_title)
-
-	# 3-Slot Compound Formula Strip
-	var formula_row := HFlowContainer.new()
-	formula_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	formula_row.add_theme_constant_override("h_separation", 6)
-	formula_row.add_theme_constant_override("v_separation", 6)
-	hero_info.add_child(formula_row)
-
-	for slot_i in SmokeMixtures.MAX_COMPOUNDS:
-		if slot_i > 0:
-			var plus := Label.new()
-			plus.text = "+"
-			plus.add_theme_font_size_override("font_size", 13)
-			plus.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.45))
-			formula_row.add_child(plus)
-		if slot_i < owned_comps.size():
-			var cid := owned_comps[slot_i]
-			var u := Upgrades.find(cid)
-			var lv: int = int(levels.get(cid, 0))
-			var base_m := SmokeMixtures.by_puff_kind(SmokeMixtures.compound_index(cid) + 1)
-			var c_col := (base_m.color.lerp(Palette.PAPER, 0.20)) if base_m != null else Upgrades.CATEGORY_COLORS["compound"]
-			var short_name := u.name.replace(" Compound", "").replace(" Mist", "").replace(" Dust", "").to_upper()
-			var pips := "●".repeat(lv) + "○".repeat(maxi(0, u.max_level - lv))
-			var slot_chip := _make_compound_slot_chip("%s %s %s" % [u.glyph, short_name, pips], c_col, true)
-			_bind_build_tip(slot_chip, "%s (Tier %d/%d)" % [u.name, lv, u.max_level], _tip_compound_effect(cid, stats), c_col)
-			formula_row.add_child(slot_chip)
-		else:
-			var empty_chip := _make_compound_slot_chip("○ EMPTY", Color(0.85, 0.80, 0.74, 0.35), false)
-			_bind_build_tip(empty_chip, "Open Compound Slot", "Pick a compatible compound at level-up to fuse a new smoke.", Palette.PAPER)
-			formula_row.add_child(empty_chip)
-
-	# Graphical Cloud Profile Bars (2x2)
-	var bars_grid := GridContainer.new()
-	bars_grid.columns = 2
-	bars_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bars_grid.add_theme_constant_override("h_separation", 12)
-	bars_grid.add_theme_constant_override("v_separation", 6)
-	sc.add_child(bars_grid)
-
-	var eff_dps := stats.smoke_damage * (mix.damage_mult if mix != null else 1.0)
-	var eff_spread := stats.smoke_spread * (mix.spread_mult if mix != null else 1.0)
-	var eff_life := stats.smoke_life * (mix.life_mult if mix != null else 1.0)
-	var eff_heat := mix.heat_mult if mix != null else 1.0
-	var heat_tag := "HEAVY"
-	if eff_heat >= 1.35:
-		heat_tag = "RISING"
-	elif eff_heat >= 1.05:
-		heat_tag = "WARM"
-	elif eff_heat >= 0.75:
-		heat_tag = "STEADY"
-	elif eff_heat >= 0.45:
-		heat_tag = "LOW"
-
-	var m_dps := _make_stat_meter("DPS", "%.0f/s" % eff_dps, clampf(eff_dps / 60.0, 0.08, 1.0), mix_accent)
-	_bind_build_tip(m_dps, "Smoke DPS", "Base smoke damage/s at full cloud density. Scales with Caustic, Pressurized, Overtune and mix type.", mix_accent)
-	bars_grid.add_child(m_dps)
-
-	var m_spread := _make_stat_meter("SPREAD", "×%.2f" % eff_spread, clampf((eff_spread - 0.5) / 1.8, 0.08, 1.0), Color("#8fd0e6"))
-	_bind_build_tip(m_spread, "Cloud Spread", "How wide each puff billows. Scales with Turbine Fan, Pressurized and mix type.", Color("#8fd0e6"))
-	bars_grid.add_child(m_spread)
-
-	var m_life := _make_stat_meter("DURATION", "×%.2f" % eff_life, clampf((eff_life - 0.5) / 1.8, 0.08, 1.0), Color("#6fe08a"))
-	_bind_build_tip(m_life, "Cloud Duration", "How long clouds hang before fading. Scales with Heavy Oil, Pressurized and mix type.", Color("#6fe08a"))
-	bars_grid.add_child(m_life)
-
-	var m_rise := _make_stat_meter("RISE", heat_tag, clampf(eff_heat / 1.6, 0.12, 1.0), Color("#f2a03a"))
-	_bind_build_tip(m_rise, "Cloud Rise", "Low/heavy smoke hugs the ground; high/warm smoke billows upward.", Color("#f2a03a"))
-	bars_grid.add_child(m_rise)
-
-	# Active Smoke Effects (brief bullet pills)
-	var fx_flow := HFlowContainer.new()
-	fx_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fx_flow.add_theme_constant_override("h_separation", 6)
-	fx_flow.add_theme_constant_override("v_separation", 6)
-	sc.add_child(fx_flow)
-
-	if owned_comps.is_empty():
-		var plain_fx := _make_effect_bullet("☁", "Blinds & chips raiders", Palette.PAPER, false)
-		_bind_build_tip(plain_fx, "White Smoke", "Raiders in smoke lose sight and take steady smoke damage.", Palette.PAPER)
-		fx_flow.add_child(plain_fx)
-	else:
-		# Base compound live effects
-		for cid in owned_comps:
-			var base_m := SmokeMixtures.by_puff_kind(SmokeMixtures.compound_index(cid) + 1)
-			var c_col := (base_m.color.lerp(Palette.PAPER, 0.25)) if base_m != null else Palette.PAPER
-			var u := Upgrades.find(cid)
-			var fx_pill := _make_effect_bullet(u.glyph, _brief_compound_effect(cid, stats), c_col, false)
-			_bind_build_tip(fx_pill, u.name, _tip_compound_effect(cid, stats), c_col)
-			fx_flow.add_child(fx_pill)
-		# Emergent mixture bonuses
-		if mix != null:
-			for b_row: Array in _brief_mix_bonuses(mix, stats):
-				var fx_pill := _make_effect_bullet(b_row[0], b_row[1], mix_accent, true)
-				_bind_build_tip(fx_pill, "%s · %s" % [mix.name, b_row[1]], b_row[2], mix_accent)
-				fx_flow.add_child(fx_pill)
-
-	# Blocked contradictory compounds (if any and player still has compound slots)
-	if owned_comps.size() > 0 and owned_comps.size() < SmokeMixtures.MAX_COMPOUNDS:
-		var blocked := SmokeMixtures.blocked_compound_ids(levels)
-		if not blocked.is_empty():
-			var blk_row := HFlowContainer.new()
-			blk_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			blk_row.add_theme_constant_override("h_separation", 6)
-			blk_row.add_theme_constant_override("v_separation", 4)
-			sc.add_child(blk_row)
-
-			var blk_lbl := Label.new()
-			blk_lbl.text = "CLASHES:"
-			blk_lbl.add_theme_font_size_override("font_size", 10)
-			blk_lbl.add_theme_color_override("font_color", Color(0.95, 0.85, 0.78, 0.50))
-			blk_row.add_child(blk_lbl)
-
-			for bid in blocked:
-				var bu := Upgrades.find(bid)
-				var short_b := bu.name.replace(" Compound", "").replace(" Mist", "").replace(" Dust", "")
-				var b_lbl := Label.new()
-				b_lbl.text = "✕ %s %s" % [bu.glyph, short_b]
-				b_lbl.add_theme_font_size_override("font_size", 10)
-				b_lbl.add_theme_color_override("font_color", Color(0.92, 0.50, 0.42, 0.68))
-				_bind_build_tip(b_lbl, "Clashes · %s" % bu.name, "Contradicts your current compounds and won't be offered this run.", Color(0.92, 0.50, 0.42))
-				blk_row.add_child(b_lbl)
-
-	# --- 2. WEAPONS & EVOLUTIONS ---
-	var owned_weapons: Array[Upgrades.UpgradeDef] = []
-	for u in Upgrades.all_upgrades():
-		if (u.category == "weapon" or u.is_evolution()) and int(levels.get(u.id, 0)) > 0:
-			owned_weapons.append(u)
-
-	var w_used := Upgrades.slots_used(levels, Upgrades.SLOT_WEAPON)
-	var w_card := _make_build_section_card(Upgrades.CATEGORY_COLORS["weapon"])
-	_build_body.add_child(w_card)
-
-	var w_col := VBoxContainer.new()
-	w_col.add_theme_constant_override("separation", 8)
-	w_card.add_child(w_col)
-	w_col.add_child(_make_section_header("WEAPONS", "%d / %d SLOTS" % [w_used, Upgrades.WEAPON_SLOTS], Upgrades.CATEGORY_COLORS["weapon"]))
-
-	if owned_weapons.is_empty():
-		var none_w := Label.new()
-		none_w.text = "No weapons mounted yet"
-		none_w.add_theme_font_size_override("font_size", 12)
-		none_w.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.50))
-		w_col.add_child(none_w)
-	else:
-		var w_flow := HFlowContainer.new()
-		w_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		w_flow.add_theme_constant_override("h_separation", 8)
-		w_flow.add_theme_constant_override("v_separation", 8)
-		w_col.add_child(w_flow)
-		for u in owned_weapons:
-			var lv: int = int(levels.get(u.id, 0))
-			var col_u: Color = Upgrades.CATEGORY_COLORS[u.category]
-			var stat_txt := Upgrades.weapon_stat_line(u.id, lv) if not u.is_evolution() else u.evolution_text
-			var w_tile := _make_upgrade_tile(u, lv, col_u, stat_txt)
-			var w_tip := u.evolution_text if u.is_evolution() else u.describe(lv).replace("\n", " · ")
-			_bind_build_tip(w_tile, u.name, w_tip, col_u)
-			w_flow.add_child(w_tile)
-
-	# --- 3. ACTIVE SYNERGIES ---
-	var syns := Upgrades.active_synergies(levels)
-	if not syns.is_empty():
-		var syn_card := _make_build_section_card(Palette.SCRAP)
-		_build_body.add_child(syn_card)
-
-		var syn_col := VBoxContainer.new()
-		syn_col.add_theme_constant_override("separation", 8)
-		syn_card.add_child(syn_col)
-		syn_col.add_child(_make_section_header("SYNERGIES", "%d ACTIVE" % syns.size(), Palette.SCRAP))
-
-		var syn_flow := HFlowContainer.new()
-		syn_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		syn_flow.add_theme_constant_override("h_separation", 8)
-		syn_flow.add_theme_constant_override("v_separation", 6)
-		syn_col.add_child(syn_flow)
-
-		for s in syns:
-			var sp := PanelContainer.new()
-			var sst := StyleBoxFlat.new()
-			sst.bg_color = Color(0.24, 0.17, 0.12, 0.92)
-			sst.border_width_left = 3
-			sst.border_color = Palette.SCRAP
-			sst.set_corner_radius_all(6)
-			sst.content_margin_left = 9
-			sst.content_margin_right = 9
-			sst.content_margin_top = 5
-			sst.content_margin_bottom = 5
-			sp.add_theme_stylebox_override("panel", sst)
-
-			var sv := VBoxContainer.new()
-			sv.add_theme_constant_override("separation", 2)
-			sp.add_child(sv)
-
-			var sn := Label.new()
-			sn.text = "⚡ %s" % s.name.to_upper()
-			sn.add_theme_font_size_override("font_size", 11)
-			sn.add_theme_color_override("font_color", Palette.SCRAP)
-			sv.add_child(sn)
-
-			var sd := Label.new()
-			sd.text = s.text
-			sd.add_theme_font_size_override("font_size", 10)
-			sd.add_theme_color_override("font_color", Color(0.96, 0.92, 0.86, 0.85))
-			sv.add_child(sd)
-
-			syn_flow.add_child(sp)
-
-	# --- 4. MODS (Smoke, Armory, Chassis, Overtune) ---
-	var owned_mods: Array[Upgrades.UpgradeDef] = []
-	for u in Upgrades.all_upgrades():
-		if u.category in ["smoke", "armory", "car"] and int(levels.get(u.id, 0)) > 0:
-			owned_mods.append(u)
+	for kind: String in LoadoutStrip.GROUPS:
+		var held := Upgrades.fitted(levels, kind)
+		# The debug menu can fit more than the sockets hold.
+		for i in maxi(held.size(), Upgrades.slot_limit(kind)):
+			var tile: Control
+			if i < held.size():
+				tile = UpgradeCard.make_tile(held[i], levels)
+			else:
+				tile = _make_empty_socket()
+			tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_build_grid.add_child(tile)
 	var overtunes := int(levels.get("overtune", 0))
-
-	var m_used := Upgrades.slots_used(levels, Upgrades.SLOT_MOD)
-	var m_card := _make_build_section_card(Upgrades.CATEGORY_COLORS["armory"])
-	_build_body.add_child(m_card)
-
-	var m_col := VBoxContainer.new()
-	m_col.add_theme_constant_override("separation", 8)
-	m_card.add_child(m_col)
-	m_col.add_child(_make_section_header("MODS", "%d / %d SLOTS" % [m_used, Upgrades.MOD_SLOTS], Upgrades.CATEGORY_COLORS["armory"]))
-
-	if owned_mods.is_empty() and overtunes == 0:
-		var none_m := Label.new()
-		none_m.text = "No chassis, smoke, or armory mods yet"
-		none_m.add_theme_font_size_override("font_size", 12)
-		none_m.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.50))
-		m_col.add_child(none_m)
-	else:
-		var m_flow := HFlowContainer.new()
-		m_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		m_flow.add_theme_constant_override("h_separation", 8)
-		m_flow.add_theme_constant_override("v_separation", 6)
-		m_col.add_child(m_flow)
-		for u in owned_mods:
-			var lv: int = int(levels.get(u.id, 0))
-			var col_u: Color = Upgrades.CATEGORY_COLORS[u.category]
-			var m_tile := _make_upgrade_tile(u, lv, col_u, _brief_mod_stat(u.id, lv))
-			_bind_build_tip(m_tile, "%s (Tier %d/%d)" % [u.name, lv, u.max_level], u.describe(lv), col_u)
-			m_flow.add_child(m_tile)
-		if overtunes > 0:
-			var ot_u := Upgrades.overtune_upgrade()
-			var ot_tile := _make_upgrade_tile(ot_u, overtunes, Upgrades.CATEGORY_COLORS["tune"], "+%d%% all dmg" % int(round(Upgrades.OVERTUNE_BONUS * float(overtunes) * 100.0)))
-			_bind_build_tip(ot_tile, "Overtune ×%d" % overtunes, "+%d%% weapon and smoke damage." % int(round(Upgrades.OVERTUNE_BONUS * float(overtunes) * 100.0)), Upgrades.CATEGORY_COLORS["tune"])
-			m_flow.add_child(ot_tile)
+	_build_overtune.text = "OVERTUNE ×%d" % overtunes if overtunes > 0 else ""
 
 
-static func _make_build_section_card(accent: Color) -> PanelContainer:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+static func _make_empty_socket() -> Panel:
+	var panel := Panel.new()
 	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.18, 0.125, 0.11, 0.92)
-	st.border_width_top = 3
-	st.border_color = accent
-	st.set_corner_radius_all(9)
-	st.content_margin_left = 14
-	st.content_margin_right = 14
-	st.content_margin_top = 12
-	st.content_margin_bottom = 12
+	st.bg_color = Color(0.0, 0.0, 0.0, 0.14)
+	st.set_corner_radius_all(8)
+	st.set_border_width_all(2)
+	st.border_color = Color(0.98, 0.94, 0.87, 0.10)
 	panel.add_theme_stylebox_override("panel", st)
+	panel.custom_minimum_size = Vector2(100.0, 170.0)
 	return panel
-
-
-static func _make_section_header(title: String, right_text: String, accent: Color) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var l := Label.new()
-	l.text = title
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.add_theme_font_size_override("font_size", 12)
-	l.add_theme_color_override("font_color", accent)
-	row.add_child(l)
-	var r := Label.new()
-	r.text = right_text
-	r.add_theme_font_size_override("font_size", 11)
-	r.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.60))
-	row.add_child(r)
-	return row
-
-
-static func _make_tiny_badge(txt: String, fg: Color, bg: Color) -> PanelContainer:
-	var p := PanelContainer.new()
-	var st := StyleBoxFlat.new()
-	st.bg_color = bg
-	st.set_border_width_all(1)
-	st.border_color = Color(fg.r, fg.g, fg.b, 0.65)
-	st.set_corner_radius_all(4)
-	st.content_margin_left = 6
-	st.content_margin_right = 6
-	st.content_margin_top = 2
-	st.content_margin_bottom = 2
-	p.add_theme_stylebox_override("panel", st)
-	var l := Label.new()
-	l.text = txt
-	l.add_theme_font_size_override("font_size", 10)
-	l.add_theme_color_override("font_color", fg)
-	p.add_child(l)
-	return p
-
-
-static func _make_compound_slot_chip(txt: String, col: Color, filled: bool) -> PanelContainer:
-	var p := PanelContainer.new()
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.24, 0.17, 0.15, 0.92) if filled else Color(0.14, 0.10, 0.09, 0.55)
-	st.set_border_width_all(1)
-	st.border_color = col if filled else Color(0.80, 0.74, 0.68, 0.25)
-	st.set_corner_radius_all(5)
-	st.content_margin_left = 7
-	st.content_margin_right = 7
-	st.content_margin_top = 3
-	st.content_margin_bottom = 3
-	p.add_theme_stylebox_override("panel", st)
-	var l := Label.new()
-	l.text = txt
-	l.add_theme_font_size_override("font_size", 11)
-	l.add_theme_color_override("font_color", col if filled else Color(0.85, 0.80, 0.74, 0.42))
-	p.add_child(l)
-	return p
-
-
-static func _make_stat_meter(label: String, value_txt: String, frac: float, col: Color) -> VBoxContainer:
-	var box := VBoxContainer.new()
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_theme_constant_override("separation", 3)
-
-	var top := HBoxContainer.new()
-	top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(top)
-
-	var l := Label.new()
-	l.text = label
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.add_theme_font_size_override("font_size", 10)
-	l.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.65))
-	top.add_child(l)
-
-	var v := Label.new()
-	v.text = value_txt
-	v.add_theme_font_size_override("font_size", 11)
-	v.add_theme_color_override("font_color", col)
-	top.add_child(v)
-
-	var bar := _make_bar(5.0, col)
-	bar["fill"].anchor_right = clampf(frac, 0.05, 1.0)
-	box.add_child(bar["root"])
-	return box
-
-
-static func _make_effect_bullet(glyph: String, text: String, accent: Color, highlighted: bool) -> PanelContainer:
-	var p := PanelContainer.new()
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(accent.r * 0.28, accent.g * 0.24, accent.b * 0.22, 0.92) if highlighted else Color(0.22, 0.155, 0.135, 0.92)
-	st.border_width_left = 3
-	if highlighted:
-		st.border_width_top = 1
-		st.border_width_right = 1
-		st.border_width_bottom = 1
-	st.border_color = accent
-	st.set_corner_radius_all(5)
-	st.content_margin_left = 8
-	st.content_margin_right = 8
-	st.content_margin_top = 4
-	st.content_margin_bottom = 4
-	p.add_theme_stylebox_override("panel", st)
-
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 5)
-	p.add_child(row)
-
-	var g := Label.new()
-	g.text = glyph
-	g.add_theme_font_size_override("font_size", 12)
-	g.add_theme_color_override("font_color", accent)
-	row.add_child(g)
-
-	var t := Label.new()
-	t.text = text
-	t.add_theme_font_size_override("font_size", 11)
-	t.add_theme_color_override("font_color", Palette.PAPER)
-	row.add_child(t)
-	return p
-
-
-static func _make_upgrade_tile(u: Upgrades.UpgradeDef, lv: int, accent: Color, stat_txt: String) -> PanelContainer:
-	var p := PanelContainer.new()
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.23, 0.16, 0.14, 0.92)
-	st.border_width_left = 3
-	st.border_color = accent
-	st.set_corner_radius_all(6)
-	st.content_margin_left = 9
-	st.content_margin_right = 10
-	st.content_margin_top = 5
-	st.content_margin_bottom = 5
-	p.add_theme_stylebox_override("panel", st)
-
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 2)
-	p.add_child(col)
-
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 5)
-	col.add_child(top)
-
-	var g := Label.new()
-	g.text = u.glyph
-	g.add_theme_font_size_override("font_size", 13)
-	g.add_theme_color_override("font_color", accent)
-	top.add_child(g)
-
-	var nm := Label.new()
-	nm.text = u.name.to_upper()
-	nm.add_theme_font_size_override("font_size", 11)
-	nm.add_theme_color_override("font_color", Palette.PAPER)
-	top.add_child(nm)
-
-	var pips := Label.new()
-	if u.is_evolution():
-		pips.text = "✦"
-	elif u.max_level >= 999:
-		pips.text = "×%d" % lv
-	else:
-		pips.text = "●".repeat(lv) + "○".repeat(maxi(0, u.max_level - lv))
-	pips.add_theme_font_size_override("font_size", 11)
-	pips.add_theme_color_override("font_color", accent)
-	top.add_child(pips)
-
-	if stat_txt != "":
-		var s := Label.new()
-		s.text = stat_txt
-		s.add_theme_font_size_override("font_size", 10)
-		s.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82, 0.72))
-		col.add_child(s)
-	return p
-
-
-static func _brief_compound_effect(cid: String, stats: Upgrades.Stats) -> String:
-	match cid:
-		"ash": return "Slow -%d%%" % int(round(stats.ash_slow * 100.0))
-		"ember": return "Kill blast %d dmg (%.1fm)" % [int(round(stats.ember_damage)), stats.ember_radius]
-		"toxic": return "Corrode %d/s" % int(round(stats.toxic_dps))
-		"vapor": return "+%d%% blast/ram · %d pop" % [int(round(stats.vapor_vuln * 100.0)), int(round(stats.vapor_blast_damage))]
-		"static": return "Jolt %d dmg + arc" % int(round(stats.static_jolt_damage))
-		"coolant": return "Chill -%d%% · %.1fs seize" % [int(round(stats.coolant_chill * 100.0)), stats.coolant_seize_duration]
-		"ferro": return "Drag -%d%% · +%d%% KB" % [int(round(stats.ferro_drag * 100.0)), int(round(stats.ferro_knockback * 100.0))]
-		"brimstone": return "+%d%% all dmg · swerve" % int(round(stats.brimstone_vuln * 100.0))
-		"resin": return "Tyre drag -%d%% · %.1fm snag" % [int(round(stats.resin_drag * 100.0)), stats.resin_snag_radius]
-	return ""
-
-
-static func _tip_compound_effect(cid: String, stats: Upgrades.Stats) -> String:
-	match cid:
-		"ash": return "Slows raiders by %d%% in smoke and briefly after." % int(round(stats.ash_slow * 100.0))
-		"ember": return "Raiders killed while coated burst for %d damage in %.1fm and ignite neighbours." % [int(round(stats.ember_damage)), stats.ember_radius]
-		"toxic": return "Corrodes coated raiders for %d damage/s after leaving smoke." % int(round(stats.toxic_dps))
-		"vapor": return "Cuts accel, adds +%d%% blast/ram damage taken, and chain-detonates on fire (%d dmg)." % [int(round(stats.vapor_vuln * 100.0)), int(round(stats.vapor_blast_damage))]
-		"static": return "Charges raiders in smoke until they jolt for %d damage, stagger and arc to a neighbour." % int(round(stats.static_jolt_damage))
-		"coolant": return "Chills turning and accel by %d%%; sustained exposure seizes engines for %.1fs." % [int(round(stats.coolant_chill * 100.0)), stats.coolant_seize_duration]
-		"ferro": return "Weighs raiders down %d%% and adds +%d%% knockback taken." % [int(round(stats.ferro_drag * 100.0)), int(round(stats.ferro_knockback * 100.0))]
-		"brimstone": return "Marks raiders for +%d%% damage from all sources and makes them swerve." % int(round(stats.brimstone_vuln * 100.0))
-		"resin": return "Gums raider tyres (-%d%% escape accel) and snags colliding raiders within %.1fm." % [int(round(stats.resin_drag * 100.0)), stats.resin_snag_radius]
-	return ""
-
-
-static func _brief_mix_bonuses(mix: SmokeMixtures.MixDef, stats: Upgrades.Stats) -> Array:
-	var out: Array = []
-	if mix.ignite:
-		out.append(["🔥", "Ignites on contact", "Sets raiders alight on contact, dealing burn damage and lighting oil."])
-	if mix.bonus_dps > 0.0:
-		var dps := int(round(mix.bonus_dps * stats.compound_power))
-		out.append(["✦", "+%d/s mix burn" % dps, "Deals an extra %d damage/s inside this mixture's clouds." % dps])
-	if mix.spark_interval > 0.0:
-		var dmg := int(round(mix.spark_damage * stats.compound_power))
-		out.append(["⚡", "Auto-bolts %d dmg" % dmg, "Clouds spontaneously strike nearby raiders for %d damage and light oil." % dmg])
-	if mix.pull_force > 0.0:
-		out.append(["◎", "Pulls raiders inward", "Magnetic drag yanks raiders toward the cloud's centre."])
-	if mix.seize_rate_mult > 1.01:
-		var pct := int(round((mix.seize_rate_mult - 1.0) * 100.0))
-		out.append(["❄", "Seize +%d%% faster" % pct, "Coolant buildup fills %d%% faster, seizing engines sooner." % pct])
-	if mix.charge_rate_mult > 1.01:
-		var pct := int(round((mix.charge_rate_mult - 1.0) * 100.0))
-		out.append(["☈", "Jolt +%d%% faster" % pct, "Static charge builds %d%% faster, triggering more frequent jolts." % pct])
-	if mix.vuln_bonus > 0.0:
-		var pct := int(round(mix.vuln_bonus * 100.0))
-		out.append(["◈", "+%d%% extra vuln" % pct, "Coated raiders take +%d%% more damage from every source." % pct])
-	if mix.drag_bonus > 0.0:
-		var pct := int(round(mix.drag_bonus * 100.0))
-		out.append(["▼", "+%d%% extra drag" % pct, "Cuts raider top speed by an extra %d%% while coated." % pct])
-	if mix.blind_mult > 1.05:
-		out.append(["◉", "Blind ×%.1f" % mix.blind_mult, "Smoke blindness lasts %.1f× longer after leaving the cloud." % mix.blind_mult])
-	if mix.linger_mult > 1.01:
-		var pct := int(round((mix.linger_mult - 1.0) * 100.0))
-		out.append(["⏳", "Linger +%d%%" % pct, "All compound effects applied by this smoke last %d%% longer." % pct])
-	if mix.sway_bonus > 0.0:
-		out.append(["〰", "Wild swerve", "Throws coated raiders off their steering line."])
-	if mix.blast_radius_mult > 1.01:
-		var pct := int(round((mix.blast_radius_mult - 1.0) * 100.0))
-		out.append(["💥", "Blast +%d%% radius" % pct, "Octane Vapor detonations hit a %d%% wider blast radius." % pct])
-	return out
-
-
-static func _brief_mod_stat(id: String, lv: int) -> String:
-	match id:
-		"engine": return "+%d%% accel" % (lv * 12)
-		"gearing": return "+%d%% top speed" % (lv * 8)
-		"steering": return "Tier %d handling" % lv
-		"armor": return "+%d max hull" % int(Upgrades.ARMOR_HP * float(lv))
-		"magnet": return "+%d%% pickup range" % (lv * 40)
-		"sifter": return "+%d%% scrap XP" % int(round(Upgrades.SIFTER_XP * float(lv) * 100.0))
-		"overdrive": return "+%d tanks · +%d%% spd" % [int(Upgrades.OVERDRIVE_TANKS[lv]), int(round(float(Upgrades.OVERDRIVE_SPEED[lv]) * 100.0))]
-		"rich": return "+%d%% smoke vol" % (lv * 35)
-		"fan": return "+%d%% spread + fan" % (lv * 16)
-		"linger": return "+%d%% duration" % (lv * 25)
-		"caustic": return "+%d%% smoke dmg" % (lv * 25)
-		"pressurized": return "+%d%% all smoke" % int(round(float(Upgrades.PRESSURIZED_BONUS[lv]) * 100.0))
-		"hotloads": return "+%d%% weapon dmg" % int(round(Upgrades.HOTLOADS_DAMAGE * float(lv) * 100.0))
-		"beltfeed": return "-%d%% reload" % int(round(Upgrades.BELTFEED_COOLDOWN * float(lv) * 100.0))
-		"overbore": return "+%d%% radius/reach" % int(round(Upgrades.OVERBORE_AREA * float(lv) * 100.0))
-		"dynamo": return "+%d%% drift haste" % int(round(Upgrades.DYNAMO_HASTE * float(lv) * 100.0))
-		"salvo": return "+%d count/jumps" % int(Upgrades.SALVO_EXTRA[mini(lv, 2)])
-	return ""
 
 
 func refresh_debug_time(seconds: float) -> void:

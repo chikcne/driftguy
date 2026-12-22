@@ -8,6 +8,7 @@ extends Node3D
 # every weapon works on them; they only steer and draw themselves.
 
 const MAX_ENEMIES := 200
+const FROZEN_BRAKE := 5.0 # how fast frost smoke stops the raider it has frozen
 # Off-screen enemies and wrecks are not drawn. The War Rig reaches 5.4 m from
 # its centre and vehicles stand up to ~4 m tall, throwing ~0.93 m of shadow
 # per metre of height.
@@ -890,6 +891,7 @@ class Spawner:
 
 
 var specs: Dictionary = {} # String -> EnemySpec
+var _coats := RaiderCoats.new()
 var active: Array[Enemy] = []
 var wrecks: Array[Enemy] = []
 var monsters: MonsterSystem # set by main before the first spawn
@@ -906,12 +908,9 @@ var _contact := World.Contact.new()
 var _avoid := World.AvoidanceResult.new()
 var _shove := LooseSystem.ShoveResult.new()
 var _net_vuln := 0.0 # extra damage a netted raider takes, from this frame's stats
-var _brimstone_vuln := 0.0
-var _vapor_vuln := 0.0
 var _shatter_damage := 0.0
-# Where corroding raiders caught fire this frame (Flashover): x, z pairs for
-# the caller to detonate and clear.
-var flashovers := PackedVector2Array()
+# Where a charged raider jolted and where a frozen one broke this frame: x, z
+# pairs for the caller to resolve and clear.
 var static_jolts := PackedVector2Array()
 var shatters := PackedVector2Array()
 var _frame := 0
@@ -950,6 +949,9 @@ var _on_throw_molotov: Callable # this frame's update_enemies(on_throw_molotov)
 
 
 func setup(base_material: StandardMaterial3D) -> void:
+	_coats.name = "RaiderCoats"
+	add_child(_coats)
+	_coats.setup()
 	# Positional args: kind, radius, hp, speed, accel, turn, grip, damage, scrap, half_length, half_width, mass, sway, wreck_seconds, wreck_spin,
 	#                  front_armor, side_armor, rear_armor, front_bonus, side_bonus, rear_bonus, ram_arc
 	specs = {
@@ -1111,9 +1113,6 @@ func _steer_monster_trampoline(enemy: Enemy) -> void:
 func _sync_events() -> void:
 	if not _fast.has_events():
 		return
-	var fo := _fast.drain_flashovers()
-	if not fo.is_empty():
-		flashovers.append_array(fo)
 	var sj := _fast.drain_static_jolts()
 	if not sj.is_empty():
 		static_jolts.append_array(sj)
@@ -1126,7 +1125,6 @@ func clear() -> void:
 	active.clear()
 	wrecks.clear()
 	monsters.clear()
-	flashovers.clear()
 	static_jolts.clear()
 	shatters.clear()
 	_fast.clear_state()
@@ -1188,6 +1186,16 @@ func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
 	_fast.hurt_area(active, x, z, radius, damage)
 	if _fast.has_events():
 		_sync_events()
+
+
+# Damages every raider within `radius` of any of the spots, each of them once.
+func hurt_once_near(spots: PackedVector2Array, radius: float, damage: float) -> void:
+	for enemy in active:
+		var reach := radius + enemy.spec.radius
+		for spot in spots:
+			if spot.distance_squared_to(Vector2(enemy.x, enemy.z)) <= reach * reach:
+				hurt(enemy, damage)
+				break
 
 
 func snare_enemy(enemy: Enemy, duration: float, initial_impact: bool = false) -> bool:
@@ -1326,47 +1334,33 @@ func update_enemies(
 	if _mix_rev != SmokeSystem.mix_table_rev:
 		_sync_mix_table()
 	_net_vuln = stats.net_vuln
-	_brimstone_vuln = stats.brimstone_vuln
-	_vapor_vuln = stats.vapor_vuln
 	_shatter_damage = stats.shatter_damage
 	_frame += 1
 
 	var sa := _stats_buf
+	# The native layout still has places for compounds and combos that are gone
+	# (7, 13, 15, 17-21, 26, 28, 29, 31, 33, 34); they stay 0, which is off.
 	sa[0] = stats.smoke_damage
-	sa[1] = stats.compound_linger_scale
-	sa[2] = stats.compound_power
+	sa[1] = 1.0
+	sa[2] = 1.0
 	sa[3] = stats.static_charge_rate
 	sa[4] = stats.static_jolt_damage
 	sa[5] = stats.coolant_chill
 	sa[6] = stats.coolant_seize_duration
-	sa[7] = stats.blister_dps
 	sa[8] = stats.oil_spin_torque
 	sa[9] = stats.oil_slip
 	sa[10] = stats.burning_oil_dps
 	sa[11] = stats.flame_burn_dps
 	sa[12] = stats.flame_dps
-	sa[13] = stats.vapor_blast_damage
 	sa[14] = stats.toxic_dps
-	sa[15] = stats.flashover_damage
 	sa[16] = stats.net_dps
-	sa[17] = stats.brimstone_sway
-	sa[18] = stats.ash_slow
-	sa[19] = stats.ferro_drag
-	sa[20] = stats.ferro_knockback
-	sa[21] = stats.resin_drag
 	sa[22] = stats.ram_front_armor
 	sa[23] = stats.ram_front_bonus
 	sa[24] = stats.ram_plow_mass
 	sa[25] = stats.ram_plow_wedge
-	sa[26] = stats.sandblast
 	sa[27] = stats.net_vuln
-	sa[28] = stats.brimstone_vuln
-	sa[29] = stats.vapor_vuln
 	sa[30] = stats.shatter_damage
-	sa[31] = 1.0 if stats.fuel_air else 0.0
-	sa[32] = 1.0 if stats.thermal_shock else 0.0
-	sa[33] = 1.0 if stats.white_phosphorus else 0.0
-	sa[34] = 1.0 if stats.slag_coat else 0.0
+	sa[32] = 1.0 if stats.steam_damage > 0.0 else 0.0
 	sa[35] = 1.0 if stats.ram_immune else 0.0
 	sa[36] = car.x
 	sa[37] = car.z
@@ -1423,6 +1417,7 @@ func update_enemies(
 		car.vx = _fast.get_car_vx()
 		car.vz = _fast.get_car_vz()
 		car.yaw_rate = _fast.get_car_yaw_rate()
+	_hold_frozen(dt)
 	_sync_events()
 	if smoke != null:
 		smoke._sync_reactions()
@@ -1432,7 +1427,19 @@ func update_enemies(
 			tracks.add_segments_batch(segs)
 
 
+# Frozen raiders slide to a dead stop. The frost starts from nothing once they
+# thaw, so standing in the smoke cannot hold one for good.
+func _hold_frozen(dt: float) -> void:
+	var hold := exp(-FROZEN_BRAKE * dt)
+	for enemy in active:
+		if enemy.seize_timer > 0.0 and not enemy.spec.anchored:
+			enemy.chill_buildup = 0.0
+			enemy.vx *= hold
+			enemy.vz *= hold
+
+
 func render_all(time_s: float) -> void:
+	_coats.render(active, time_s)
 	_fast.set_view(
 		SimMath.view_active,
 		SimMath.view_cx,

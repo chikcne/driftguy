@@ -5,14 +5,13 @@ signal exit_requested
 signal test_drive_requested(levels: Dictionary)
 signal push_to_dev_requested
 
-const DEFAULT_MASK := SmokeMixtures.BIT_ASH | SmokeMixtures.BIT_EMBER
-const PREVIEW_MODS := ["catalyst", "rich", "fan", "linger", "caustic"]
+const DEFAULT_MASK := SmokeMixtures.BIT_EMBER | SmokeMixtures.BIT_STATIC
+const PREVIEW_MODS := ["rich", "fan", "linger"]
 
 var _smoke: SmokeSystem
 var _stage := SmokeCreatorStage.new()
 var _ui := SmokeCreatorUi.new()
 var _active_mask := DEFAULT_MASK
-var _unlock_clashes := false
 var _preview_levels: Dictionary = {}
 var _compound_tier := 1
 var _ab_snapshot: SmokeMixtures.MixDef = null
@@ -45,7 +44,6 @@ func setup(
 	if audio != null:
 		_ui.apply_ui_theme(audio.get_ui_theme())
 	_ui.compound_toggled.connect(_toggle_compound)
-	_ui.unlock_clashes_changed.connect(_set_unlock_clashes)
 	_ui.mix_selected.connect(_select_mix)
 	_ui.mix_field_changed.connect(_edit_field)
 	_ui.mix_blend_color_requested.connect(_blend_color)
@@ -82,14 +80,9 @@ func enter(initial_mask: int = -1, initial_levels: Dictionary = {}) -> void:
 	_preview_levels = Upgrades.empty_levels()
 	_preview_levels.merge(initial_levels, true)
 	_active_mask = initial_mask if initial_mask > 0 else DEFAULT_MASK
-	if _active_mask >= (1 << SmokeMixtures.COMP_COUNT) or SmokeMixtures.mask_to_compound_ids(
-			_active_mask).size() > SmokeMixtures.MAX_COMPOUNDS:
+	if SmokeMixtures.by_mask(_active_mask) == null:
 		_active_mask = DEFAULT_MASK
-	var mix := SmokeMixtures.get_or_create_mix_for_mask(_active_mask)
-	if mix == null:
-		_active_mask = DEFAULT_MASK
-		mix = SmokeMixtures.by_mask(_active_mask)
-	_unlock_clashes = mix.is_custom or SmokeMixtures.mask_has_default_clash(_active_mask)
+	var mix := SmokeMixtures.by_mask(_active_mask)
 	_compound_tier = 1
 	for cid in SmokeMixtures.mask_to_compound_ids(_active_mask):
 		_compound_tier = maxi(_compound_tier, int(_preview_levels.get(cid, 0)))
@@ -173,7 +166,7 @@ func _sync_ui() -> void:
 	# Keep the tier available even with no ingredients. Only real upgrades go to the game.
 	var controls := _preview_levels.duplicate()
 	controls["compound_tier"] = _compound_tier
-	_ui.sync_state(SmokeMixtures.by_mask(_active_mask), _active_mask, _unlock_clashes,
+	_ui.sync_state(SmokeMixtures.by_mask(_active_mask), _active_mask,
 		controls, SmokeMixtures.all_mixes(), _ab_snapshot != null, _previewing_a)
 
 
@@ -192,37 +185,21 @@ func _set_levels(levels: Dictionary) -> void:
 	_refresh()
 
 
-func _set_unlock_clashes(unlocked: bool) -> void:
-	_unlock_clashes = unlocked
-	_sync_ui()
-
-
 func _toggle_compound(cid: String) -> void:
 	var bit := SmokeMixtures.compound_bit(cid)
 	if bit == 0:
 		return
 	if (_active_mask & bit) == 0 and SmokeMixtures.owned_count(_preview_levels) >= SmokeMixtures.MAX_COMPOUNDS:
-		_ui.show_toast("Max 3 compounds per mix")
+		_ui.show_toast("Max %d compounds per mix" % SmokeMixtures.MAX_COMPOUNDS)
 		return
 	_select_mix(_active_mask ^ bit)
 
 
 func _select_mix(mask: int) -> void:
-	var mix := SmokeMixtures.by_mask(mask)
-	if mask > 0 and mix == null:
-		if not _unlock_clashes and SmokeMixtures.mask_has_default_clash(mask):
-			_ui.show_toast("Clashes with current compound — enable Unlock Clashes to mix anyway")
-			return
-		_restore_b()
-		mix = SmokeMixtures.get_or_create_mix_for_mask(mask)
-		if mix == null:
-			_refresh()
-			_ui.show_toast("No free custom mix slots")
-			return
+	if mask > 0 and SmokeMixtures.by_mask(mask) == null:
+		return
 	_restore_b()
 	_active_mask = mask
-	if mix != null and mix.is_custom:
-		_unlock_clashes = true
 	_refresh()
 
 
@@ -293,7 +270,7 @@ func _apply_archetype(archetype_id: String) -> void:
 		"clear_fx":
 			var neutral := SmokeMixtures.MixDef.new()
 			for field: String in ["damage_mult", "bonus_dps", "ignite", "spark_interval",
-					"spark_damage", "pull_force", "blast_radius_mult", "drag_bonus",
+					"spark_damage", "pull_force", "drag_bonus",
 					"vuln_bonus", "sway_bonus", "blind_mult", "linger_mult", "seize_rate_mult",
 					"charge_rate_mult", "ambient_fx", "ambient_fx_rate"]:
 				mix.set(field, neutral.get(field))
@@ -389,16 +366,12 @@ func _reset_mix() -> void:
 	_restore_b()
 	if not SmokeMixtures.reset_mix_to_default(_active_mask):
 		return
-	if SmokeMixtures.by_mask(_active_mask) == null:
-		_active_mask = 0
 	_refresh()
-	_ui.show_toast("Custom mix removed" if _active_mask == 0 else "Mix reset to default")
+	_ui.show_toast("Mix reset to default")
 
 
 func _reset_all() -> void:
 	_restore_b()
 	SmokeMixtures.reset_all_overrides()
-	if SmokeMixtures.by_mask(_active_mask) == null:
-		_active_mask = 0
 	_refresh()
 	_ui.show_toast("All overrides reset. Save to Game to update the file.")

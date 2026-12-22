@@ -2,7 +2,7 @@ extends SceneTree
 
 # godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_smoke_creator.gd
 const TMP_PATH := "user://verify_smoke_overrides_tmp.json"
-const CLASH := SmokeMixtures.BIT_EMBER | SmokeMixtures.BIT_COOLANT
+const PAIR := SmokeMixtures.BIT_EMBER | SmokeMixtures.BIT_COOLANT
 
 var _failures := 0
 
@@ -37,46 +37,35 @@ func _run() -> void:
 
 func _verify_mixtures() -> void:
 	var mixes := SmokeMixtures.all_mixes()
-	_check(mixes.size() == 61, "61 built-in mixtures")
-	var invalid: Array[String] = []
+	_check(mixes.size() == 10, "4 smokes and their 6 pairs")
+	var wrong: Array[String] = []
 	for mix in mixes:
-		if (mix.is_custom or mix.scale_mult != 1.0 or mix.density_mult != 1.0
-				or mix.turbulence_mult != 1.0 or mix.secondary_mix != 0.0 or mix.ambient_fx != 0):
-			invalid.append(mix.id)
-	_check(invalid.is_empty(), "Neutral visual and FX defaults. Exceptions: %s" % [invalid])
-	var base := SmokeMixtures.by_mask(SmokeMixtures.BIT_ASH)
-	if not _check(base != null, "Ash is registered"):
+		if (mix.secondary_mix > 0.0) != (mix.tier == 2):
+			wrong.append(mix.id)
+	_check(wrong.is_empty(), "Pairs show two colours, single smokes one. Exceptions: %s" % [wrong])
+	var base := SmokeMixtures.by_mask(SmokeMixtures.BIT_TOXIC)
+	var pair := SmokeMixtures.by_mask(PAIR)
+	if not _check(base != null and pair != null, "Toxic and ember + frost are registered"):
 		return
 	base.scale_mult = 1.5
 	base.density_mult = 0.75
 	base.bonus_dps = 7.0
-	_check(not SmokeMixtures.can_add_compound("coolant", {"ember": 1}), "Default clash blocks coolant")
-	var custom := SmokeMixtures.get_or_create_mix_for_mask(CLASH)
-	if not _check(custom != null and custom.is_custom, "Created custom ember + coolant"):
-		return
-	custom.name = "Thermal Shock"
-	custom.turbulence_mult = 1.25
-	custom.secondary_mix = 0.5
-	custom.ambient_fx = SmokeMixtures.FX_SPARKS | SmokeMixtures.FX_FROST_MIST
+	pair.name = "Thermal Shock"
+	pair.turbulence_mult = 1.25
+	pair.ambient_fx = SmokeMixtures.FX_SPARKS | SmokeMixtures.FX_FROST_MIST
 	var expected_base := base.clone()
-	var expected_custom := custom.clone()
+	var expected_pair := pair.clone()
 	var result := SmokeMixtures.save_overrides(TMP_PATH)
 	if not _check(result.ok and result.path == TMP_PATH and result.count == 2, "Saved two temporary overrides"):
 		return
 	SmokeMixtures.reset_all_overrides(false)
-	_check(base.scale_mult == 1.0 and SmokeMixtures.by_mask(CLASH) == null
-		and not SmokeMixtures.can_add_compound("coolant", {"ember": 1}), "Reset restores defaults and clash")
+	_check(base.scale_mult == 1.0 and pair.name != "Thermal Shock", "Reset restores defaults")
 	SmokeMixtures.load_overrides(TMP_PATH)
 	_check(expected_base.equals_values(SmokeMixtures.by_mask(base.mask)), "Reloaded base edits")
-	custom = SmokeMixtures.by_mask(CLASH)
-	if not _check(custom != null and custom.is_custom and expected_custom.equals_values(custom),
-			"Reloaded custom mixture and FX"):
-		return
-	_check(SmokeMixtures.can_add_compound("coolant", {"ember": 1})
-		and SmokeMixtures.can_add_compound("ember", {"coolant": 1}), "Reload unlocks both directions")
-	var snippet := SmokeMixtures.to_gdscript_snippet(custom)
-	_check(snippet.begins_with("SmokeMixtures.get_or_create_mix_for_mask(%d).apply_dict(" % CLASH)
-		and snippet.contains(custom.name) and snippet.contains("turbulence_mult"), "Exported custom GDScript")
+	_check(expected_pair.equals_values(SmokeMixtures.by_mask(PAIR)), "Reloaded pair and FX edits")
+	var snippet := SmokeMixtures.to_gdscript_snippet(pair)
+	_check(snippet.begins_with("SmokeMixtures.by_mask(%d).apply_dict(" % PAIR)
+		and snippet.contains(pair.name) and snippet.contains("turbulence_mult"), "Exported pair GDScript")
 
 
 func _key(code: Key, pressed: bool) -> void:
@@ -142,14 +131,13 @@ func _verify_game() -> void:
 		await process_frame
 	_check(main._combat._bolts.is_empty(), "Preview bolts expire")
 
-	ui.unlock_clashes_changed.emit(true)
-	ui.mix_selected.emit(CLASH)
+	ui.mix_selected.emit(PAIR)
 	ui.mix_field_changed.emit("scale_mult", 2.0)
 	ui.mix_field_changed.emit("density_mult", 0.5)
 	ui.test_drive_requested.emit()
 	var active := SmokeMixtures.active_mix(main._levels)
-	_check(main._phase == GamePhase.PLAYING and active != null and active.mask == CLASH
-		and active.is_custom and Input.emulate_touch_from_mouse, "Test drive applies custom mix and restores touch")
+	_check(main._phase == GamePhase.PLAYING and active != null and active.mask == PAIR
+		and Input.emulate_touch_from_mouse, "Test drive applies the pair and restores touch")
 	# At full intensity, base radii are 0.7–1.0 and density is 0.9.
 	main._car.rear_tyre_heat = 1.0
 	main._car.rear_tyre_slip = CarBody.TYRE_SMOKE_SCRUB_SLIP
@@ -160,15 +148,15 @@ func _verify_game() -> void:
 	_key(KEY_F2, true)
 	_key(KEY_F2, false)
 	await process_frame
-	_check(main._phase == GamePhase.CREATOR and main._creator == creator and ui._mask == CLASH,
+	_check(main._phase == GamePhase.CREATOR and main._creator == creator and ui._mask == PAIR,
 		"F2 reopens the creator with the owned mix")
 	ui.exit_requested.emit()
 	_check(main._phase == GamePhase.TITLE and Input.emulate_touch_from_mouse and not ui.visible,
 		"Exit returns to title and restores touch")
 	Input.emulate_touch_from_mouse = false
 	main._hud.smoke_creator_pressed.emit()
-	main.open_smoke_creator(SmokeMixtures.BIT_ASH)
-	_check(ui._mask == SmokeMixtures.BIT_ASH, "Explicit initial mask overrides the default")
+	main.open_smoke_creator(SmokeMixtures.BIT_TOXIC)
+	_check(ui._mask == SmokeMixtures.BIT_TOXIC, "Explicit initial mask overrides the default")
 	ui.exit_requested.emit()
 	_check(not Input.emulate_touch_from_mouse, "Re-entry preserves disabled touch emulation")
 	main.queue_free()

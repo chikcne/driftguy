@@ -1324,8 +1324,8 @@ func _update_molotovs(dt: float, smoke: SmokeSystem) -> void:
 		f.acc = 6.0
 		f.damage = b.damage
 		_fires.append(f)
-		# The player's own oil, vapor and coolant react too.
-		smoke.trigger_heat_at(b.x, b.z, FIRE_RADIUS, true, true, true)
+		# The player's own oil and frost smoke react too.
+		smoke.trigger_heat_at(b.x, b.z, FIRE_RADIUS, true)
 		if on_sound.is_valid():
 			on_sound.call("molotov", b.x, b.z, 1.0)
 
@@ -1503,7 +1503,7 @@ func _shove_enemies(t: Train, enemies: EnemySystem) -> void:
 			break
 
 
-# Explosions (mines, grenades, rockets, ember/vapor blasts, shockwaves) deal
+# Explosions (mines, grenades, rockets, ember blasts, shockwaves) deal
 # amplified damage to any weak point they reach, and normal hull damage to
 # other parts of the train.
 func hurt_area(x: float, z: float, radius: float, damage: float, kind: int = DMG_BLAST) -> void:

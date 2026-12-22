@@ -711,7 +711,7 @@ func _build_sync_screen() -> void:
 		for p in mod_params:
 			lines.append("• %s: %s → %s" % [p.label, p.format_value(p.default_val), p.format_value()])
 		for m in mod_mixes:
-			lines.append("• Smoke Mix: %s%s" % [m.name, " (custom)" if m.is_custom else ""])
+			lines.append("• Smoke Mix: %s" % m.name)
 		var list_lbl := Label.new()
 		list_lbl.text = "\n".join(lines)
 		list_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

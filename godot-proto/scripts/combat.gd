@@ -741,8 +741,8 @@ func update_gun(
 		stats.gun_fire_rate,
 		stats.gun_damage,
 		stats.gun_pierce,
-		stats.gun_blind_bonus,
-		stats.magnetized,
+		0.0,
+		false,
 		enemies.active,
 		enemies._fast,
 		on_shot,
@@ -869,7 +869,7 @@ func update_flamethrower(
 			var dist_s := lerpf(2.0, max_range, frac)
 			var sx := mx + aim_x * dist_s
 			var sz := mz + aim_z * dist_s
-			var lit := smoke.trigger_heat_at(sx, sz, FLAME_OIL_IGNITE_RADIUS, stats.vapor_blast_damage > 0.0, stats.thermal_shock)
+			var lit := smoke.trigger_heat_at(sx, sz, FLAME_OIL_IGNITE_RADIUS, stats.steam_damage > 0.0)
 			if lit > 0:
 				if total_ignited == 0:
 					ignite_x = sx
@@ -903,7 +903,7 @@ func update_flamethrower(
 			continue
 		var falloff := lerpf(1.0, 0.72, clampf(dist / maxf(1.0, max_range), 0.0, 1.0))
 		enemies.hurt(enemy, stats.flame_dps * falloff * dt)
-		enemies.ignite_enemy(enemy, FLAME_BURN_LINGER * stats.compound_linger_scale)
+		enemies.ignite_enemy(enemy, FLAME_BURN_LINGER)
 		enemy.flinch = maxf(enemy.flinch, 0.55)
 	if train != null:
 		train.hurt_cone(mx, mz, flame_aim_angle, stats.flame_arc, max_range, stats.flame_dps * dt, TrainSystem.DMG_FIRE)
@@ -1030,11 +1030,6 @@ func update_saws(
 		train.hit_saws(_saw_x, _saw_z, _saw_live, SAW_BLADE_RADIUS, stats.saw_damage)
 
 
-# Magnetic Storm: scrap collected tops the coil up.
-func add_coil_charge(amount: float) -> void:
-	_coil_charge = minf(1.0, _coil_charge + amount)
-
-
 func update_bolts(dt: float) -> void:
 	for i in range(_bolts.size() - 1, -1, -1):
 		_bolts[i].life -= dt
@@ -1104,11 +1099,10 @@ func update_coil(
 			cur_x = raider.x
 			cur_z = raider.z
 
-	# Lightning Rod: a net is a conductor, so every netted raider in reach is struck too.
-	if stats.lightning_rod:
-		for enemy in enemies.active:
-			if enemy.net_timer > 0.0 and not _struck.has(enemy) and _within(enemy, car.x, car.z, stats.coil_range):
-				_strike(enemy, mast, stats, enemies, on_arc)
+	# A net is a conductor, so every netted raider in reach is struck too.
+	for enemy in enemies.active:
+		if enemy.net_timer > 0.0 and not _struck.has(enemy) and _within(enemy, car.x, car.z, stats.coil_range):
+			_strike(enemy, mast, stats, enemies, on_arc)
 
 	# Thunderhead: bolts out of the sky onto raiders standing in the smoke.
 	var storm := stats.coil_storm_strikes
@@ -1161,20 +1155,6 @@ func _strike(
 	_struck.append(enemy)
 	var at := Vector3(enemy.x, DesertTerrain.ground_height(enemy.x, enemy.z) + enemy.spec.height * 0.6, enemy.z)
 	_add_bolt(from, at)
-	if stats.em_implosion:
-		var pull_r_sq := Upgrades.EM_IMPLOSION_RADIUS * Upgrades.EM_IMPLOSION_RADIUS
-		for other in enemies.active:
-			if other == enemy or other.ferro_timer <= 0.0:
-				continue
-			var pdx := enemy.x - other.x
-			var pdz := enemy.z - other.z
-			var pd_sq := pdx * pdx + pdz * pdz
-			if pd_sq > 0.5 and pd_sq <= pull_r_sq:
-				var pd := sqrt(pd_sq)
-				var pull := Upgrades.EM_IMPLOSION_PULL * (1.0 - pd / Upgrades.EM_IMPLOSION_RADIUS)
-				other.vx += (pdx / pd) * pull
-				other.vz += (pdz / pd) * pull
-				other.reel = maxf(other.reel, 0.5)
 	enemies.hurt(enemy, stats.coil_damage)
 	enemy.flinch = 1.0
 	if stats.coil_stagger > 0.0:
@@ -1322,8 +1302,7 @@ func _launch_rockets(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem, 
 		var best_train: TrainSystem.Train = null
 		var best_car: TrainSystem.TrainCar = null
 		for enemy in enemies.active:
-			var lock_range := ROCKET_RANGE * 1.4 if (stats.magnetized and enemy.ferro_timer > 0.0) else ROCKET_RANGE
-			if enemy.hp > best_score and _within(enemy, car.x, car.z, lock_range) and not _struck.has(enemy):
+			if enemy.hp > best_score and _within(enemy, car.x, car.z, ROCKET_RANGE) and not _struck.has(enemy):
 				best_score = enemy.hp
 				best_enemy = enemy
 		if train != null:

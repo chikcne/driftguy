@@ -637,12 +637,8 @@ func _steer_scarab(e: EnemySystem.Enemy, dt: float, car: CarBody, stats: Upgrade
 		# Smoke-blind scarabs lose the line and blunder about.
 		cap *= EnemySystem.BLINDED_SPEED_FACTOR
 		e.heading += sin(e.sway_phase) * 1.6 * e.blind * dt
-	if e.slow_timer > 0.0:
-		cap *= 1.0 - stats.ash_slow
 	if e.chill_timer > 0.0:
 		cap *= 1.0 - stats.coolant_chill
-	if e.ferro_timer > 0.0:
-		cap *= 1.0 - stats.ferro_drag
 	if e.pitch_timer > 0.0:
 		cap *= 0.45
 	var fx := sin(e.heading)
