@@ -282,6 +282,82 @@ const CLIPS := {
 	},
 }
 
+# Subsequent base-weapon tier clips (<id>_t2 .. <id>_t6). Each entry inherits
+# from CLIPS[<id>] (Tier 1), sets levels[<id>] = tier, and overrides only the
+# framing/timing/targets needed to showcase that tier's actual upgrade cleanly.
+const WEAPON_TIER_OVERRIDES := {
+	"gun": {
+		2: {"foes": [["buggy", 40, 14, 0.45], ["buggy", 130, 15, 0.45], ["buggy", -140, 15, 0.45], ["buggy", -50, 14, 0.45]], "refill": [["buggy"], 4, 16.0, 0.45], "slow": 0.68},
+		3: {"foes": [["buggy", 40, 14, 0.55], ["buggy", 130, 15, 0.55], ["buggy", -140, 15, 0.55], ["buggy", -50, 14, 0.55]], "refill": [["buggy"], 4, 16.0, 0.55], "slow": 0.68},
+		4: {"foes": [["buggy", 40, 14, 0.60], ["buggy", 130, 15, 0.60], ["buggy", -140, 15, 0.60], ["buggy", -50, 14, 0.60]], "refill": [["buggy"], 4, 16.0, 0.60], "slow": 0.66},
+		5: {"foes": [["buggy", 40, 14, 0.70], ["buggy", 130, 15, 0.70], ["buggy", -140, 15, 0.70], ["buggy", -50, 14, 0.70]], "refill": [["buggy"], 4, 16.5, 0.70], "wide": 30.0, "slow": 0.62},
+		6: {"foes": [["buggy", 35, 13, 0.75], ["buggy", 42, 17, 0.75], ["buggy", 165, 13, 0.75], ["buggy", -85, 13, 0.75], ["buggy", -78, 17, 0.75]], "refill": [["buggy"], 5, 16.5, 0.75], "wide": 30.0, "slow": 0.60},
+	},
+	"ram": {
+		2: {"foes": [["buggy", 0, 10, 0.28], ["buggy", 0, 16, 0.28], ["buggy", 0, 22, 0.28], ["buggy", 0, 29, 0.28]], "slow": 0.35},
+		3: {"foes": [["buggy", 0, 10, 0.32], ["buggy", 0, 16, 0.32], ["buggy", 0, 22, 0.32], ["buggy", 0, 28, 0.32], ["buggy", 0, 35, 0.32]], "slow": 0.38},
+		4: {"foes": [["buggy", 0, 10, 0.35], ["buggy", 0, 16, 0.35], ["buggy", 0, 22, 0.35], ["buggy", 0, 28, 0.35], ["buggy", 0, 35, 0.35]], "slow": 0.38},
+		5: {"foes": [["buggy", 0, 11, 0.40], ["buggy", 0, 18, 0.40], ["buggy", 0, 25, 0.40], ["buggy", 0, 32, 0.40], ["buggy", 0, 39, 0.40]], "slow": 0.40},
+		6: {"foes": [["buggy", 0, 11, 0.45], ["buggy", 0, 18, 0.45], ["buggy", 0, 25, 0.45], ["buggy", 0, 32, 0.45], ["buggy", 0, 39, 0.45]], "slow": 0.42},
+	},
+	"mines": {
+		2: {"foes": [["buggy", 179, 15.0, 0.28], ["buggy", 181, 16.5, 0.28], ["buggy", 177, 18.0, 0.28], ["buggy", 183, 19.5, 0.28]], "refill": [["buggy"], 4, 16.0, 0.28, 180], "slow": 0.72},
+		3: {"foes": [["buggy", 174, 14.5, 0.38], ["buggy", 180, 15.5, 0.38], ["buggy", 186, 16.5, 0.38], ["buggy", 178, 18.0, 0.38]], "wide": 27.0, "slow": 0.45},
+		4: {"speed": 14.0, "foes": [["buggy", 177, 13.0, 0.42], ["buggy", 183, 15.5, 0.42], ["buggy", 172, 18.0, 0.42], ["buggy", 188, 20.5, 0.42]], "refill": [["buggy"], 4, 16.0, 0.42, 180], "wide": 28.0, "slow": 0.62},
+		5: {"speed": 14.0, "foes": [["buggy", 170, 13.0, 0.55], ["buggy", 188, 15.0, 0.55], ["buggy", 164, 17.5, 0.55], ["buggy", 194, 19.0, 0.55]], "refill": [["buggy"], 4, 16.0, 0.55, 180], "wide": 28.0, "slow": 0.62},
+		6: {"speed": 14.0, "foes": [["buggy", 168, 13.0, 0.60], ["buggy", 190, 15.0, 0.60], ["buggy", 162, 17.5, 0.60], ["buggy", 196, 19.0, 0.60]], "refill": [["buggy"], 4, 15.5, 0.60, 180], "lead": 0.0, "wide": 28.0, "shift": [-5.0, 0.0], "slow": 0.72},
+	},
+	"grenades": {
+		2: {},
+		3: {"foes": [["buggy", 176.5, 34.0, 0.22], ["buggy", 181.5, 35.5, 0.22], ["buggy", 177.5, 36.5, 0.22], ["buggy", 182.0, 37.0, 0.22]], "wide": 27.0, "shift": [-9.2, 0.0]},
+		4: {"foes": [["buggy", 176.5, 34.0, 0.22], ["buggy", 181.5, 35.5, 0.22], ["buggy", 177.5, 36.5, 0.22], ["buggy", 182.0, 37.0, 0.22]], "wide": 27.0, "shift": [-9.2, 0.0]},
+		5: {"foes": [["buggy", 176.5, 33.0, 0.25], ["buggy", 181.5, 35.5, 0.25], ["buggy", 177.0, 36.5, 0.25], ["buggy", 183.0, 37.0, 0.25]], "wide": 28.0, "shift": [-9.5, 0.0]},
+		6: {"foes": [["buggy", 176.5, 33.0, 0.25], ["buggy", 181.5, 35.5, 0.25], ["buggy", 177.0, 36.5, 0.25], ["buggy", 183.0, 37.0, 0.25]], "wide": 28.0, "shift": [-9.5, 0.0]},
+	},
+	"net": {
+		2: {"foes": [["buggy", 171, 11.5, 3.5], ["buggy", 189, 12.0, 3.5], ["buggy", 176, 14.5, 3.5], ["buggy", 184, 15.0, 3.5]], "wide": 34.0, "shift": [-10.5, 0.0], "slow": 0.56},
+		3: {"foes": [["buggy", 171, 11.5, 3.5], ["buggy", 189, 12.0, 3.5], ["buggy", 176, 14.5, 3.5], ["buggy", 184, 15.0, 3.5]], "speed": 6.5, "wide": 34.0, "shift": [-10.5, 0.0], "slow": 0.64},
+		4: {"foes": [["buggy", 171, 11.5, 3.5], ["buggy", 189, 12.0, 3.5], ["buggy", 176, 14.5, 3.5], ["buggy", 184, 15.0, 3.5]], "speed": 6.5, "wide": 35.0, "shift": [-11.0, 0.0], "slow": 0.66},
+		5: {"foes": [["buggy", 167, 11.5, 3.5], ["buggy", 193, 12.0, 3.5], ["buggy", 174, 14.5, 3.5], ["buggy", 186, 15.0, 3.5], ["buggy", 180, 17.0, 3.5]], "wide": 36.0, "shift": [-11.5, 0.0], "slow": 0.58},
+		6: {"foes": [["buggy", 167, 11.5, 3.5], ["buggy", 193, 12.0, 3.5], ["buggy", 174, 14.5, 3.5], ["buggy", 186, 15.0, 3.5], ["buggy", 180, 17.0, 3.5]], "speed": 6.5, "wide": 36.0, "shift": [-11.5, 0.0], "slow": 0.66},
+	},
+	"oil": {
+		2: {"lead": 1.0, "wide": 30.0, "shift": [-6.5, 0.0]},
+		3: {"foes": [["buggy", 176, 11, 1.0], ["buggy", 183, 14, 1.0], ["buggy", 179, 17, 1.0]], "lead": 0.85, "wide": 30.0, "shift": [-6.5, 0.0]},
+		4: {"foes": [["buggy", 176, 11, 1.0], ["buggy", 183, 14, 1.0], ["buggy", 178, 17, 1.0], ["buggy", 182, 20, 1.0]], "lead": 1.05, "wide": 31.0, "shift": [-6.5, 0.0]},
+		5: {"foes": [["buggy", 175, 11, 1.0], ["buggy", 184, 14, 1.0], ["buggy", 177, 17, 1.0], ["buggy", 183, 20, 1.0]], "lead": 0.9, "wide": 32.0, "shift": [-6.5, 0.0]},
+		6: {"foes": [["buggy", 175, 11, 1.0], ["buggy", 184, 14, 1.0], ["buggy", 177, 17, 1.0], ["buggy", 183, 20, 1.0]], "lead": 1.0, "wide": 33.0, "shift": [-6.5, 0.0]},
+	},
+	"flamethrower": {
+		2: {"foes": [["buggy", 35, 9.5, 0.75], ["buggy", 155, 10.5, 0.75], ["buggy", -75, 11.0, 0.75]], "refill": [["buggy"], 3, 12.0, 0.75]},
+		3: {"foes": [["buggy", 35, 11.0, 0.85], ["buggy", 155, 12.0, 0.85], ["buggy", -75, 12.5, 0.85]], "refill": [["buggy"], 3, 13.5, 0.85], "wide": 25.5},
+		4: {"foes": [["buggy", 30, 10.5, 1.0], ["buggy", 50, 12.0, 1.0], ["buggy", 155, 11.5, 1.0], ["buggy", -75, 12.0, 1.0]], "refill": [["buggy"], 4, 13.5, 1.0], "wide": 26.0, "slow": 0.60},
+		5: {"foes": [["buggy", 30, 12.0, 1.15], ["buggy", 50, 13.5, 1.15], ["buggy", 155, 13.0, 1.15], ["buggy", -75, 13.5, 1.15]], "refill": [["buggy"], 4, 15.0, 1.15], "wide": 27.0, "slow": 0.60},
+		6: {"foes": [["buggy", 28, 11.5, 1.35], ["buggy", 52, 13.0, 1.35], ["buggy", 155, 12.5, 1.35], ["buggy", -75, 13.0, 1.35]], "refill": [["buggy"], 4, 14.5, 1.35], "wide": 27.0, "slow": 0.60},
+	},
+	"saws": {
+		2: {"foes": [["buggy", 35, 9.5, 0.45], ["buggy", 160, 10.0, 0.45], ["buggy", -85, 10.5, 0.45]], "refill": [["buggy"], 3, 12.0, 0.45], "slow": 0.70},
+		3: {"foes": [["buggy", 35, 11.0, 0.50], ["buggy", 160, 11.5, 0.50], ["buggy", -85, 12.0, 0.50]], "refill": [["buggy"], 3, 13.5, 0.50], "wide": 25.0, "slow": 0.65},
+		4: {"foes": [["buggy", 35, 11.0, 0.65], ["buggy", 125, 12.0, 0.65], ["buggy", -140, 12.0, 0.65], ["buggy", -55, 11.5, 0.65]], "refill": [["buggy"], 4, 14.0, 0.65], "wide": 25.0, "slow": 0.65},
+		5: {"foes": [["buggy", 35, 11.5, 0.75], ["buggy", 125, 12.5, 0.75], ["buggy", -140, 12.5, 0.75], ["buggy", -55, 12.0, 0.75]], "refill": [["buggy"], 4, 14.5, 0.75], "wide": 26.0, "slow": 0.62},
+		6: {"foes": [["buggy", 35, 12.5, 0.90], ["buggy", 125, 13.5, 0.90], ["buggy", -140, 13.5, 0.90], ["buggy", -55, 13.0, 0.90]], "refill": [["buggy"], 4, 15.5, 0.90], "wide": 27.5, "slow": 0.60},
+	},
+	"coil": {
+		2: {"foes": [["buggy", 30, 9.5, 4.0], ["buggy", 50, 11.0, 4.0], ["buggy", 70, 12.0, 4.0], ["buggy", 165, 10.5, 4.0]], "refill": [["buggy"], 4, 12.5, 4.0]},
+		3: {"foes": [["buggy", 30, 9.5, 4.0], ["buggy", 50, 11.0, 4.0], ["buggy", 70, 12.0, 4.0], ["buggy", 165, 10.5, 4.0]], "refill": [["buggy"], 4, 12.5, 4.0], "lead": 1.35, "slow": 0.72},
+		4: {"foes": [["buggy", 25, 10.0, 4.0], ["buggy", 45, 12.0, 4.0], ["buggy", 65, 13.5, 4.0], ["buggy", 165, 11.0, 4.0], ["buggy", -80, 11.5, 4.0]], "refill": [["buggy"], 5, 13.5, 4.0], "lead": 1.35, "wide": 30.0, "slow": 0.72},
+		5: {"foes": [["buggy", 25, 10.0, 4.0], ["buggy", 45, 12.0, 4.0], ["buggy", 65, 13.5, 4.0], ["buggy", 165, 11.0, 4.0], ["buggy", -80, 11.5, 4.0]], "refill": [["buggy"], 5, 13.5, 4.0], "lead": 1.05, "wide": 30.0, "slow": 0.64},
+		6: {"foes": [["buggy", 20, 10.0, 4.0], ["buggy", 40, 12.0, 4.0], ["buggy", 60, 14.0, 4.0], ["buggy", 80, 15.5, 4.0], ["buggy", 165, 11.5, 4.0], ["buggy", -80, 12.0, 4.0]], "refill": [["buggy"], 6, 14.5, 4.0], "lead": 1.05, "wide": 32.0, "slow": 0.60},
+	},
+	"rockets": {
+		2: {"foes": [["truck", 130, 19.0, 0.36], ["truck", -120, 21.0, 0.36], ["buggy", 25, 10.5, 0.60], ["buggy", -45, 11.5, 0.60]], "wide": 33.0, "shift": [-3.0, 2.0], "slow": 0.85},
+		3: {"foes": [["truck", 125, 19.0, 0.36], ["truck", -130, 19.5, 0.36], ["buggy", 25, 10.5, 0.60], ["buggy", -45, 11.5, 0.60]], "wide": 34.0, "shift": [-4.5, 0.0], "slow": 0.35},
+		4: {"foes": [["truck", 125, 19.0, 0.48], ["truck", -130, 19.5, 0.48], ["buggy", 25, 10.5, 0.60], ["buggy", -45, 11.5, 0.60]], "wide": 34.0, "shift": [-4.5, 0.0], "slow": 0.35},
+		5: {"foes": [["truck", 125, 19.0, 0.48], ["truck", -130, 19.5, 0.48], ["buggy", 25, 10.5, 0.60], ["buggy", -45, 11.5, 0.60]], "refill": [["truck"], 2, 19.0, 0.48], "wide": 34.0, "shift": [-4.0, 0.0], "slow": 0.72},
+		6: {"foes": [["truck", 115, 19.0, 0.48], ["truck", -120, 19.5, 0.48], ["truck", 175, 21.0, 0.48], ["buggy", 20, 10.5, 0.60], ["buggy", -40, 11.5, 0.60]], "wide": 36.0, "shift": [-5.5, 0.0], "slow": 0.38},
+	},
+}
+
 
 # A desert with nothing standing on it.
 class BareWorld:
@@ -381,11 +457,54 @@ var _prev_shatters := 0
 var _sifter_sparks: Array[Dictionary] = [] # [{mesh, x, y, z, vx, vy, vz, age, max_age}]
 
 
+var _clips: Dictionary = {}
+var _weapon_tier_ids: Array[String] = []
+
+
+func _build_clips() -> void:
+	_clips.clear()
+	_weapon_tier_ids.clear()
+	for id: String in CLIPS:
+		_clips[id] = CLIPS[id]
+	for w: String in WEAPON_TIER_OVERRIDES:
+		var tiers: Dictionary = WEAPON_TIER_OVERRIDES[w]
+		for tier: int in tiers:
+			var cfg: Dictionary = CLIPS[w].duplicate(true)
+			cfg["levels"][w] = tier
+			cfg["seed_id"] = w
+			var over: Dictionary = tiers[tier]
+			for k: String in over:
+				cfg[k] = over[k]
+			var tid := "%s_t%d" % [w, tier]
+			_clips[tid] = cfg
+			_weapon_tier_ids.append(tid)
+
+
+func _expand_targets(args: Array) -> Array[String]:
+	var out: Array[String] = []
+	if args.is_empty():
+		for k: String in _clips:
+			out.append(k)
+		return out
+	for raw in args:
+		var token := String(raw)
+		if token == "weapon_tiers":
+			out.append_array(_weapon_tier_ids)
+		elif token.ends_with("_tiers"):
+			var w := token.trim_suffix("_tiers")
+			for tier in range(2, Upgrades.WEAPON_TIERS + 1):
+				out.append("%s_t%d" % [w, tier])
+		else:
+			out.append(token)
+	return out
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
 
 func _run() -> void:
+	_build_clips()
 	var args := Array(OS.get_cmdline_user_args())
 	_draft = not args.is_empty() and args[0] == "draft"
 	if _draft:
@@ -399,7 +518,7 @@ func _run() -> void:
 	for i in 6:
 		await process_frame
 	_main.set_process(false)
-	for id: String in args if not args.is_empty() else CLIPS.keys():
+	for id: String in _expand_targets(args):
 		await _film(id)
 	quit()
 
@@ -652,8 +771,8 @@ func _step_studio_fx(dt: float) -> void:
 
 
 func _start(id: String) -> void:
-	var clip: Dictionary = CLIPS[id]
-	var luck := hash(id) + int(clip.get("seed", 0))
+	var clip: Dictionary = _clips[id]
+	var luck := hash(String(clip.get("seed_id", id))) + int(clip.get("seed", 0))
 	seed(luck)
 	_clear_studio_fx()
 	_main._start_run()
@@ -904,7 +1023,7 @@ func _play(clip: Dictionary, seconds: float) -> void:
 
 
 func _rehearse(id: String, frames: int) -> PackedVector2Array:
-	var clip: Dictionary = CLIPS[id]
+	var clip: Dictionary = _clips[id]
 	_start(id)
 	_play(clip, float(clip.get("lead", 0.5)))
 	var halves := PackedVector2Array([Vector2.ZERO, Vector2.ZERO])
@@ -936,14 +1055,15 @@ func _place_camera(clip: Dictionary, path: PackedVector2Array, share: float) -> 
 
 
 func _film(id: String) -> void:
-	var clip: Dictionary = CLIPS[id]
+	var clip: Dictionary = _clips[id]
 	var folder := "%s/%s" % [_out, id]
 	DirAccess.make_dir_recursive_absolute(folder)
 	var frames := roundi(SECONDS * FPS)
 	var blend := 0 if _draft else BLEND_FRAMES
 	# Frame 0 opens cleanly mid-action; the gentle cross-dissolve wraps later
 	# at slightly different offsets per card so a row never dissolves in unison.
-	var opening := blend + 4 * (CLIPS.keys().find(id) % 5)
+	var base_id := String(clip.get("seed_id", id))
+	var opening := blend + 4 * (CLIPS.keys().find(base_id) % 5)
 	RenderingServer.render_loop_enabled = false
 	var path := _rehearse(id, frames)
 	_start(id)

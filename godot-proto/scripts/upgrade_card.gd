@@ -83,8 +83,9 @@ static func _make_face(u: Upgrades.UpgradeDef, levels: Dictionary, offer: bool) 
 	col.add_theme_constant_override("separation", 9 if offer else 5)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+	var lv := int(levels.get(u.id, 1))
 	var clip := UpgradeClip.new()
-	clip.setup(u.id)
+	clip.setup(u.id, lv)
 	clip.custom_minimum_size = Vector2(0.0, 151.0 if offer else 96.0)
 	col.add_child(clip)
 
@@ -110,7 +111,6 @@ static func _make_face(u: Upgrades.UpgradeDef, levels: Dictionary, offer: bool) 
 	says.add_theme_font_size_override("normal_font_size", 14 if offer else 11)
 	says.add_theme_constant_override("line_separation", 2 if offer else 1)
 	says.add_theme_color_override("default_color", Color(Palette.PAPER, 0.82))
-	var lv := int(levels.get(u.id, 1))
 	var raw_text := u.describe(lv) if offer else u.describe_fitted(lv)
 	says.text = format_description(raw_text)
 	col.add_child(says)

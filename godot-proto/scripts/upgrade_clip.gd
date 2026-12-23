@@ -11,12 +11,22 @@ const FOLDER := "res://art/upgrades/"
 var _player := VideoStreamPlayer.new()
 
 
-static func path_of(id: String) -> String:
+static func tier_path_of(id: String, tier: int = 1) -> String:
+	if tier > 1:
+		return "%s%s_t%d.ogv" % [FOLDER, id, tier]
 	return "%s%s.ogv" % [FOLDER, id]
 
 
-func setup(id: String) -> void:
-	_player.stream = load(path_of(id))
+static func path_of(id: String, tier: int = 1) -> String:
+	if tier > 1:
+		var tiered := tier_path_of(id, tier)
+		if ResourceLoader.exists(tiered):
+			return tiered
+	return "%s%s.ogv" % [FOLDER, id]
+
+
+func setup(id: String, tier: int = 1) -> void:
+	_player.stream = load(path_of(id, tier))
 
 
 func _init() -> void:

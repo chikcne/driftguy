@@ -63,6 +63,9 @@ func _run() -> void:
 				bbcode_bad.append("%s fitted %d" % [u.id, level])
 		if u.category == "weapon":
 			for tier in range(2, Upgrades.WEAPON_TIERS + 1):
+				var tier_clip := load(UpgradeClip.tier_path_of(u.id, tier)) as VideoStream
+				if tier_clip == null:
+					unseen.append("%s_t%d" % [u.id, tier])
 				if Upgrades.tier_changes(u.id, tier).is_empty():
 					silent.append("%s %d" % [u.id, tier])
 		if u.is_evolution() and (Upgrades.find(u.evolves) == null or Upgrades.find(u.partner) == null):
