@@ -496,6 +496,7 @@ func _ready() -> void:
 	_hud.debug_upgrades_reset.connect(_reset_debug_upgrades)
 	_hud.debug_time_advanced.connect(_advance_debug_time)
 	_hud.debug_train_requested.connect(_debug_send_train)
+	_hud.debug_special_requested.connect(_debug_spawn_special)
 	if OS.has_feature("mobile"):
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
 	get_viewport().size_changed.connect(_on_viewport_resized)
@@ -2203,7 +2204,9 @@ func _on_special_scrap_spill(x: float, z: float, pieces: int, total_scrap: float
 
 
 func _on_hoarder_jackpot(x: float, z: float) -> void:
-	_combat.drop_pickup("repair", x, z, 1, DevTuning.repair_drop_value)
+	var repair_count := int(round(DevTuning.hoarder_jackpot_repairs))
+	if repair_count > 0:
+		_combat.drop_pickup("repair", x, z, repair_count, DevTuning.repair_drop_value)
 	_gibs.sparks(x, DesertTerrain.ground_height(x, z) + 1.2, z, 18, 22.0, 0.0, 0.0)
 	_effects.spawn_ring(x, z, 6.5)
 	_audio.hoarder_alert()
@@ -2663,7 +2666,7 @@ func _update_blasts(dt: float) -> void:
 			_smoke.trigger_heat_at(b.x, b.z, b.radius, _stats.steam_damage > 0.0)
 		_detonate(b.x, b.z, b.radius, b.damage)
 		if b.chain_bombers:
-			_specials.chain_prime_near(b.x, b.z, b.radius + SpecialRaiders.BOMBER_CHAIN_PAD)
+			_specials.chain_prime_near(b.x, b.z, b.radius + DevTuning.bomber_chain_pad)
 		detonated = true
 	if detonated:
 		_enemies.sweep_dead(_cb_wreck, _cb_kill)
@@ -2843,6 +2846,19 @@ func _advance_debug_time(delta_seconds: float) -> void:
 
 func _debug_send_train() -> void:
 	_train.send_now()
+	_audio.pickup(4.0)
+
+
+func _debug_spawn_special(kind: String) -> void:
+	if not _enemies.specs.has(kind):
+		return
+	var forward := atan2(_car.vx, _car.vz) if _car.speed > 4.0 else _car.heading
+	var angle := forward + SimMath.rand_signed(0.55)
+	var dist := 52.0 if kind == "hoarder" else 36.0
+	var x := _car.x + sin(angle) * dist
+	var z := _car.z + cos(angle) * dist
+	var hp_scale := EnemySystem.Spawner.hp_scale_at(_time)
+	_enemies.spawn(kind, x, z, hp_scale, angle + PI)
 	_audio.pickup(4.0)
 
 

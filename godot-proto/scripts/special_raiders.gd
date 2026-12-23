@@ -48,54 +48,33 @@ const SPECIAL_LEAVING := 9
 const SPECIAL_DETONATE := 10
 const SPECIAL_HATCH := 11
 
-# Nitro Bomber
-const BOMBER_PRIME_RANGE := 11.5
+# Nitro Bomber (most thresholds live in DevTuning)
 const BOMBER_HURT_PRIME_RANGE := 22.0
-const BOMBER_HURT_PRIME_FRAC := 0.30
-const BOMBER_PRIME_SPEED_MULT := 1.18
-const BOMBER_CHAIN_FUSE := 0.24
-const BOMBER_CHAIN_PAD := 2.5
-const BOMBER_BURN_SECONDS := 1.8
 const BOMBER_PLAYER_KICK := 11.0
 const BOMBER_PLAYER_SPIN := 2.0
 const MAX_BOMBERS := 64
 
-# Scrap Hauler
-const HOARDER_SPOT_RANGE := 75.0
+# Scrap Hauler (range, escape timer, spill step/scrap live in DevTuning)
 const HOARDER_ABANDON_RANGE := 165.0
-const HOARDER_DESPAWN_RANGE := 130.0
 const HOARDER_ESCAPE_MAX := 5.5
-const HOARDER_SPILL_STEP := 0.20
 const HOARDER_SPILL_PIECES := 2
-const HOARDER_SPILL_SCRAP := 4.0
 const MAX_HOARDERS := 4
 
-# War Drummer
-const DRUMMER_NEAR := 18.0
-const DRUMMER_FAR := 32.0
+# War Drummer (radius, beat, speed, heal, stagger, orbit, jam live in DevTuning)
 const DRUMMER_ALLY_PULL_RANGE := 42.0
-const DRUMMER_BEAT_SECONDS := 1.2
 const DRUMMER_BUFF_HOLD := 0.38
-const DRUMMER_JAM_BLIND := 0.35
 const DRUMMER_RALLY_ACCEL := 26.0
 const MAX_DRUMMERS := 8
 
-# Bike Carrier & Drop Pod
-const CARRIER_NEAR := 24.0
-const CARRIER_FAR := 38.0
+# Bike Carrier & Drop Pod (cooldown, ramp time, counts, range, orbit, hatch live in DevTuning)
 const CARRIER_DEPLOY_MIN := 16.0
-const CARRIER_DEPLOY_MAX := 54.0
-const CARRIER_DEPLOY_SECONDS := 1.15
 const CARRIER_FIRST_COOLDOWN := 3.5
-const CARRIER_JAM_BLIND := 0.55
-const CARRIER_POD_COUNT := 2
 const CARRIER_POD_GAP := 3.8
-const CARRIER_BUGGY_TIME := 420.0
 const MAX_CARRIERS := 6
-const MAX_PODS := 12
+const MAX_PODS_BUFFER := 24
 
 # Ground ring visuals
-const MAX_RINGS := 28
+const MAX_RINGS := 48
 const MAX_BEACONS := 96
 const MAX_RALLY_MARKS := 140
 const RING_CLOSING_SCALE := 2.4
@@ -157,7 +136,7 @@ func setup(enemies: EnemySystem) -> void:
 	_hoarders = SimMath.InstanceBatch.new(self, models["hoarder"], mat, MAX_HOARDERS, false, true, "SpecialHoarders")
 	_drummers = SimMath.InstanceBatch.new(self, models["drummer"], mat, MAX_DRUMMERS, false, true, "SpecialDrummers")
 	_carriers = SimMath.InstanceBatch.new(self, models["carrier"], mat, MAX_CARRIERS, false, true, "SpecialCarriers")
-	_pods = SimMath.InstanceBatch.new(self, models["pod"], mat, MAX_PODS, false, true, "SpecialPods")
+	_pods = SimMath.InstanceBatch.new(self, models["pod"], mat, MAX_PODS_BUFFER, false, true, "SpecialPods")
 	_beacons = SimMath.InstanceBatch.new(self, models["beacon"], glow_mat, MAX_BEACONS, true, false, "SpecialBeacons")
 	_rally_marks = SimMath.InstanceBatch.new(self, models["rally"], glow_mat, MAX_RALLY_MARKS, true, false, "SpecialRallyMarks")
 
@@ -201,12 +180,13 @@ func on_spawn(e: EnemySystem.Enemy) -> void:
 		"hoarder":
 			e.mon_state = HOARDER_CRUISE
 			e.mon_timer = DevTuning.hoarder_escape_seconds
-			e.mon_cooldown = 1.0 - HOARDER_SPILL_STEP
+			e.mon_cooldown = 1.0 - maxf(0.05, DevTuning.hoarder_spill_step)
 			e.mon_phase = randf() * TAU
 			e.mon_anim = 0.0
 		"drummer":
 			e.mon_state = DRUMMER_ACTIVE
-			e.mon_timer = randf_range(0.3, DRUMMER_BEAT_SECONDS)
+			var beat_s := maxf(0.1, DevTuning.drummer_beat_seconds)
+			e.mon_timer = randf_range(minf(0.3, beat_s), beat_s)
 			e.mon_phase = 0.0
 			e.mon_anim = 1.0
 		"carrier":
@@ -305,8 +285,8 @@ func on_killed(enemy: EnemySystem.Enemy, _car: CarBody, smoke: SmokeSystem, _dam
 			# Killed before its fuse expired: triggers an enemy-only volatile chain blast.
 			var radius := DevTuning.bomber_blast_radius
 			if on_blast.is_valid():
-				on_blast.call(enemy.x, enemy.z, radius, DevTuning.bomber_enemy_damage, BOMBER_BURN_SECONDS, true)
-			chain_prime_near(enemy.x, enemy.z, radius + BOMBER_CHAIN_PAD)
+				on_blast.call(enemy.x, enemy.z, radius, DevTuning.bomber_enemy_damage, DevTuning.bomber_burn_seconds, true)
+			chain_prime_near(enemy.x, enemy.z, radius + DevTuning.bomber_chain_pad)
 		"hoarder":
 			# Flush any remaining pinata chunks and drop the guaranteed repair jackpot.
 			if on_hoarder_jackpot.is_valid():
@@ -317,6 +297,7 @@ func on_killed(enemy: EnemySystem.Enemy, _car: CarBody, smoke: SmokeSystem, _dam
 
 
 func chain_prime_near(x: float, z: float, radius: float) -> void:
+	var chain_fuse := maxf(0.05, DevTuning.bomber_chain_fuse)
 	_enemies.all_within(x, z, radius, _near)
 	for other in _near:
 		var ospec := other.spec as EnemySystem.EnemySpec
@@ -326,11 +307,11 @@ func chain_prime_near(x: float, z: float, radius: float) -> void:
 			continue
 		if other.mon_state == BOMBER_CHASE:
 			other.mon_state = BOMBER_PRIMED
-			other.mon_timer = BOMBER_CHAIN_FUSE
+			other.mon_timer = chain_fuse
 			if on_fx.is_valid():
 				on_fx.call("prime", other.x, other.z, 1.0)
 		elif other.mon_state == BOMBER_PRIMED:
-			other.mon_timer = minf(other.mon_timer, BOMBER_CHAIN_FUSE)
+			other.mon_timer = minf(other.mon_timer, chain_fuse)
 
 
 func _steer_bomber(
@@ -347,12 +328,15 @@ func _steer_bomber(
 
 	if e.mon_state == BOMBER_CHASE:
 		e.mon_phase += dt * 5.0
+		var prime_range := DevTuning.bomber_prime_range
+		var hurt_range := maxf(BOMBER_HURT_PRIME_RANGE, prime_range * 1.9)
+		var hurt_frac := DevTuning.bomber_hurt_prime_frac
 		var should_prime := (
 			not frozen
 			and (
-				dist <= BOMBER_PRIME_RANGE
+				dist <= prime_range
 				or e.burn_timer > 0.0
-				or (e.hp <= e.max_hp * BOMBER_HURT_PRIME_FRAC and dist <= BOMBER_HURT_PRIME_RANGE)
+				or (hurt_frac > 0.0 and e.hp <= e.max_hp * hurt_frac and dist <= hurt_range)
 			)
 		)
 		if should_prime:
@@ -365,10 +349,12 @@ func _steer_bomber(
 		return
 
 	# BOMBER_PRIMED: surges forward with flashing fuse; frost freezes the timer.
+	var fuse_s := maxf(0.15, DevTuning.bomber_fuse_seconds)
+	e.mon_timer = minf(e.mon_timer, fuse_s)
 	if not frozen:
 		e.mon_timer -= dt
 	e.mon_phase += dt * (10.0 + 18.0 * e.mon_anim)
-	e.mon_anim = SimMath.saturate(1.0 - e.mon_timer / maxf(0.15, DevTuning.bomber_fuse_seconds))
+	e.mon_anim = SimMath.saturate(1.0 - e.mon_timer / fuse_s)
 	if e.mon_timer <= 0.0:
 		e.mon_state = SPECIAL_DETONATE
 		return
@@ -379,14 +365,14 @@ func _steer_bomber(
 		var wild := e.heading + sin(e.sway_phase * 1.4) * 1.15
 		target_x = e.x + sin(wild) * 20.0
 		target_z = e.z + cos(wild) * 20.0
-	_enemies.drive_toward(e, dt, target_x, target_z, stats, world, BOMBER_PRIME_SPEED_MULT)
+	_enemies.drive_toward(e, dt, target_x, target_z, stats, world, DevTuning.bomber_prime_speed_mult)
 
 
 func _detonate_bomber(e: EnemySystem.Enemy, car: CarBody, damage_scale: float) -> void:
 	var radius := DevTuning.bomber_blast_radius
 	if on_blast.is_valid():
-		on_blast.call(e.x, e.z, radius, DevTuning.bomber_enemy_damage, BOMBER_BURN_SECONDS, false)
-	chain_prime_near(e.x, e.z, radius + BOMBER_CHAIN_PAD)
+		on_blast.call(e.x, e.z, radius, DevTuning.bomber_enemy_damage, DevTuning.bomber_burn_seconds, false)
+	chain_prime_near(e.x, e.z, radius + DevTuning.bomber_chain_pad)
 
 	var dx := car.x - e.x
 	var dz := car.z - e.z
@@ -396,9 +382,12 @@ func _detonate_bomber(e: EnemySystem.Enemy, car: CarBody, damage_scale: float) -
 		var nx := dx / dist if dist > 0.2 else sin(car.heading)
 		var nz := dz / dist if dist > 0.2 else cos(car.heading)
 		var falloff := lerpf(1.0, 0.55, SimMath.saturate(dist / maxf(1.0, car_reach)))
-		car.vx += nx * BOMBER_PLAYER_KICK * falloff
-		car.vz += nz * BOMBER_PLAYER_KICK * falloff
-		car.yaw_rate += BOMBER_PLAYER_SPIN * (1.0 if nx * cos(car.heading) - nz * sin(car.heading) >= 0.0 else -1.0)
+		var kick := DevTuning.bomber_player_kick
+		car.vx += nx * kick * falloff
+		car.vz += nz * kick * falloff
+		if kick > 0.0:
+			var spin_scale := kick / maxf(1.0, BOMBER_PLAYER_KICK)
+			car.yaw_rate += BOMBER_PLAYER_SPIN * spin_scale * (1.0 if nx * cos(car.heading) - nz * sin(car.heading) >= 0.0 else -1.0)
 		if on_player_hit.is_valid():
 			on_player_hit.call(e.spec.damage * damage_scale, "bomber", e.x, e.z)
 
@@ -414,15 +403,19 @@ func _steer_hoarder(
 	var rel_z := e.z - car.z
 	var dist := sqrt(rel_x * rel_x + rel_z * rel_z) + 0.001
 	e.mon_phase += dt * 7.5
+	var spot_range := DevTuning.hoarder_spot_range
+	var despawn_range := maxf(DevTuning.hoarder_despawn_range, spot_range + 15.0)
+	var abandon_range := maxf(HOARDER_ABANDON_RANGE, despawn_range + 35.0)
 
 	if e.mon_state == HOARDER_CRUISE:
 		# Cruises across the car's path to enter view; leaves if ignored and left far behind.
-		if dist < HOARDER_SPOT_RANGE or e.hp < e.max_hp:
+		if dist < spot_range or e.hp < e.max_hp:
 			e.mon_state = HOARDER_FLEE
+			e.mon_timer = minf(e.mon_timer, DevTuning.hoarder_escape_seconds)
 			e.mon_anim = 1.0
 			if on_fx.is_valid():
 				on_fx.call("hoarder_spook", e.x, e.z, 1.0)
-		elif dist > HOARDER_ABANDON_RANGE:
+		elif dist > abandon_range:
 			e.mon_state = SPECIAL_LEAVING
 			return
 		else:
@@ -438,8 +431,9 @@ func _steer_hoarder(
 	var side_z := -out_x * e.ai_side
 
 	if e.mon_state == HOARDER_FLEE:
+		e.mon_timer = minf(e.mon_timer, DevTuning.hoarder_escape_seconds)
 		e.mon_timer -= dt
-		if dist > HOARDER_DESPAWN_RANGE:
+		if dist > despawn_range:
 			e.mon_state = SPECIAL_LEAVING
 			return
 		if e.mon_timer <= 0.0:
@@ -456,20 +450,23 @@ func _steer_hoarder(
 
 	# HOARDER_ESCAPE: bolts into the desert haze.
 	e.mon_timer -= dt
-	if dist > HOARDER_DESPAWN_RANGE or e.mon_timer <= 0.0:
+	if dist > despawn_range or e.mon_timer <= 0.0:
 		e.mon_state = SPECIAL_LEAVING
 		return
-	_enemies.drive_toward(e, dt, e.x + out_x * 32.0, e.z + out_z * 32.0, stats, world, 1.42)
+	_enemies.drive_toward(e, dt, e.x + out_x * 32.0, e.z + out_z * 32.0, stats, world, DevTuning.hoarder_escape_speed_mult)
 
 
 func _check_hoarder_spill(e: EnemySystem.Enemy, _car: CarBody, smoke: SmokeSystem) -> void:
 	if e.max_hp <= 0.0 or e.hp <= 0.0:
 		return
+	var step := maxf(0.05, DevTuning.hoarder_spill_step)
 	var frac := e.hp / e.max_hp
-	while e.mon_cooldown > 0.05 and frac <= e.mon_cooldown:
-		e.mon_cooldown -= HOARDER_SPILL_STEP
-		if on_scrap_spill.is_valid():
-			on_scrap_spill.call(e.x, e.z, HOARDER_SPILL_PIECES, HOARDER_SPILL_SCRAP)
+	var spills := 0
+	while e.mon_cooldown > 0.02 and frac <= e.mon_cooldown and spills < 20:
+		e.mon_cooldown -= step
+		spills += 1
+		if DevTuning.hoarder_spill_scrap > 0.0 and on_scrap_spill.is_valid():
+			on_scrap_spill.call(e.x, e.z, HOARDER_SPILL_PIECES, DevTuning.hoarder_spill_scrap)
 		if SimMath.in_view(e.x, e.z, 6.0):
 			_puff_dust(smoke, e.x, e.z, 0.9, 3, 2.2)
 
@@ -489,13 +486,15 @@ func _steer_drummer(
 	var round_x := out_z * e.ai_side
 	var round_z := -out_x * e.ai_side
 
+	var near_r := DevTuning.drummer_orbit_near
+	var far_r := maxf(near_r + 4.0, DevTuning.drummer_orbit_far)
 	var target_x := car.x
 	var target_z := car.z
 	var speed_mult := 1.0
-	if dist > DRUMMER_FAR:
+	if dist > far_r:
 		target_x = car.x + car.vx * 0.6
 		target_z = car.z + car.vz * 0.6
-	elif dist < DRUMMER_NEAR:
+	elif dist < near_r:
 		target_x = e.x + (out_x * 0.75 + round_x * 0.65) * 16.0
 		target_z = e.z + (out_z * 0.75 + round_z * 0.65) * 16.0
 	else:
@@ -517,9 +516,13 @@ func _update_drummer_auras(dt: float, drummers: Array[EnemySystem.Enemy]) -> voi
 	var radius := DevTuning.drummer_aura_radius
 	var radius_sq := radius * radius
 	var heal_frac := DevTuning.drummer_heal_frac
+	var beat_s := maxf(0.1, DevTuning.drummer_beat_seconds)
+	var stagger_keep := 1.0 - clampf(DevTuning.drummer_stagger_clear, 0.0, 1.0)
+	var jam_blind := DevTuning.drummer_jam_blind
+	var query_r := maxf(DRUMMER_ALLY_PULL_RANGE, radius + 4.0)
 	for d in drummers:
 		# Cache nearby ally centroid for next frame's steering without querying during steer().
-		_enemies.all_within(d.x, d.z, DRUMMER_ALLY_PULL_RANGE, _near)
+		_enemies.all_within(d.x, d.z, query_r, _near)
 		var ax := 0.0
 		var az := 0.0
 		var ally_count := 0
@@ -536,7 +539,7 @@ func _update_drummer_auras(dt: float, drummers: Array[EnemySystem.Enemy]) -> voi
 		else:
 			d.mon_cooldown = 0.0
 
-		var jammed := d.blind >= DRUMMER_JAM_BLIND or d.net_timer > 0.0 or d.seize_timer > 0.0
+		var jammed := d.blind >= jam_blind or d.net_timer > 0.0 or d.seize_timer > 0.0
 		var was_jammed := d.mon_state == DRUMMER_JAMMED
 		d.mon_state = DRUMMER_JAMMED if jammed else DRUMMER_ACTIVE
 		d.mon_anim = SimMath.damp(d.mon_anim, 0.0 if jammed else 1.0, 9.0, dt)
@@ -544,10 +547,11 @@ func _update_drummer_auras(dt: float, drummers: Array[EnemySystem.Enemy]) -> voi
 			if not was_jammed and on_fx.is_valid():
 				on_fx.call("drum_jam", d.x, d.z, 1.0)
 			continue
+		d.mon_timer = minf(d.mon_timer, beat_s)
 		d.mon_timer -= dt
 		var beat := false
 		if d.mon_timer <= 0.0:
-			d.mon_timer += DRUMMER_BEAT_SECONDS
+			d.mon_timer += beat_s
 			beat = true
 			d.mon_phase = 1.0
 			if on_fx.is_valid():
@@ -565,7 +569,7 @@ func _update_drummer_auras(dt: float, drummers: Array[EnemySystem.Enemy]) -> voi
 				continue
 			ally.rally_timer = maxf(ally.rally_timer, DRUMMER_BUFF_HOLD)
 			if beat:
-				ally.reel *= 0.5
+				ally.reel *= stagger_keep
 				if heal_frac > 0.0 and ally.hp > 0.0 and ally.hp < ally.max_hp:
 					ally.hp = minf(ally.max_hp, ally.hp + ally.max_hp * heal_frac)
 
@@ -616,12 +620,19 @@ func _steer_carrier(
 	var target_z := car.z
 	var speed_mult := 1.0
 
+	var near_r := DevTuning.carrier_orbit_near
+	var far_r := maxf(near_r + 4.0, DevTuning.carrier_orbit_far)
+	var deploy_max := maxf(CARRIER_DEPLOY_MIN + 4.0, DevTuning.carrier_deploy_range)
+	var deploy_s := maxf(0.2, DevTuning.carrier_deploy_seconds)
+	var max_pods := clampi(int(round(DevTuning.carrier_max_pods)), 1, MAX_PODS_BUFFER)
+
 	if e.mon_state == CARRIER_PROWL:
+		e.mon_cooldown = minf(e.mon_cooldown, DevTuning.carrier_deploy_cooldown * 1.15)
 		e.mon_anim = SimMath.damp(e.mon_anim, 0.0, 6.0, dt)
-		if dist > CARRIER_FAR:
+		if dist > far_r:
 			target_x = car.x + car.vx * 0.7
 			target_z = car.z + car.vz * 0.7
-		elif dist < CARRIER_NEAR:
+		elif dist < near_r:
 			target_x = e.x + (out_x * 0.8 + round_x * 0.6) * 18.0
 			target_z = e.z + (out_z * 0.8 + round_z * 0.6) * 18.0
 		else:
@@ -632,22 +643,23 @@ func _steer_carrier(
 		if (
 			e.mon_cooldown <= 0.0
 			and dist >= CARRIER_DEPLOY_MIN
-			and dist <= CARRIER_DEPLOY_MAX
-			and e.blind < CARRIER_JAM_BLIND
+			and dist <= deploy_max
+			and e.blind < DevTuning.carrier_jam_blind
 			and e.seize_timer <= 0.0
 			and _enemies.active.size() < EnemySystem.MAX_ENEMIES - 16
-			and _enemies.count_kind("pod") <= MAX_PODS - CARRIER_POD_COUNT
+			and _enemies.count_kind("pod") < max_pods
 		):
 			e.mon_state = CARRIER_DEPLOY
-			e.mon_timer = CARRIER_DEPLOY_SECONDS
+			e.mon_timer = deploy_s
 			e.mon_phase = 0.0
 	else:
 		# CARRIER_DEPLOY: brakes, drops rear ramp, and flags update() to release pods halfway through.
 		speed_mult = 0.22
 		e.mon_anim = SimMath.damp(e.mon_anim, 1.0, 9.0, dt)
+		e.mon_timer = minf(e.mon_timer, deploy_s)
 		var prev := e.mon_timer
 		e.mon_timer -= dt
-		if prev > CARRIER_DEPLOY_SECONDS * 0.45 and e.mon_timer <= CARRIER_DEPLOY_SECONDS * 0.45:
+		if prev > deploy_s * 0.45 and e.mon_timer <= deploy_s * 0.45:
 			e.mon_phase = 1.0
 		if e.mon_timer <= 0.0:
 			e.mon_state = CARRIER_PROWL
@@ -661,16 +673,22 @@ func _steer_carrier(
 
 
 func _drop_pods(carrier: EnemySystem.Enemy, smoke: SmokeSystem) -> void:
+	var max_pods := clampi(int(round(DevTuning.carrier_max_pods)), 1, MAX_PODS_BUFFER)
+	var room := max_pods - _enemies.count_kind("pod")
+	if room <= 0:
+		return
+	var want := mini(room, clampi(int(round(DevTuning.carrier_pod_count)), 1, 4))
 	var fx := sin(carrier.heading)
 	var fz := cos(carrier.heading)
 	var rx := fz
 	var rz := -fx
 	var hp_scale := carrier.max_hp / maxf(1.0, carrier.spec.hp)
 	var dropped := 0
-	for k in CARRIER_POD_COUNT:
-		var side := -1.0 if k == 0 else 1.0
-		var px := carrier.x - fx * 3.6 + rx * side * (CARRIER_POD_GAP * 0.5)
-		var pz := carrier.z - fz * 3.6 + rz * side * (CARRIER_POD_GAP * 0.5)
+	var span := CARRIER_POD_GAP * maxf(1.0, float(want - 1) * 0.65)
+	for k in want:
+		var side := 0.0 if want == 1 else lerpf(-1.0, 1.0, float(k) / float(want - 1))
+		var px := carrier.x - fx * 3.6 + rx * side * (span * 0.5)
+		var pz := carrier.z - fz * 3.6 + rz * side * (span * 0.5)
 		var pod := _enemies.spawn("pod", px, pz, hp_scale, carrier.heading + PI)
 		if pod != null:
 			pod.vx = -fx * 4.5 + rx * side * 3.0
@@ -691,8 +709,10 @@ func _steer_pod(e: EnemySystem.Enemy, dt: float) -> void:
 	e.spin *= drag
 	if e.seize_timer > 0.0:
 		return
+	var hatch_s := maxf(0.2, DevTuning.pod_hatch_seconds)
+	e.mon_timer = minf(e.mon_timer, hatch_s)
 	e.mon_timer -= dt
-	e.mon_anim = SimMath.saturate(1.0 - e.mon_timer / maxf(0.2, DevTuning.pod_hatch_seconds))
+	e.mon_anim = SimMath.saturate(1.0 - e.mon_timer / hatch_s)
 	e.mon_phase += dt * (8.0 + 24.0 * e.mon_anim)
 	if e.mon_timer <= 0.0:
 		e.mon_state = SPECIAL_HATCH
@@ -706,13 +726,18 @@ func _hatch_pod(pod: EnemySystem.Enemy, time_s: float, hp_scale: float, car: Car
 	if _enemies.active.size() >= EnemySystem.MAX_ENEMIES - 4:
 		return
 	var toward := atan2(car.x - pod.x, car.z - pod.z)
-	if time_s >= CARRIER_BUGGY_TIME and randf() < 0.45:
+	if time_s >= DevTuning.pod_buggy_time and randf() < DevTuning.pod_buggy_chance:
 		_enemies.spawn("buggy", pod.x, pod.z, hp_scale, toward)
 	else:
-		for s: float in [-1.0, 1.0]:
-			var angle := toward + s * 0.35
-			var px := pod.x + cos(toward) * s * 1.1
-			var pz := pod.z - sin(toward) * s * 1.1
+		var count := clampi(int(round(DevTuning.pod_hatch_bikes)), 1, 5)
+		var spread := 1.1 if count <= 2 else 1.6
+		for k in count:
+			if _enemies.active.size() >= EnemySystem.MAX_ENEMIES - 4:
+				break
+			var s := 0.0 if count == 1 else lerpf(-1.0, 1.0, float(k) / float(count - 1))
+			var angle := toward + s * 0.4
+			var px := pod.x + cos(toward) * s * spread
+			var pz := pod.z - sin(toward) * s * spread
 			_enemies.spawn("bike", px, pz, hp_scale, angle)
 
 

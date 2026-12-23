@@ -758,14 +758,26 @@ class Spawner:
 				continue
 			var kind: String = quota[0]
 			var warning: String = quota[6]
+			var min_head := float(quota[2])
+			var max_head := float(quota[3])
+			var respawn_s := float(quota[5])
+			if kind == "drummer":
+				max_head = DevTuning.drummer_max_count
+				min_head = minf(min_head, max_head)
+				respawn_s = DevTuning.drummer_respawn_seconds
+			elif kind == "carrier":
+				max_head = DevTuning.carrier_max_count
+				min_head = minf(min_head, max_head)
+				respawn_s = DevTuning.carrier_respawn_seconds
 			var grown := clampf((time_s - from_s) / (float(quota[4]) - from_s), 0.0, 1.0)
-			var head_count := int(floor(lerpf(float(quota[2]), float(quota[3]), grown) + 0.001))
-			if enemies.count_kind(kind) + _warned_of(warning) >= head_count:
+			var head_count := int(floor(lerpf(min_head, max_head, grown) + 0.001))
+			if head_count <= 0 or enemies.count_kind(kind) + _warned_of(warning) >= head_count:
 				continue
+			_quota_timers[i] = minf(_quota_timers[i], respawn_s)
 			_quota_timers[i] -= QUOTA_CHECK_SECONDS
 			if _quota_timers[i] > 0.0:
 				continue
-			_quota_timers[i] = quota[5]
+			_quota_timers[i] = respawn_s
 			if not warning.is_empty() and (quota[7] or not _quota_warned.has(kind)):
 				_quota_warned[kind] = true
 				_announce(warning, QUOTA_WARNING, 1, car)
@@ -902,10 +914,18 @@ class Spawner:
 		var roster: Array = _wave_row(int(floor(maxf(0.0, time_s) / 60.0)))[1]
 		var total := 0.0
 		for entry: Array in roster:
-			total += float(entry[1])
+			var w := float(entry[1])
+			if entry[0] == "bomber":
+				w *= DevTuning.bomber_wave_weight
+			total += w
+		if total <= 0.0:
+			return roster[0][0]
 		var roll := randf() * total
 		for entry: Array in roster:
-			roll -= float(entry[1])
+			var w := float(entry[1])
+			if entry[0] == "bomber":
+				w *= DevTuning.bomber_wave_weight
+			roll -= w
 			if roll <= 0.0:
 				return entry[0]
 		return roster[0][0]

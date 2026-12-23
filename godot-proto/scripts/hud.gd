@@ -22,6 +22,7 @@ signal debug_upgrade_changed(upgrade: Upgrades.UpgradeDef, target_level: int)
 signal debug_upgrades_reset
 signal debug_time_advanced(delta_seconds: float)
 signal debug_train_requested
+signal debug_special_requested(kind: String)
 
 const LAYOUT_SAVE_PATH := "user://button_layout_v2.cfg"
 const DRIFT_PAD_GRIP_ZONE := 0.48
@@ -3870,6 +3871,7 @@ func _build_debug_screen() -> void:
 
 	time_section.add_child(_make_debug_time_row())
 	time_section.add_child(_make_debug_train_row())
+	time_section.add_child(_make_debug_special_row())
 
 	_debug_rows.clear()
 	var cat_order := ["weapon", "evolution", "armory", "compound", "smoke", "car", "repair"]
@@ -4067,6 +4069,73 @@ func _make_debug_train_row() -> PanelContainer:
 	btn.add_theme_font_size_override("font_size", 11)
 	btn.pressed.connect(func() -> void: debug_train_requested.emit())
 	row.add_child(btn)
+
+	return panel
+
+
+func _make_debug_special_row() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.21, 0.145, 0.125, 0.94)
+	st.border_width_left = 4
+	st.border_color = Palette.CAR_STRIPE_ALT
+	st.set_corner_radius_all(7)
+	st.content_margin_left = 10
+	st.content_margin_right = 8
+	st.content_margin_top = 8
+	st.content_margin_bottom = 8
+	panel.add_theme_stylebox_override("panel", st)
+
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	panel.add_child(row)
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	info.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(info)
+
+	var nm := Label.new()
+	nm.text = "SUMMON SPECIALISTS"
+	nm.add_theme_font_size_override("font_size", 12)
+	nm.add_theme_color_override("font_color", Palette.PAPER)
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(nm)
+
+	var desc := Label.new()
+	desc.text = "Drops a specialist enemy ahead of the car to test Dev Mode tweaks immediately."
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.add_theme_font_size_override("font_size", 10)
+	desc.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.78))
+	desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(desc)
+
+	var controls := HBoxContainer.new()
+	controls.alignment = BoxContainer.ALIGNMENT_END
+	controls.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	controls.add_theme_constant_override("separation", 5)
+	row.add_child(controls)
+
+	var specs := [
+		["Bomber", "bomber"],
+		["Hauler", "hoarder"],
+		["Drummer", "drummer"],
+		["Carrier", "carrier"],
+	]
+	for entry in specs:
+		var lbl: String = entry[0]
+		var kind: String = entry[1]
+		var btn := _make_pill_button(lbl, Palette.CAR_STRIPE_ALT, Palette.INK)
+		btn.custom_minimum_size = Vector2(64.0, 38.0)
+		btn.mouse_filter = Control.MOUSE_FILTER_PASS
+		btn.add_theme_font_size_override("font_size", 11)
+		btn.pressed.connect(func() -> void: debug_special_requested.emit(kind))
+		controls.add_child(btn)
 
 	return panel
 

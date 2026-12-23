@@ -36,12 +36,20 @@ func _step(frames: int) -> void:
 
 func _run() -> void:
 	await process_frame
+	_reset_tuning()
 	await _check_bomber()
 	await _check_hoarder()
 	await _check_drummer()
 	await _check_carrier_and_pod()
+	await _check_dev_tuning_overrides()
+	_reset_tuning()
 	print("Special raiders verification: ", _failures, " failure(s)")
 	quit(0 if _failures == 0 else 1)
+
+
+func _reset_tuning() -> void:
+	for p in DevTuning.all_params():
+		DevTuning.set_value(p.id, p.default_val, false)
 
 
 func _check_bomber() -> void:
@@ -184,3 +192,114 @@ func _check_carrier_and_pod() -> void:
 	await _step(15)
 	var count_after := enemies.count_kind("bike") + enemies.count_kind("buggy")
 	_check(live_pod.life == EnemySystem.LIFE_GONE and count_after > count_before, "Expired Drop Pod hatches raiders (%d -> %d)" % [count_before, count_after])
+
+
+func _check_dev_tuning_overrides() -> void:
+	var enemies: EnemySystem = _main._enemies
+	var car: CarBody = _main._car
+
+	# 1. Bomber prime range, chain fuse & player kick overrides.
+	_reset_tuning()
+	DevTuning.set_value("bomber_prime_range", 24.0, false)
+	DevTuning.set_value("bomber_chain_fuse", 0.90, false)
+	DevTuning.set_value("bomber_player_kick", 0.0, false)
+	_main._start_run()
+	var far_bomber := enemies.spawn("bomber", car.x + 20.0, car.z, 1.0, 0.0)
+	await _step(4)
+	_check(far_bomber.mon_state == SpecialRaiders.BOMBER_PRIMED, "Tuned bomber_prime_range (24m) primes bomber at 20m")
+	var chain_target := enemies.spawn("bomber", car.x + 55.0, car.z, 1.0, 0.0)
+	_main._specials.chain_prime_near(car.x + 52.0, car.z, 8.0)
+	_check(chain_target.mon_state == SpecialRaiders.BOMBER_PRIMED and is_equal_approx(chain_target.mon_timer, 0.90), "Tuned bomber_chain_fuse (0.90s) sets chain fuse (%.2f)" % chain_target.mon_timer)
+	car.vx = 0.0
+	car.vz = 0.0
+	car.heading = 0.0
+	var close_bomber := enemies.spawn("bomber", car.x + 4.0, car.z, 1.0, 0.0)
+	close_bomber.mon_state = SpecialRaiders.BOMBER_PRIMED
+	close_bomber.mon_timer = 0.04
+	await _step(6)
+	var vx_zero := car.vx
+	_check(absf(vx_zero) < 0.5, "Tuned bomber_player_kick (0) eliminates lateral blast knockback (vx %.2f)" % vx_zero)
+
+	DevTuning.set_value("bomber_player_kick", 24.0, false)
+	_main._start_run()
+	car.vx = 0.0
+	car.vz = 0.0
+	car.heading = 0.0
+	var kick_bomber := enemies.spawn("bomber", car.x + 4.0, car.z, 1.0, 0.0)
+	kick_bomber.mon_state = SpecialRaiders.BOMBER_PRIMED
+	kick_bomber.mon_timer = 0.04
+	await _step(6)
+	_check(car.vx < -10.0, "Tuned bomber_player_kick (24) shoves car strongly away (vx %.2f)" % car.vx)
+
+	# 2. Scrap Hauler jackpot repairs & spill scrap overrides.
+	_reset_tuning()
+	DevTuning.set_value("hoarder_spill_scrap", 12.0, false)
+	DevTuning.set_value("hoarder_jackpot_repairs", 3.0, false)
+	_main._start_run()
+	_main._stats.magnet_radius = 0.0
+	var totals := {"scrap": 0.0, "repair": 0.0, "repair_drops": 0}
+	var tally := func(kind: String, value: float) -> void:
+		totals[kind] += value
+		if kind == "repair":
+			totals["repair_drops"] += 1
+	var h := enemies.spawn("hoarder", car.x + 20.0, car.z, 1.0, 0.0)
+	enemies.hurt(h, h.max_hp * 0.25)
+	await _step(3)
+	for _i in 300:
+		_main._combat.update_pickups(1.0 / 60.0, car, 100000.0, tally)
+	_check(totals["scrap"] >= 11.5, "Tuned hoarder_spill_scrap (12) increases pinata scrap (%.1f)" % totals["scrap"])
+	enemies.hurt(h, h.max_hp + 10.0)
+	await _step(3)
+	for _i in 300:
+		_main._combat.update_pickups(1.0 / 60.0, car, 100000.0, tally)
+	_check(totals["repair_drops"] >= 3, "Tuned hoarder_jackpot_repairs (3) drops 3 repairs (%d)" % totals["repair_drops"])
+
+	# 3. War Drummer stagger clear override.
+	_reset_tuning()
+	DevTuning.set_value("drummer_stagger_clear", 1.0, false)
+	DevTuning.set_value("drummer_beat_seconds", 0.4, false)
+	_main._start_run()
+	var dr := enemies.spawn("drummer", car.x + 50.0, car.z, 1.0, 0.0)
+	var tr := enemies.spawn("truck", car.x + 55.0, car.z, 1.0, 0.0)
+	tr.reel = 1.0
+	dr.mon_timer = 0.03
+	await _step(5)
+	_check(tr.reel < 0.05, "Tuned drummer_stagger_clear (1.0) wipes ally stagger on beat (reel %.2f)" % tr.reel)
+
+	# 4. Bike Carrier pod count & Drop Pod bike/buggy overrides.
+	_reset_tuning()
+	DevTuning.set_value("carrier_pod_count", 4.0, false)
+	DevTuning.set_value("carrier_deploy_seconds", 0.4, false)
+	_main._start_run()
+	var c := enemies.spawn("carrier", car.x + 32.0, car.z, 1.0, 0.0)
+	c.mon_cooldown = 0.02
+	await _step(35)
+	_check(enemies.count_kind("pod") == 4, "Tuned carrier_pod_count (4) drops 4 pods (%d)" % enemies.count_kind("pod"))
+
+	_reset_tuning()
+	DevTuning.set_value("pod_hatch_bikes", 4.0, false)
+	DevTuning.set_value("pod_buggy_chance", 0.0, false)
+	_main._start_run()
+	var p1 := enemies.spawn("pod", car.x + 25.0, car.z, 1.0, 0.0)
+	var bikes0 := enemies.count_kind("bike")
+	p1.mon_timer = 0.05
+	await _step(10)
+	_check(enemies.count_kind("bike") - bikes0 == 4, "Tuned pod_hatch_bikes (4) hatches 4 bikes (%d)" % (enemies.count_kind("bike") - bikes0))
+
+	_reset_tuning()
+	DevTuning.set_value("pod_buggy_time", 0.0, false)
+	DevTuning.set_value("pod_buggy_chance", 1.0, false)
+	_main._start_run()
+	var p2 := enemies.spawn("pod", car.x + 25.0, car.z, 1.0, 0.0)
+	var buggies0 := enemies.count_kind("buggy")
+	p2.mon_timer = 0.05
+	await _step(10)
+	_check(enemies.count_kind("buggy") - buggies0 == 1, "Tuned pod_buggy_time (0) & pod_buggy_chance (1.0) hatches a buggy (%d)" % (enemies.count_kind("buggy") - buggies0))
+
+	# 5. Run Debug quick-spawn hook works for all 4 specialist enemies.
+	_reset_tuning()
+	_main._start_run()
+	for kind in ["bomber", "hoarder", "drummer", "carrier"]:
+		var before := enemies.count_kind(kind)
+		_main._hud.debug_special_requested.emit(kind)
+		_check(enemies.count_kind(kind) == before + 1, "Run Debug summon spawns %s" % kind)

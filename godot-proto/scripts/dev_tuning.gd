@@ -200,12 +200,45 @@ static var swarm_interval := 70.0
 static var bomber_fuse_seconds := 1.35
 static var bomber_blast_radius := 7.5
 static var bomber_enemy_damage := 65.0
+static var bomber_prime_range := 11.5
+static var bomber_hurt_prime_frac := 0.30
+static var bomber_prime_speed_mult := 1.18
+static var bomber_chain_fuse := 0.24
+static var bomber_chain_pad := 2.5
+static var bomber_burn_seconds := 1.8
+static var bomber_player_kick := 11.0
+static var bomber_wave_weight := 1.0
 static var hoarder_escape_seconds := 32.0
+static var hoarder_spot_range := 75.0
+static var hoarder_despawn_range := 130.0
+static var hoarder_escape_speed_mult := 1.42
+static var hoarder_spill_step := 0.20
+static var hoarder_spill_scrap := 4.0
+static var hoarder_jackpot_repairs := 1.0
 static var drummer_aura_radius := 18.0
 static var drummer_speed_bonus := 0.28
 static var drummer_heal_frac := 0.08
+static var drummer_beat_seconds := 1.2
+static var drummer_stagger_clear := 0.50
+static var drummer_orbit_near := 18.0
+static var drummer_orbit_far := 32.0
+static var drummer_jam_blind := 0.35
+static var drummer_max_count := 3.0
+static var drummer_respawn_seconds := 18.0
 static var carrier_deploy_cooldown := 9.0
+static var carrier_deploy_seconds := 1.15
+static var carrier_pod_count := 2.0
+static var carrier_max_pods := 12.0
+static var carrier_deploy_range := 54.0
+static var carrier_orbit_near := 24.0
+static var carrier_orbit_far := 38.0
+static var carrier_jam_blind := 0.55
+static var carrier_max_count := 2.0
+static var carrier_respawn_seconds := 24.0
 static var pod_hatch_seconds := 3.5
+static var pod_hatch_bikes := 2.0
+static var pod_buggy_chance := 0.45
+static var pod_buggy_time := 420.0
 
 static var camel_spit_cooldown := 3.4
 static var worm_warn_seconds := 1.6
@@ -476,18 +509,51 @@ static func _register_enemies() -> void:
 		match kind:
 			"bomber":
 				_reg("bomber_fuse_seconds", SECTION_ENEMIES, "NITRO BOMBER", "Fuse Time", "Warning time before a primed Nitro Bomber blows", 1.35, 0.5, 3.0, 0.05, "s")
+				_reg("bomber_prime_range", SECTION_ENEMIES, "NITRO BOMBER", "Prime Distance", "Distance from your car that lights its fuse", 11.5, 4.0, 25.0, 0.5, "m")
+				_reg("bomber_hurt_prime_frac", SECTION_ENEMIES, "NITRO BOMBER", "Panic Prime Health", "Health share below which a wounded bomber primes early while nearby", 0.30, 0.0, 0.90, 0.05, "x")
+				_reg("bomber_prime_speed_mult", SECTION_ENEMIES, "NITRO BOMBER", "Primed Surge Speed", "Speed multiplier while rushing in with a lit fuse", 1.18, 0.60, 2.00, 0.02, "x")
 				_reg("bomber_blast_radius", SECTION_ENEMIES, "NITRO BOMBER", "Blast Radius", "Reach of its volatile detonation", 7.5, 3.0, 15.0, 0.5, "m")
 				_reg("bomber_enemy_damage", SECTION_ENEMIES, "NITRO BOMBER", "Friendly-Fire Dmg", "Damage its blast deals to nearby raiders", 65.0, 10.0, 200.0, 5.0, "HP")
+				_reg("bomber_burn_seconds", SECTION_ENEMIES, "NITRO BOMBER", "Blast Burn Time", "Fire duration left on raiders caught in the blast", 1.8, 0.0, 6.0, 0.2, "s")
+				_reg("bomber_player_kick", SECTION_ENEMIES, "NITRO BOMBER", "Blast Knockback", "Push applied to your car if caught inside the detonation", 11.0, 0.0, 28.0, 0.5, "m/s")
+				_reg("bomber_chain_fuse", SECTION_ENEMIES, "NITRO BOMBER", "Chain Fuse Time", "Shortened fuse when another bomber's blast sets it off", 0.24, 0.08, 1.50, 0.02, "s")
+				_reg("bomber_chain_pad", SECTION_ENEMIES, "NITRO BOMBER", "Chain Reach Bonus", "Extra reach past blast radius that chain-primes nearby bombers", 2.5, 0.0, 10.0, 0.5, "m")
+				_reg("bomber_wave_weight", SECTION_ENEMIES, "NITRO BOMBER", "Wave Share", "Multiplies how often Nitro Bombers roll in regular waves", 1.0, 0.0, 4.0, 0.1, "x")
 			"hoarder":
+				_reg("hoarder_spot_range", SECTION_ENEMIES, "SCRAP HAULER", "Spook Distance", "Distance where it spots you and starts fleeing", 75.0, 25.0, 130.0, 5.0, "m")
 				_reg("hoarder_escape_seconds", SECTION_ENEMIES, "SCRAP HAULER", "Escape Timer", "Time before a spotted Scrap Hauler bolts into the haze", 32.0, 10.0, 90.0, 2.0, "s")
+				_reg("hoarder_despawn_range", SECTION_ENEMIES, "SCRAP HAULER", "Outrun Escape Range", "Distance past which a fleeing Scrap Hauler gets away", 130.0, 70.0, 220.0, 5.0, "m")
+				_reg("hoarder_escape_speed_mult", SECTION_ENEMIES, "SCRAP HAULER", "Bolt Speed Boost", "Speed multiplier during its final escape sprint", 1.42, 1.00, 2.20, 0.02, "x")
+				_reg("hoarder_spill_step", SECTION_ENEMIES, "SCRAP HAULER", "Spill Health Step", "Health share lost between pinata scrap spills", 0.20, 0.05, 0.50, 0.05, "x")
+				_reg("hoarder_spill_scrap", SECTION_ENEMIES, "SCRAP HAULER", "Scrap Per Spill", "Scrap spilled each time a pinata health threshold breaks", 4.0, 0.0, 20.0, 0.5)
+				_reg("hoarder_jackpot_repairs", SECTION_ENEMIES, "SCRAP HAULER", "Jackpot Repairs", "Repair pickups dropped when you take down a Scrap Hauler", 1.0, 0.0, 5.0, 1.0)
 			"drummer":
 				_reg("drummer_aura_radius", SECTION_ENEMIES, "WAR DRUMMER", "Rally Radius", "Reach of its speed and repair aura", 18.0, 8.0, 36.0, 1.0, "m")
 				_reg("drummer_speed_bonus", SECTION_ENEMIES, "WAR DRUMMER", "Ally Speed Bonus", "Extra top speed given to rallied allies", 0.28, 0.0, 0.8, 0.04, "x")
+				_reg("drummer_beat_seconds", SECTION_ENEMIES, "WAR DRUMMER", "Beat Interval", "Seconds between war-drum repair and stagger-clear beats", 1.2, 0.4, 4.0, 0.1, "s")
 				_reg("drummer_heal_frac", SECTION_ENEMIES, "WAR DRUMMER", "Beat Repair Share", "Share of max HP restored to damaged allies on each beat", 0.08, 0.0, 0.3, 0.02, "x")
+				_reg("drummer_stagger_clear", SECTION_ENEMIES, "WAR DRUMMER", "Beat Stagger Clear", "Share of stagger wiped from rallied allies on each beat", 0.50, 0.0, 1.0, 0.05, "x")
+				_reg("drummer_orbit_near", SECTION_ENEMIES, "WAR DRUMMER", "Min Orbit Range", "Closest distance it keeps before peeling away from you", 18.0, 8.0, 40.0, 1.0, "m")
+				_reg("drummer_orbit_far", SECTION_ENEMIES, "WAR DRUMMER", "Max Orbit Range", "Distance beyond which it closes back in toward you", 32.0, 16.0, 60.0, 1.0, "m")
+				_reg("drummer_jam_blind", SECTION_ENEMIES, "WAR DRUMMER", "Smoke Jam Threshold", "Tyre-smoke blindness needed to mute its speakers", 0.35, 0.10, 1.00, 0.05)
+				_reg("drummer_max_count", SECTION_ENEMIES, "WAR DRUMMER", "Max Active", "Peak simultaneous War Drummers on the field late in a run", 3.0, 0.0, 8.0, 1.0)
+				_reg("drummer_respawn_seconds", SECTION_ENEMIES, "WAR DRUMMER", "Respawn Delay", "Seconds before a destroyed War Drummer is replaced", 18.0, 4.0, 60.0, 2.0, "s")
 			"carrier":
 				_reg("carrier_deploy_cooldown", SECTION_ENEMIES, "BIKE CARRIER", "Pod Drop Cooldown", "Seconds between Drop Pod deployments", 9.0, 3.0, 25.0, 0.5, "s")
+				_reg("carrier_deploy_seconds", SECTION_ENEMIES, "BIKE CARRIER", "Ramp Drop Time", "Seconds it brakes with the rear ramp open to release pods", 1.15, 0.40, 3.00, 0.05, "s")
+				_reg("carrier_pod_count", SECTION_ENEMIES, "BIKE CARRIER", "Pods Per Drop", "Drop Pods released on each ramp deployment", 2.0, 1.0, 4.0, 1.0)
+				_reg("carrier_max_pods", SECTION_ENEMIES, "BIKE CARRIER", "Max Field Pods", "Cap on simultaneous active Drop Pods on the field", 12.0, 2.0, 24.0, 1.0)
+				_reg("carrier_deploy_range", SECTION_ENEMIES, "BIKE CARRIER", "Max Drop Range", "Farthest distance from your car where it stops to drop pods", 54.0, 24.0, 94.0, 2.0, "m")
+				_reg("carrier_orbit_near", SECTION_ENEMIES, "BIKE CARRIER", "Min Orbit Range", "Closest distance it keeps before peeling away from you", 24.0, 12.0, 46.0, 2.0, "m")
+				_reg("carrier_orbit_far", SECTION_ENEMIES, "BIKE CARRIER", "Max Orbit Range", "Distance beyond which it closes back in toward you", 38.0, 20.0, 70.0, 2.0, "m")
+				_reg("carrier_jam_blind", SECTION_ENEMIES, "BIKE CARRIER", "Smoke Jam Threshold", "Tyre-smoke blindness that blocks pod deployment", 0.55, 0.10, 1.00, 0.05)
+				_reg("carrier_max_count", SECTION_ENEMIES, "BIKE CARRIER", "Max Active", "Peak simultaneous Bike Carriers on the field late in a run", 2.0, 0.0, 6.0, 1.0)
+				_reg("carrier_respawn_seconds", SECTION_ENEMIES, "BIKE CARRIER", "Respawn Delay", "Seconds before a destroyed Bike Carrier is replaced", 24.0, 6.0, 60.0, 2.0, "s")
 			"pod":
 				_reg("pod_hatch_seconds", SECTION_ENEMIES, "DROP POD", "Hatch Timer", "Time to smash a Drop Pod before raiders spill out", 3.5, 1.5, 10.0, 0.25, "s")
+				_reg("pod_hatch_bikes", SECTION_ENEMIES, "DROP POD", "Bikes On Hatch", "Pipe Bikes released when a pod finishes hatching", 2.0, 1.0, 5.0, 1.0)
+				_reg("pod_buggy_chance", SECTION_ENEMIES, "DROP POD", "Late Buggy Chance", "Chance a hatching pod drops a Buggy instead of Pipe Bikes", 0.45, 0.0, 1.0, 0.05, "x")
+				_reg("pod_buggy_time", SECTION_ENEMIES, "DROP POD", "Buggy Hatch Unlock", "Run time when Drop Pods can start hatching Buggies", 420.0, 0.0, 900.0, 30.0, "s")
 			"camel":
 				_reg("camel_spit_cooldown", SECTION_ENEMIES, "DROMEDARY", "Spit Cooldown", "Time between spits", 3.4, 0.4, 12.0, 0.1, "s")
 			"worm":
@@ -673,12 +739,45 @@ static func _sync_static(id: String, val: float) -> void:
 		"bomber_fuse_seconds": bomber_fuse_seconds = val
 		"bomber_blast_radius": bomber_blast_radius = val
 		"bomber_enemy_damage": bomber_enemy_damage = val
+		"bomber_prime_range": bomber_prime_range = val
+		"bomber_hurt_prime_frac": bomber_hurt_prime_frac = val
+		"bomber_prime_speed_mult": bomber_prime_speed_mult = val
+		"bomber_chain_fuse": bomber_chain_fuse = val
+		"bomber_chain_pad": bomber_chain_pad = val
+		"bomber_burn_seconds": bomber_burn_seconds = val
+		"bomber_player_kick": bomber_player_kick = val
+		"bomber_wave_weight": bomber_wave_weight = val
 		"hoarder_escape_seconds": hoarder_escape_seconds = val
+		"hoarder_spot_range": hoarder_spot_range = val
+		"hoarder_despawn_range": hoarder_despawn_range = val
+		"hoarder_escape_speed_mult": hoarder_escape_speed_mult = val
+		"hoarder_spill_step": hoarder_spill_step = val
+		"hoarder_spill_scrap": hoarder_spill_scrap = val
+		"hoarder_jackpot_repairs": hoarder_jackpot_repairs = val
 		"drummer_aura_radius": drummer_aura_radius = val
 		"drummer_speed_bonus": drummer_speed_bonus = val
 		"drummer_heal_frac": drummer_heal_frac = val
+		"drummer_beat_seconds": drummer_beat_seconds = val
+		"drummer_stagger_clear": drummer_stagger_clear = val
+		"drummer_orbit_near": drummer_orbit_near = val
+		"drummer_orbit_far": drummer_orbit_far = val
+		"drummer_jam_blind": drummer_jam_blind = val
+		"drummer_max_count": drummer_max_count = val
+		"drummer_respawn_seconds": drummer_respawn_seconds = val
 		"carrier_deploy_cooldown": carrier_deploy_cooldown = val
+		"carrier_deploy_seconds": carrier_deploy_seconds = val
+		"carrier_pod_count": carrier_pod_count = val
+		"carrier_max_pods": carrier_max_pods = val
+		"carrier_deploy_range": carrier_deploy_range = val
+		"carrier_orbit_near": carrier_orbit_near = val
+		"carrier_orbit_far": carrier_orbit_far = val
+		"carrier_jam_blind": carrier_jam_blind = val
+		"carrier_max_count": carrier_max_count = val
+		"carrier_respawn_seconds": carrier_respawn_seconds = val
 		"pod_hatch_seconds": pod_hatch_seconds = val
+		"pod_hatch_bikes": pod_hatch_bikes = val
+		"pod_buggy_chance": pod_buggy_chance = val
+		"pod_buggy_time": pod_buggy_time = val
 		"camel_spit_cooldown": camel_spit_cooldown = val
 		"worm_warn_seconds": worm_warn_seconds = val
 		"worm_up_seconds": worm_up_seconds = val
