@@ -38,6 +38,6 @@ func _ready() -> void:
 
 func _draw() -> void:
 	var paper := StyleBoxFlat.new()
-	paper.bg_color = Color.WHITE
+	paper.bg_color = Color(0.925, 0.908, 0.878)
 	paper.set_corner_radius_all(6)
 	draw_style_box(paper, Rect2(Vector2.ZERO, size))

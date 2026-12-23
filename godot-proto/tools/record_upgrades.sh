@@ -4,14 +4,19 @@
 #   tools/record_upgrades.sh [id ...]     every upgrade if none is named
 #
 # Run it after changing how an upgrade looks or works. It needs a display (a
-# window opens; Xvfb will do) and an ffmpeg with libtheora.
+# window opens; Xvfb or an X11 session will do) and an ffmpeg with libtheora.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 frames=$(mktemp -d)
 trap 'rm -rf "$frames"' EXIT
 
-godot --path . --rendering-method forward_plus --audio-driver Dummy --fixed-fps 24 \
+extra_args=()
+if [ "$(uname)" = Linux ]; then
+	extra_args+=(--display-driver x11 --disable-vsync)
+fi
+
+godot --path . "${extra_args[@]}" --rendering-method forward_plus --audio-driver Dummy --fixed-fps 24 \
 	-s res://tools/record_upgrades.gd -- "$frames" "$@"
 
 mkdir -p art/upgrades
