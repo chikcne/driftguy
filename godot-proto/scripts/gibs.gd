@@ -254,10 +254,82 @@ func _build_recipes() -> void:
 		_spike(0.8, Vector3(0.0, 0.9, 1.2)),
 	]
 
+	var bomber: Array[Part] = []
+	_add_axle(bomber, 0.92, 0.95, 0.88, 0.38)
+	_add_axle(bomber, 0.98, -0.95, 1.0, 0.46)
+	bomber.append_array([
+		_box(Vector3(1.55, 0.30, 1.45), Vector3(0.0, 0.56, 0.72), Palette.RAIDER_BLACK),
+		_box(Vector3(1.55, 0.30, 1.40), Vector3(0.0, 0.56, -0.72), Palette.RAIDER_BLACK),
+		_box(Vector3(1.25, 0.34, 0.95), Vector3(0.0, 0.84, 0.92), Palette.RUST_DARK),
+		_pipe(0.84, 1.65, Vector3(0.46, 1.24, -0.45), SpecialRaiders.BOMBER_ORANGE),
+		_pipe(0.84, 1.65, Vector3(-0.46, 1.24, -0.45), SpecialRaiders.BOMBER_ORANGE),
+		_box(Vector3(0.42, 0.42, 0.42), Vector3(0.0, 1.45, -0.35), SpecialRaiders.BOMBER_STRIPE),
+		_spike(0.62, Vector3(0.55, 0.60, 1.82)),
+		_spike(0.62, Vector3(-0.55, 0.60, 1.82)),
+	])
+
+	var hoarder: Array[Part] = []
+	_add_axle(hoarder, 1.02, 1.15, 0.92, 0.42)
+	_add_axle(hoarder, 1.08, -1.15, 1.02, 0.48)
+	hoarder.append_array([
+		_box(Vector3(1.82, 0.34, 1.75), Vector3(0.0, 0.62, 0.88), Palette.METAL_DARK),
+		_box(Vector3(1.82, 0.34, 1.70), Vector3(0.0, 0.62, -0.88), Palette.METAL_DARK),
+		_box(Vector3(1.66, 0.42, 1.25), Vector3(0.0, 0.96, 1.05), SpecialRaiders.HOARDER_GOLD),
+		_box(Vector3(1.48, 0.56, 1.10), Vector3(0.0, 1.38, 0.20), SpecialRaiders.HOARDER_TRIM),
+		_box(Vector3(0.75, 0.38, 0.75), Vector3(0.36, 1.44, -0.78), Palette.SCRAP),
+		_box(Vector3(0.75, 0.38, 0.75), Vector3(-0.34, 1.48, -0.92), Palette.SCRAP_CORE),
+		_box(Vector3(0.95, 0.36, 0.44), Vector3(0.0, 1.42, -1.52), Palette.REPAIR),
+		_box(Vector3(0.92, 0.06, 0.52), Vector3(0.75, 2.75, -1.92), SpecialRaiders.HOARDER_GOLD),
+	])
+
+	var drummer: Array[Part] = []
+	_add_axle(drummer, 1.18, 1.55, 1.15, 0.50)
+	_add_axle(drummer, 1.22, -1.25, 1.25, 0.54)
+	drummer.append_array([
+		_box(Vector3(2.15, 0.46, 2.40), Vector3(0.0, 0.88, 1.18), Palette.RAIDER_BLACK),
+		_box(Vector3(2.15, 0.46, 2.35), Vector3(0.0, 0.88, -1.18), Palette.RAIDER_BLACK),
+		_box(Vector3(2.05, 1.05, 1.65), Vector3(0.0, 1.58, 1.35), SpecialRaiders.DRUMMER_CRIMSON),
+		_box(Vector3(2.22, 1.15, 1.75), Vector3(0.0, 1.92, -0.95), Palette.RAIDER_BLACK),
+		_pipe(0.86, 0.65, Vector3(0.0, 2.38, -0.02), SpecialRaiders.DRUMMER_AMP),
+		_pipe(0.68, 0.55, Vector3(0.74, 2.12, -0.04), SpecialRaiders.DRUMMER_CRIMSON),
+		_pipe(0.68, 0.55, Vector3(-0.74, 2.12, -0.04), SpecialRaiders.DRUMMER_CRIMSON),
+		_pipe(0.22, 2.1, Vector3(1.06, 2.75, 0.35), Palette.METAL),
+		_pipe(0.22, 2.1, Vector3(-1.06, 2.75, 0.35), Palette.METAL),
+	])
+
+	var carrier: Array[Part] = []
+	_add_axle(carrier, 1.24, 1.85, 1.22, 0.50)
+	_add_axle(carrier, 1.24, -0.75, 1.22, 0.50)
+	_add_axle(carrier, 1.24, -2.15, 1.22, 0.50)
+	carrier.append_array([
+		_box(Vector3(2.32, 0.48, 2.85), Vector3(0.0, 0.94, 1.28), Palette.RAIDER_BLACK),
+		_box(Vector3(2.32, 0.48, 2.85), Vector3(0.0, 0.94, -1.58), Palette.RAIDER_BLACK),
+		_box(Vector3(2.26, 1.32, 1.65), Vector3(0.0, 1.84, 1.68), SpecialRaiders.CARRIER_TEAL),
+		_box(Vector3(0.18, 1.36, 3.45), Vector3(1.14, 1.86, -1.18), SpecialRaiders.CARRIER_DARK),
+		_box(Vector3(0.18, 1.36, 3.45), Vector3(-1.14, 1.86, -1.18), SpecialRaiders.CARRIER_DARK),
+		_box(Vector3(2.42, 0.20, 3.55), Vector3(0.0, 2.60, -1.18), SpecialRaiders.CARRIER_TEAL),
+		_box(Vector3(2.10, 0.14, 1.25), Vector3(0.0, 0.85, -3.10), Palette.METAL),
+		_pipe(0.18, 1.5, Vector3(1.06, 2.95, 0.72), Palette.METAL),
+		_pipe(0.18, 1.5, Vector3(-1.06, 2.95, 0.72), Palette.METAL),
+	])
+
+	var pod: Array[Part] = [
+		_box(Vector3(1.75, 0.56, 1.95), Vector3(0.0, 0.42, 0.0), SpecialRaiders.CARRIER_DARK),
+		_box(Vector3(1.86, 0.22, 2.06), Vector3(0.0, 0.74, 0.0), SpecialRaiders.BOMBER_STRIPE),
+		_box(Vector3(1.82, 0.18, 2.02), Vector3(0.0, 1.22, 0.0), SpecialRaiders.CARRIER_TEAL),
+		_box(Vector3(0.22, 1.22, 0.22), Vector3(0.84, 0.66, 0.92), Palette.METAL),
+		_box(Vector3(0.22, 1.22, 0.22), Vector3(-0.84, 0.66, -0.92), Palette.METAL),
+	]
+
 	_recipes = {
 		"camel": camel,
 		"worm": worm,
 		"scarab": scarab,
+		"bomber": bomber,
+		"hoarder": hoarder,
+		"drummer": drummer,
+		"carrier": carrier,
+		"pod": pod,
 		"bike": bike,
 		"buggy": buggy,
 		"truck": truck,

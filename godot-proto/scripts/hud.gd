@@ -48,6 +48,9 @@ const THREAT_NAMES := {
 	"pursuit": "PURSUIT PACK",
 	"boss": "WAR RIG",
 	"train": "WAR TRAIN",
+	"hoarder": "SCRAP HAULER",
+	"drummer": "WAR DRUMMER",
+	"carrier": "BIKE CARRIER",
 	"herd": "DROMEDARY",
 	"worm": "SANDWORM",
 	"elder": "ELDER WORM",
@@ -127,6 +130,7 @@ var _edit_pro_btn: Button
 # Scratch buffers for set_enemy_indicators(), reused every frame.
 var _pts_scrap := PackedFloat64Array()
 var _pts_repair := PackedFloat64Array()
+var _pts_hoarder := PackedFloat64Array()
 var _pts_enemy := PackedFloat64Array()
 var _cand_key := PackedFloat64Array()
 var _cand_dist := PackedFloat64Array()
@@ -2653,6 +2657,7 @@ func set_enemy_indicators(enemies: Array, threats: Array, pickups: Array, car: C
 
 	_pts_scrap.clear()
 	_pts_repair.clear()
+	_pts_hoarder.clear()
 	for item: Combat.Pickup in pickups:
 		if not item.spawned:
 			continue
@@ -2662,6 +2667,10 @@ func set_enemy_indicators(enemies: Array, threats: Array, pickups: Array, car: C
 		else:
 			_pts_repair.append(item.x)
 			_pts_repair.append(item.z)
+	for enemy: EnemySystem.Enemy in enemies:
+		if enemy.spec.kind == "hoarder":
+			_pts_hoarder.append(enemy.x)
+			_pts_hoarder.append(enemy.z)
 
 	_pts_enemy = FastHud.gather_enemy_points(enemies, tracked_members)
 
@@ -2669,6 +2678,7 @@ func set_enemy_indicators(enemies: Array, threats: Array, pickups: Array, car: C
 	_append_indicator_arrows(_pts_scrap, false, Palette.SCRAP_PICKUP, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y, 0.80)
 	_append_indicator_arrows(_pts_repair, false, Palette.REPAIR, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y, 0.72)
 	_append_indicator_arrows(_pts_enemy, true, Palette.CAR_STRIPE, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y)
+	_append_indicator_arrows(_pts_hoarder, false, Palette.SCRAP_PICKUP, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y, 0.96)
 	for i in range(_arrows_used, _arrows_shown):
 		_arrow_pool[i].visible = false
 	_arrows_shown = _arrows_used

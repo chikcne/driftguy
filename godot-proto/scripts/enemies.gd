@@ -289,6 +289,7 @@ class EnemySpec:
 	extends FastEnemySpec
 
 	var ram_scale := 1.0
+	var custom_raider := false
 
 	func _init(
 		p_kind: String, p_radius: float, p_hp: float, p_speed: float, p_accel: float,
@@ -326,7 +327,7 @@ class EnemySpec:
 
 class Enemy:
 	extends FastEnemy
-	pass
+	var rally_timer := 0.0
 
 
 class Threat:
@@ -367,6 +368,9 @@ class Spawner:
 	const PURSUIT_TIME := 420.0 # and another third are interceptor packs from here
 	const BOSS_FIRST_TIME := 180.0
 	const BOSS_WARNING := 6.0
+	const HOARDER_FIRST_TIME := 105.0
+	const HOARDER_WARNING := 3.5
+	const HOARDER_SPAWN_DISTANCE := 92.0
 	const THREAT_ARRIVAL_DISTANCE := 42.0
 	const AHEAD_BIAS := 0.55
 	# The 12 minute mark. Everything monstrous is timed from here: dromedaries
@@ -413,23 +417,23 @@ class Spawner:
 	const WAVES := [
 		[3, [["bike", 1.0]]],
 		[12, [["bike", 4.0], ["buggy", 1.0]]],
-		[22, [["bike", 3.0], ["buggy", 2.0]]],
-		[34, [["bike", 2.0], ["buggy", 3.0]]],
-		[46, [["bike", 4.0], ["buggy", 2.0], ["truck", 1.0]]],
-		[44, [["buggy", 3.0], ["truck", 2.0]]],
-		[66, [["bike", 5.0], ["buggy", 1.0]]],
-		[80, [["bike", 3.0], ["interceptor", 2.0]]],
-		[96, [["bike", 3.0], ["buggy", 2.0], ["interceptor", 1.0]]],
+		[22, [["bike", 3.0], ["buggy", 2.0], ["bomber", 0.7]]],
+		[34, [["bike", 2.0], ["buggy", 3.0], ["bomber", 0.8]]],
+		[46, [["bike", 4.0], ["buggy", 2.0], ["truck", 1.0], ["bomber", 0.8]]],
+		[44, [["buggy", 3.0], ["truck", 2.0], ["bomber", 0.7]]],
+		[66, [["bike", 5.0], ["buggy", 1.0], ["bomber", 0.9]]],
+		[80, [["bike", 3.0], ["interceptor", 2.0], ["bomber", 0.7]]],
+		[96, [["bike", 3.0], ["buggy", 2.0], ["interceptor", 1.0], ["bomber", 0.7]]],
 		[84, [["buggy", 2.0], ["truck", 2.0], ["interceptor", 2.0]]],
-		[124, [["bike", 6.0], ["buggy", 2.0]]],
+		[124, [["bike", 5.5], ["buggy", 2.0], ["bomber", 1.1]]],
 		[146, [["bike", 3.0], ["buggy", 2.0], ["truck", 1.0], ["interceptor", 1.0]]],
-		[100, [["bike", 3.0], ["buggy", 2.0]]],
-		[116, [["bike", 3.0], ["interceptor", 2.0]]],
-		[130, [["bike", 4.0], ["buggy", 2.0], ["truck", 1.0]]],
+		[100, [["bike", 3.0], ["buggy", 2.0], ["bomber", 0.7]]],
+		[116, [["bike", 3.0], ["interceptor", 2.0], ["bomber", 0.7]]],
+		[130, [["bike", 4.0], ["buggy", 2.0], ["truck", 1.0], ["bomber", 0.8]]],
 		[112, [["buggy", 2.0], ["truck", 2.0], ["interceptor", 2.0]]],
-		[150, [["bike", 6.0], ["buggy", 2.0]]],
-		[160, [["bike", 3.0], ["buggy", 2.0], ["interceptor", 2.0]]],
-		[150, [["buggy", 3.0], ["truck", 2.0], ["interceptor", 1.0]]],
+		[150, [["bike", 5.5], ["buggy", 2.0], ["bomber", 1.1]]],
+		[160, [["bike", 3.0], ["buggy", 2.0], ["interceptor", 2.0], ["bomber", 0.8]]],
+		[150, [["buggy", 3.0], ["truck", 2.0], ["interceptor", 1.0], ["bomber", 0.7]]],
 		[170, [["bike", 4.0], ["buggy", 2.0], ["truck", 1.0], ["interceptor", 1.0]]],
 	]
 	const WAVES_LOOP := 4
@@ -441,6 +445,8 @@ class Spawner:
 	# [kind, from, head-count at first, head-count when full, full at, respawn, warning ("" for none), warn every time]
 	const QUOTAS := [
 		["firebike", 150.0, 2, 8, 720.0, 5.0, "", false],
+		["drummer", 210.0, 1, 3, 720.0, 18.0, "drummer", false],
+		["carrier", 330.0, 1, 2, 660.0, 24.0, "carrier", false],
 		["camel", MONSTER_TIME, 1, 4, 1080.0, 16.0, "herd", false],
 		["worm", MONSTER_TIME + 20.0, 1, 3, 1200.0, 22.0, "worm", true],
 	]
@@ -451,6 +457,9 @@ class Spawner:
 		"fire": ["firebike", WAR_PARTY_SPREAD],
 		"pursuit": ["interceptor", WAR_PARTY_SPREAD],
 		"boss": ["rig", 0.0],
+		"hoarder": ["hoarder", 0.0],
+		"drummer": ["drummer", 0.0],
+		"carrier": ["carrier", 0.0],
 		"herd": ["camel", 0.12],
 		"worm": ["worm", 0.0],
 		"elder": ["elderworm", 0.0],
@@ -460,9 +469,13 @@ class Spawner:
 	# When each thing is first met, for the debug clock's readout.
 	const DEBUTS := [
 		["Buggies", 60.0],
+		["Scrap Hauler", HOARDER_FIRST_TIME],
+		["Nitro Bombers", 120.0],
 		["Molotov bikes", 150.0],
 		["War Rig", BOSS_FIRST_TIME],
+		["War Drummers", 210.0],
 		["Trucks", 240.0],
+		["Bike Carriers", 330.0],
 		["Interceptors", 420.0],
 		["Dromedaries", MONSTER_TIME],
 		["Sandworms", MONSTER_TIME + 20.0],
@@ -495,6 +508,7 @@ class Spawner:
 	var _next_war_party := DevTuning.war_party_interval
 	var _party_count := 0
 	var _next_boss := BOSS_FIRST_TIME
+	var _next_hoarder := HOARDER_FIRST_TIME
 	var _elder_next := true # the next boss after MONSTER_TIME is an Elder Worm; they alternate with War Rigs
 	var _next_swarm := SWARM_FIRST_TIME
 	var _quota_check := 0.0
@@ -517,6 +531,7 @@ class Spawner:
 		_next_war_party = DevTuning.war_party_interval
 		_party_count = 0
 		_next_boss = BOSS_FIRST_TIME
+		_next_hoarder = HOARDER_FIRST_TIME
 		_elder_next = true
 		_next_swarm = SWARM_FIRST_TIME
 		_quota_check = 0.0
@@ -531,6 +546,8 @@ class Spawner:
 			_party_count += 1
 		while _next_boss < time_s:
 			_next_boss += DevTuning.boss_interval
+		while _next_hoarder < time_s:
+			_next_hoarder += DevTuning.hoarder_interval
 		while _next_swarm < time_s:
 			_next_swarm += DevTuning.swarm_interval
 		if _wave_state == WAVE_WAITING:
@@ -610,6 +627,13 @@ class Spawner:
 			if time_s >= MONSTER_TIME - BOSS_WARNING:
 				_elder_next = not _elder_next
 			_announce("elder" if elder else "boss", BOSS_WARNING, 1, car)
+		if time_s >= _next_hoarder - HOARDER_WARNING:
+			_next_hoarder += DevTuning.hoarder_interval
+			if enemies.count_kind("hoarder") + _warned_of("hoarder") == 0:
+				var h_bearing := _pick_wave_angle(car)
+				if car.speed > 8.0:
+					h_bearing = atan2(car.vx, car.vz) + SimMath.rand_signed(0.75)
+				_announce("hoarder", HOARDER_WARNING, 1, car, h_bearing)
 		if time_s >= _next_swarm - SWARM_WARNING:
 			_next_swarm += DevTuning.swarm_interval
 			var size := clampi(SWARM_SIZE_MIN + int((time_s - SWARM_FIRST_TIME) / SWARM_GROWTH_SECONDS), SWARM_SIZE_MIN, SWARM_SIZE_MAX)
@@ -776,7 +800,7 @@ class Spawner:
 		threat.kind = kind
 		threat.bearing = _pick_wave_angle(car) if is_nan(bearing) else bearing
 		threat.countdown = warning
-		threat.distance = SWARM_DISTANCE if kind == "swarm" else SPAWN_RING_MIN
+		threat.distance = SWARM_DISTANCE if kind == "swarm" else (HOARDER_SPAWN_DISTANCE if kind == "hoarder" else SPAWN_RING_MIN)
 		threat.size = size
 		threats.append(threat)
 		if on_threat.is_valid():
@@ -861,7 +885,7 @@ class Spawner:
 
 	# Sandworms arrive under the sand; everything else drives or walks in.
 	func _spawn_at(enemies: EnemySystem, kind: String, car: CarBody, angle: float, hp_scale: float) -> Enemy:
-		var distance := randf_range(SPAWN_RING_MIN, SPAWN_RING_MAX)
+		var distance := HOARDER_SPAWN_DISTANCE if kind == "hoarder" else randf_range(SPAWN_RING_MIN, SPAWN_RING_MAX)
 		var x := car.x + sin(angle) * distance
 		var z := car.z + cos(angle) * distance
 		if (enemies.specs[kind] as EnemySpec).anchored:
@@ -892,6 +916,7 @@ var _coats := RaiderCoats.new()
 var active: Array[Enemy] = []
 var wrecks: Array[Enemy] = []
 var monsters: MonsterSystem # set by main before the first spawn
+var specials: SpecialRaiders # set by main before the first spawn
 var enemy_material: StandardMaterial3D # shared with MonsterSystem, so monsters show through smoke the same way
 var _batches: Dictionary = {} # String -> SimMath.InstanceBatch
 var _wreck_batches: Dictionary = {} # String -> SimMath.InstanceBatch
@@ -1036,6 +1061,26 @@ static func build_specs() -> Dictionary:
 	for bike_id: String in ["bike", "firebike"]:
 		(built[bike_id] as EnemySpec).fragile = true
 
+	# Specialist raiders (SpecialRaiders): routed through the custom GDScript
+	# steer/render path (monster = true, custom_raider = true) while remaining
+	# mechanical vehicles for blasts, sparks and metal gibs.
+	var bomber := EnemySpec.new("bomber", 1.5, 22.0, 21.5, 14.0, 2.4, 2.8, 18.0, 3.0, 1.45, 0.95, 0.55, 0.9, 1.1, 4.0, 0.0, 0.0, 0.0, 6.0, 0.0, 0.0, 12.0, 1.9)
+	var hoarder := EnemySpec.new("hoarder", 1.7, 65.0, 26.5, 16.0, 2.5, 3.2, 0.0, 35.0, 1.75, 1.05, 0.65, 0.8, 1.1, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 14.0, 2.2)
+	hoarder.recycles = false
+	hoarder.hit_scale = 0.25
+	hoarder.ram_scale = 0.25
+	var drummer := EnemySpec.new("drummer", 2.2, 130.0, 15.5, 9.0, 1.6, 2.3, 10.0, 14.0, 2.4, 1.15, 1.35, 0.45, 1.4, 2.2, 14.0, 4.0, 0.0, 10.0, 0.0, 0.0, 18.0, 3.1)
+	var carrier := EnemySpec.new("carrier", 2.5, 160.0, 14.0, 7.5, 1.25, 2.1, 12.0, 22.0, 2.85, 1.25, 1.7, 0.4, 1.6, 2.0, 22.0, 6.0, 0.0, 12.0, 0.0, 0.0, 22.0, 2.8)
+	var pod := EnemySpec.new("pod", 1.15, 18.0, 0.0, 0.0, 0.0, 8.0, 0.0, 3.0, 1.1, 0.95, 0.28, 0.0, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 1.4)
+	pod.fragile = true
+	pod.recycles = false
+	pod.hit_scale = 0.15
+	pod.ram_scale = 0.20
+	for special: EnemySpec in [bomber, hoarder, drummer, carrier, pod]:
+		special.monster = true
+		special.custom_raider = true
+		built[special.id] = special
+
 	# The monsters of MonsterSystem. `damage` is a dromedary's spit and a
 	# sandworm's breach; a scarab only has its collision. A sandworm's `speed`
 	# is how fast it tunnels.
@@ -1137,7 +1182,11 @@ func _sync_mix_table() -> void:
 
 
 func _steer_monster_trampoline(enemy: Enemy) -> void:
-	monsters.steer(enemy, _mon_dt, _mon_car, _mon_stats, _mon_world, _mon_smoke, _mon_damage_scale)
+	if (enemy.spec as EnemySpec).custom_raider:
+		if specials != null:
+			specials.steer(enemy, _mon_dt, _mon_car, _mon_stats, _mon_world, _mon_smoke, _mon_damage_scale)
+	else:
+		monsters.steer(enemy, _mon_dt, _mon_car, _mon_stats, _mon_world, _mon_smoke, _mon_damage_scale)
 
 
 func _sync_events() -> void:
@@ -1155,6 +1204,8 @@ func clear() -> void:
 	active.clear()
 	wrecks.clear()
 	monsters.clear()
+	if specials != null:
+		specials.clear()
 	static_jolts.clear()
 	shatters.clear()
 	_fast.clear_state()
@@ -1172,10 +1223,13 @@ func spawn(kind: String, x: float, z: float, hp_scale: float, facing: float) -> 
 	if active.size() >= MAX_ENEMIES:
 		return null
 	var e := make_enemy(kind, x, z, hp_scale, facing)
-	var spec := e.spec
+	var spec := e.spec as EnemySpec
 	e.vx = sin(facing) * spec.speed * 0.7
 	e.vz = cos(facing) * spec.speed * 0.7
-	if spec.monster:
+	if spec.custom_raider:
+		if specials != null:
+			specials.on_spawn(e)
+	elif spec.monster:
 		monsters.on_spawn(e)
 	active.append(e)
 	_grid_valid = false
@@ -1572,9 +1626,17 @@ func render_all(time_s: float) -> void:
 	_pipes.node.visible = (mask & (1 << 19)) != 0
 	_bottles.node.visible = (mask & (1 << 20)) != 0
 	monsters.begin_render()
+	if specials != null:
+		specials.begin_render()
 	for enemy: Enemy in _monsters_draw:
-		monsters.draw(enemy, time_s)
+		if (enemy.spec as EnemySpec).custom_raider:
+			if specials != null:
+				specials.draw(enemy, time_s)
+		else:
+			monsters.draw(enemy, time_s)
 	monsters.finish_render(time_s)
+	if specials != null:
+		specials.finish_render(time_s)
 
 
 static func end_akira_slide(enemy: Enemy) -> void:

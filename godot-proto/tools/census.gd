@@ -42,6 +42,7 @@ var _molotovs := 0
 var _forward_molotov: Callable
 var _forward_threat: Callable
 var _forward_fx: Callable
+var _forward_special_fx: Callable
 var _totals: Dictionary = {}
 
 
@@ -71,6 +72,8 @@ func _setup_run() -> void:
 	_main._spawner.on_threat = Callable(self, "_count_threat")
 	_forward_fx = _main._monsters.on_fx
 	_main._monsters.on_fx = Callable(self, "_count_fx")
+	_forward_special_fx = _main._specials.on_fx
+	_main._specials.on_fx = Callable(self, "_count_special_fx")
 	_minute = int(floor(float(_main._time) / 60.0))
 	_kills_at_minute = int(_main._kills)
 	print("%4s %4s %6s %6s %6s  %-52s %-44s %s" % ["min", "lvl", "alive", "kills", "dmg", "spawned", "events", "molotov"])
@@ -91,6 +94,12 @@ func _count_fx(fx: String, x: float, z: float, size: float) -> void:
 	if fx == "breach" or fx == "spit":
 		_events[fx] = int(_events.get(fx, 0)) + 1
 	_forward_fx.call(fx, x, z, size)
+
+
+func _count_special_fx(fx: String, x: float, z: float, size: float) -> void:
+	if fx in ["prime", "carrier_drop", "pod_hatch", "hoarder_escape"]:
+		_events[fx] = int(_events.get(fx, 0)) + 1
+	_forward_special_fx.call(fx, x, z, size)
 
 
 func _key(code: Key, down: bool) -> void:

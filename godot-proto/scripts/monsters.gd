@@ -301,7 +301,8 @@ func update(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float) ->
 	var active := _enemies.active
 	for i in range(active.size() - 1, -1, -1):
 		var e := active[i]
-		if not e.spec.monster or e.mon_state != MON_LEAVING:
+		var spec := e.spec as EnemySystem.EnemySpec
+		if not spec.monster or spec.custom_raider or e.mon_state != MON_LEAVING:
 			continue
 		active[i] = active[active.size() - 1]
 		active.pop_back()

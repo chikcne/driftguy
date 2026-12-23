@@ -226,14 +226,16 @@ class PendingBlast:
 	var damage: float
 	var radius: float
 	var burn: float # seconds the raiders it reaches are left burning; 0 = none
+	var chain_bombers: bool # whether this blast chain-primes nearby Nitro Bombers
 
-	func _init(px: float, pz: float, p_delay: float, p_damage: float, p_radius: float, p_burn: float = 0.0) -> void:
+	func _init(px: float, pz: float, p_delay: float, p_damage: float, p_radius: float, p_burn: float = 0.0, p_chain_bombers: bool = false) -> void:
 		x = px
 		z = pz
 		delay = p_delay
 		damage = p_damage
 		radius = p_radius
 		burn = p_burn
+		chain_bombers = p_chain_bombers
 
 
 var _car := CarBody.new()
@@ -242,6 +244,7 @@ var _world: World
 var _rails: Rails
 var _train: TrainSystem
 var _monsters: MonsterSystem
+var _specials: SpecialRaiders
 var _train_hit := TrainSystem.Hit.new()
 var _depots_met := 0 # depots that have streamed in this run
 var _smoke: SmokeSystem
@@ -432,6 +435,11 @@ func _ready() -> void:
 	add_child(_monsters)
 	_monsters.setup(shared_mat, _enemies)
 
+	_specials = SpecialRaiders.new()
+	_specials.name = "SpecialRaiders"
+	add_child(_specials)
+	_specials.setup(_enemies)
+
 	_train = TrainSystem.new()
 	_train.name = "TrainSystem"
 	add_child(_train)
@@ -527,6 +535,11 @@ func _ready() -> void:
 	_train.on_throw_wrench = Callable(_gibs, "throw_wrench")
 	_monsters.on_player_hit = Callable(self, "_on_monster_player_hit")
 	_monsters.on_fx = Callable(self, "_on_monster_fx")
+	_specials.on_player_hit = Callable(self, "_on_special_player_hit")
+	_specials.on_blast = Callable(self, "_on_special_blast")
+	_specials.on_scrap_spill = Callable(self, "_on_special_scrap_spill")
+	_specials.on_hoarder_jackpot = Callable(self, "_on_hoarder_jackpot")
+	_specials.on_fx = Callable(self, "_on_special_fx")
 	_spawner.on_threat = Callable(self, "_on_threat")
 
 	_reset_run()
@@ -1156,6 +1169,7 @@ func _simulate(dt: float) -> void:
 		_cb_throw_molotov,
 	)
 	_monsters.update(dt, _car, _smoke, EnemySystem.Spawner.damage_scale_at(_time))
+	_specials.update(dt, _time, _car, _smoke, EnemySystem.Spawner.damage_scale_at(_time))
 	Perf.mark("enemies.update")
 	_resolve_ram_shocks(dt)
 	_resolve_smoke_reactions()
@@ -2156,7 +2170,63 @@ func _emit_oil_leak(_dt: float) -> void:
 
 
 func _on_threat(threat: EnemySystem.Threat) -> void:
+	if threat.kind == "hoarder":
+		_audio.hoarder_alert()
+		return
 	_audio.warning(threat.kind == "boss" or threat.kind == "elder" or threat.kind == "worm")
+
+
+func _on_special_player_hit(damage: float, _kind: String, x: float, z: float) -> void:
+	if not _damage_player(damage):
+		return
+	_shake = maxf(_shake, 0.72)
+	_gibs.sparks(x, DesertTerrain.ground_height(x, z) + 0.9, z, 12, 18.0, _car.vx * 0.4, _car.vz * 0.4)
+	_audio.crunch(0.85, 1.0)
+	_haptic(220)
+
+
+func _on_special_blast(x: float, z: float, radius: float, enemy_damage: float, burn_seconds: float, delayed: bool) -> void:
+	if delayed:
+		_pending_blasts.append(PendingBlast.new(x, z, BLAST_CHAIN_DELAY * 0.75, enemy_damage, radius, burn_seconds, true))
+		return
+	if burn_seconds > 0.0:
+		_enemies.ignite_area(x, z, radius, burn_seconds)
+		_smoke.trigger_heat_at(x, z, radius, _stats.steam_damage > 0.0)
+	_detonate(x, z, radius, enemy_damage)
+	_gibs.burst("bomber", x, z, randf() * TAU, 0.0, 0.0, 0.0, 0.0, 1.5, true)
+
+
+func _on_special_scrap_spill(x: float, z: float, pieces: int, total_scrap: float) -> void:
+	_drop_scrap(x, z, pieces, total_scrap * DevTuning.enemy_scrap_scale)
+	_gibs.sparks(x, DesertTerrain.ground_height(x, z) + 1.0, z, 6, 12.0, 0.0, 0.0)
+	_audio.hoarder_spill(_loudness_at(x, z))
+
+
+func _on_hoarder_jackpot(x: float, z: float) -> void:
+	_combat.drop_pickup("repair", x, z, 1, DevTuning.repair_drop_value)
+	_gibs.sparks(x, DesertTerrain.ground_height(x, z) + 1.2, z, 18, 22.0, 0.0, 0.0)
+	_effects.spawn_ring(x, z, 6.5)
+	_audio.hoarder_alert()
+	_haptic(140)
+
+
+func _on_special_fx(fx: String, x: float, z: float, size: float) -> void:
+	match fx:
+		"prime":
+			_audio.bomber_prime(maxf(0.35, sqrt(_loudness_at(x, z))))
+		"hoarder_spook":
+			_audio.hoarder_alert()
+		"drum_beat":
+			_effects.spawn_ring(x, z, size * 0.55)
+			_audio.drummer_beat(_loudness_at(x, z))
+		"drum_jam":
+			_gibs.sparks(x, DesertTerrain.ground_height(x, z) + 2.4, z, 8, 12.0, 0.0, 0.0)
+			_audio.zap(_loudness_at(x, z) * 0.55)
+		"carrier_drop":
+			_audio.carrier_drop(_loudness_at(x, z))
+		"pod_hatch":
+			_effects.spawn_ring(x, z, 3.4)
+			_audio.pod_hatch(_loudness_at(x, z))
 
 
 # A sandworm came up under the car, or a dromedary's spit landed on it.
@@ -2516,7 +2586,7 @@ func _on_enemy_akira(enemy: EnemySystem.Enemy) -> void:
 
 func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 	_kills += 1
-	var spec := enemy.spec
+	var spec := enemy.spec as EnemySystem.EnemySpec
 	var scrap := spec.scrap * DevTuning.enemy_scrap_scale
 	var pieces := mini(10, int(ceil(scrap / 3.0)))
 	_drop_scrap(enemy.x, enemy.z, pieces, scrap)
@@ -2531,7 +2601,8 @@ func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 		spec.kind, enemy.x, enemy.z, enemy.heading, enemy.vx, enemy.vz,
 		enemy.knock_x, enemy.knock_z, EMBER_GIB_POWER if ember else 1.0, ember,
 	)
-	if spec.monster:
+	var bio_monster := spec.monster and not spec.custom_raider
+	if bio_monster:
 		# Flesh, not fuel: it comes apart in dust and bile, with no fireball.
 		_monsters.burst(enemy, _smoke)
 		if spec.radius > 3.0:
@@ -2544,6 +2615,8 @@ func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 		_gibs.sparks(enemy.x, y, enemy.z, (14 if ember else 5) + int(round(spec.radius * 2.0)), 24.0 if ember else 15.0, enemy.vx, enemy.vz)
 		var puff_count := 3 + int(round(spec.radius * 2.0))
 		_smoke.emit_kill_puffs(enemy.x, y, enemy.z, enemy.vx, enemy.vz, spec.radius, puff_count)
+	if spec.custom_raider:
+		_specials.on_killed(enemy, _car, _smoke, EnemySystem.Spawner.damage_scale_at(_time))
 	if ember:
 		_pending_blasts.append(PendingBlast.new(enemy.x, enemy.z, BLAST_CHAIN_DELAY, _stats.ember_damage, _stats.ember_radius, EMBER_BLAST_BURN_SECONDS))
 	elif enemy.burn_timer > 0.0 and _stats.burn_blast_damage > 0.0:
@@ -2551,7 +2624,7 @@ func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 		_pending_blasts.append(PendingBlast.new(enemy.x, enemy.z, BLAST_CHAIN_DELAY, _stats.burn_blast_damage, _stats.burn_blast_radius, HELLMOUTH_BURN_SECONDS))
 	elif boss:
 		_fireball(enemy.x, enemy.z, BOSS_BLAST_RADIUS)
-	elif spec.monster:
+	elif bio_monster:
 		_audio.monster_splat(_loudness_at(enemy.x, enemy.z) * (0.6 + 0.4 * sz))
 		_shake = maxf(_shake, (0.1 + 0.3 * sz) * _nearness_at(enemy.x, enemy.z))
 	else:
@@ -2589,6 +2662,8 @@ func _update_blasts(dt: float) -> void:
 			_enemies.ignite_area(b.x, b.z, b.radius, b.burn)
 			_smoke.trigger_heat_at(b.x, b.z, b.radius, _stats.steam_damage > 0.0)
 		_detonate(b.x, b.z, b.radius, b.damage)
+		if b.chain_bombers:
+			_specials.chain_prime_near(b.x, b.z, b.radius + SpecialRaiders.BOMBER_CHAIN_PAD)
 		detonated = true
 	if detonated:
 		_enemies.sweep_dead(_cb_wreck, _cb_kill)

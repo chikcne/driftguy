@@ -345,6 +345,40 @@ func warning(heavy: bool) -> void:
 	_play_sfx("warning_boss" if heavy else "warning_party", 0.35 if heavy else 0.24, 1.0, "Master")
 
 
+func bomber_prime(loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("bomber_prime", 0.42 * loudness, randf_range(0.95, 1.08), "Master")
+
+
+func hoarder_alert() -> void:
+	_play_sfx("hoarder_alert", 0.34, 1.0, "Master")
+
+
+func hoarder_spill(loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("hoarder_spill", 0.36 * loudness, randf_range(0.94, 1.12), "Master")
+
+
+func drummer_beat(loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("drummer_beat", 0.48 * loudness, randf_range(0.95, 1.05), "Impacts")
+
+
+func carrier_drop(loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("carrier_drop", 0.45 * loudness, randf_range(0.92, 1.06), "Impacts")
+
+
+func pod_hatch(loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("pod_hatch", 0.40 * loudness, randf_range(0.92, 1.08), "Impacts")
+
+
 func _play_sfx(key: String, linear_gain: float, pitch: float, bus_name: String) -> void:
 	if linear_gain <= 0.005 or not _streams.has(key):
 		return
@@ -812,6 +846,54 @@ func _generate_all_streams() -> void:
 	_mix_sine_drop(mp_buf, 0.0, 0.2, 150.0, 55.0, 0.6)
 	_mix_sweep(mp_buf, 0.0, 0.32, 1500.0, 180.0, 0.7, true, rng)
 	_streams["monster_splat"] = _make_wav(mp_buf, false)
+
+	# 34. Nitro Bomber priming: rapid rising siren chirp + pressurized fuel hiss
+	var bp_buf := _zero_buf(0.42)
+	_mix_notes_into(bp_buf, [
+		[660.0, 0.0, 0.08, 0.42, 3],
+		[880.0, 0.11, 0.08, 0.46, 3],
+		[1175.0, 0.22, 0.14, 0.52, 3],
+	])
+	_mix_sweep(bp_buf, 0.0, 0.38, 900.0, 3600.0, 0.22, false, rng)
+	_streams["bomber_prime"] = _make_wav(bp_buf, false)
+
+	# 35. Scrap Hauler alert: bright golden three-note treasure horn
+	_streams["hoarder_alert"] = _make_wav(_synth_notes([
+		[587.0, 0.0, 0.11, 0.45, 2],
+		[740.0, 0.10, 0.11, 0.48, 2],
+		[880.0, 0.20, 0.24, 0.55, 2],
+	]), false)
+
+	# 36. Scrap Hauler hit spill: crisp metallic scrap clink shower
+	var hs_buf := _zero_buf(0.24)
+	_mix_clatter(hs_buf, 0.0, 4, 0.16, 0.25, rng)
+	_mix_notes_into(hs_buf, [
+		[1318.0, 0.0, 0.08, 0.30, 0],
+		[1760.0, 0.05, 0.10, 0.28, 0],
+	])
+	_streams["hoarder_spill"] = _make_wav(hs_buf, false)
+
+	# 37. War Drummer rally beat: heavy wasteland double war-drum thump
+	var db_buf := _zero_buf(0.38)
+	_mix_sine_drop(db_buf, 0.0, 0.14, 115.0, 42.0, 0.85)
+	_mix_sweep(db_buf, 0.0, 0.08, 700.0, 160.0, 0.28, false, rng)
+	_mix_sine_drop(db_buf, 0.16, 0.20, 145.0, 46.0, 0.95)
+	_mix_sweep(db_buf, 0.16, 0.11, 950.0, 180.0, 0.34, false, rng)
+	_streams["drummer_beat"] = _make_wav(db_buf, false)
+
+	# 38. Bike Carrier pod drop: heavy iron ramp clunk + pneumatic latch
+	var cd_buf := _zero_buf(0.30)
+	_mix_sine_drop(cd_buf, 0.0, 0.16, 175.0, 52.0, 0.78)
+	_mix_clatter(cd_buf, 0.03, 3, 0.12, 0.28, rng)
+	_mix_sweep(cd_buf, 0.08, 0.18, 2100.0, 460.0, 0.32, false, rng)
+	_streams["carrier_drop"] = _make_wav(cd_buf, false)
+
+	# 39. Drop Pod hatch: crisp latch pop + bike rev burst
+	var ph_buf := _zero_buf(0.28)
+	_mix_sine_drop(ph_buf, 0.0, 0.10, 340.0, 110.0, 0.62)
+	_mix_clatter(ph_buf, 0.0, 3, 0.08, 0.22, rng)
+	_mix_sweep(ph_buf, 0.05, 0.20, 480.0, 2400.0, 0.42, true, rng)
+	_streams["pod_hatch"] = _make_wav(ph_buf, false)
 
 	_generate_ui_streams(rng)
 

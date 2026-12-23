@@ -73,7 +73,12 @@ const ENEMY_TITLES := {
 	"bike": "PIPE BIKE",
 	"firebike": "MOLOTOV BIKE",
 	"buggy": "BUGGY",
+	"bomber": "NITRO BOMBER",
+	"hoarder": "SCRAP HAULER",
+	"drummer": "WAR DRUMMER",
 	"truck": "TRUCK",
+	"carrier": "BIKE CARRIER",
+	"pod": "DROP POD",
 	"interceptor": "INTERCEPTOR",
 	"rig": "WAR RIG",
 	"camel": "DROMEDARY",
@@ -85,6 +90,7 @@ const ENEMY_TITLES := {
 const ENEMY_ATTACKS := {
 	"bike": ["Pipe Damage", "Damage of each thrown pipe", "HP"],
 	"firebike": ["Molotov Fire Damage", "Damage per second standing in its fire", "HP/s"],
+	"bomber": ["Blast Damage", "Damage when its self-destruct catches you", "HP"],
 	"camel": ["Spit Damage", "Damage when its spit lands on you", "HP"],
 	"worm": ["Breach Damage", "Damage when it comes up under you", "HP"],
 	"elderworm": ["Breach Damage", "Damage when it comes up under you", "HP"],
@@ -188,7 +194,18 @@ static var enemy_field_scale := 1.0
 static var enemy_wave_rate := 1.0
 static var war_party_interval := 65.0
 static var boss_interval := 165.0
+static var hoarder_interval := 105.0
 static var swarm_interval := 70.0
+
+static var bomber_fuse_seconds := 1.35
+static var bomber_blast_radius := 7.5
+static var bomber_enemy_damage := 65.0
+static var hoarder_escape_seconds := 32.0
+static var drummer_aura_radius := 18.0
+static var drummer_speed_bonus := 0.28
+static var drummer_heal_frac := 0.08
+static var carrier_deploy_cooldown := 9.0
+static var pod_hatch_seconds := 3.5
 
 static var camel_spit_cooldown := 3.4
 static var worm_warn_seconds := 1.6
@@ -450,12 +467,27 @@ static func _register_enemies() -> void:
 	_reg("enemy_wave_rate", SECTION_ENEMIES, "ALL ENEMIES", "Wave Rate", "How often waves arrive while the field is short", 1.0, 0.25, 4.0, 0.05, "x")
 	_reg("war_party_interval", SECTION_ENEMIES, "ALL ENEMIES", "War Party Every", "Time between war parties, from the next one on", 65.0, 15.0, 300.0, 5.0, "s")
 	_reg("boss_interval", SECTION_ENEMIES, "ALL ENEMIES", "Boss Every", "Time between bosses after the first at 3:00", 165.0, 30.0, 600.0, 5.0, "s")
+	_reg("hoarder_interval", SECTION_ENEMIES, "ALL ENEMIES", "Scrap Hauler Every", "Time between Scrap Hauler chases after the first at 1:45", 105.0, 30.0, 300.0, 5.0, "s")
 	_reg("swarm_interval", SECTION_ENEMIES, "ALL ENEMIES", "Scarab Swarm Every", "Time between scarab swarms, once they start", 70.0, 15.0, 300.0, 5.0, "s")
 
 	var specs := EnemySystem.build_specs()
 	for kind: String in ENEMY_TITLES:
 		_register_enemy_stats(kind, specs[kind])
 		match kind:
+			"bomber":
+				_reg("bomber_fuse_seconds", SECTION_ENEMIES, "NITRO BOMBER", "Fuse Time", "Warning time before a primed Nitro Bomber blows", 1.35, 0.5, 3.0, 0.05, "s")
+				_reg("bomber_blast_radius", SECTION_ENEMIES, "NITRO BOMBER", "Blast Radius", "Reach of its volatile detonation", 7.5, 3.0, 15.0, 0.5, "m")
+				_reg("bomber_enemy_damage", SECTION_ENEMIES, "NITRO BOMBER", "Friendly-Fire Dmg", "Damage its blast deals to nearby raiders", 65.0, 10.0, 200.0, 5.0, "HP")
+			"hoarder":
+				_reg("hoarder_escape_seconds", SECTION_ENEMIES, "SCRAP HAULER", "Escape Timer", "Time before a spotted Scrap Hauler bolts into the haze", 32.0, 10.0, 90.0, 2.0, "s")
+			"drummer":
+				_reg("drummer_aura_radius", SECTION_ENEMIES, "WAR DRUMMER", "Rally Radius", "Reach of its speed and repair aura", 18.0, 8.0, 36.0, 1.0, "m")
+				_reg("drummer_speed_bonus", SECTION_ENEMIES, "WAR DRUMMER", "Ally Speed Bonus", "Extra top speed given to rallied allies", 0.28, 0.0, 0.8, 0.04, "x")
+				_reg("drummer_heal_frac", SECTION_ENEMIES, "WAR DRUMMER", "Beat Repair Share", "Share of max HP restored to damaged allies on each beat", 0.08, 0.0, 0.3, 0.02, "x")
+			"carrier":
+				_reg("carrier_deploy_cooldown", SECTION_ENEMIES, "BIKE CARRIER", "Pod Drop Cooldown", "Seconds between Drop Pod deployments", 9.0, 3.0, 25.0, 0.5, "s")
+			"pod":
+				_reg("pod_hatch_seconds", SECTION_ENEMIES, "DROP POD", "Hatch Timer", "Time to smash a Drop Pod before raiders spill out", 3.5, 1.5, 10.0, 0.25, "s")
 			"camel":
 				_reg("camel_spit_cooldown", SECTION_ENEMIES, "DROMEDARY", "Spit Cooldown", "Time between spits", 3.4, 0.4, 12.0, 0.1, "s")
 			"worm":
@@ -471,7 +503,8 @@ static func _register_enemy_stats(kind: String, spec: EnemySystem.EnemySpec) -> 
 		_reg_enemy(kind, "damage", attack[0], attack[1], spec.damage, 0.0, 5.0, 0.5, attack[2])
 	if spec.front_armor > 0.0:
 		_reg_enemy(kind, "front_armor", "Front Armor", "Damage its front shrugs off when you ram it", spec.front_armor, 0.0, 3.0, 1.0, "HP")
-	_reg_enemy(kind, "speed", "Tunnel Speed" if spec.anchored else "Top Speed", "How fast it travels", spec.speed, 0.3, 2.0, 0.1, "m/s")
+	if spec.speed > 0.0:
+		_reg_enemy(kind, "speed", "Tunnel Speed" if spec.anchored else "Top Speed", "How fast it travels", spec.speed, 0.3, 2.0, 0.1, "m/s")
 	if spec.accel > 0.0:
 		_reg_enemy(kind, "accel", "Acceleration", "How hard it speeds up", spec.accel, 0.3, 3.0, 0.5, "m/s²")
 	if spec.turn > 0.0:
@@ -635,7 +668,17 @@ static func _sync_static(id: String, val: float) -> void:
 		"enemy_wave_rate": enemy_wave_rate = val
 		"war_party_interval": war_party_interval = val
 		"boss_interval": boss_interval = val
+		"hoarder_interval": hoarder_interval = val
 		"swarm_interval": swarm_interval = val
+		"bomber_fuse_seconds": bomber_fuse_seconds = val
+		"bomber_blast_radius": bomber_blast_radius = val
+		"bomber_enemy_damage": bomber_enemy_damage = val
+		"hoarder_escape_seconds": hoarder_escape_seconds = val
+		"drummer_aura_radius": drummer_aura_radius = val
+		"drummer_speed_bonus": drummer_speed_bonus = val
+		"drummer_heal_frac": drummer_heal_frac = val
+		"carrier_deploy_cooldown": carrier_deploy_cooldown = val
+		"pod_hatch_seconds": pod_hatch_seconds = val
 		"camel_spit_cooldown": camel_spit_cooldown = val
 		"worm_warn_seconds": worm_warn_seconds = val
 		"worm_up_seconds": worm_up_seconds = val
