@@ -172,9 +172,12 @@ const CLIPS := {
 		"seed": 20, "lead": 1.15, "wide": 28.0, "shift": [-4.0, 0.0], "pitch": 36.0, "slow": 0.6,
 	},
 	"grenades": {
-		"fire": true, "levels": {"grenades": 6}, "speed": 11.0, "keys": AHEAD, "foes": PURSUIT,
-		"refill": [["buggy"], 4, 16.0, 0.55, 180],
-		"seed": 58, "lead": 0.45, "wide": 26.0, "shift": [-8.5, 0.0], "yaw": 54.0, "pitch": 34.0, "slow": 0.62,
+		"fire": true, "levels": {"grenades": 6}, "speed": 8.0, "keys": [[0.0, 99.0, "AD"], [1.55, 2.05, "W"]],
+		"foes": [
+			["buggy", 176.5, 33.0, 0.25], ["buggy", 181.5, 35.5, 0.25],
+			["buggy", 177.0, 36.5, 0.25], ["buggy", 183.0, 37.0, 0.25],
+		],
+		"seed": 18, "lead": 0.0, "wide": 28.0, "shift": [-9.5, 0.0], "yaw": 48.0, "pitch": 36.0, "slow": 0.65,
 	},
 	"net": {
 		"levels": {"net": 6}, "speed": 9.0, "keys": CIRCLE,
