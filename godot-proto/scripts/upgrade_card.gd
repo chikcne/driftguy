@@ -2,7 +2,8 @@ class_name UpgradeCard
 extends Button
 
 # One upgrade on the level-up screen: a recording of it (UpgradeClip), its name,
-# a sentence (Upgrades.describe) and marks for what needs no words:
+# concise stat lines (Upgrades.describe / describe_fitted with numbers highlighted)
+# and marks for what needs no words:
 #
 #   pips      tiers owned, the one this pick adds (blinking), and those to come
 #   recipe    after a weapon's pips: the emblem of its evolution's partner, dim
@@ -12,6 +13,10 @@ extends Button
 
 const SIZE := Vector2(252.0, 352.0)
 const EMPTY := Color(0.98, 0.94, 0.87, 0.24)
+const STAT_HEX := "#82eb9a" # bright positive-stat highlight (high contrast on card bg)
+const PREV_HEX := "#fbf1df80" # muted prior value in old -> new deltas
+
+static var _stat_re: RegEx = null
 
 var upgrade: Upgrades.UpgradeDef
 var accent := Color.WHITE
@@ -90,16 +95,24 @@ static func _make_face(u: Upgrades.UpgradeDef, levels: Dictionary, offer: bool) 
 	nm.add_theme_color_override("font_color", Palette.PAPER)
 	col.add_child(nm)
 
-	var says := Label.new()
-	# A fitted weapon says what it is; on a card its next tier says what it adds.
-	says.text = u.describe(1 if u.category == "weapon" and not offer else int(levels.get(u.id, 1)))
+	var says := RichTextLabel.new()
+	says.bbcode_enabled = true
+	says.fit_content = true
+	says.scroll_active = false
+	says.selection_enabled = false
+	says.context_menu_enabled = false
+	says.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	says.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	says.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	says.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	says.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	says.add_theme_font_size_override("font_size", 14 if offer else 11)
-	says.add_theme_constant_override("line_spacing", 1)
-	says.add_theme_color_override("font_color", Color(Palette.PAPER, 0.82))
+	says.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	says.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
+	says.add_theme_font_size_override("normal_font_size", 14 if offer else 11)
+	says.add_theme_constant_override("line_separation", 2 if offer else 1)
+	says.add_theme_color_override("default_color", Color(Palette.PAPER, 0.82))
+	var lv := int(levels.get(u.id, 1))
+	var raw_text := u.describe(lv) if offer else u.describe_fitted(lv)
+	says.text = format_description(raw_text)
 	col.add_child(says)
 
 	var marks := Marks.new()
@@ -113,6 +126,28 @@ static func _make_face(u: Upgrades.UpgradeDef, levels: Dictionary, offer: bool) 
 			gauge.accent = accent_of(u)
 			col.add_child(gauge)
 	return col
+
+
+static func format_description(text: String) -> String:
+	if _stat_re == null:
+		_stat_re = RegEx.new()
+		_stat_re.compile("([+\\-]?\\d+(?:\\.\\d+)?(?:[%×°+]|(?:/s)|(?:s|m)(?![a-zA-Z]))?\\s*→\\s*)?([+\\-]?\\d+(?:\\.\\d+)?(?:[%×°+]|(?:/s)|(?:s|m)(?![a-zA-Z]))?)")
+	var safe := text.replace("[", "[lb]")
+	var out := ""
+	var cursor := 0
+	for m: RegExMatch in _stat_re.search_all(safe):
+		var start := m.get_start()
+		if start > cursor:
+			out += safe.substr(cursor, start - cursor)
+		var prev := m.get_string(1)
+		var val := m.get_string(2)
+		if not prev.is_empty():
+			out += "[color=%s]%s[/color]" % [PREV_HEX, prev]
+		out += "[color=%s]%s[/color]" % [STAT_HEX, val]
+		cursor = m.get_end()
+	if cursor < safe.length():
+		out += safe.substr(cursor)
+	return out
 
 
 # The row under the name: tier pips, then the evolution recipe.

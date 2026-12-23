@@ -4382,9 +4382,10 @@ func refresh_debug_time(seconds: float) -> void:
 
 
 static func _debug_note(u: Upgrades.UpgradeDef, level: int) -> String:
+	var text := u.describe(level).replace("\n", " · ")
 	if u.category == "weapon":
-		return "%s · %s" % [u.describe(level), Upgrades.weapon_stat_line(u.id, level)]
-	return u.describe(level)
+		return "%s · %s" % [text, Upgrades.weapon_stat_line(u.id, level)]
+	return text
 
 
 func refresh_debug_upgrades(levels: Dictionary) -> void:

@@ -8,7 +8,8 @@ extends SceneTree
 
 const DEALS := 300 # simulated runs of level-up picks
 const PICKS := 70
-const LONGEST := 96 # letters: four lines on a card
+const LONGEST := 60 # concise stat lines, never prose paragraphs
+const MAX_LINES := 2 # at most two explicit lines on any card
 
 var _failures := 0
 
@@ -34,8 +35,12 @@ func _run() -> void:
 	var unseen: Array[String] = []
 	var wordless: Array[String] = []
 	var wordy: Array[String] = []
+	var fitted_bad: Array[String] = []
+	var bbcode_bad: Array[String] = []
 	var silent: Array[String] = []
 	var orphans: Array[String] = []
+	var rtl := RichTextLabel.new()
+	rtl.bbcode_enabled = true
 	for u in everything:
 		var id: String = u.evolves if u.is_evolution() else u.id
 		var clip := load(UpgradeClip.path_of(u.id)) as VideoStream
@@ -45,17 +50,29 @@ func _run() -> void:
 			var says: String = u.describe(level)
 			if says.is_empty():
 				wordless.append("%s %d" % [u.id, level])
-			elif says.length() > LONGEST:
+			elif says.length() > LONGEST or says.split("\n").size() > MAX_LINES:
 				wordy.append("%s %d" % [u.id, level])
+			rtl.text = UpgradeCard.format_description(says)
+			if rtl.get_parsed_text() != says:
+				bbcode_bad.append("%s %d" % [u.id, level])
+			var fitted: String = u.describe_fitted(level)
+			if fitted.is_empty() or fitted.length() > LONGEST or fitted.split("\n").size() > MAX_LINES:
+				fitted_bad.append("%s %d" % [u.id, level])
+			rtl.text = UpgradeCard.format_description(fitted)
+			if rtl.get_parsed_text() != fitted:
+				bbcode_bad.append("%s fitted %d" % [u.id, level])
 		if u.category == "weapon":
 			for tier in range(2, Upgrades.WEAPON_TIERS + 1):
 				if Upgrades.tier_changes(u.id, tier).is_empty():
 					silent.append("%s %d" % [u.id, tier])
 		if u.is_evolution() and (Upgrades.find(u.evolves) == null or Upgrades.find(u.partner) == null):
 			orphans.append(u.id)
+	rtl.free()
 	_check(unseen.is_empty(), "Every upgrade has a recording and an emblem. Missing: %s" % [unseen])
 	_check(wordless.is_empty(), "Every level says what it does. Silent: %s" % [wordless])
-	_check(wordy.is_empty(), "Every sentence fits a card. Too long: %s" % [wordy])
+	_check(wordy.is_empty(), "Every offer description is concise. Too long: %s" % [wordy])
+	_check(fitted_bad.is_empty(), "Every fitted description is concise. Bad: %s" % [fitted_bad])
+	_check(bbcode_bad.is_empty(), "Every description formats cleanly to BBCode. Bad: %s" % [bbcode_bad])
 	_check(silent.is_empty(), "Every weapon tier moves a gauge. Silent: %s" % [silent])
 	_check(orphans.is_empty(), "Every evolution has its weapon and partner. Orphans: %s" % [orphans])
 

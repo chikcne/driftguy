@@ -13,12 +13,13 @@ extends RefCounted
 #   Overtune     the filler once nothing else is left to offer; it stacks
 #                without limit. Field Repair fills what is still empty.
 #
-# A card shows a recording of the upgrade at work (UpgradeClip) and one short
-# sentence, describe(). What the card draws is not said again in words: the tier
-# is pips, what a weapon tier raises is gauges, an evolution's partner is an
-# emblem. Upgrades that touch in the world (fire on oil, fire on frost, an arc
-# through shock smoke or a net, a hit on frozen raiders) react there, where it
-# can be seen, and are listed nowhere.
+# A card shows a recording of the upgrade at work (UpgradeClip) and short,
+# numbers-first stat lines from describe() (or describe_fitted() on the build
+# screen). What the card already draws is not repeated in words: the tier is
+# pips, weapon progress is gauges, an evolution's partner is an emblem, and the
+# video shows the visual effect. World reactions (fire on oil, fire on frost,
+# arcs through shock smoke or a net) happen where they can be seen and are
+# listed nowhere.
 
 const RARITY_COMMON := "common"
 const RARITY_RARE := "rare"
@@ -118,106 +119,31 @@ const ROCKET_COUNT := [0, 1, 1, 2, 2, 2, 3]
 const ROCKET_DAMAGE := [0.0, 45.0, 45.0, 45.0, 60.0, 60.0, 60.0]
 const ROCKET_RADIUS := [0.0, 3.6, 3.6, 3.6, 4.4, 4.4, 4.4]
 
-# What a weapon is, then what each later tier adds.
-const TIER_NOTES := {
-	"gun": [
-		"Roof machine gun sweeping in a spiral",
-		"+1 barrel",
-		"Faster sweep",
-		"Heavier rounds",
-		"+1 barrel",
-		"Faster sweep, and rounds punch through a raider",
-	],
-	"ram": [
-		"Armoured plow: shrugs off head-on hits, rams harder, shoves wrecks and plants aside",
-		"Thicker plating",
-		"Heavier blade",
-		"Thicker plating",
-		"Heavier blade",
-		"Dozer blade: the heaviest and the thickest",
-	],
-	"mines": [
-		"Lays proximity mines behind the car",
-		"Faster chute",
-		"Bigger blast",
-		"Faster chute",
-		"Bigger blast",
-		"Faster chute, and hair triggers set them off from further away",
-	],
-	"grenades": [
-		"Tosses bouncing grenades off the rear",
-		"Faster toss",
-		"Bigger blast",
-		"Faster toss",
-		"Bigger blast",
-		"Rapid toss",
-	],
-	"net": [
-		"Fires a capture net over crowded raiders",
-		"Wider net",
-		"Longer hold",
-		"Faster reload",
-		"Wider net",
-		"Longer hold, and netted raiders take +30% damage",
-	],
-	"oil": [
-		"Leaks an oil slick behind the car: raiders lose grip and spin out",
-		"Longer-lasting slick",
-		"Wider and slicker",
-		"Longer-lasting slick",
-		"Wider and slicker",
-		"Flood valve: the widest, longest slick",
-	],
-	"flamethrower": [
-		"Auto-aiming flamethrower that sets raiders and oil slicks alight",
-		"Hotter jet",
-		"Longer reach",
-		"Hotter jet, wider cone",
-		"Longer reach",
-		"Hotter jet, wider cone",
-	],
-	"saws": [
-		"Saw blades orbit the car and rip into anything they touch",
-		"+1 blade",
-		"Wider, faster orbit",
-		"Sharper teeth",
-		"+1 blade",
-		"Wider, faster orbit and sharper teeth",
-	],
-	"coil": [
-		"Lightning arcs from raider to raider. Drifting charges it up to 2.5x faster",
-		"+1 arc jump",
-		"Faster charge, stronger arcs",
-		"+1 arc jump, longer reach",
-		"Faster charge, stronger arcs",
-		"+1 arc jump, longer reach, and arcs stagger raiders",
-	],
-	"rockets": [
-		"Homing rockets that hunt the toughest raider in range",
-		"Faster reload",
-		"+1 rocket",
-		"Bigger warhead",
-		"Faster reload",
-		"+1 rocket",
-	],
-}
-
 # What a weapon's tiers move, as the gauges on its card: [gauge, table]. The
 # INTERVAL tables count seconds between shots, so less is more.
 const TIER_GAUGES := {
 	"gun": [["count", GUN_BARRELS], ["rate", GUN_FIRE_RATE], ["damage", GUN_DAMAGE], ["pierce", GUN_PIERCE]],
 	"ram": [["armor", RAM_FRONT_ARMOR], ["damage", RAM_FRONT_BONUS]],
-	"mines": [["interval", MINE_INTERVAL], ["size", MINE_RADIUS], ["reach", MINE_TRIGGER]],
-	"grenades": [["interval", GRENADE_INTERVAL], ["size", GRENADE_RADIUS]],
+	"mines": [["interval", MINE_INTERVAL], ["size", MINE_RADIUS], ["damage", MINE_DAMAGE], ["reach", MINE_TRIGGER]],
+	"grenades": [["interval", GRENADE_INTERVAL], ["size", GRENADE_RADIUS], ["damage", GRENADE_DAMAGE]],
 	"net": [["interval", NET_INTERVAL], ["size", NET_RADIUS], ["time", NET_DURATION], ["damage", NET_VULN]],
 	"oil": [["time", OIL_LIFE], ["size", OIL_WIDTH]],
 	"flamethrower": [["damage", FLAME_DPS], ["reach", FLAME_RANGE], ["size", FLAME_ARC]],
 	"saws": [["count", SAW_COUNT], ["size", SAW_ORBIT], ["damage", SAW_DAMAGE]],
 	"coil": [["interval", COIL_INTERVAL], ["count", COIL_JUMPS], ["damage", COIL_DAMAGE], ["reach", COIL_RANGE]],
-	"rockets": [["interval", ROCKET_INTERVAL], ["count", ROCKET_COUNT], ["damage", ROCKET_DAMAGE]],
+	"rockets": [["interval", ROCKET_INTERVAL], ["count", ROCKET_COUNT], ["damage", ROCKET_DAMAGE], ["size", ROCKET_RADIUS]],
 }
 
-# Armory mods (act on every weapon) and the other multi-weapon tables
+# Chassis, smoke and armory mod step constants (shared by derive_stats and card text).
+const ENGINE_ACCEL := 0.12
+const GEARING_SPEED := 0.08
+const STEER_SPEED_BONUS := 0.15
+const STEER_YAW_BONUS := 0.07
+const MAGNET_RANGE := 0.40
+const FAN_SPREAD := 0.16
+const FAN_POWER_BASE := 6.0
+const FAN_POWER_STEP := 3.5
+const LINGER_LIFE := 0.25
 const HOTLOADS_DAMAGE := 0.10
 const BELTFEED_COOLDOWN := 0.07
 const OVERBORE_AREA := 0.08
@@ -289,16 +215,16 @@ const WEAPON_IDS: Array[String] = ["gun", "ram", "mines", "grenades", "net", "oi
 
 # [id, name, weapon, partner, what it does]
 const EVOLUTIONS := [
-	["evo_gun", "Lead Storm", "gun", "beltfeed", "+2 barrels. Rounds hit 30% harder and punch through 2 more raiders"],
-	["evo_ram", "Juggernaut", "ram", "armor", "Plow hits cost no hull, and each one throws out a shockwave"],
-	["evo_mines", "Seeker Mines", "mines", "magnet", "Mines roll after raiders within 10 m, go off from further away and hit 25% harder"],
-	["evo_grenades", "Cluster Bombs", "grenades", "overbore", "Every blast splits into 6 bomblets"],
-	["evo_net", "Acid Web", "net", "toxic", "Netted raiders dissolve for 24 damage a second, and nets hold 1 s longer"],
-	["evo_oil", "Napalm Trail", "oil", "ember", "The slick lights itself as it is laid"],
-	["evo_flamethrower", "Hellmouth", "flamethrower", "rich", "Wider, longer jet. Raiders that die burning burst into a fireball"],
-	["evo_saws", "Whirlwind", "saws", "steering", "A second ring of blades, further out and spinning the other way"],
-	["evo_coil", "Thunderhead", "coil", "static", "Each discharge also strikes up to 5 raiders standing in your smoke"],
-	["evo_rockets", "Tankbuster", "rockets", "hotloads", "A direct hit deals triple damage and sets the blast alight"],
+	["evo_gun", "Lead Storm", "gun", "beltfeed", "+2 barrels · +30% dmg\n+2 pierce"],
+	["evo_ram", "Juggernaut", "ram", "armor", "No front hull dmg\n30 dmg shockwave on ram"],
+	["evo_mines", "Seeker Mines", "mines", "magnet", "Homing (10m) · +25% dmg\n+60% trigger range"],
+	["evo_grenades", "Cluster Bombs", "grenades", "overbore", "Splits into 6 bomblets\n38 dmg each"],
+	["evo_net", "Acid Web", "net", "toxic", "Netted take 24 dmg/s\n+1.0s hold time"],
+	["evo_oil", "Napalm Trail", "oil", "ember", "Auto-ignites oil trail\n48+ burn dmg/s"],
+	["evo_flamethrower", "Hellmouth", "flamethrower", "rich", "+30% reach & cone\nBurning kills explode (45 dmg)"],
+	["evo_saws", "Whirlwind", "saws", "steering", "2× blades (outer ring)\n1.7× outer orbit"],
+	["evo_coil", "Thunderhead", "coil", "static", "+5 bonus strikes\non raiders in smoke"],
+	["evo_rockets", "Tankbuster", "rockets", "hotloads", "3× direct-hit dmg\nBlast ignites raiders"],
 ]
 
 class UpgradeDef:
@@ -373,36 +299,169 @@ class UpgradeDef:
 			weight *= COMBO_WEIGHT
 		return weight
 
-	# What this level does, in a sentence.
+	# What picking this level adds, kept short and numbers-first (the clip shows
+	# the visual effect, and pips/emblems/gauges carry tier and recipe info).
 	func describe(next_level: int) -> String:
 		if is_evolution():
 			return evolution_text
 		if category == "weapon":
-			return TIER_NOTES[id][clampi(next_level, 1, WEAPON_TIERS) - 1]
+			return Upgrades.describe_weapon_tier(id, clampi(next_level, 1, WEAPON_TIERS))
+		var lv := maxi(1, next_level)
 		match id:
-			"engine": return "+12% acceleration"
-			"gearing": return "+8% top speed"
-			"steering": return "Sharper steering and faster rotation"
-			"armor": return "+%d max hull, repairs %d" % [int(ARMOR_HP), int(ARMOR_HP)]
-			"magnet": return "+40% scrap pickup range"
-			"sifter": return "+%d%% scrap from everything you collect" % int(round(SIFTER_XP * 100.0))
-			"overdrive": return "+%d nitrous tanks, and the burn torches what is behind it" % int(AFTERBURNER_TANKS[next_level])
-			"rich": return "+%d%% smoke volume, +%d%% smoke damage" % [int(round(RICH_VOLUME * 100.0)), int(round(RICH_DAMAGE * 100.0))]
-			"fan": return "Rear fan blows the smoke outward, 16% wider"
-			"linger": return "Smoke lasts 25% longer"
-			"ember": return "Raiders that die in this smoke explode for %d damage" % int(EMBER_DAMAGE[next_level])
-			"toxic": return "Smoke that clings: %d damage a second for 3 s after a raider leaves it" % int(TOXIC_DPS[next_level])
-			"static": return "Smoke that jolts raiders for %d damage and arcs to a neighbour" % int(STATIC_JOLT_DAMAGE[next_level])
-			"coolant": return "Smoke that slows raiders, then freezes them for %.1f s. A hard hit shatters them for %d damage" % [float(COOLANT_SEIZE_DURATION[next_level]), int(SHATTER_DAMAGE[next_level])]
-			"hotloads": return "+%d%% damage on every weapon" % int(round(HOTLOADS_DAMAGE * 100.0))
-			"beltfeed": return "Every weapon reloads %d%% faster" % int(round(BELTFEED_COOLDOWN * 100.0))
-			"overbore": return "+%d%% blast radius, net size and weapon reach" % int(round(OVERBORE_AREA * 100.0))
-			"dynamo": return "Weapons cycle up to %d%% faster while the car is sliding" % int(round(DYNAMO_HASTE * 100.0 * float(next_level)))
+			"engine":
+				return "+%d%% acceleration" % int(round(ENGINE_ACCEL * 100.0))
+			"gearing":
+				return "+%d%% top speed" % int(round(GEARING_SPEED * 100.0))
+			"steering":
+				return "+%d%% steer speed\n+%d%% turn rate" % [int(round(STEER_SPEED_BONUS * 100.0)), int(round(STEER_YAW_BONUS * 100.0))]
+			"armor":
+				return "+%d max hull\nRepair +%d hull" % [int(ARMOR_HP), int(ARMOR_HP)]
+			"magnet":
+				return "+%d%% pickup range" % int(round(MAGNET_RANGE * 100.0))
+			"sifter":
+				return "+%d%% scrap XP" % int(round(SIFTER_XP * 100.0))
+			"overdrive":
+				var added := int(AFTERBURNER_TANKS[mini(lv, 2)]) - int(AFTERBURNER_TANKS[mini(lv - 1, 2)])
+				var tank_word := "tank" if added == 1 else "tanks"
+				if lv == 1:
+					return "+%d nitrous %s\nNitrous burn: %d dmg/s" % [added, tank_word, int(AFTERBURNER_DPS)]
+				return "+%d nitrous %s" % [added, tank_word]
+			"rich":
+				return "+%d%% smoke volume\n+%d%% smoke dmg" % [int(round(RICH_VOLUME * 100.0)), int(round(RICH_DAMAGE * 100.0))]
+			"fan":
+				var spread := int(round(FAN_SPREAD * 100.0))
+				if lv == 1:
+					return "+%d%% smoke spread\nPushes smoke outward" % spread
+				var prev_power := FAN_POWER_BASE + FAN_POWER_STEP * float(lv - 1)
+				var next_power := FAN_POWER_BASE + FAN_POWER_STEP * float(lv)
+				return "+%d%% smoke spread\n+%d%% fan push" % [spread, Upgrades._pct_up(prev_power, next_power)]
+			"linger":
+				return "+%d%% smoke duration" % int(round(LINGER_LIFE * 100.0))
+			"ember":
+				var ci := clampi(lv, 1, EMBER_DAMAGE.size() - 1)
+				if ci == 1:
+					return "Explode on death: %d dmg" % int(EMBER_DAMAGE[1])
+				return "Death blast: %d → %d dmg\n+%d%% blast radius" % [
+					int(EMBER_DAMAGE[ci - 1]),
+					int(EMBER_DAMAGE[ci]),
+					Upgrades._pct_up(EMBER_RADIUS[ci - 1], EMBER_RADIUS[ci]),
+				]
+			"toxic":
+				var ci := clampi(lv, 1, TOXIC_DPS.size() - 1)
+				if ci == 1:
+					return "Clings 3s: %d dmg/s" % int(TOXIC_DPS[1])
+				return "Clings 3s: %d → %d dmg/s" % [int(TOXIC_DPS[ci - 1]), int(TOXIC_DPS[ci])]
+			"static":
+				var ci := clampi(lv, 1, STATIC_JOLT_DAMAGE.size() - 1)
+				if ci == 1:
+					return "Jolts & arcs: %d dmg" % int(STATIC_JOLT_DAMAGE[1])
+				return "Jolt: %d → %d dmg\n+%d%% charge rate" % [
+					int(STATIC_JOLT_DAMAGE[ci - 1]),
+					int(STATIC_JOLT_DAMAGE[ci]),
+					Upgrades._pct_up(STATIC_CHARGE_RATE[ci - 1], STATIC_CHARGE_RATE[ci]),
+				]
+			"coolant":
+				var ci := clampi(lv, 1, COOLANT_SEIZE_DURATION.size() - 1)
+				if ci == 1:
+					return "Slows %d%%, freezes %.1fs\nHit to shatter: %d dmg" % [
+						int(round(COOLANT_CHILL[1] * 100.0)),
+						float(COOLANT_SEIZE_DURATION[1]),
+						int(SHATTER_DAMAGE[1]),
+					]
+				return "Freeze: %.1f → %.1fs\nShatter: %d → %d dmg" % [
+					float(COOLANT_SEIZE_DURATION[ci - 1]),
+					float(COOLANT_SEIZE_DURATION[ci]),
+					int(SHATTER_DAMAGE[ci - 1]),
+					int(SHATTER_DAMAGE[ci]),
+				]
+			"hotloads":
+				return "+%d%% all weapon dmg" % int(round(HOTLOADS_DAMAGE * 100.0))
+			"beltfeed":
+				return "-%d%% all weapon cooldowns" % int(round(BELTFEED_COOLDOWN * 100.0))
+			"overbore":
+				return "+%d%% weapon area & reach" % int(round(OVERBORE_AREA * 100.0))
+			"dynamo":
+				var step := int(round(DYNAMO_HASTE * 100.0))
+				if lv == 1:
+					return "+%d%% fire rate\nwhile drifting" % step
+				return "Drift fire rate:\n+%d%% → +%d%%" % [step * (lv - 1), step * lv]
 			"salvo":
-				return "+%d on every weapon that counts: barrels, mines, grenades, rockets, saw blades and arc jumps" % int(SALVO_EXTRA[mini(next_level, 2)])
-			"overtune": return "+%d%% weapon and smoke damage. Stacks without limit" % int(round(OVERTUNE_BONUS * 100.0))
-			"patch": return "Repair %d hull" % int(PATCH_HEAL)
+				return "+1 barrel, mine, grenade,\nrocket, blade & arc"
+			"overtune":
+				return "+%d%% weapon & smoke dmg" % int(round(OVERTUNE_BONUS * 100.0))
+			"patch":
+				return "Repair +%d hull" % int(PATCH_HEAL)
 		return ""
+
+	# Current cumulative power of a fitted upgrade, for the build screen tiles.
+	func describe_fitted(owned_level: int) -> String:
+		if is_evolution():
+			return evolution_text
+		var lv := maxi(1, owned_level)
+		if category == "weapon":
+			return Upgrades.describe_weapon_fitted(id, clampi(lv, 1, WEAPON_TIERS))
+		match id:
+			"engine":
+				return "+%d%% acceleration" % int(round(ENGINE_ACCEL * 100.0 * float(lv)))
+			"gearing":
+				return "+%d%% top speed" % int(round(GEARING_SPEED * 100.0 * float(lv)))
+			"steering":
+				return "+%d%% steer speed\n+%d%% turn rate" % [
+					int(round(STEER_SPEED_BONUS * 100.0 * float(lv))),
+					int(round(STEER_YAW_BONUS * 100.0 * float(lv))),
+				]
+			"armor":
+				return "+%d max hull" % int(ARMOR_HP * float(lv))
+			"magnet":
+				return "+%d%% pickup range" % int(round(MAGNET_RANGE * 100.0 * float(lv)))
+			"sifter":
+				return "+%d%% scrap XP" % int(round(SIFTER_XP * 100.0 * float(lv)))
+			"overdrive":
+				var tanks := int(AFTERBURNER_TANKS[mini(lv, 2)])
+				return "+%d nitrous %s\nNitrous burn: %d dmg/s" % [tanks, "tank" if tanks == 1 else "tanks", int(AFTERBURNER_DPS)]
+			"rich":
+				return "+%d%% smoke volume\n+%d%% smoke dmg" % [
+					int(round(RICH_VOLUME * 100.0 * float(lv))),
+					int(round(RICH_DAMAGE * 100.0 * float(lv))),
+				]
+			"fan":
+				return "+%d%% smoke spread\nPushes smoke outward" % int(round(FAN_SPREAD * 100.0 * float(lv)))
+			"linger":
+				return "+%d%% smoke duration" % int(round(LINGER_LIFE * 100.0 * float(lv)))
+			"ember":
+				var ci := clampi(lv, 1, EMBER_DAMAGE.size() - 1)
+				return "Death blast: %d dmg\n%.1fm radius" % [int(EMBER_DAMAGE[ci]), float(EMBER_RADIUS[ci])]
+			"toxic":
+				var ci := clampi(lv, 1, TOXIC_DPS.size() - 1)
+				return "Clings 3s: %d dmg/s" % int(TOXIC_DPS[ci])
+			"static":
+				var ci := clampi(lv, 1, STATIC_JOLT_DAMAGE.size() - 1)
+				if ci == 1:
+					return "Jolts & arcs: %d dmg" % int(STATIC_JOLT_DAMAGE[1])
+				return "Jolt: %d dmg\n%.1f× charge rate" % [int(STATIC_JOLT_DAMAGE[ci]), float(STATIC_CHARGE_RATE[ci])]
+			"coolant":
+				var ci := clampi(lv, 1, COOLANT_SEIZE_DURATION.size() - 1)
+				return "%d%% slow · %.1fs freeze\nShatter: %d dmg" % [
+					int(round(COOLANT_CHILL[ci] * 100.0)),
+					float(COOLANT_SEIZE_DURATION[ci]),
+					int(SHATTER_DAMAGE[ci]),
+				]
+			"hotloads":
+				return "+%d%% all weapon dmg" % int(round(HOTLOADS_DAMAGE * 100.0 * float(lv)))
+			"beltfeed":
+				return "-%d%% all weapon cooldowns" % int(round(BELTFEED_COOLDOWN * 100.0 * float(lv)))
+			"overbore":
+				return "+%d%% weapon area & reach" % int(round(OVERBORE_AREA * 100.0 * float(lv)))
+			"dynamo":
+				return "Up to +%d%% fire rate\nwhile drifting" % int(round(DYNAMO_HASTE * 100.0 * float(lv)))
+			"salvo":
+				var bonus := int(SALVO_EXTRA[mini(lv, 2)])
+				if bonus == 1:
+					return "+1 barrel, mine, grenade,\nrocket, blade & arc"
+				return "+%d barrels, mines, grenades,\nrockets, blades & arcs" % bonus
+			"overtune":
+				return "+%d%% weapon & smoke dmg" % int(round(OVERTUNE_BONUS * 100.0 * float(lv)))
+		return describe(lv)
 
 
 class Stats:
@@ -663,6 +722,174 @@ static func empty_levels() -> Dictionary:
 	return levels
 
 
+static func _pct_up(before: float, after: float) -> int:
+	return int(round((after / before - 1.0) * 100.0))
+
+
+static func _rate_up(before_interval: float, after_interval: float) -> int:
+	return int(round((before_interval / after_interval - 1.0) * 100.0))
+
+
+# Concise, numbers-first description for picking a weapon at `tier` (1..WEAPON_TIERS).
+static func describe_weapon_tier(id: String, tier: int) -> String:
+	var t := clampi(tier, 1, WEAPON_TIERS)
+	if t == 1:
+		match id:
+			"gun":
+				return "Sweeps 360°\n%d shots/s · %d dmg" % [int(GUN_FIRE_RATE[1]), int(GUN_DAMAGE[1])]
+			"ram":
+				return "%d armor · +%d ram dmg\nShoves wrecks & plants" % [int(RAM_FRONT_ARMOR[1]), int(RAM_FRONT_BONUS[1])]
+			"mines":
+				return "%d blast dmg · every %.1fs" % [int(MINE_DAMAGE[1]), MINE_INTERVAL[1]]
+			"grenades":
+				return "%d blast dmg · every %.1fs" % [int(GRENADE_DAMAGE[1]), GRENADE_INTERVAL[1]]
+			"net":
+				return "Traps crowds for %.1fs\nEvery %.1fs" % [NET_DURATION[1], NET_INTERVAL[1]]
+			"oil":
+				return "Raiders lose %d%% grip\nLasts %.1fs" % [int(round(float(OIL_SLIP[1]) * 100.0)), OIL_LIFE[1]]
+			"flamethrower":
+				return "Auto-aims nearest\n%d dmg/s · +%d burn/s" % [int(FLAME_DPS[1]), int(FLAME_BURN_DPS[1])]
+			"saws":
+				return "%d blades · %d dmg/hit" % [SAW_COUNT[1], int(SAW_DAMAGE[1])]
+			"coil":
+				return "%d arcs · %d dmg · %.1fs\n%.1f× charge drifting" % [COIL_JUMPS[1], int(COIL_DAMAGE[1]), COIL_INTERVAL[1], 1.0 + COIL_DRIFT_BOOST]
+			"rockets":
+				return "Hunts toughest raider\n%d dmg · every %.1fs" % [int(ROCKET_DAMAGE[1]), ROCKET_INTERVAL[1]]
+		return ""
+	var p := t - 1
+	var lines: Array[String] = []
+	match id:
+		"gun":
+			if GUN_BARRELS[t] > GUN_BARRELS[p]:
+				lines.append("+%d barrel" % (GUN_BARRELS[t] - GUN_BARRELS[p]))
+			if GUN_FIRE_RATE[t] > GUN_FIRE_RATE[p]:
+				lines.append("+%d%% fire rate" % _pct_up(GUN_FIRE_RATE[p], GUN_FIRE_RATE[t]))
+			if GUN_DAMAGE[t] > GUN_DAMAGE[p]:
+				lines.append("+%d%% damage" % _pct_up(GUN_DAMAGE[p], GUN_DAMAGE[t]))
+			if GUN_PIERCE[t] > GUN_PIERCE[p]:
+				lines.append("+%d pierce" % (GUN_PIERCE[t] - GUN_PIERCE[p]))
+		"ram":
+			var armor_up := int(RAM_FRONT_ARMOR[t] - RAM_FRONT_ARMOR[p])
+			var dmg_up := _pct_up(RAM_FRONT_BONUS[p], RAM_FRONT_BONUS[t]) if RAM_FRONT_BONUS[t] > RAM_FRONT_BONUS[p] else 0
+			if armor_up > 0 and dmg_up > 0:
+				lines.append("+%d armor · +%d%% ram dmg" % [armor_up, dmg_up])
+			elif armor_up > 0:
+				lines.append("+%d front armor" % armor_up)
+			elif dmg_up > 0:
+				lines.append("+%d%% ram dmg" % dmg_up)
+			if RAM_PLOW_MASS[t] > RAM_PLOW_MASS[p]:
+				lines.append("+%d%% plow force" % _pct_up(RAM_PLOW_MASS[p], RAM_PLOW_MASS[t]))
+		"mines":
+			if MINE_INTERVAL[t] < MINE_INTERVAL[p]:
+				lines.append("+%d%% drop rate" % _rate_up(MINE_INTERVAL[p], MINE_INTERVAL[t]))
+			if MINE_DAMAGE[t] > MINE_DAMAGE[p]:
+				lines.append("+%d%% damage" % _pct_up(MINE_DAMAGE[p], MINE_DAMAGE[t]))
+			if MINE_RADIUS[t] > MINE_RADIUS[p]:
+				lines.append("+%d%% blast radius" % _pct_up(MINE_RADIUS[p], MINE_RADIUS[t]))
+			if MINE_TRIGGER[t] > MINE_TRIGGER[p]:
+				lines.append("+%d%% trigger range" % _pct_up(MINE_TRIGGER[p], MINE_TRIGGER[t]))
+		"grenades":
+			if GRENADE_INTERVAL[t] < GRENADE_INTERVAL[p]:
+				lines.append("+%d%% throw rate" % _rate_up(GRENADE_INTERVAL[p], GRENADE_INTERVAL[t]))
+			if GRENADE_DAMAGE[t] > GRENADE_DAMAGE[p]:
+				lines.append("+%d%% damage" % _pct_up(GRENADE_DAMAGE[p], GRENADE_DAMAGE[t]))
+			if GRENADE_RADIUS[t] > GRENADE_RADIUS[p]:
+				lines.append("+%d%% blast radius" % _pct_up(GRENADE_RADIUS[p], GRENADE_RADIUS[t]))
+		"net":
+			if NET_RADIUS[t] > NET_RADIUS[p]:
+				lines.append("+%d%% net radius" % _pct_up(NET_RADIUS[p], NET_RADIUS[t]))
+			if NET_DURATION[t] > NET_DURATION[p]:
+				lines.append("+%.1fs hold time" % (NET_DURATION[t] - NET_DURATION[p]))
+			if NET_INTERVAL[t] < NET_INTERVAL[p]:
+				lines.append("+%d%% fire rate" % _rate_up(NET_INTERVAL[p], NET_INTERVAL[t]))
+			if NET_VULN[t] > NET_VULN[p]:
+				lines.append("Netted take +%d%% dmg" % int(round((NET_VULN[t] - NET_VULN[p]) * 100.0)))
+		"oil":
+			if OIL_LIFE[t] > OIL_LIFE[p]:
+				lines.append("+%.1fs duration" % (OIL_LIFE[t] - OIL_LIFE[p]))
+			if OIL_WIDTH[t] > OIL_WIDTH[p]:
+				lines.append("+%d%% width" % _pct_up(OIL_WIDTH[p], OIL_WIDTH[t]))
+			if OIL_SPIN_TORQUE[t] > OIL_SPIN_TORQUE[p]:
+				lines.append("+%d%% spin force" % _pct_up(OIL_SPIN_TORQUE[p], OIL_SPIN_TORQUE[t]))
+		"flamethrower":
+			var jet_up := _pct_up(FLAME_DPS[p], FLAME_DPS[t]) if FLAME_DPS[t] > FLAME_DPS[p] else 0
+			var cone_up := _pct_up(FLAME_ARC[p], FLAME_ARC[t]) if FLAME_ARC[t] > FLAME_ARC[p] else 0
+			if jet_up > 0 and cone_up > 0:
+				lines.append("+%d%% dmg · +%d%% cone" % [jet_up, cone_up])
+			elif jet_up > 0:
+				lines.append("+%d%% jet dmg" % jet_up)
+			if FLAME_BURN_DPS[t] > FLAME_BURN_DPS[p]:
+				lines.append("+%d%% burn dmg" % _pct_up(FLAME_BURN_DPS[p], FLAME_BURN_DPS[t]))
+			if FLAME_RANGE[t] > FLAME_RANGE[p]:
+				lines.append("+%d%% reach" % _pct_up(FLAME_RANGE[p], FLAME_RANGE[t]))
+		"saws":
+			if SAW_COUNT[t] > SAW_COUNT[p]:
+				lines.append("+%d blade" % (SAW_COUNT[t] - SAW_COUNT[p]))
+			if SAW_DAMAGE[t] > SAW_DAMAGE[p]:
+				lines.append("+%d%% damage" % _pct_up(SAW_DAMAGE[p], SAW_DAMAGE[t]))
+			if SAW_ORBIT[t] > SAW_ORBIT[p] and SAW_SPEED[t] > SAW_SPEED[p]:
+				lines.append("+%d%% orbit · +%d%% speed" % [_pct_up(SAW_ORBIT[p], SAW_ORBIT[t]), _pct_up(SAW_SPEED[p], SAW_SPEED[t])])
+			elif SAW_ORBIT[t] > SAW_ORBIT[p]:
+				lines.append("+%d%% orbit" % _pct_up(SAW_ORBIT[p], SAW_ORBIT[t]))
+		"coil":
+			var jumps_up := int(COIL_JUMPS[t]) - int(COIL_JUMPS[p])
+			var reach_up := _pct_up(COIL_RANGE[p], COIL_RANGE[t]) if COIL_RANGE[t] > COIL_RANGE[p] else 0
+			if COIL_DAMAGE[t] > COIL_DAMAGE[p]:
+				lines.append("+%d%% damage" % _pct_up(COIL_DAMAGE[p], COIL_DAMAGE[t]))
+			if COIL_INTERVAL[t] < COIL_INTERVAL[p]:
+				lines.append("+%d%% charge rate" % _rate_up(COIL_INTERVAL[p], COIL_INTERVAL[t]))
+			if jumps_up > 0 and reach_up > 0 and COIL_STAGGER[t] > COIL_STAGGER[p]:
+				lines.append("+%d arc · +%d%% reach" % [jumps_up, reach_up])
+			elif jumps_up > 0:
+				lines.append("+%d arc jump" % jumps_up)
+				if reach_up > 0:
+					lines.append("+%d%% reach" % reach_up)
+			elif reach_up > 0:
+				lines.append("+%d%% reach" % reach_up)
+			if COIL_STAGGER[t] > COIL_STAGGER[p]:
+				lines.append("%.1fs stagger" % COIL_STAGGER[t])
+		"rockets":
+			if ROCKET_INTERVAL[t] < ROCKET_INTERVAL[p]:
+				lines.append("+%d%% fire rate" % _rate_up(ROCKET_INTERVAL[p], ROCKET_INTERVAL[t]))
+			if ROCKET_COUNT[t] > ROCKET_COUNT[p]:
+				lines.append("+%d rocket" % (ROCKET_COUNT[t] - ROCKET_COUNT[p]))
+			if ROCKET_DAMAGE[t] > ROCKET_DAMAGE[p]:
+				lines.append("+%d%% damage" % _pct_up(ROCKET_DAMAGE[p], ROCKET_DAMAGE[t]))
+			if ROCKET_RADIUS[t] > ROCKET_RADIUS[p]:
+				lines.append("+%d%% blast radius" % _pct_up(ROCKET_RADIUS[p], ROCKET_RADIUS[t]))
+	return "\n".join(lines)
+
+
+# Current base stats of a fitted weapon at `tier`, for the build screen tiles.
+static func describe_weapon_fitted(id: String, tier: int) -> String:
+	var t := clampi(tier, 1, WEAPON_TIERS)
+	match id:
+		"gun":
+			var base := "%d %s · %d/s · %d dmg" % [GUN_BARRELS[t], "barrel" if GUN_BARRELS[t] == 1 else "barrels", int(GUN_FIRE_RATE[t]), int(GUN_DAMAGE[t])]
+			return "%s\n+%d pierce" % [base, GUN_PIERCE[t]] if GUN_PIERCE[t] > 0 else base
+		"ram":
+			return "%d armor · +%d ram dmg" % [int(RAM_FRONT_ARMOR[t]), int(RAM_FRONT_BONUS[t])]
+		"mines":
+			return "%d dmg · every %.1fs\n%.1fm blast" % [int(MINE_DAMAGE[t]), MINE_INTERVAL[t], MINE_RADIUS[t]]
+		"grenades":
+			return "%d dmg · every %.1fs\n%.1fm blast" % [int(GRENADE_DAMAGE[t]), GRENADE_INTERVAL[t], GRENADE_RADIUS[t]]
+		"net":
+			var base := "%.1fs hold · every %.1fs" % [NET_DURATION[t], NET_INTERVAL[t]]
+			return "%s\nNetted +%d%% dmg" % [base, int(round(NET_VULN[t] * 100.0))] if NET_VULN[t] > 0.0 else base
+		"oil":
+			return "Raiders lose %d%% grip\nLasts %.1fs" % [int(round(float(OIL_SLIP[t]) * 100.0)), OIL_LIFE[t]]
+		"flamethrower":
+			return "%d dmg/s · +%d burn/s\n%.1fm reach" % [int(FLAME_DPS[t]), int(FLAME_BURN_DPS[t]), FLAME_RANGE[t]]
+		"saws":
+			return "%d blades · %d dmg/hit" % [SAW_COUNT[t], int(SAW_DAMAGE[t])]
+		"coil":
+			var base := "%d arcs · %d dmg · %.1fs" % [COIL_JUMPS[t], int(COIL_DAMAGE[t]), COIL_INTERVAL[t]]
+			return "%s\n%.1fs stagger" % [base, COIL_STAGGER[t]] if COIL_STAGGER[t] > 0.0 else base
+		"rockets":
+			return "%d %s · %d dmg\nEvery %.1fs" % [ROCKET_COUNT[t], "rocket" if ROCKET_COUNT[t] == 1 else "rockets", int(ROCKET_DAMAGE[t]), ROCKET_INTERVAL[t]]
+	return ""
+
+
 # The numbers behind a weapon tier, before any mod touches them. For the
 # designer's debug menu; a card shows them as gauges.
 static func weapon_stat_line(id: String, tier: int) -> String:
@@ -725,26 +952,26 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	var area: float = 1.0 + OVERBORE_AREA * float(int(levels.get("overbore", 0)))
 	var extra: int = SALVO_EXTRA[int(levels.get("salvo", 0))]
 
-	s.engine_accel = DevTuning.car_engine_accel * (1.0 + 0.12 * float(eng))
-	s.top_speed = DevTuning.car_top_speed * (1.0 + 0.08 * float(gear))
+	s.engine_accel = DevTuning.car_engine_accel * (1.0 + ENGINE_ACCEL * float(eng))
+	s.top_speed = DevTuning.car_top_speed * (1.0 + GEARING_SPEED * float(gear))
 	s.grip_front = DevTuning.car_grip_front * (1.0 + 0.05 * float(steering))
 	s.grip_rear = DevTuning.car_grip_rear
 	s.steer_lock_low = DevTuning.car_steer_lock_low * (1.0 + 0.06 * float(steering))
 	s.steer_lock_high = DevTuning.car_steer_lock_high * (1.0 + 0.1 * float(steering))
-	s.steer_speed = DevTuning.car_steer_speed * (1.0 + 0.15 * float(steering))
-	s.yaw_response = DevTuning.car_yaw_response * (1.0 + 0.07 * float(steering))
+	s.steer_speed = DevTuning.car_steer_speed * (1.0 + STEER_SPEED_BONUS * float(steering))
+	s.yaw_response = DevTuning.car_yaw_response * (1.0 + STEER_YAW_BONUS * float(steering))
 
 	s.max_hp = 100.0 + ARMOR_HP * float(arm)
-	s.magnet_radius = DevTuning.pickup_radius * (1.0 + 0.4 * float(mag))
+	s.magnet_radius = DevTuning.pickup_radius * (1.0 + MAGNET_RANGE * float(mag))
 	s.xp_scale = 1.0 + SIFTER_XP * float(sifter)
 	s.nitro_max_tanks = BASE_NITROUS_MAX_TANKS + AFTERBURNER_TANKS[overdrive]
 	s.afterburner_dps = AFTERBURNER_DPS * might if overdrive > 0 else 0.0
 
 	s.smoke_rate = 1.0 + RICH_VOLUME * float(rich)
-	s.smoke_spread = 1.0 + 0.16 * float(fan)
-	s.smoke_life = 1.0 + 0.25 * float(linger)
+	s.smoke_spread = 1.0 + FAN_SPREAD * float(fan)
+	s.smoke_life = 1.0 + LINGER_LIFE * float(linger)
 	s.smoke_damage = 20.0 * (1.0 + RICH_DAMAGE * float(rich)) * tune
-	s.fan_power = 6.0 + 3.5 * float(fan) if fan > 0 else 0.0
+	s.fan_power = FAN_POWER_BASE + FAN_POWER_STEP * float(fan) if fan > 0 else 0.0
 	s.fan_range = 7.0 + 1.6 * float(fan) if fan > 0 else 0.0
 
 	s.ember_damage = EMBER_DAMAGE[ember]
