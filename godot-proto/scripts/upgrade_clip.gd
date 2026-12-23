@@ -2,17 +2,13 @@ class_name UpgradeClip
 extends Control
 
 # The moving picture of one upgrade: a loop recorded from the game itself by
-# tools/record_upgrades.sh, on white. It fades to white at both ends, so the
-# loop has no cut and white can stand in until the first frame is there.
+# tools/record_upgrades.sh, on white. The file opens in the middle of the action
+# (the fade that hides the cut comes later in it), so the picture is there on the
+# frame the card is.
 
 const FOLDER := "res://art/upgrades/"
-const STAGGER := 0.7 # seconds between neighbours, so a row never fades as one
-const SPREAD := 5
-
-static var _turn := 0
 
 var _player := VideoStreamPlayer.new()
-var _wait := 0.0
 
 
 static func path_of(id: String) -> String:
@@ -25,8 +21,6 @@ func setup(id: String) -> void:
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_wait = STAGGER * float(_turn % SPREAD)
-	_turn += 1
 	_player.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_player.expand = true
 	_player.loop = true
@@ -38,11 +32,8 @@ func _init() -> void:
 	resized.connect(func() -> void: _player.material.set_shader_parameter("size", size))
 
 
-func _process(delta: float) -> void:
-	_wait -= delta
-	if _wait <= 0.0:
-		_player.play()
-		set_process(false)
+func _ready() -> void:
+	_player.play()
 
 
 func _draw() -> void:

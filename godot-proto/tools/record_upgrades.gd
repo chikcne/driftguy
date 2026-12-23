@@ -30,6 +30,7 @@ const SIZE := Vector2i(960, 640)
 const FPS := 24
 const SECONDS := 3.5
 const FADE_FRAMES := 7
+const OPENING := FADE_FRAMES + 1 # the file starts here in the loop, where the picture is whole
 const STEP := 1.0 / 90.0
 const LENS := 20.0 # degrees; a long lens from far off keeps the lines quiet
 const KEYS := {"W": KEY_W, "A": KEY_A, "S": KEY_S, "D": KEY_D, "_": KEY_SPACE, "E": KEY_E, "X": KEY_X}
@@ -371,6 +372,8 @@ func _film(id: String) -> void:
 	var folder := "%s/%s" % [_out, id]
 	DirAccess.make_dir_recursive_absolute(folder)
 	var frames := roundi(SECONDS * FPS)
+	# A little different for each, so that a row of cards never fades as one.
+	var opening := OPENING + 4 * (CLIPS.keys().find(id) % 5)
 	RenderingServer.render_loop_enabled = false
 	var path := _rehearse(id, frames)
 	_start(id)
@@ -385,6 +388,6 @@ func _film(id: String) -> void:
 			continue
 		RenderingServer.render_loop_enabled = true
 		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png("%s/%04d.png" % [folder, frame])
+		root.get_texture().get_image().save_png("%s/%04d.png" % [folder, posmod(frame - opening, frames)])
 		RenderingServer.render_loop_enabled = not _draft
 	print("filmed ", id, " kills ", _main._kills)
