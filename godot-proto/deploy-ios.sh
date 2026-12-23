@@ -1,11 +1,13 @@
 #!/bin/bash
-# Repack the current game, build, and deploy it to iPhone.
+# Repack the current game, build, and deploy it to iPhone and iPad.
 # Usage: ./deploy-ios.sh [--debug|--release] [--local|--ota|--testflight]
 #
 # Transport modes:
-#   (default)     Install + launch directly if an iPhone is reachable over USB/LAN;
-#                 otherwise build an Ad-Hoc IPA and publish via Tailscale HTTPS OTA.
-#   --local       Force direct USB/LAN install via devicectl.
+#   (default)     Install + launch directly on all reachable USB/LAN iPhone/iPad
+#                 devices AND publish an Ad-Hoc IPA over Tailscale HTTPS OTA
+#                 (whenever Tailscale is connected) so remote/Tailscale devices
+#                 such as an iPad can install from the OTA URL.
+#   --local       Force direct USB/LAN install via devicectl only (skip OTA).
 #   --ota         Build an Ad-Hoc IPA and serve over Tailscale HTTPS (itms-services://).
 #   --testflight  Archive and upload to TestFlight (App Store Connect).
 #
@@ -30,7 +32,7 @@ for arg in "$@"; do
     --ota|--tailscale) MODE=ota ;;
     --testflight) MODE=testflight ;;
     -h|--help)
-      sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -96,31 +98,100 @@ if [ -n "${ASC_KEY_PATH:-}" ] && [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_
   )
 fi
 
-find_local_device() {
-  xcrun devicectl list devices 2>/dev/null | awk '/physical/ {
-    ok = 0; id = ""
-    for (i = 1; i <= NF; i++) {
-      if ($i == "connected" || $i == "available") ok = 1
-      if ($i ~ /^[0-9A-F]{8}-[0-9A-F]{16}$/) id = $i
-    }
-    if (ok && id != "") { print id; exit }
-  }'
+find_local_devices() {
+  # Prints one "<UDID>\t<Name>" line per reachable physical iOS/iPadOS device.
+  xcrun devicectl list devices --hide-default-columns --columns Name State Reality UDID Platform --hide-headers 2>/dev/null | awk '
+    /physical/ && /(iOS|iPadOS)/ {
+      ok = 0; id = ""
+      for (i = 1; i <= NF; i++) {
+        if ($i == "connected" || $i == "available") ok = 1
+        if ($i ~ /^[0-9A-F]{8}-[0-9A-F]{16}$/ || $i ~ /^[0-9a-fA-F]{40}$/) id = $i
+      }
+      if (ok && id != "") {
+        name = $0
+        sub(/[[:space:]]+(connected|available).*/, "", name)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
+        if (name == "") name = id
+        print id "\t" name
+      }
+    }'
 }
 
-DEVICE=""
+detect_tailscale_host() {
+  command -v tailscale >/dev/null 2>&1 || return 0
+  tailscale status --json 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("Self",{}).get("DNSName","").rstrip("."))' 2>/dev/null || true
+}
+
+install_to_local_devices() {
+  local app_path="$1"
+  local strict="${2:-0}"
+  local ok_count=0
+  local fail_count=0
+  local i udid name
+  for ((i = 0; i < ${#LOCAL_UDIDS[@]}; i++)); do
+    udid="${LOCAL_UDIDS[$i]}"
+    name="${LOCAL_NAMES[$i]}"
+    echo "==> Installing on $name ($udid)"
+    if ! xcrun devicectl device install app --device "$udid" "$app_path" >/dev/null; then
+      echo "Warning: could not install on $name ($udid)." >&2
+      fail_count=$((fail_count + 1))
+      continue
+    fi
+    ok_count=$((ok_count + 1))
+    echo "==> Launching on $name"
+    xcrun devicectl device process launch --terminate-existing --device "$udid" "$BUNDLE_ID" >/dev/null 2>&1 \
+      && echo "    Launched on $name." \
+      || echo "    Installed on $name, but could not auto-launch (device locked or profile not trusted). Open $APP_NAME on the device."
+  done
+  if [ "$strict" -eq 1 ] && [ "$ok_count" -eq 0 ]; then
+    echo "Local install failed on all devices ($fail_count failed)." >&2
+    return 1
+  fi
+  return 0
+}
+
+LOCAL_UDIDS=()
+LOCAL_NAMES=()
 if [ "$MODE" = "auto" ] || [ "$MODE" = "local" ]; then
-  DEVICE="$(find_local_device || true)"
-  if [ "$MODE" = "local" ] && [ -z "$DEVICE" ]; then
-    echo "No iPhone found over USB/LAN. Plug it in and unlock it, or run with --ota / --testflight." >&2
+  while IFS=$'\t' read -r _udid _name; do
+    [ -n "$_udid" ] || continue
+    LOCAL_UDIDS+=("$_udid")
+    LOCAL_NAMES+=("${_name:-$_udid}")
+  done < <(find_local_devices || true)
+fi
+
+TS_HOST=""
+if [ "$MODE" = "auto" ] || [ "$MODE" = "ota" ]; then
+  TS_HOST="$(detect_tailscale_host)"
+fi
+
+DO_LOCAL=0
+DO_OTA=0
+if [ "$MODE" = "local" ]; then
+  if [ "${#LOCAL_UDIDS[@]}" -eq 0 ]; then
+    echo "No iPhone or iPad found over USB/LAN. Plug it in and unlock it, or run with --ota / --testflight." >&2
     exit 1
   fi
-  if [ "$MODE" = "auto" ]; then
-    if [ -n "$DEVICE" ]; then
-      MODE=local
-    else
-      echo "==> No local iPhone found; falling back to Tailscale OTA (--ota)"
-      MODE=ota
-    fi
+  DO_LOCAL=1
+elif [ "$MODE" = "ota" ]; then
+  if [ -z "$TS_HOST" ]; then
+    echo "Could not determine Tailscale MagicDNS hostname. Is Tailscale installed and connected?" >&2
+    exit 1
+  fi
+  DO_OTA=1
+elif [ "$MODE" = "auto" ]; then
+  [ "${#LOCAL_UDIDS[@]}" -gt 0 ] && DO_LOCAL=1
+  [ -n "$TS_HOST" ] && DO_OTA=1
+  if [ "$DO_LOCAL" -eq 0 ] && [ "$DO_OTA" -eq 0 ]; then
+    echo "No local iPhone/iPad found over USB/LAN and Tailscale is not connected. Connect a device, start Tailscale, or use --testflight." >&2
+    exit 1
+  fi
+  if [ "$DO_LOCAL" -eq 1 ] && [ "$DO_OTA" -eq 1 ]; then
+    echo "==> Deploying to ${#LOCAL_UDIDS[@]} local device(s) AND Tailscale OTA ($TS_HOST)"
+  elif [ "$DO_OTA" -eq 1 ]; then
+    echo "==> No local iPhone/iPad found; publishing via Tailscale OTA ($TS_HOST)"
+  else
+    echo "==> Tailscale not connected; deploying locally to ${#LOCAL_UDIDS[@]} device(s) only"
   fi
 fi
 
@@ -144,26 +215,21 @@ echo "==> Packing game"
 godot --headless --path . --export-pack "iOS" DriftguyProto.pck 2>&1 | grep -E "ERROR|error" || true
 
 # ---------------------------------------------------------------------------
-# Mode 1: Local USB / LAN install via devicectl
+# Mode 1: Local-only USB / LAN install via devicectl (no OTA / TestFlight)
 # ---------------------------------------------------------------------------
-if [ "$MODE" = "local" ]; then
+if [ "$DO_LOCAL" -eq 1 ] && [ "$DO_OTA" -eq 0 ] && [ "$MODE" != "testflight" ]; then
   APP="$DERIVED/Build/Products/Debug-iphoneos/$APP_NAME.app"
   echo "==> Building (team $TEAM_ID)"
   rm -rf "$APP"  # so a failed build cannot fall back to installing an old app
   xcodebuild -project DriftguyProto.xcodeproj -scheme DriftguyProto -configuration Debug \
-    -destination "id=$DEVICE" -derivedDataPath "$DERIVED" \
+    -destination "generic/platform=iOS" -derivedDataPath "$DERIVED" \
     -allowProvisioningUpdates ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} \
     DEVELOPMENT_TEAM="$TEAM_ID" build \
     2>&1 | grep -E "error:|BUILD" || true
   [ -d "$APP" ] || { echo "Build failed." >&2; exit 1; }
 
-  echo "==> Installing"
-  xcrun devicectl device install app --device "$DEVICE" "$APP" >/dev/null
-
-  echo "==> Launching"
-  xcrun devicectl device process launch --terminate-existing --device "$DEVICE" "$BUNDLE_ID" >/dev/null 2>&1 \
-    && echo "Done." \
-    || echo "Installed, but could not auto-launch (phone locked or profile not trusted). Open $APP_NAME on the phone."
+  install_to_local_devices "$APP" 1
+  echo "Done."
   exit 0
 fi
 
@@ -249,10 +315,20 @@ EOF
 fi
 
 # ---------------------------------------------------------------------------
+# Local USB / LAN install from the archive when running default (local + OTA)
+# ---------------------------------------------------------------------------
+if [ "$DO_LOCAL" -eq 1 ]; then
+  ARCHIVE_APP="$ARCHIVE/Products/Applications/$APP_NAME.app"
+  if [ -d "$ARCHIVE_APP" ]; then
+    install_to_local_devices "$ARCHIVE_APP" 0
+  else
+    echo "Warning: archived app not found at $ARCHIVE_APP; skipping local install." >&2
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # Mode 3: Tailscale HTTPS OTA (Ad-Hoc itms-services://)
 # ---------------------------------------------------------------------------
-command -v tailscale >/dev/null 2>&1 || { echo "tailscale CLI not found." >&2; exit 1; }
-TS_HOST="$(tailscale status --json 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("Self",{}).get("DNSName","").rstrip("."))')"
 [ -n "$TS_HOST" ] || { echo "Could not determine Tailscale MagicDNS hostname. Is Tailscale connected?" >&2; exit 1; }
 
 EXPORT_PLIST="$OTA_DIR/ExportOptions-adhoc.plist"
@@ -366,7 +442,7 @@ cat > "$OTA_WWW/index.html" <<EOF
       Commit <code>${GIT_SHA}</code>: ${GIT_MSG_ESC}<br>
       Built ${BUILT_AT}
     </div>
-    <a class="btn" href="${ITMS_URL}">Install on iPhone</a>
+    <a class="btn" href="${ITMS_URL}">Install on iPhone / iPad</a>
   </main>
 </body>
 </html>
@@ -403,14 +479,23 @@ PID_FILE="$OTA_DIR/server.pid"
 NEED_START=1
 if [ -f "$PID_FILE" ]; then
   OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
-  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
+  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null \
+    && ps -p "$OLD_PID" -o command= 2>/dev/null | grep -q "ota_server.py" \
+    && curl -fsS --max-time 2 "http://127.0.0.1:${OTA_PORT}/index.html" >/dev/null 2>&1; then
     NEED_START=0
+  elif [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null \
+    && ps -p "$OLD_PID" -o command= 2>/dev/null | grep -q "ota_server.py"; then
+    kill "$OLD_PID" 2>/dev/null || true
+    sleep 0.2
   fi
 fi
 if [ "$NEED_START" -eq 1 ]; then
   nohup python3 "$SERVER_PY" "$OTA_PORT" "$PWD/$OTA_WWW" </dev/null >/dev/null 2>&1 &
   echo $! > "$PID_FILE"
   sleep 0.3
+  if ! curl -fsS --max-time 2 "http://127.0.0.1:${OTA_PORT}/index.html" >/dev/null 2>&1; then
+    echo "Warning: local OTA HTTP server on 127.0.0.1:${OTA_PORT} did not respond." >&2
+  fi
 fi
 
 echo "==> Publishing via Tailscale Serve"
@@ -418,4 +503,4 @@ tailscale serve --bg --yes --set-path "$OTA_PATH" "http://127.0.0.1:${OTA_PORT}"
 
 echo ""
 echo "Ready to install over Tailscale!"
-echo "Open on your iPhone (bookmark once): ${BASE_URL}/"
+echo "Open on your iPhone or iPad (bookmark once): ${BASE_URL}/"
