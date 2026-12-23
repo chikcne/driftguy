@@ -41,22 +41,7 @@ const INDICATOR_CLUSTER_ANGLE := 0.22
 const INDICATOR_MAX_COUNT := 16
 const INDICATOR_ONSCREEN_PAD := 14.0
 const GROUND_FORESHORTENING := 0.8
-# What the marker for each warning (EnemySystem.Threat.kind) is called, and
-# which of them are drawn in the boss colour.
-const THREAT_NAMES := {
-	"party": "WAR PARTY",
-	"fire": "FIRE PARTY",
-	"pursuit": "PURSUIT PACK",
-	"boss": "WAR RIG",
-	"train": "WAR TRAIN",
-	"hoarder": "SCRAP HAULER",
-	"drummer": "WAR DRUMMER",
-	"carrier": "BIKE CARRIER",
-	"herd": "DROMEDARY",
-	"worm": "SANDWORM",
-	"elder": "ELDER WORM",
-	"swarm": "SCARAB SWARM",
-}
+# Which warning kinds (EnemySystem.Threat.kind) are drawn in the boss colour.
 const BOSS_THREATS := ["boss", "train", "worm", "elder"]
 const NITRO_BURN_COLOR := Color("#e0f7ff")
 const RUSH_SPEED_COLOR := Color("#c9efff")
@@ -402,6 +387,20 @@ class ThreatArrow:
 		draw_colored_polygon(pts, arrow_color)
 		var outline := PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]])
 		draw_polyline(outline, Palette.INK, 2.5, true)
+
+
+class ThreatIcon:
+	extends Control
+	var kind: String = "party"
+	var icon_color: Color = Palette.SCRAP
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		custom_minimum_size = Vector2(28.0, 26.0)
+
+	func _draw() -> void:
+		ThreatArt.emblem(self, kind, size * 0.5, minf(size.x, size.y) * 0.46, icon_color)
 
 
 class TwinStickTouchLayer:
@@ -1813,7 +1812,7 @@ class ThreatMarker:
 	var root: Control
 	var arrow: ThreatArrow
 	var tag: PanelContainer
-	var name_label: Label
+	var icon: ThreatIcon
 	var detail_label: Label
 	var tag_style: StyleBoxFlat
 	var shown_kind: String = ""
@@ -2742,7 +2741,7 @@ func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING, 
 	var side_m := 76.0 if _is_landscape else 52.0
 	var top_m := 92.0 if _is_landscape else 126.0
 	var bot_m := 102.0 if _is_landscape else 142.0
-	var tag_off := 52.0 if _is_landscape else 46.0
+	var tag_off := 46.0 if _is_landscape else 42.0
 	var cx := vp_size.x * 0.5
 	var cy := (top_m + (vp_size.y - bot_m)) * 0.5
 	var reach_x := maxf(1.0, vp_size.x * 0.5 - side_m)
@@ -2778,8 +2777,9 @@ func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING, 
 			m.arrow.is_boss = is_boss
 			m.arrow.arrow_color = col
 			m.arrow.queue_redraw()
-			m.name_label.text = THREAT_NAMES.get(threat.kind, "WAR PARTY")
-			m.name_label.add_theme_color_override("font_color", col)
+			m.icon.kind = threat.kind
+			m.icon.icon_color = col
+			m.icon.queue_redraw()
 			m.tag_style.border_color = col
 
 		m.detail_label.text = ("%.1f s" % threat.countdown) if incoming else ("%d m" % int(round(threat.distance)))
@@ -4587,19 +4587,16 @@ func _add_threat_marker() -> ThreatMarker:
 
 	var col := VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation", 1)
+	col.add_theme_constant_override("separation", 2)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tag.add_child(col)
 
-	var name_lbl := Label.new()
-	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_lbl.add_theme_font_size_override("font_size", 10)
-	name_lbl.add_theme_color_override("font_color", Palette.SCRAP)
-	col.add_child(name_lbl)
+	var icon := ThreatIcon.new()
+	col.add_child(icon)
 
 	var det_lbl := Label.new()
 	det_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	det_lbl.add_theme_font_size_override("font_size", 13)
+	det_lbl.add_theme_font_size_override("font_size", 12)
 	det_lbl.add_theme_color_override("font_color", Palette.PAPER)
 	col.add_child(det_lbl)
 
@@ -4607,7 +4604,7 @@ func _add_threat_marker() -> ThreatMarker:
 	m.root = root
 	m.arrow = arrow
 	m.tag = tag
-	m.name_label = name_lbl
+	m.icon = icon
 	m.detail_label = det_lbl
 	m.tag_style = st
 	return m
