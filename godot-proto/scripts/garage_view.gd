@@ -172,6 +172,8 @@ func _process(delta: float) -> void:
 	_tilt = lerpf(_tilt, _tilt_to, blend)
 	_distance = lerpf(_distance, _distance_to, blend)
 	_shift = _shift.lerp(_shift_to, blend)
+	# A garage may turn the car where it stands, on a turntable.
+	car.rotation.y = -deg_to_rad(garage.car_yaw_deg)
 	_place_camera(delta)
 
 

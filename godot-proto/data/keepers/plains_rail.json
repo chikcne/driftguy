@@ -1,0 +1,117 @@
+{
+	"name": "Pip",
+	"role": "Telegraph boy",
+	"place": "Longwire Halt",
+	"accent": "#e8c14a",
+	"conversations": [
+		[
+			"You're unscheduled. That isn't rude. It's a class of traffic: anything on my line that isn't in the book.",
+			"Unscheduled, one, eastbound, light, in fair order. I write it down and I wire it ahead, so the next station knows you're coming.",
+			"The operator taught me. If it's written down, it has happened properly. Logged."
+		],
+		[
+			"That's the wire wall. One spike for each station down the line. Everything a station sends back goes on its spike.",
+			"The Cutting Shed's is fat. Vine End hardly sends. They get thinner the further you go. That's only distance.",
+			"The last spike has no name board. It signs EB. It isn't on any list I've got, and I've got all the lists.",
+			"It acknowledges everything. Promptly, correct procedure. I asked it who it was. It acknowledged the question."
+		],
+		[
+			"There's one service still running on this line and it isn't in the working timetable. Armoured. Guns. The War Train.",
+			"It keeps no time at all. It ought to be reported to somebody. I report it. Nobody has taken it off.",
+			"If it's on the line when you are, don't be on the line. It can't see through smoke. That's from the Cutting Shed. She'd know."
+		],
+		[
+			"The coat is the operator's. It was on the hook. The cap as well. They're railway property, so I'm looking after them.",
+			"He went up the line to look at a fault. He said keep the key warm. He didn't say for how long.",
+			"So I'm acting operator. It's in the book in my own writing, which isn't regular. There was nobody to countersign."
+		],
+		[
+			"Cattle keep off the embankment. They don't like the height. They only cross where the line comes down level. Stock crossings.",
+			"The Train is running, stop. It slows for cattle on the line, stop. That is your chance, stop.",
+			"Sorry. I do that when I've been on the key all night. Cattle on the line. That's your chance."
+		],
+		[
+			"Did you hear that? The sounder. It does that. Nobody's sending. I've tested the line both ways and nobody's sending.",
+			"It isn't code. I take it down every time, in case it turns into code. It's most of a pad now.",
+			"The operator said a long wire picks things up. Weather. I write 'weather', and then I can sleep. Logged."
+		],
+		[
+			"Not everything on the wire is railway business. The Cutting Shed sends remarks about the Train. Personal ones. I relay them.",
+			"The Tapping Floor sends odds. On you, mostly. The Cutting Shed backs the Train every time. I don't approve. It's logged.",
+			"Vine End won't answer her sounder, but parcels come down labelled in a very nice hand. The Sump Yard can't read code at all.",
+			"I've never seen one of them. They're the only people I know."
+		],
+		[
+			"If I went up the line to look, I'd take the pad, two pencils, the spare key, the lamp and the coat. I've thought about it.",
+			"I'd go as far as the last spike and knock, and see who signs EB. Then straight back.",
+			"But a key can't be left. If nobody answers at Longwire, the wire is only a wire. So I'll send you instead, the way I always do.",
+			"You don't talk, I know. It'll acknowledge you all the same. It always does. Logged."
+		]
+	],
+	"events": {
+		"new_driver": [
+			[
+				"Unscheduled, one, eastbound, off the sand. One headlamp, brakes not worth the name. Logged.",
+				"Welcome to Longwire Halt. I've wired you ahead. Somebody acknowledged. Somebody always does."
+			],
+			"Same car, different driver. I don't log drivers, only traffic. But hello. Unscheduled, one, eastbound. Logged.",
+			[
+				"You're starting from here. That's irregular. There is a form for it, though.",
+				"Departure, Longwire Halt, one, eastbound. Logged. I've wired you ahead."
+			]
+		],
+		"nemesis_killed": [
+			[
+				"There was a report off the sand of a light in the west that wasn't the sun. Then a report that it had gone out.",
+				"That was you? I'll... yes. Logged. I've underlined it."
+			]
+		],
+		"near_dead": [
+			"Condition of traffic: poor. Very poor. Sorry. No, don't get out, the crane takes the weight. Logged. I'm glad you made the Halt."
+		],
+		"after_midnight": [
+			[
+				"I'd closed the book. I'd ruled the line under the day and sent Good Night down the wire.",
+				"I'll have to... no. No, new page. One, arrived, late, alive, and I am glad of it. Logged."
+			]
+		],
+		"skipped_outpost": [
+			"You passed a station without stopping. That's allowed, for through traffic. I've logged you as through traffic. It gave me a turn."
+		],
+		"first_run": [
+			"I haven't had that car on my line before. New entry. I like a new entry. The page is clean."
+		],
+		"last_won": [
+			[
+				"Something came up the wire from EB in the night, and it wasn't an acknowledgement. Train out of section.",
+				"It has never sent that. I've read it a lot of times. I put it on the spike by itself."
+			]
+		],
+		"last_reached_rainforest": [
+			"The last one I wired on was acknowledged by the Cutting Shed. She said, and I'm relaying, 'tolerable'. From her that's high."
+		],
+		"last_died_in_plains": [
+			"The last one I wired ahead didn't arrive anywhere. EB acknowledged, and nobody else did. I've left the entry open. I don't like an open entry."
+		],
+		"last_died_after_midnight": [
+			"I closed the book on the last one at midnight and they were still out. I shouldn't close it early. I won't with you."
+		],
+		"last_died": [
+			"The car is the same and the driver isn't. I don't log that. It isn't a railway matter. I noticed, though."
+		],
+		"last_abandoned": [
+			"The last one left the car on the running line and walked. That's an obstruction, strictly. I logged it as weather."
+		]
+	},
+	"generic": [
+		"Unscheduled, one, eastbound. Logged. Line's clear as far as I can see, which is the water tower.",
+		"I've wired you ahead. Acknowledged. I still don't know who by.",
+		"The Train is about. No timetable, guns. Keep your smoke between you and it.",
+		"The sounder's been quiet. I don't like it quiet either, it turns out.",
+		"Nothing to report, stop. Sorry. Nothing to report."
+	],
+	"payout": [
+		"Condition on arrival: level {level}. Fittings removed by crane and entered as salvage. {points} credited. Logged.",
+		"Level {level}, so {points}. I've written it twice, once in the book and once for you. The crane keeps the rest."
+	]
+}

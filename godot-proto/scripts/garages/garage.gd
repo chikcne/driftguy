@@ -19,11 +19,12 @@ extends Node3D
 #   ambience()    how bright the room is away from its lamps
 #   shell()       floor, four walls with doors and windows, and a roof
 #   wall(), floor_slab(), roof_slab()   the same, one at a time, for other shapes
+#   wall_from(), piece()   a wall or any part of the building from your own mesh
 #   put()         stands a prop in the room; GarageWall.mount() fixes one to a wall
 #   scenery()     stands one of the biome's own scenery props outside
 #   hanging_lamp(), wall_lamp(), tube_light(), work_light(), fire_barrel(), lamp()
 #   signboard()   a board with lettering
-# GarageProps builds the prop meshes.
+# GarageProps builds the prop meshes. GarageAir makes shafts of light and dust.
 
 const PAINTED_SHADER := "res://shaders/look/garage_painted.gdshader"
 const SKY_SHADER := "res://shaders/look/garage_sky.gdshader"
@@ -376,6 +377,48 @@ func roof_slab(centre: Vector2, size: Vector2, height: float, color: Color, opts
 	return roof_node
 
 
+# A wall from a mesh of your own, for what the styles cannot make: boards with
+# gaps between them, brick with an arch in it. Build the mesh with ModelKit in
+# the wall's own space: X runs along the wall from its left end as seen from
+# inside, Y is up, and the inner face is at Z = 0, with the wall's thickness
+# behind it at positive Z and anything that stands proud of it at negative Z.
+# It dissolves and takes mounts like any wall.
+func wall_from(mesh: Mesh, from: Vector2, to: Vector2, height: float) -> GarageWall:
+	var start := to_godot(Vector3(from.x, 0.0, from.y))
+	var end := to_godot(Vector3(to.x, 0.0, to.y))
+	if (end - start).cross(Vector3.UP).dot(-(start + end) * 0.5) < 0.0:
+		var swap := start
+		start = end
+		end = swap
+	var wall_node := GarageWall.new()
+	wall_node.garage = self
+	wall_node.start = start
+	wall_node.length = start.distance_to(end)
+	wall_node.along = (end - start).normalized()
+	wall_node.height = height
+	wall_node.inward = wall_node.along.cross(Vector3.UP)
+	add_child(wall_node)
+	_add_cutaway_mesh(wall_node, mesh, Transform3D(Basis(wall_node.along, Vector3.UP, wall_node.inward), start))
+	_cutaways.append(wall_node)
+	return wall_node
+
+
+# A part of the building of any shape that dissolves as a wall does: a pitched
+# roof, a loft, a gallery. Build the mesh with ModelKit where it stands in the
+# room. It goes when the camera passes behind the plane through `on_plane`
+# whose normal `inward` points at the room. Do not mount() on it; to make a
+# prop go with it, give it the prop: piece.adopt(put(...)).
+func piece(mesh: Mesh, on_plane: Vector3, inward: Vector3) -> GarageWall:
+	var part := GarageWall.new()
+	part.garage = self
+	part.start = to_godot(on_plane)
+	part.inward = to_godot(inward).normalized()
+	add_child(part)
+	_add_cutaway_mesh(part, mesh, Transform3D.IDENTITY)
+	_cutaways.append(part)
+	return part
+
+
 # --- Props --------------------------------------------------------------
 
 # Stands a prop in the room. `thing` is a Mesh (see GarageProps) or a Node3D.
@@ -484,6 +527,11 @@ func fire_barrel(position_m: Vector3, opts: Dictionary = {}) -> OmniLight3D:
 	var light := lamp(position_m + Vector3(0.0, 1.25, 0.0), color, opts.get("energy", 1.7), opts.get("range", 6.5))
 	_flickers.append({"light": light, "energy": light.light_energy, "phase": position_m.x * 3.1 + position_m.z * 1.7})
 	return light
+
+
+# Makes a lamp waver like a flame.
+func flicker(light: Light3D) -> void:
+	_flickers.append({"light": light, "energy": light.light_energy, "phase": light.position.x * 3.1 - light.position.z * 1.7})
 
 
 # A colour that glows by itself, for bulbs, screens and lit signs.

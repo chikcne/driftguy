@@ -1,0 +1,135 @@
+{
+	"name": "Ma Dray",
+	"role": "The last rancher",
+	"place": "Dray's Barn",
+	"accent": "#d9a441",
+	"conversations": [
+		[
+			"Sit down, calf. No, there, where the bowl is. I'll look at the car when I've looked at you.",
+			"That's stock off the back of the range. Eat it hot. Nobody ever drove well on an empty belly and a full head.",
+			"The sand's behind you. It's grass from my door on, and grass is harder. More bread. Go on."
+		],
+		[
+			"A herd is weather. You don't drive at weather.",
+			"You go round it, or you go the way it's going, or you get a fire lit and you send it somewhere else.",
+			"Clip the edge of one and it costs you a little. Go in at the front and they close up round you like a hand.",
+			"Then everything that was following you catches up. That's how the grass does its killing. Eat that crust as well."
+		],
+		[
+			"Grass has burned out here every dry season since before there were fences. Every animal on it is born knowing smoke.",
+			"So lay yours across the front of a running herd, well ahead of it, and watch the whole lot turn like a gate swinging.",
+			"Then they're running at whoever was behind you. I never said it was kind, calf. I said it works."
+		],
+		[
+			"Those are irons. Every outfit on the grass had its mark. They sold up, or died off, and left their irons with me.",
+			"The empty hook is mine. The Drovers took my herd, and they took the iron to burn their own mark over it.",
+			"So there's a good few head out there wearing two brands, and they still know my voice. Go round those ones.",
+			"Branding's where I left these two fingers, as it happens. A rope took them, a while back. Don't stare. Eat."
+		],
+		[
+			"The blue ones, with horns on their bikes. Drovers. I knew most of them when they were no higher than that table.",
+			"Good stockmen's children. I fed half of them in here. That bench has had a lot of small boots on it.",
+			"Then the wells went, and they found a herd makes a better hammer than a living. They'll run one at you with a flare.",
+			"Put the rider down and the cattle are only cattle again. I'd as soon you didn't tell me which rider."
+		],
+		[
+			"You'll see windpumps along the path, still turning. There's no water under most of them. They turn because nobody told them.",
+			"The herds remember, though. They stand about the tanks and wait, same as their mothers did. See a pump, look for cattle.",
+			"I hung a lantern on every one for whoever is still out after dark. If there's a box by the tank, that's for you too.",
+			"No, I'm not saying who leaves it. Have you finished that? Then have another."
+		],
+		[
+			"You keep looking at the hand, so. It was a gate. Wind got behind it with a bull the other side, and I had hold of the wrong part.",
+			"Did I say a rope, before? Well. It was a rope on a different day, then.",
+			"The fingers are gone whichever way I tell it, calf. I tell it the way the weather is. Pass me that splice. I can still do those."
+		],
+		[
+			"There's a white bull on the grass, big as this barn. Old Salt. He comes out of the west after dark with the black ones round him.",
+			"He's had irons and harpoons in him since before my mother ranched here, and he's still walking. Don't ask me who named him.",
+			"If he squares up to you, be going sideways before he comes. He can't turn. When he's stood there blowing, you drive away.",
+			"Away, calf. Not round the back of him with your smoke. I won't have him harmed, and I'll know. I can smell him on a car."
+		],
+		[
+			"That woman at the Pump. Tally. She's sound, I'll say that for her, and she knows a car. But she sends you out thin.",
+			"Thin, and full of numbers. How far, how long, which one you are. I never yet saw a number keep a calf warm.",
+			"I don't count you. I couldn't tell you how many have sat on that bench. A good few. More than I'd want.",
+			"I'd send her a ham, if anything ever went back that way. Nothing does. So you eat it."
+		],
+		[
+			"I don't keep count of you, but I remember you. There was one wouldn't touch meat, and ate a whole loaf standing up.",
+			"One who cried into the stew and said it was the pepper. One who fell asleep at the table with the spoon still in her hand.",
+			"One who asked for more, and that's the one I think about. Nobody asks for more who means to be gone long.",
+			"And one who asked about my hand all through supper, till I said a horn. A young cow, not even cross. It might have been."
+		],
+		[
+			"That range fed a crew, once. Hands, and their wives, and a child or two, and whoever was passing. The big pot never came off.",
+			"I never learned to cook small. So there's always enough for a full table, and then there's you.",
+			"That's why it's laid for one. It isn't sad, calf. It's only that you lot come in one at a time."
+		],
+		[
+			"They all ask what's east. Trees, after the grass. Then towns, I'm told. After that I don't know anybody who's been.",
+			"I'll tell you what I think. I think it's a long way, with somebody at the end of it who hasn't eaten.",
+			"I'm not asking you to come back. I never called back an animal I'd turned out. Eat before you go, that's all.",
+			"That, and leave the white bull be. It's all I want off any of you. Go on, calf. The grass is waiting, and it isn't patient."
+		]
+	],
+	"events": {
+		"new_driver": [
+			"Sit down, calf. Eat that. That's sand in your teeth, that's the desert, that'll wash out. Out there it's grass. The grass is harder.",
+			"A new one. Come into the light. Let me see your eyes. Good. Teeth. Good. Now sit down, there's a bowl.",
+			"Another calf off the sand, and thin with it. Sit. I'm not turning you out on the grass till you've eaten."
+		],
+		"nemesis_killed": [
+			[
+				"Something's had the paint off that car, and it wasn't the sun. You put out the light in the west? Well. Sit. Eat double.",
+				"That one needed doing. Don't go thinking the same about my white bull."
+			]
+		],
+		"near_dead": [
+			"I've cut calves out of wire in better shape than this. No, don't tell me. Sit. It'll mend, and so will the car.",
+			"Look at the state of you both. Leave the car where it is and come here. The table first. The car won't get any hungrier."
+		],
+		"after_midnight": [
+			"Out past dark on the sand, with that false morning walking about. I had the jars lit and I'd have left them lit. Sit before you fall."
+		],
+		"skipped_outpost": [
+			"You went by somebody's door to get to mine. I'd be flattered if you didn't look so hungry. Sit."
+		],
+		"first_run": [
+			"That car's not been in my barn before, and nor have you. Well. There's a first supper for everything."
+		],
+		"last_won": [
+			"They say the last one drove clean off the east end of everything. Good. I hope somebody out there had a meal ready."
+		],
+		"last_reached_urban": [
+			"The last one got through my grass and the trees and into the towns. Fed right, you see. I'm not saying it was the stew."
+		],
+		"last_died_in_plains": [
+			"That car's been on its side in my grass since I saw it last. Somebody stood it up and sent it round again. Eat, and listen this time.",
+			"The last one went into a herd at the front. I'd told them. Round it, or with it, or smoke. Now I'm telling you."
+		],
+		"last_died_after_midnight": [
+			"The last one stayed out in the dark. I had a lamp in the door all night. I'll not say more, calf. Be in by dusk."
+		],
+		"last_died_first_round": [
+			"The last one the Pump sent never got as far as my table. So you'll eat theirs as well. Sit."
+		],
+		"last_died": [
+			"Same car, and a different calf in it. I don't ask. Sit down, you're as thin as the last one."
+		],
+		"last_abandoned": [
+			"The last one got out and walked, I hear. Sense, of a kind. A calf that knows when to lie down lives to stand up."
+		]
+	},
+	"generic": [
+		"Bowl's there. Bread's there. You know where the bench is by now, calf.",
+		"Wind's in the west and the herds are restless. Go round them. I've said it a good few times and I'll say it again.",
+		"Let me look at you. Thinner. It's always thinner. Sit down.",
+		"Still grass out there. Still that white bull. And you'll still leave him be.",
+		"I'd tell you to mind yourself, and you never do. So eat, and mind the car."
+	],
+	"payout": [
+		"The tackle will have that lot off. It's fair pay and you earned it, calf. I don't do figures. They're on the slate.",
+		"Off it comes, all of it. Spend what it fetched on the car. I'll see to the rest of you."
+	]
+}
