@@ -165,6 +165,10 @@ and in `raiders()`: `creatures = [Buffalo.new()]`. The native update still moves
 
 A creature is also a hazard, so `update()` and `draw()` are there for what is not one enemy: projectiles in flight, a warning on the ground. `ctx.dismiss(e)` takes one out without a kill; `ctx.shield(e, true)` makes one take no damage while it lasts.
 
+### A creature another biome can borrow
+
+`scripts/biomes/rainforest/rootwalker.gd` is written to be reused: `Rootwalker.walker(floor)` and `Rootwalker.grandfather(floor)` return configured creatures, and every number is a field you can change before adding one to your `creatures`. Give it an id of your own, pass `null` for the floor if you do not want felled logs, and spawn it with `ctx.spawn(id, x, z, facing)`; set `arrives_awake = true` for one that should not pose as a tree. The file's header shows the few lines Hell needs for its echo.
+
 ## A hazard
 
 Something in the world that is not an enemy. Subclass `BiomeHazard` (`scripts/biome_hazard.gd`), add it to `hazards`, and use the context:

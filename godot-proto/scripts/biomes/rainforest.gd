@@ -16,14 +16,14 @@ const ForestProps := preload("res://scripts/biomes/rainforest/forest_props.gd")
 # Plants per square metre, by cover: brush (costs speed), ferns (cost
 # nothing), canopy trees (break, at a price) and giant trees (never break).
 const BRUSH_VERGE := 0.004
-const BRUSH_OPEN := 0.009
+const BRUSH_OPEN := 0.007
 const BRUSH_THICKET := 0.045
 const FERNS_OPEN := 0.012
 const FERNS_THICKET := 0.02
-const CANOPY_OPEN := 0.002
+const CANOPY_OPEN := 0.0014
 const CANOPY_THICKET := 0.003
 const CANOPY_BY_TRAIL := 0.012
-const GIANT_OPEN := 0.001
+const GIANT_OPEN := 0.0007
 const GIANT_THICKET := 0.0012
 # Trees keep this far from the path's centre line. South of the path they
 # stand between the camera and the dirt, so they keep further off.

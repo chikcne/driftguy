@@ -309,6 +309,39 @@ Biome 6, the first underground: Pit Nine, a worked-out mine. Brief: `design/biom
 - **Raiders.** Thirteen variants on the stock kinds: Pit Bikes, Tub Buggies (rock does half), Ore Trucks, Shaft Runners (no headlamp), Powder Carts (their blast always brings a roof fall), Ore Grubs (out of a wall face that glows first, immune to rock, eat rubble), Lamp Rigs, Shotfirers (a dromedary whose spit is a charge thrown into the roof: rock lands where bile would), Skip Drops (pods down a borehole in pairs, hatching Pit Bikes), the Ore Runner, runaway carts (down the cart track with a shock from 9:45), and the Crusher Rig and Seam Eater as bosses. Raiders are placed along the galleries out of sight (`place_spawn`), and a pack arrives as a file, nose to tail.
 - **The Knocker** (`knocker.gd`). The nemesis travels inside the rock, shown as glowing cracks on the wall. It lunges across the gallery ahead of the car along a warned lane, knocks three times and brings a rock pattern down, and where there is room rises through the floor and hammers rings of rockfalls outward. Its bands take damage only while it is on the floor, and what one band takes every band on the floor takes. A roof fall landed on it takes 8% of its health and stuns it for 3 s with the bands open for double.
 
+#### The Rainforest
+
+Biome 3 is `scripts/biomes/rainforest.gd`, with its larger parts in `scripts/biomes/rainforest/`. `design/biomes/rainforest.md` is the brief; this is what is built.
+
+**The ground.** `forest_cover.gd` is a cover map: one byte for each 4 m cell of a chunk, built as the chunk streams in and kept for the round. The classes are path, verge, glade, open forest, thicket, railway cutting, game trail and logging camp. Thicket and glades come from two noise fields of their own (35% and 20% of the floor), so open forest is what lies between them. The map places the plants, slows the raiders, shelters the smoke and tells a Rootwalker where it may stand.
+
+- The path is 9 m wide, bare, with a painted marker post every 40 m and glowing foxfire every 25 m so that it can be followed at midnight. Its verges carry almost nothing for 10 m either side.
+- Open forest is scattered bushes and trees with gaps to drive through; thicket is a solid dark mass of bushes. Bushes are brush (section 5 of `design/WORLD_GUIDE.md`): each one the car ploughs through is shredded, takes 7.5% of its speed (half with the Ram Plow), tugs its nose aside, and leaves a stub and a burst of leaves, so the lane the car cut stays open behind it.
+- Canopy trees are rooted: fast enough the car tears one out, slower it bounces off. Giant trees are solid. Tree crowns between the camera and the car are thinned (`World.set_cutaway`), so the car is never hidden.
+- Game trails are straight shortcuts, 4 m wide and clear of brush, across those bends of the path that swing at least 13 m off the straight line; they are uncommon. Logging camps stand every 1.5 km, 60 to 170 m off the path at the end of a spur: a shack, log piles, stumps and lying scrap. Eight roadblocks of two log piles cross the path, with a gap between them that pays as a drift gate; from 5:00 a Log Truck may wait behind one. The last 1.5 km before Suburban is logged out: stumps and no thicket.
+- The railway runs in a cutting 28 m wide, clear of plants, with stumps along its edges.
+
+Measured with `tools/rainforest_speed.gd` (the scripted driver holding a line 45 to 60 m off the path, seed 1234) the car holds about 31.5 m/s on the path, 30 in the cutting, 29 to 31 across a glade, 24 in open forest and 18 to 19 in thicket.
+
+**Smoke** lasts half as long again under thicket and a quarter longer in open forest, and spreads more slowly there (`smoke_cover`).
+
+**Raiders.** The sheet is the brief's. Variants: Trail Bikes, Swamp Buggies (with a snorkel), Log Trucks (a wrecked one spills three logs that block the way for 25 s), Burn Crews (leave fire where they die), Tappers (lob latex pots that land as a pool the car bogs down in), Toads (keep their distance), Peccaries (the stampede) and the Feller (a yellow rig that mows brush as it comes). Road kinds lose up to half their speed in thicket and forest kinds little (`COVER_FACTOR`), which is what makes the forest a place to lose a pack and the path a place to be caught.
+
+**Rootwalkers** (`rootwalker.gd`) are trees that walk. One stands on the verge at 11:00 and they are part of the quota from 12:00; groves of 4 to 7 stand ahead on both verges from 14:00, with one in the path itself from 20:00. Asleep, one is drawn with the scenery's own material and takes a quarter damage; its eyes open within 45 m and it shivers when smoke reaches it. It wakes when the car comes within 18 m, when it is hurt, or 25 s after its eyes opened, and wakes its neighbours within 40 m. Awake it stalks the car on its roots, lashes in a wedge shown on the ground before it lands (22 damage and a sideways kick), sends a root under the ground that locks onto a ring and holds the car for 1.2 s unless nitro breaks it, and stamps smoke off itself. Dead, it falls as a log across the ground. The Grandfather is the giant of the boss event from 14:00. `Rootwalker.walker()` and `Rootwalker.grandfather()` are written so that another biome can field them.
+
+**The Old Banyan** (`banyan.gd`) arrives at 30:00, 90 m ahead on the path: a Heart inside five trunks that the car cannot pass through. Brush regrows within 70 m of Her on every kind of ground, so the car is slowed wherever it drives. She breathes out to clear smoke (Her figs dim 1.5 s before), drops a cage of pillars round the car with gaps to escape through and slams what stays inside, sends runs of thorns along the ground, lobs figs that burst into pools of sap, heals when left alone, and sinks to come up ahead of a car that runs. Copies at 34:00 and every four minutes after have narrower gaps, faster breath and a second set of thorns.
+
+**Events.** War parties on the path, the Grandfather and the Feller as bosses, hoarders on the path and peccary stampedes in a column down it.
+
+**Not built**, or changed from the brief: the Downpour (cut from the brief's scope); the cage's gaps do not pay as drift gates; weapon-specific damage rules for trees (fire, saws, lightning); breaking a root's hold by reversing; the train's sight by cover; a redressed depot; mist and new sounds. Brush is one prop for the whole biome, shredded by the framework rather than torn out by its roots, and streams with its chunk.
+
+`tools/rainforest_speed.gd` measures the speed each cover holds the car to, and `tools/rainforest_shots.gd` stages a Rootwalker, a grove, the Banyan, smoke under the trees or a time of day for screenshots:
+
+```
+OFFSET=45 godot --path . --headless --fixed-fps 60 -s res://tools/rainforest_speed.gd -- from=rainforest_path skip=1500 minutes=5
+SCENE=banyan godot --path . --display-driver x11 --disable-vsync --fixed-fps 60 -s res://tools/rainforest_shots.gd -- from=rainforest_path minutes=1 shots=<dir> every=5
+```
+
 ## Controls
 
 ### iPhone (Gyro + Touch)

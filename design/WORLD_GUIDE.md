@@ -58,6 +58,8 @@ The ground streams in as 64 m chunks. Each chunk belongs to one `Biome` (its `zo
 
 **Props** are named as in `Props.build_props()`. A prop is drawn with your biome's mesh for it where `BiomeProps` has one, and keeps the Desert prop's collider, roots and loose body. A mesh `BiomeProps` gives your biome under a name no Desert prop has (the Plains' `fence`, `cairn`, `windpump`) is a prop too, with no collider: `add_mesh()` draws it, brush can be made of it, and you add colliders with `add_collider()`. A new kind of prop (a new collider, a breakable that is not a barrel, a brittle flag) is not something the world adds for you: add it to `Props` and say so.
 
+**Props of your own.** Override `own_props()` to return props only your biome has, as `name -> Props.PropDef`: a mesh, its colliders, scale range, roots or loose body. The world takes them on the first time one of your chunks is dressed and they are then named like any other in `place()`, `set_down()`, `add_mesh()`, `features` and `brush_prop`. No other biome sees them. The Rainforest's bush, fern, stump, log pile, path marker and foxfire are made this way (`scripts/biomes/rainforest/forest_props.gd`).
+
 **Features along a line.** `features` is a list of rows, each a `Dictionary`. Distances are metres of line into the biome from its west border (for the Desert's track, from its buffer stop).
 
 ```gdscript
@@ -137,9 +139,13 @@ For raiders, keep the walls a raider meets within any 35 m under `World.AVOID_MA
 
 ## 5. Other machinery
 
-**Brush** is undergrowth that only the car meets. `brush` is how many plants a chunk gets, and `add_brush()` places more by hand. The knobs are `brush_prop`, `brush_scale`, `brush_radius` and `brush_drag`. Brush is not in the grids the native code reads, so raiders drive through it. The car shreds what it touches: the plant vanishes and the car loses `brush_drag` of its speed (half with the Ram Plow). `World.shred_brush(x, z, radius)` clears it for blasts and the like and returns the count; pass `regrow = true` to bring it back. `World.on_brush_shredded` is called with `(x, z)` for each plant, for a leaf burst or a stub. A chunk holds at most 1,024. Brush streams with its chunk, not in a smaller radius of its own.
+**Brush** is undergrowth that only the car meets. `brush` is how many plants a chunk gets, and `add_brush()` places more by hand. The knobs are `brush_prop`, `brush_scale`, `brush_radius` and `brush_drag`. Brush is not in the grids the native code reads, so raiders drive through it. The car shreds what it touches: the plant vanishes and the car loses `brush_drag` of its speed (half with the Ram Plow). `World.shred_brush(x, z, radius)` clears it for blasts and the like and returns the count; pass `regrow = true` to bring it back. `World.on_brush_shredded` is called with `(x, z)` for each plant, for a leaf burst or a stub. A chunk holds at most 1,024. Brush streams with its chunk, not in a smaller radius of its own. Whether the railway, a depot, the path or an outpost can reach a chunk is asked once for the whole chunk, so a plant in a chunk far from all four costs none of those checks.
 
 **Colliders at run time.** `World.add_collider(x, z, radius, hard = true)` returns an id; `World.remove_collider(id)` takes it away. They reach the car, raiders and loose bodies within 0.25 s, or at once after `World.refresh_colliders()`. They make no drift gates and are forgotten when the world is reset. Cap how many you keep: every one is in the grid raiders search.
+
+**Seeing through tall scenery.** `World.set_cutaway(at, radius, above = 4.5, kept = 0.3)` thins the scenery that stands between the camera and a point: fragments more than `above` metres over the point whose line of sight lands within `radius` of it are dithered down to `kept` of their pixels. Call it each frame with the car's position from your `update()` and clear it with a radius of 0 in `exit()`; it is off unless a biome asks. The Rainforest uses it so that a tree crown never hides the car. It is three uniforms on `shaders/look/scenery_painted.gdshader` (`cutaway`, `cutaway_above`, `cutaway_kept`), skipped in the shadow pass, so shadows stay whole.
+
+**Passing as scenery.** `World.scenery_material()` is the material props are painted with. A creature batch given it (`batch.instance.material_override`) is lit, shaded and cut away exactly as the trees round it, which is how a sleeping Rootwalker cannot be told from one.
 
 **Drift gates.** A gate forms between any two obstacles a gate's width apart. Set `gates_between_obstacles = false` where buildings would make a gate of every gap; gates the generator places (`gate_chance`) still count, and so do colliders you add with `makes_gates = true`.
 
