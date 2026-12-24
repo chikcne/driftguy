@@ -1,6 +1,6 @@
 extends SceneTree
 
-const USAGE := "godot --path . --disable-vsync --fixed-fps 60 -s res://tools/look_shots.gd -- <out_dir> [size=WxH] [frames=560,1300] [start=420] [seed=1234] [clocks=0,720,1020,1800]"
+const USAGE := "godot --path . --disable-vsync --fixed-fps 60 -s res://tools/look_shots.gd -- <out_dir> [size=WxH] [frames=560,1300] [start=420] [seed=1234] [clocks=0,720,1020,1800] [biomes=desert,plains,...]"
 const DRIVE_KEYS: Array[Key] = [KEY_W, KEY_A, KEY_D, KEY_SPACE, KEY_E]
 const MID_GAME_LOADOUT: Array[String] = ["rich", "fan", "linger", "ember", "toxic", "gun", "mines", "grenades"]
 const MID_GAME_LEVEL := 3
@@ -15,7 +15,9 @@ var _seed := 1234
 var _frame := 0
 var _run_started := false
 var _clocks: Array[float] = []
-var _clock_cursor := -1
+var _biomes: Array[String] = []
+var _views: Array[Dictionary] = []
+var _view_cursor := -1
 var _settle := 0
 
 
@@ -33,6 +35,9 @@ func _initialize() -> void:
 		elif arg.begins_with("clocks="):
 			for part in value.split(","):
 				_clocks.append(float(part))
+		elif arg.begins_with("biomes="):
+			for part in value.split(","):
+				_biomes.append(part)
 		elif arg.begins_with("seed="):
 			_seed = int(value)
 		else:
@@ -90,8 +95,8 @@ func _drive() -> void:
 
 
 func _process(_delta: float) -> bool:
-	if _clock_cursor >= 0:
-		return _shoot_next_clock()
+	if _view_cursor >= 0:
+		return _shoot_next_view()
 	if not _run_started:
 		_start_mid_game_run()
 		_run_started = true
@@ -99,36 +104,49 @@ func _process(_delta: float) -> bool:
 	_drive()
 	if _frame != _shot_frames[0]:
 		return false
-	if _clocks.is_empty():
+	if _clocks.is_empty() and _biomes.is_empty():
 		_save("frame_%04d" % _frame)
 		_shot_frames.pop_front()
 		return _shot_frames.is_empty()
+	_views = _views_of_this_frame()
 	_main.process_mode = Node.PROCESS_MODE_DISABLED
-	_clock_cursor = 0
+	_view_cursor = 0
 	_settle = 0
-	_show_clock(_clocks[0])
+	_show_view(_views[0])
 	return false
 
 
-func _show_clock(run_seconds: float) -> void:
-	_main._look.show_run_time(run_seconds)
+func _views_of_this_frame() -> Array[Dictionary]:
+	var biomes := _biomes if not _biomes.is_empty() else [_main._look.biome_id] as Array[String]
+	var clocks := _clocks if not _clocks.is_empty() else [_main._time] as Array[float]
+	var views: Array[Dictionary] = []
+	for biome in biomes:
+		for clock in clocks:
+			views.append({"biome": biome, "clock": clock})
+	return views
+
+
+func _show_view(view: Dictionary) -> void:
+	_main._look.show_biome(view["biome"], 0.0)
+	_main._look.show_run_time(view["clock"])
 	_main._vehicle_lights.show_lamps(_main._look.lamps_on, _main._car, _main._enemies.active)
 
 
-func _shoot_next_clock() -> bool:
+func _shoot_next_view() -> bool:
 	_settle += 1
 	if _settle < SETTLE_FRAMES:
 		return false
-	_save("frame_%04d_clock_%04d" % [_frame, int(_clocks[_clock_cursor])])
-	_clock_cursor += 1
+	var view := _views[_view_cursor]
+	_save("frame_%04d_%s_clock_%04d" % [_frame, view["biome"], int(view["clock"])])
+	_view_cursor += 1
 	_settle = 0
-	if _clock_cursor < _clocks.size():
-		_show_clock(_clocks[_clock_cursor])
+	if _view_cursor < _views.size():
+		_show_view(_views[_view_cursor])
 		return false
 	_shot_frames.pop_front()
 	if _shot_frames.is_empty():
 		return true
-	_clock_cursor = -1
+	_view_cursor = -1
 	_main.process_mode = Node.PROCESS_MODE_INHERIT
 	return false
 

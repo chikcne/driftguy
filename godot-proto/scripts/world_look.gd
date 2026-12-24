@@ -1,15 +1,313 @@
 class_name WorldLook
 extends Node
 
+signal biome_dressed(biome_id: String)
+
 const GROUND_SHADER := "res://shaders/look/ground_painted.gdshader"
 const SCENERY_SHADER := "res://shaders/look/scenery_painted.gdshader"
 const MOVER_OUTLINE_SHADER := "res://shaders/look/mover_outline.gdshader"
 const UNLIT_TINT_GLOBAL := &"look_unlit_tint"
+const DUST_TINT_GLOBAL := &"look_dust_tint"
 const NEVER_CULLED_MARGIN := 16384.0
 const MOVER_TOON_EDGE_SOFTNESS := 0.3
 const CRISP_SHADOW_BLUR := 0.35
 const SUN_DISTANCE := 60.0
 const MIDNIGHT_SECONDS := 1800.0
+const BIOME_CROSS_FADE_SECONDS := 2.5
+const STARTING_BIOME := "desert"
+const NO_STREET_GRID := Vector2(100000.0, 100000.0)
+
+const DESERT_GROUND := {
+	"low_ground": Color(0.89, 0.55, 0.5),
+	"mid_ground": Color(0.97, 0.74, 0.44),
+	"high_ground": Color(1.0, 0.9, 0.66),
+	"broad_stroke_contrast": 0.2,
+	"fine_stroke_contrast": 0.12,
+	"hue_wander": 0.1,
+	"grass_cover": 0.0,
+	"grass_light": Color(0.93, 0.8, 0.42),
+	"grass_dark": Color(0.66, 0.6, 0.3),
+	"grass_patch_metres": 14.0,
+	"grass_blade_contrast": 1.3,
+	"canopy_dapple": 0.0,
+	"shadow_keeps_hue": 0.0,
+	"paving": 0.0,
+	"block_metres": NO_STREET_GRID,
+	"cross_streets": 0.0,
+	"road_half_width_metres": 8.4,
+	"road_wander_metres": 0.0,
+	"road_edge_wear": 0.6,
+	"lane_metres": 3.6,
+	"asphalt": Color(0.2, 0.2, 0.23),
+	"lane_paint": Color(0.92, 0.9, 0.82),
+	"centre_paint": Color(0.95, 0.74, 0.2),
+	"verge_metres": 2.0,
+	"verge_color": Color(0.55, 0.5, 0.42),
+	"verge_slab_metres": 0.0,
+	"crosswalks": 0.0,
+	"lots_paved": 0.0,
+	"lot_color": Color(0.48, 0.48, 0.5),
+	"cracks": 0.0,
+	"crack_cell_metres": 8.0,
+	"crack_width": 0.05,
+	"crack_color": Color(0.07, 0.06, 0.08),
+	"crack_glow": Vector3.ZERO,
+	"crack_heat_spread": 0.0,
+	"crack_lit_reach": 1.0,
+	"molten_level": 0.0,
+	"fleck_density": 0.0,
+	"fleck_glow": Vector3.ZERO,
+}
+const GROUND_LAYERS_THAT_DISSOLVE: Array[String] = ["grass_cover", "paving", "cracks", "fleck_density", "canopy_dapple"]
+const GROUND_LAYOUT_THAT_SNAPS: Array[String] = [
+	"grass_patch_metres",
+	"block_metres",
+	"cross_streets",
+	"road_half_width_metres",
+	"road_wander_metres",
+	"lane_metres",
+	"verge_metres",
+	"verge_slab_metres",
+	"crosswalks",
+	"crack_cell_metres",
+]
+
+const BIOMES: Array[Dictionary] = [
+	{
+		"id": "desert",
+		"title": "Desert",
+		"ground": {},
+		"light": {"haze_tint": Color(1.0, 1.0, 1.0), "dust_tint": Color(1.0, 1.0, 1.0)},
+	},
+	{
+		"id": "plains",
+		"title": "Plains",
+		"ground": {
+			"low_ground": Color(0.6, 0.47, 0.33),
+			"mid_ground": Color(0.8, 0.68, 0.42),
+			"high_ground": Color(0.93, 0.84, 0.58),
+			"hue_wander": 0.08,
+			"grass_cover": 0.5,
+			"grass_light": Color(0.94, 0.82, 0.45),
+			"grass_dark": Color(0.67, 0.58, 0.3),
+			"grass_patch_metres": 18.0,
+			"cracks": 0.55,
+			"crack_cell_metres": 2.6,
+			"crack_width": 0.045,
+			"crack_color": Color(0.36, 0.26, 0.2),
+		},
+		"light": {"haze_tint": Color(0.97, 1.0, 0.98), "dust_tint": Color(0.95, 0.92, 0.82)},
+	},
+	{
+		"id": "rainforest",
+		"title": "Rainforest",
+		"ground": {
+			"low_ground": Color(0.23, 0.19, 0.13),
+			"mid_ground": Color(0.17, 0.36, 0.17),
+			"high_ground": Color(0.33, 0.53, 0.2),
+			"broad_stroke_contrast": 0.26,
+			"hue_wander": 0.14,
+			"grass_cover": 0.75,
+			"grass_light": Color(0.42, 0.62, 0.24),
+			"grass_dark": Color(0.14, 0.36, 0.18),
+			"grass_patch_metres": 9.0,
+			"grass_blade_contrast": 0.8,
+			"canopy_dapple": 0.6,
+			"shadow_keeps_hue": 0.75,
+		},
+		"light": {"haze_tint": Color(0.72, 0.95, 0.8), "dust_tint": Color(0.5, 0.47, 0.36)},
+	},
+	{
+		"id": "highway",
+		"title": "Highway",
+		"ground": {
+			"low_ground": Color(0.4, 0.34, 0.24),
+			"mid_ground": Color(0.5, 0.52, 0.29),
+			"high_ground": Color(0.69, 0.68, 0.42),
+			"grass_cover": 0.45,
+			"grass_light": Color(0.66, 0.7, 0.34),
+			"grass_dark": Color(0.33, 0.42, 0.22),
+			"grass_patch_metres": 12.0,
+			"shadow_keeps_hue": 0.4,
+			"paving": 1.0,
+			"road_half_width_metres": 8.4,
+			"road_wander_metres": 10.0,
+			"road_edge_wear": 0.7,
+			"verge_metres": 2.4,
+			"verge_color": Color(0.56, 0.52, 0.45),
+		},
+		"light": {"haze_tint": Color(0.85, 0.95, 0.92), "dust_tint": Color(0.72, 0.7, 0.64)},
+	},
+	{
+		"id": "suburban",
+		"title": "Suburban",
+		"ground": {
+			"low_ground": Color(0.5, 0.43, 0.3),
+			"mid_ground": Color(0.52, 0.6, 0.33),
+			"high_ground": Color(0.66, 0.72, 0.42),
+			"grass_cover": 0.72,
+			"grass_light": Color(0.52, 0.64, 0.34),
+			"grass_dark": Color(0.36, 0.49, 0.27),
+			"grass_patch_metres": 10.0,
+			"grass_blade_contrast": 0.8,
+			"shadow_keeps_hue": 0.5,
+			"paving": 1.0,
+			"block_metres": Vector2(112.0, 84.0),
+			"cross_streets": 1.0,
+			"road_half_width_metres": 4.6,
+			"road_edge_wear": 0.25,
+			"asphalt": Color(0.24, 0.24, 0.27),
+			"verge_metres": 2.2,
+			"verge_color": Color(0.72, 0.7, 0.66),
+			"verge_slab_metres": 2.0,
+		},
+		"light": {"haze_tint": Color(0.9, 0.95, 1.0), "dust_tint": Color(0.74, 0.72, 0.66)},
+	},
+	{
+		"id": "urban",
+		"title": "Urban",
+		"ground": {
+			"low_ground": Color(0.4, 0.39, 0.4),
+			"mid_ground": Color(0.5, 0.49, 0.5),
+			"high_ground": Color(0.6, 0.59, 0.58),
+			"hue_wander": 0.05,
+			"paving": 1.0,
+			"block_metres": Vector2(68.0, 52.0),
+			"cross_streets": 1.0,
+			"road_half_width_metres": 7.5,
+			"road_edge_wear": 0.12,
+			"asphalt": Color(0.17, 0.17, 0.2),
+			"verge_metres": 3.0,
+			"verge_color": Color(0.66, 0.65, 0.64),
+			"verge_slab_metres": 1.5,
+			"crosswalks": 1.0,
+			"lots_paved": 1.0,
+			"lot_color": Color(0.45, 0.44, 0.46),
+			"shadow_keeps_hue": 0.2,
+			"cracks": 0.35,
+			"crack_cell_metres": 5.0,
+			"crack_width": 0.022,
+			"crack_color": Color(0.1, 0.1, 0.12),
+		},
+		"light": {"haze_tint": Color(0.78, 0.82, 0.9), "dust_tint": Color(0.7, 0.7, 0.72)},
+	},
+	{
+		"id": "subterranean",
+		"title": "Subterranean",
+		"ground": {
+			"low_ground": Color(0.19, 0.18, 0.21),
+			"mid_ground": Color(0.33, 0.3, 0.31),
+			"high_ground": Color(0.5, 0.45, 0.42),
+			"broad_stroke_contrast": 0.28,
+			"hue_wander": 0.06,
+			"cracks": 0.8,
+			"crack_cell_metres": 7.0,
+			"crack_width": 0.045,
+			"crack_color": Color(0.05, 0.04, 0.06),
+			"fleck_density": 0.05,
+			"fleck_glow": Vector3(0.5, 1.6, 1.5),
+		},
+		"light": {
+			"dust_tint": Color(0.5, 0.48, 0.5),
+			"midnight_dim": 0.25,
+			"cave": {
+				"sun_color": Color(0.72, 0.8, 1.0),
+				"sun_energy": 0.55,
+				"sun_elevation_deg": 70.0,
+				"shadow_opacity": 0.6,
+				"ambient_color": Color(0.5, 0.55, 0.8),
+				"ambient_energy": 0.75,
+				"haze": Color(0.035, 0.035, 0.06),
+				"ground_light": Color(0.42, 0.44, 0.56),
+				"shadow_pigment": Color(0.04, 0.04, 0.12),
+				"scenery_shadow_fill": Color(0.01, 0.012, 0.04),
+				"unlit_tint": Color(0.55, 0.58, 0.75),
+				"glow": 0.8,
+			},
+		},
+	},
+	{
+		"id": "magma",
+		"title": "Magma",
+		"ground": {
+			"low_ground": Color(0.13, 0.07, 0.06),
+			"mid_ground": Color(0.2, 0.14, 0.13),
+			"high_ground": Color(0.34, 0.23, 0.19),
+			"broad_stroke_contrast": 0.28,
+			"cracks": 1.0,
+			"crack_cell_metres": 9.0,
+			"crack_width": 0.04,
+			"crack_color": Color(0.95, 0.38, 0.08),
+			"crack_glow": Vector3(1.7, 0.42, 0.05),
+			"crack_heat_spread": 0.7,
+			"crack_lit_reach": 0.45,
+			"molten_level": 0.05,
+			"fleck_density": 0.012,
+			"fleck_glow": Vector3(2.0, 0.8, 0.2),
+		},
+		"light": {
+			"dust_tint": Color(0.4, 0.3, 0.28),
+			"midnight_dim": 0.3,
+			"cave": {
+				"sun_color": Color(1.0, 0.7, 0.5),
+				"sun_energy": 0.6,
+				"sun_elevation_deg": 66.0,
+				"shadow_opacity": 0.65,
+				"ambient_color": Color(0.95, 0.5, 0.36),
+				"ambient_energy": 0.7,
+				"haze": Color(0.09, 0.025, 0.015),
+				"ground_light": Color(0.85, 0.62, 0.5),
+				"shadow_pigment": Color(0.1, 0.02, 0.05),
+				"scenery_shadow_fill": Color(0.05, 0.01, 0.0),
+				"unlit_tint": Color(0.85, 0.6, 0.5),
+				"glow": 0.7,
+			},
+		},
+	},
+	{
+		"id": "hell",
+		"title": "Hell",
+		"ground": {
+			"low_ground": Color(0.15, 0.03, 0.05),
+			"mid_ground": Color(0.34, 0.08, 0.08),
+			"high_ground": Color(0.56, 0.22, 0.16),
+			"broad_stroke_contrast": 0.26,
+			"grass_cover": 0.25,
+			"grass_light": Color(0.52, 0.4, 0.4),
+			"grass_dark": Color(0.3, 0.17, 0.19),
+			"grass_patch_metres": 16.0,
+			"grass_blade_contrast": 0.6,
+			"cracks": 1.0,
+			"crack_cell_metres": 13.0,
+			"crack_width": 0.045,
+			"crack_color": Color(0.6, 0.02, 0.05),
+			"crack_glow": Vector3(1.15, 0.05, 0.04),
+			"crack_heat_spread": 0.7,
+			"crack_lit_reach": 0.4,
+			"molten_level": 0.04,
+			"fleck_density": 0.03,
+			"fleck_glow": Vector3(2.4, 1.0, 0.25),
+		},
+		"light": {
+			"dust_tint": Color(0.55, 0.3, 0.28),
+			"midnight_dim": 0.3,
+			"cave": {
+				"sun_color": Color(1.0, 0.6, 0.5),
+				"sun_energy": 0.6,
+				"sun_elevation_deg": 66.0,
+				"shadow_opacity": 0.65,
+				"ambient_color": Color(0.9, 0.36, 0.4),
+				"ambient_energy": 0.7,
+				"haze": Color(0.06, 0.0, 0.012),
+				"ground_light": Color(0.9, 0.6, 0.56),
+				"shadow_pigment": Color(0.07, 0.0, 0.07),
+				"scenery_shadow_fill": Color(0.05, 0.0, 0.02),
+				"unlit_tint": Color(0.85, 0.5, 0.5),
+				"glow": 0.7,
+			},
+		},
+	},
+]
 
 const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 	{
@@ -28,6 +326,7 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 		"unlit_tint": Color(1.0, 1.0, 1.0),
 		"glow": 0.35,
 		"lamps_on": 0.0,
+		"night": 0.0,
 	},
 	{
 		"name": "late day",
@@ -45,6 +344,7 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 		"unlit_tint": Color(1.0, 1.0, 1.0),
 		"glow": 0.35,
 		"lamps_on": 0.0,
+		"night": 0.0,
 	},
 	{
 		"name": "golden hour",
@@ -62,6 +362,7 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 		"unlit_tint": Color(1.0, 0.84, 0.72),
 		"glow": 0.45,
 		"lamps_on": 0.0,
+		"night": 0.1,
 	},
 	{
 		"name": "twilight",
@@ -79,6 +380,7 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 		"unlit_tint": Color(0.74, 0.66, 0.9),
 		"glow": 0.55,
 		"lamps_on": 0.7,
+		"night": 0.35,
 	},
 	{
 		"name": "dusk",
@@ -96,6 +398,7 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 		"unlit_tint": Color(0.5, 0.58, 0.92),
 		"glow": 0.7,
 		"lamps_on": 1.0,
+		"night": 0.55,
 	},
 	{
 		"name": "late dusk",
@@ -113,6 +416,7 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 		"unlit_tint": Color(0.42, 0.5, 0.84),
 		"glow": 0.75,
 		"lamps_on": 1.0,
+		"night": 0.7,
 	},
 	{
 		"name": "midnight",
@@ -130,6 +434,7 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 		"unlit_tint": Color(0.2, 0.24, 0.46),
 		"glow": 0.95,
 		"lamps_on": 1.0,
+		"night": 1.0,
 	},
 ]
 
@@ -137,11 +442,19 @@ var ground_material: ShaderMaterial
 var scenery_material: ShaderMaterial
 var mover_material: StandardMaterial3D
 var lamps_on := 0.0
+var biome_id := STARTING_BIOME
 
 var _sun: DirectionalLight3D
 var _environment: Environment
 var _sun_heading := Vector2.RIGHT
-var _shown_run_seconds := -1.0
+var _shown_run_seconds := 0.0
+var _biome_from: Dictionary = BIOMES[0]
+var _biome_to: Dictionary = BIOMES[0]
+var _biome_fade := 1.0
+var _biome_fade_seconds := BIOME_CROSS_FADE_SECONDS
+var _dressed_biome_id := STARTING_BIOME
+var _light_is_stale := true
+var _ground_is_stale := true
 
 
 static func mood_at(run_seconds: float) -> Dictionary:
@@ -152,14 +465,60 @@ static func mood_at(run_seconds: float) -> Dictionary:
 	var from := moods[later - 1]
 	var to := moods[later]
 	var span := float(to["at"]) - float(from["at"])
-	var progress := clampf((run_seconds - float(from["at"])) / span, 0.0, 1.0)
-	var mood := {}
+	return _between(from, to, clampf((run_seconds - float(from["at"])) / span, 0.0, 1.0))
+
+
+static func biome_named(id: String) -> Dictionary:
+	for biome in BIOMES:
+		if biome["id"] == id:
+			return biome
+	return BIOMES[0]
+
+
+static func _between(from: Dictionary, to: Dictionary, progress: float) -> Dictionary:
+	var mixed := {}
 	for key: String in from:
-		if key == "name":
-			mood[key] = to[key] if progress > 0.5 else from[key]
+		if from[key] is String:
+			mixed[key] = to[key] if progress > 0.5 else from[key]
 		else:
-			mood[key] = lerp(from[key], to[key], progress)
+			mixed[key] = lerp(from[key], to[key], progress)
+	return mixed
+
+
+static func _mood_in_biome(biome: Dictionary, sky_mood: Dictionary) -> Dictionary:
+	var light: Dictionary = biome["light"]
+	var mood := sky_mood.duplicate()
+	mood["dust_tint"] = light["dust_tint"]
+	if not light.has("cave"):
+		mood["haze"] = sky_mood["haze"] * light["haze_tint"]
+		return mood
+	var cave: Dictionary = light["cave"]
+	var dim := lerpf(1.0, light["midnight_dim"], sky_mood["night"])
+	for key: String in cave:
+		mood[key] = cave[key]
+	mood["sun_energy"] = cave["sun_energy"] * dim
+	mood["ground_light"] = cave["ground_light"] * dim
+	mood["haze"] = cave["haze"] * dim
+	mood["shadow_pigment"] = cave["shadow_pigment"] * dim
+	mood["ambient_energy"] = cave["ambient_energy"] * lerpf(1.0, dim, 0.6)
+	mood["unlit_tint"] = cave["unlit_tint"] * lerpf(1.0, dim, 0.7)
+	mood["lamps_on"] = 1.0
 	return mood
+
+
+static func _ground_between(from: Dictionary, to: Dictionary, progress: float) -> Dictionary:
+	var past_halfway := progress >= 0.5
+	var ground := {}
+	for param: String in DESERT_GROUND:
+		var before: Variant = from.get(param, DESERT_GROUND[param])
+		var after: Variant = to.get(param, DESERT_GROUND[param])
+		if GROUND_LAYOUT_THAT_SNAPS.has(param):
+			ground[param] = after if past_halfway else before
+		elif GROUND_LAYERS_THAT_DISSOLVE.has(param):
+			ground[param] = after * (progress * 2.0 - 1.0) if past_halfway else before * (1.0 - progress * 2.0)
+		else:
+			ground[param] = lerp(before, after, progress)
+	return ground
 
 
 func setup(camera: Camera3D, sun: DirectionalLight3D, environment: Environment, classic_material: StandardMaterial3D) -> void:
@@ -177,14 +536,59 @@ func setup(camera: Camera3D, sun: DirectionalLight3D, environment: Environment, 
 	mover_material.roughness = MOVER_TOON_EDGE_SOFTNESS
 
 	camera.add_child(_mover_outline_quad())
-	show_run_time(0.0)
+	_repaint()
 
 
 func show_run_time(run_seconds: float) -> void:
-	if is_equal_approx(run_seconds, _shown_run_seconds):
+	if not is_equal_approx(run_seconds, _shown_run_seconds):
+		_shown_run_seconds = run_seconds
+		_light_is_stale = true
+	_repaint()
+
+
+func show_biome(id: String, fade_seconds: float = BIOME_CROSS_FADE_SECONDS) -> void:
+	var biome := biome_named(id)
+	if biome["id"] == biome_id:
 		return
-	_shown_run_seconds = run_seconds
-	var mood := mood_at(run_seconds)
+	biome_id = biome["id"]
+	_biome_from = _biome_to
+	_biome_to = biome
+	_biome_fade_seconds = fade_seconds
+	_biome_fade = 0.0 if fade_seconds > 0.0 else 1.0
+	_light_is_stale = true
+	_ground_is_stale = true
+	_repaint()
+
+
+func _process(delta: float) -> void:
+	if _biome_fade >= 1.0:
+		return
+	_biome_fade = minf(1.0, _biome_fade + delta / _biome_fade_seconds)
+	_light_is_stale = true
+	_ground_is_stale = true
+	_repaint()
+
+
+func _repaint() -> void:
+	var fade := smoothstep(0.0, 1.0, _biome_fade)
+	if _ground_is_stale:
+		_ground_is_stale = false
+		var ground := _ground_between(_biome_from["ground"], _biome_to["ground"], fade)
+		for param: String in ground:
+			ground_material.set_shader_parameter(param, ground[param])
+		if fade >= 0.5 and _dressed_biome_id != biome_id:
+			_dressed_biome_id = biome_id
+			biome_dressed.emit(biome_id)
+	if _light_is_stale:
+		_light_is_stale = false
+		var sky_mood := mood_at(_shown_run_seconds)
+		var mood := _mood_in_biome(_biome_to, sky_mood)
+		if fade < 1.0:
+			mood = _between(_mood_in_biome(_biome_from, sky_mood), mood, fade)
+		_light_with(mood)
+
+
+func _light_with(mood: Dictionary) -> void:
 	lamps_on = mood["lamps_on"]
 
 	var elevation := deg_to_rad(float(mood["sun_elevation_deg"]))
@@ -202,8 +606,10 @@ func show_run_time(run_seconds: float) -> void:
 
 	ground_material.set_shader_parameter("daylight", _as_multiplier(mood["ground_light"]))
 	ground_material.set_shader_parameter("shadow_pigment", mood["shadow_pigment"])
+	ground_material.set_shader_parameter("canopy_shadow_strength", mood["shadow_opacity"])
 	scenery_material.set_shader_parameter("shadow_fill", _as_multiplier(mood["scenery_shadow_fill"]))
 	RenderingServer.global_shader_parameter_set(UNLIT_TINT_GLOBAL, _as_multiplier(mood["unlit_tint"]))
+	RenderingServer.global_shader_parameter_set(DUST_TINT_GLOBAL, _as_multiplier(mood["dust_tint"]))
 
 
 func _as_multiplier(color: Color) -> Vector3:

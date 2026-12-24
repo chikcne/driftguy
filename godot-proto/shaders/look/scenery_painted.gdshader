@@ -9,6 +9,7 @@ uniform float bristle_contrast = 0.1;
 uniform float hue_wander = 0.12;
 uniform float saturation = 1.2;
 uniform float terminator_softness = 0.3;
+uniform float self_lit_strength = 2.6;
 
 varying vec3 world_position;
 
@@ -22,6 +23,7 @@ void fragment() {
 	Stroke stroke = brush_stroke_at(surface, vec2(0.82, 0.57), 1.6, 0.45, 13.0);
 	vec3 base = mix(vec3(luma(COLOR.rgb)), COLOR.rgb, saturation);
 	ALBEDO = max(warmer_or_cooler(base, stroke.hue_shift * hue_wander) * (1.0 + stroke.value_shift * stroke_contrast + stroke.bristles * bristle_contrast), vec3(0.0));
+	EMISSION = base * (1.0 - COLOR.a) * self_lit_strength;
 }
 
 void light() {

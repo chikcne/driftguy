@@ -63,10 +63,40 @@ A mood sets the sun (colour, strength, height, shadow depth), the ambient light,
 
 `scripts/vehicle_lights.gd` is the lamps. The player's car carries a real spot light, which the painted ground answers with its daytime colours, and a small halo so the car itself stays readable. Raiders get a beam each from `shaders/look/lamp_beam.gdshader` (a box that reads the depth buffer and lights whatever lies inside its cone, so it falls correctly over dunes, scenery and other vehicles) and head and tail glows from `shaders/look/lamp_glow.gdshader`. Camels, worms, scarabs, pods and the train carry no lamps. None of it is drawn or updated while the lamps are off.
 
-`tools/look_shots.gd` plays the benchmark's scripted run and saves screenshots at the frames asked for. With `clocks=` it freezes each of those frames and shoots it once per run time listed:
+### Biomes
+
+`WorldLook.BIOMES` is the look of each biome: desert, plains, rainforest, highway, suburban, urban, subterranean, magma and hell. `WorldLook.show_biome(id)` cross-fades to one. The pause screen's Debug Menu has a "Biome look" row to pick one by hand; nothing in the game picks one yet.
+
+This is the look only. Enemies, obstacle placement, collisions and the terrain's shape stay the desert's in every biome, so roads are painted on the ground and nothing follows them, lava does not burn, and scenery stands wherever the desert put a rock or a cactus.
+
+A biome is three things:
+
+| Part | Where | What it holds |
+| --- | --- | --- |
+| Ground | `"ground"` in the biome, read by `shaders/look/ground_painted.gdshader` | The palette by height, and how much of each layer to paint. Anything left out is the desert's value from `DESERT_GROUND`. |
+| Light | `"light"` in the biome | Outdoors, a tint on the haze and on the dust that vehicles kick up; the time of day does the rest. Underground, a `"cave"` mood that replaces the sky's. |
+| Scenery | `scripts/biome_props.gd` | A mesh to draw in place of each natural desert prop (`rockA`, `rockB`, `spire`, `cactus`, `deadTree`, `shrub`, `pebble`). Wrecks, tyres, shacks, towers, walls and pylons are kept everywhere. |
+
+The ground shader paints these layers, each skipped when its amount is zero:
+
+| Layer | Used by | Uniforms |
+| --- | --- | --- |
+| Grass: fine strokes in patches, over the height palette | Plains (dry straw), rainforest, highway and suburban verges, hell (ash drifts) | `grass_cover`, `grass_light`, `grass_dark`, `grass_patch_metres`, `grass_blade_contrast` |
+| Canopy shade: drifting blotches of shadow | Rainforest | `canopy_dapple` |
+| Paving: roads with lane lines, a verge or pavement, crossings, and paved lots between the roads | Highway (one road through the origin), suburban and urban (a street grid) | `paving`, `block_metres`, `cross_streets`, `road_half_width_metres`, `lots_paved` and the rest of the `paving` group |
+| Cracks: a web of fissures, dark or glowing, that widens into molten pools in the lowest ground | Plains (dried mud), urban (broken concrete), subterranean, magma, hell | `cracks`, `crack_cell_metres`, `crack_glow`, `crack_lit_reach`, `molten_level` |
+| Flecks: small twinkling lights | Subterranean (ore), magma and hell (embers) | `fleck_density`, `fleck_glow` |
+
+Colours cross-fade between two biomes. Layers that carry a layout (a street grid, a crack size) fade out over the first half and back in with the new layout over the second, and the scenery is swapped at the halfway point; `WorldLook` emits `biome_dressed` then, and `World.dress_props` swaps the meshes. Only the drawn mesh changes, so a prop keeps its desert collider and scale.
+
+Vertex colours with alpha below 1 are self-lit in `shaders/look/scenery_painted.gdshader`: the lower the alpha, the more the surface glows. Street lamps, traffic lights, crystals, lava seams and mushrooms use it (`BiomeProps._self_lit`).
+
+The underground biomes have no sky. Their `"cave"` mood gives a fixed overhead light and keeps the lamps on from the start, and the run's clock only dims it, down to `midnight_dim` of its strength at midnight, while lava and crystals keep their glow.
+
+`tools/look_shots.gd` plays the benchmark's scripted run and saves screenshots at the frames asked for. With `clocks=` or `biomes=` it freezes each of those frames and shoots it once per biome and run time listed:
 
 ```
-godot --path . --disable-vsync --fixed-fps 60 -s res://tools/look_shots.gd -- <out_dir> size=1792x828 frames=560,1300 clocks=0,720,1020,1800
+godot --path . --disable-vsync --fixed-fps 60 -s res://tools/look_shots.gd -- <out_dir> size=1792x828 frames=560,1300 clocks=0,720,1020,1800 biomes=desert,urban,hell
 ```
 
 ## Controls

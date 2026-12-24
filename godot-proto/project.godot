@@ -57,3 +57,7 @@ look_unlit_tint={
 "type": "vec3",
 "value": Vector3(1, 1, 1)
 }
+look_dust_tint={
+"type": "vec3",
+"value": Vector3(1, 1, 1)
+}

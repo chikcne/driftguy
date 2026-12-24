@@ -22,6 +22,7 @@ signal debug_upgrade_changed(upgrade: Upgrades.UpgradeDef, target_level: int)
 signal debug_upgrades_reset
 signal debug_time_advanced(delta_seconds: float)
 signal debug_train_requested
+signal debug_biome_requested(biome_id: String)
 signal debug_special_requested(kind: String)
 
 const LAYOUT_SAVE_PATH := "user://button_layout_v2.cfg"
@@ -3871,6 +3872,7 @@ func _build_debug_screen() -> void:
 
 	time_section.add_child(_make_debug_time_row())
 	time_section.add_child(_make_debug_train_row())
+	time_section.add_child(_make_debug_biome_row())
 	time_section.add_child(_make_debug_special_row())
 
 	_debug_rows.clear()
@@ -4069,6 +4071,61 @@ func _make_debug_train_row() -> PanelContainer:
 	btn.add_theme_font_size_override("font_size", 11)
 	btn.pressed.connect(func() -> void: debug_train_requested.emit())
 	row.add_child(btn)
+
+	return panel
+
+
+func _make_debug_biome_row() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.21, 0.145, 0.125, 0.94)
+	st.border_width_left = 4
+	st.border_color = Palette.NITRO_CYAN
+	st.set_corner_radius_all(7)
+	st.content_margin_left = 10
+	st.content_margin_right = 8
+	st.content_margin_top = 8
+	st.content_margin_bottom = 8
+	panel.add_theme_stylebox_override("panel", st)
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 6)
+	info.mouse_filter = Control.MOUSE_FILTER_PASS
+	panel.add_child(info)
+
+	var nm := Label.new()
+	nm.text = "BIOME LOOK"
+	nm.add_theme_font_size_override("font_size", 12)
+	nm.add_theme_color_override("font_color", Palette.PAPER)
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(nm)
+
+	var desc := Label.new()
+	desc.text = "Repaints the ground, scenery and light for a biome. Looks only: enemies, obstacles and collisions stay the desert's. Fast-forward the clock to see it at dusk and midnight."
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.add_theme_font_size_override("font_size", 10)
+	desc.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.78))
+	desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(desc)
+
+	var choices := HFlowContainer.new()
+	choices.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	choices.add_theme_constant_override("h_separation", 5)
+	choices.add_theme_constant_override("v_separation", 5)
+	choices.mouse_filter = Control.MOUSE_FILTER_PASS
+	info.add_child(choices)
+
+	for biome: Dictionary in WorldLook.BIOMES:
+		var biome_id: String = biome["id"]
+		var btn := _make_pill_button(biome["title"], Palette.NITRO_CYAN, Palette.INK)
+		btn.custom_minimum_size = Vector2(84.0, 34.0)
+		btn.mouse_filter = Control.MOUSE_FILTER_PASS
+		btn.add_theme_font_size_override("font_size", 11)
+		btn.pressed.connect(func() -> void: debug_biome_requested.emit(biome_id))
+		choices.add_child(btn)
 
 	return panel
 

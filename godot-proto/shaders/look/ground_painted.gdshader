@@ -3,11 +3,21 @@ render_mode cull_disabled, specular_disabled, ambient_light_disabled;
 
 #include "res://shaders/look/paint_common.gdshaderinc"
 
+const float NO_CROSS_STREET_METRES = 100000.0;
+const float DASH_CYCLE_METRES = 9.0;
+const float ZEBRA_STRIPE_METRES = 1.1;
+const float LOT_SLAB_METRES = 6.0;
+const float PALEST_FULLY_PIGMENTED_LUMA = 0.3;
+const float HUE_KEEPING_SHADOW_DEPTH = 0.34;
+const float MOLTEN_CRACK_WIDENING = 2.5;
+const float ZEBRA_LENGTH_METRES = 2.6;
+
 uniform vec3 low_ground : source_color = vec3(0.89, 0.55, 0.50);
 uniform vec3 mid_ground : source_color = vec3(0.97, 0.74, 0.44);
 uniform vec3 high_ground : source_color = vec3(1.0, 0.90, 0.66);
 uniform vec3 shadow_pigment : source_color = vec3(0.33, 0.27, 0.62);
 uniform float shadow_pigment_strength = 0.8;
+uniform float shadow_keeps_hue = 0.0;
 uniform vec3 daylight = vec3(1.0);
 uniform float lamp_light_catch = 0.3;
 uniform float height_range_metres = 6.5;
@@ -17,12 +27,175 @@ uniform float bristle_contrast = 0.07;
 uniform float hue_wander = 0.1;
 uniform float ragged_shadow_edge = 0.35;
 
+group_uniforms growth;
+uniform float grass_cover = 0.0;
+uniform vec3 grass_light : source_color = vec3(0.93, 0.8, 0.42);
+uniform vec3 grass_dark : source_color = vec3(0.66, 0.6, 0.3);
+uniform float grass_patch_metres = 14.0;
+uniform float grass_blade_contrast = 1.3;
+uniform float canopy_dapple = 0.0;
+uniform float canopy_shadow_strength = 1.0;
+
+group_uniforms paving;
+uniform float paving = 0.0;
+uniform vec2 block_metres = vec2(100000.0, 100000.0);
+uniform float cross_streets = 0.0;
+uniform float road_half_width_metres = 8.4;
+uniform float road_wander_metres = 0.0;
+uniform float road_edge_wear = 0.6;
+uniform float lane_metres = 3.6;
+uniform vec3 asphalt : source_color = vec3(0.2, 0.2, 0.23);
+uniform vec3 lane_paint : source_color = vec3(0.92, 0.9, 0.82);
+uniform vec3 centre_paint : source_color = vec3(0.95, 0.74, 0.2);
+uniform float verge_metres = 2.0;
+uniform vec3 verge_color : source_color = vec3(0.55, 0.5, 0.42);
+uniform float verge_slab_metres = 0.0;
+uniform float crosswalks = 0.0;
+uniform float lots_paved = 0.0;
+uniform vec3 lot_color : source_color = vec3(0.48, 0.48, 0.5);
+
+group_uniforms fissures;
+uniform float cracks = 0.0;
+uniform float crack_cell_metres = 8.0;
+uniform float crack_width = 0.05;
+uniform vec3 crack_color : source_color = vec3(0.07, 0.06, 0.08);
+uniform vec3 crack_glow = vec3(0.0);
+uniform float crack_heat_spread = 0.0;
+uniform float crack_lit_reach = 1.0;
+uniform float molten_level = 0.0;
+uniform float fleck_density = 0.0;
+uniform vec3 fleck_glow = vec3(0.0);
+
 varying vec3 world_position;
 varying vec3 painted;
 varying float shadow_edge_offset;
+varying float canopy_shade;
+
+struct Fissures {
+	float gap;
+	float plate_seed;
+};
 
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+float painted_line(float distance_from_line, float half_width) {
+	return 1.0 - smoothstep(half_width, half_width + 0.07, abs(distance_from_line));
+}
+
+float grass_grown_at(vec2 surface, Stroke blades) {
+	float patch = value_noise(surface / grass_patch_metres + 17.0) * 0.65
+		+ value_noise(surface / (grass_patch_metres * 0.27) + 5.0) * 0.35;
+	float bare_below = 1.0 - grass_cover;
+	return smoothstep(bare_below - 0.1, bare_below + 0.1, patch + blades.value_shift * 0.22);
+}
+
+vec3 grass_tone(Stroke blades) {
+	return mix(grass_dark, grass_light, clamp(0.5 + blades.value_shift * grass_blade_contrast + blades.bristles * grass_blade_contrast * 0.4, 0.0, 1.0));
+}
+
+float canopy_shade_at(vec2 surface) {
+	float leaves = value_noise(surface / 5.5 + 31.0) * 0.6
+		+ value_noise(surface / 1.6 + vec2(9.0 + TIME * 0.12, 4.0)) * 0.4;
+	return smoothstep(0.5, 0.66, leaves) * canopy_dapple;
+}
+
+Fissures fissures_at(vec2 surface) {
+	vec2 p = surface / crack_cell_metres;
+	p += (vec2(value_noise(p * 1.7 + 3.0), value_noise(p * 1.7 + 11.0)) - 0.5) * 0.55;
+	vec2 cell = floor(p);
+	vec2 within = fract(p);
+	float nearest = 8.0;
+	float second = 8.0;
+	vec2 nearest_cell = cell;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 neighbour = vec2(float(x), float(y));
+			vec2 site_cell = cell + neighbour;
+			vec2 to_site = neighbour + hash22(site_cell) - within;
+			float distance_squared = dot(to_site, to_site);
+			if (distance_squared < nearest) {
+				second = nearest;
+				nearest = distance_squared;
+				nearest_cell = site_cell;
+			} else if (distance_squared < second) {
+				second = distance_squared;
+			}
+		}
+	}
+	Fissures fissures;
+	fissures.gap = sqrt(second) - sqrt(nearest);
+	fissures.plate_seed = hash21(nearest_cell + 113.0);
+	return fissures;
+}
+
+float fleck_at(vec2 surface) {
+	vec2 grid = surface / 0.9;
+	vec2 cell = floor(grid);
+	vec2 centre = vec2(hash21(cell + 5.0), hash21(cell + 23.0)) * 0.7 + 0.15;
+	float present = step(1.0 - fleck_density, hash21(cell + 91.0));
+	float twinkle = 0.6 + 0.4 * sin(TIME * 2.3 + hash21(cell) * 40.0);
+	return present * twinkle * (1.0 - smoothstep(0.05, 0.16, length(fract(grid) - centre)));
+}
+
+vec2 lane_lines(float across, float along) {
+	float off_centre = abs(across);
+	float edge = painted_line(off_centre - (road_half_width_metres - 0.55), 0.1);
+	float lane = round(off_centre / lane_metres);
+	float dashes = step(0.5, fract(along / DASH_CYCLE_METRES));
+	bool divides_lanes = lane >= 1.0 && lane * lane_metres < road_half_width_metres - 1.6;
+	float divider = divides_lanes ? painted_line(off_centre - lane * lane_metres, 0.09) * dashes : 0.0;
+	float is_wide_road = step(lane_metres * 1.5, road_half_width_metres);
+	float centre = mix(painted_line(across, 0.1) * dashes, painted_line(off_centre - 0.24, 0.09), is_wide_road);
+	return vec2(max(edge, divider), centre);
+}
+
+vec3 paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
+	vec2 plan = surface;
+	plan.x += sin(surface.y * 0.011) * road_wander_metres;
+	vec2 from_road = (fract(plan / block_metres + 0.5) - 0.5) * block_metres;
+	float to_avenue = abs(from_road.x);
+	float to_street = mix(NO_CROSS_STREET_METRES, abs(from_road.y), cross_streets);
+	bool on_avenue = to_avenue < to_street;
+	float to_road = on_avenue ? to_avenue : to_street;
+	float to_crossing = on_avenue ? to_street : to_avenue;
+	float across = on_avenue ? from_road.x : from_road.y;
+	float along = on_avenue ? plan.y : plan.x;
+
+	float worn_edge = to_road + (value_noise(surface * 0.45 + 70.0) - 0.5) * 2.0 * road_edge_wear;
+	float on_road = 1.0 - smoothstep(-0.12, 0.12, worn_edge - road_half_width_metres);
+	float on_verge = 1.0 - smoothstep(-0.15, 0.15, worn_edge - road_half_width_metres - verge_metres);
+
+	vec3 road = asphalt * (1.0 + broad.value_shift * 0.24 + fine.value_shift * 0.1 + fine.bristles * 0.1);
+	float junction_reach = road_half_width_metres + verge_metres;
+	float clear_of_junction = step(junction_reach + 1.6 + ZEBRA_LENGTH_METRES, to_crossing);
+	float paint_kept = smoothstep(0.22, 0.42, value_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
+	vec2 lines = lane_lines(across, along) * clear_of_junction * paint_kept;
+	float in_zebra = crosswalks * step(junction_reach + 0.8, to_crossing) * step(to_crossing, junction_reach + 0.8 + ZEBRA_LENGTH_METRES)
+		* step(abs(across), road_half_width_metres - 0.7);
+	float zebra = in_zebra * step(0.5, fract(across / ZEBRA_STRIPE_METRES)) * paint_kept;
+	road = mix(road, lane_paint, max(lines.x, zebra) * 0.9);
+	road = mix(road, centre_paint, lines.y * 0.9);
+
+	vec3 verge = verge_color * (1.0 + fine.value_shift * 0.14 + broad.value_shift * 0.08 + fine.bristles * 0.06);
+	if (verge_slab_metres > 0.0) {
+		float to_seam = abs(fract(along / verge_slab_metres + 0.5) - 0.5) * verge_slab_metres;
+		verge *= 1.0 - 0.2 * (1.0 - smoothstep(0.03, 0.1, to_seam));
+	}
+	float kerb = painted_line(worn_edge - road_half_width_metres - 0.12, 0.1);
+	verge *= 1.0 - 0.3 * kerb;
+
+	float block_seed = hash21(floor(plan / block_metres + 0.5));
+	vec3 lot = lot_color * (0.88 + block_seed * 0.24)
+		* (1.0 + broad.value_shift * 0.2 + fine.value_shift * 0.12 + fine.bristles * 0.07);
+	vec2 to_slab_seam = abs(fract(plan / LOT_SLAB_METRES + 0.5) - 0.5) * LOT_SLAB_METRES;
+	lot *= 1.0 - 0.2 * (1.0 - smoothstep(0.04, 0.13, min(to_slab_seam.x, to_slab_seam.y)));
+
+	vec3 paved = mix(natural, lot, lots_paved);
+	paved = mix(paved, verge, on_verge);
+	paved = mix(paved, road, on_road);
+	return mix(natural, paved, paving);
 }
 
 void fragment() {
@@ -32,19 +205,62 @@ void fragment() {
 
 	Stroke broad = brush_stroke_at(surface, vec2(0.82, 0.57), 6.0, 1.7, 0.0);
 	Stroke fine = brush_stroke_at(surface, vec2(0.57, -0.82), 2.6, 0.75, 40.0);
+
+	float bare = 1.0;
+	if (grass_cover > 0.0) {
+		Stroke blades = brush_stroke_at(surface, vec2(0.26, 0.97), 1.5, 0.17, 90.0);
+		float grown = grass_grown_at(surface, blades);
+		tone = mix(tone, grass_tone(blades), grown);
+		bare = 1.0 - grown;
+	}
+
 	float value = 1.0 + broad.value_shift * broad_stroke_contrast + fine.value_shift * fine_stroke_contrast
 		+ (broad.bristles + fine.bristles) * bristle_contrast;
-	painted = warmer_or_cooler(tone, (broad.hue_shift + fine.hue_shift * 0.6) * hue_wander) * value;
+	vec3 ground = warmer_or_cooler(tone, (broad.hue_shift + fine.hue_shift * 0.6) * hue_wander) * value;
+
+	if (paving > 0.0) {
+		ground = paved_over(ground, surface, broad, fine);
+	}
+
+	vec3 glow = vec3(0.0);
+	if (cracks > 0.0) {
+		Fissures fissures = fissures_at(surface);
+		float molten = (1.0 - smoothstep(molten_level - 0.05, molten_level + 0.05, height)) * step(0.001, molten_level);
+		float width_here = crack_width * (1.0 + molten * MOLTEN_CRACK_WIDENING);
+		float crack = (1.0 - smoothstep(width_here, width_here * 2.2, fissures.gap)) * cracks * bare;
+		float pulse = 0.82 + 0.18 * sin(TIME * 1.1 + fissures.plate_seed * 6.28);
+		float warmth = exp(-fissures.gap / width_here * 0.9) * crack_heat_spread * cracks * bare;
+		float lit = 1.0;
+		if (crack_lit_reach < 1.0) {
+			float veins = value_noise(surface / 34.0 + 50.0) * 0.7 + value_noise(surface / 11.0 + 8.0) * 0.3;
+			float unlit_below = 1.0 - crack_lit_reach;
+			lit = max(smoothstep(unlit_below - 0.1, unlit_below + 0.1, veins), molten);
+		}
+		ground = mix(ground, mix(ground * 0.3, crack_color, lit), crack);
+		glow += crack_glow * (crack + warmth * 0.3 + molten * 0.05) * pulse * lit;
+	}
+	if (fleck_density > 0.0) {
+		glow += fleck_glow * fleck_at(surface);
+	}
+
+	painted = ground;
 	shadow_edge_offset = (broad.value_shift + fine.value_shift) * ragged_shadow_edge;
+	canopy_shade = canopy_dapple > 0.0 ? canopy_shade_at(surface) : 0.0;
 	ALBEDO = vec3(1.0);
+	EMISSION = glow;
 }
 
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		float on_shadow_edge = 1.0 - abs(ATTENUATION * 2.0 - 1.0);
 		float sunlit = smoothstep(0.1, 0.9, ATTENUATION + shadow_edge_offset * on_shadow_edge);
+		sunlit *= 1.0 - canopy_shade * canopy_shadow_strength;
 		vec3 in_daylight = painted * daylight;
-		vec3 shaded = mix(in_daylight, shadow_pigment * (0.9 + luma(painted) * 0.2), shadow_pigment_strength);
+		float pigment_depth = clamp(luma(painted) / PALEST_FULLY_PIGMENTED_LUMA, 0.0, 1.0) * (0.9 + luma(painted) * 0.2);
+		vec3 pigmented = mix(in_daylight, shadow_pigment * pigment_depth, shadow_pigment_strength);
+		vec3 pigment_hue = shadow_pigment / max(luma(shadow_pigment), 0.001);
+		vec3 deepened = in_daylight * HUE_KEEPING_SHADOW_DEPTH * mix(vec3(1.0), pigment_hue, 0.5);
+		vec3 shaded = mix(pigmented, deepened, shadow_keeps_hue);
 		DIFFUSE_LIGHT += mix(shaded, in_daylight, sunlit);
 	} else {
 		DIFFUSE_LIGHT += painted * lamp_light_catch * ATTENUATION * LIGHT_COLOR / PI_FOR_LAMBERT;

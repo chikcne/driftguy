@@ -410,6 +410,7 @@ func _ready() -> void:
 	_world.name = "World"
 	add_child(_world)
 	_world.setup(_look.scenery_material, _look.ground_material)
+	_look.biome_dressed.connect(_dress_world_for_biome)
 
 	_rails = Rails.new()
 	_rails.name = "Rails"
@@ -506,6 +507,7 @@ func _ready() -> void:
 	_hud.debug_upgrades_reset.connect(_reset_debug_upgrades)
 	_hud.debug_time_advanced.connect(_advance_debug_time)
 	_hud.debug_train_requested.connect(_debug_send_train)
+	_hud.debug_biome_requested.connect(_look.show_biome)
 	_hud.debug_special_requested.connect(_debug_spawn_special)
 	if OS.has_feature("mobile"):
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
@@ -2854,6 +2856,10 @@ func _advance_debug_time(delta_seconds: float) -> void:
 	_spawner.sync_to_time(_time)
 	_audio.pickup(4.0)
 	_sync_debug_hud()
+
+
+func _dress_world_for_biome(biome_id: String) -> void:
+	_world.dress_props(BiomeProps.meshes_for(biome_id))
 
 
 func _debug_send_train() -> void:

@@ -290,6 +290,15 @@ func setup(scenery_material: Material, ground_material: Material) -> void:
 			)
 
 
+func dress_props(meshes_by_prop: Dictionary) -> void:
+	for prop_name: String in _props:
+		var prop: Props.PropDef = _props[prop_name]
+		var mesh: Mesh = meshes_by_prop.get(prop_name, prop.mesh)
+		(_prop_meshes[prop_name] as MultiMeshInstance3D).multimesh.mesh = mesh
+		if _loose_batches.has(prop_name):
+			(_loose_batches[prop_name] as SimMath.InstanceBatch).multimesh.mesh = mesh
+
+
 func reset_world() -> void:
 	_pending_ground.clear()
 	_loose.clear()
