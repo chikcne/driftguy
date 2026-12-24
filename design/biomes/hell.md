@@ -551,7 +551,9 @@ The line runs on the same pattern as every other round: it meets the path at an 
 
 ## 9. The two outposts
 
-Both stand on the Magma-Hell border, a few kilometres apart. They are the last shelter, and both keepers know it. They are different in every way that shows: one warm, old, quiet and built of bone; the other cold, loud, restless and built of iron.
+Both stand on the Magma-Hell border, a few kilometres apart. They are the last shelter, and both keepers know it. They are different in every way that shows: one warm, old, quiet and built of bone; the other cold, loud, restless and built of iron. They are the last two faces a driver sees before the end, and the strangest: one is already mourning the driver, the other is hoping the driver will do what he could not.
+
+The fifteen keepers and garages were edited as one set after the briefs were written; `design/CAST.md` has the whole cast and says how each differs from the ones most like it. Notes below in the form "(Cast: ...)" say what this pair must not share with the others.
 
 ### `hell_path`: Last Light
 
@@ -560,46 +562,56 @@ Both stand on the Magma-Hell border, a few kilometres apart. They are the last s
 **The garage.** A long hall built inside the ribcage of something colossal, half sunk in slag.
 
 - Architecture: twelve pairs of ribs, 9 m tall, are the rafters. The spans between them are closed with riveted sheet iron low down and stitched hide tarpaulin above. The floor is swept slag flagstones. The car sits on a low round plinth of stacked truck leaf-springs, under the breastbone.
-- Props: about 120 hurricane lanterns hang from the ribs on chains at every height, each with a punched tin tag. A third of them are dark. A workbench of wicks, tins of tallow and glass chimneys. A ladder on a trolley that runs on a rail down one side. A wall of pigeonholes holding spare lamp glasses. A kettle on a small forge. On one rib, a chalk tally in five-bar gates that runs from the floor to above head height.
+- Props: about 120 hurricane lanterns hang from the ribs on chains at every height, one for each driver who has reached her. Each has a punched tin tag with a pattern of holes, no two alike, and no number. A third of them are dark. One more hangs by itself beside the door, lit, with no tag. A workbench of wicks, tins of tallow and glass chimneys. A ladder on a trolley that runs on a rail down one side. A wall of pigeonholes holding spare lamp glasses. A pan of tallow rendering on a small forge.
 - Materials: old ivory bone, soot-dark iron, tallow-yellow glass, hide.
 - Light: warm gold from the lit lanterns, many small soft points, with the strongest cluster over the car. Deep umber shadow between the ribs. A thin red rim-light from the door.
 - Through the door (the open east end, between the last two ribs): the Slag Road running down a long slope, its lanterns shrinking to a point; the crack web pulsing as each Beat arrives from the east; and on the horizon a dull red smudge, the Prime Mover's stack.
 
-**The keeper: Tallow**, the Lamplighter. A woman of 71.
+**The keeper: Glim**, the Lamplighter. A woman of 84, the oldest of the fifteen. A glim is a lantern's light; nobody down here has called her anything else.
 
-- Look: tiny and upright. A face creased with soot that never washes out. Magnifying spectacles pushed up into cropped white hair. A long coat sewn all over with lamp-wicks like a fringe. Hands shiny with old burns, always holding something: a wick trimmer, a glass, a rag.
-- Temperament: gentle, exact, without sentiment. She has sent a great many drivers east and has stopped pretending otherwise.
-- How she talks: softly and plainly, in short statements. She counts things. She never raises her voice and never says "good luck".
-- What she wants: one driver to come back up the road. She keeps a lamp lit for each who went down and has never put one out herself.
-- Portrait: three-quarter view from slightly below, lit from one side by the lantern she is holding at chest height, so the gold catches the spectacle lenses, the cheekbone and the burn-shine on her knuckles while the far side of her face falls into warm umber. Behind her, out of focus, rows of lantern points like low stars. Loose painterly strokes; the wicks on her coat are single dry-brush marks. Her expression is attentive and unhurried, the look of someone reading a gauge.
+- Look: tiny and upright, no taller than the car's roof. A face creased with soot that never washes out. Thick round spectacles, worn on her nose, that make her eyes very large. Wisps of white hair under a soot-black knitted cap. A long coat sewn all over with lamp-wicks like a fringe. Hands shiny with old burns, always holding something: a wick trimmer, a glass, a rag.
+- Temperament: tender, patient, exact with her hands. She grieves for each driver in advance and in the open, and is at peace with doing so. She has sent a great many drivers east and has never pretended otherwise.
+- How she stands to the drivers: she keeps vigil. A lamp is hung for each driver who reaches her and kept trimmed for as long as it will burn. She talks to the lamps and tells them who has just come in. Hers is the second of the two counts in the cast, and the opposite of the first: Tally at `desert_path` chalks a mark and says a number; Glim says no number and could not give one. She knows each lamp by where it hangs and how it burns.
+- How she talks: softly and plainly, in short statements. She calls every driver "child". She speaks of lamps by their place ("third chain from the door"), and will turn aside in the middle of a sentence to say something to one. She does not say "good luck". What she says at the door, every time, is "Go lit."
+- What she wants: an end to it. She has never put a lamp out. They go out by themselves, and she learned long ago what it means when one does. She wants to hang the lamp of the driver who stops the thing at the end of the road, and then to let the rest burn down and not trim them.
+- Portrait: head and shoulders, seen from a little above, because she is looking up. She is holding a lit lantern up beside her face at the full stretch of her arm, toward the viewer, to see who has come in, so the flame itself is in the frame and is the brightest thing in it. Its gold fills both lenses and catches the cheekbone and the burn-shine on her knuckles; the far side of her face falls into warm umber. Behind her, out of focus, rows of lantern points like low stars, with gaps. Loose painterly strokes; the wicks on her coat are single dry-brush marks. Her expression is recognition: she looks at the viewer as if she already knows them.
 - Sample lines:
-  - "Sit. You are the two hundred and fourteenth. I light one for each of you, and I have not had to buy glass in a long while."
+  - (first visit by a new driver) "Come in, child. That one is yours: third chain from the door, the glass with the chip. I light one for each of you, and I have not had to buy glass in a long while."
   - "Keep to the lamps. Off the road it is ash, and ash does not hold a tyre. I only hang them where the ground will have you."
   - "When the floor goes dark they come up the road with their own lamps lit. They drove for me once. Do not stop to look at the cars."
+  - (at the door, every visit) "There. Trimmed. I have told the others you are coming. Go lit."
+- Her twelve conversations, by subject: the driver's own lamp; keeping to the lamps; the Beat; Flues, and crossing on the Beat; the black smoke; the ash; the dark lamps, and that she did not put them out; the ones who come up the road after midnight; the lamp by the door with no tag; the last pump on the cold road, which she heard stop, and nobody has come down to ask; the woman she has heard of at the first gate, who chalks a mark for each of them, and whose number must be so much larger than hers; the end of the road.
+
+(Cast: she was Tallow, 71, who told each driver their number, kept a chalk tally on a rib and never said "good luck". Tally, Tallow and two more Tallys made four; the name, the chalk and the spoken number are the Desert's. Tally also never wishes anyone luck, so Glim has a blessing instead. She is now the oldest face in the game.)
 
 ### `hell_rail`: End of Block
 
 **Who and why.** A man who fed the Prime Mover for eleven years, jumped off, and got no further than the first set of points. He throws them so the trains run past his door without stopping. He wants the thing dead and cannot make himself go and do it.
 
-**The garage.** A signal cabin and engine shed in one, straddling the line.
+**The garage.** A signal cabin on iron legs, straddling the line, with a shed plated in under it.
 
-- Architecture: a brick shed with an iron roof truss. The rails run through the floor and out of the door. The car sits on a wheel-drop table, a steel bridge over an inspection pit. Above, on a mezzanine reached by an iron stair, is the signal cabin: a frame of twenty levers banded red, blue, yellow and black.
-- Props: block bells and brass instruments on a shelf. A big station clock with no hands. A wall of locomotive number plates, all different. A semaphore arm bolted to the wall as a coat rack. Oil cans in a row. A coal stove made from a buffer. A chalkboard timetable with every DOWN column full and every UP column blank.
-- Materials: soot-black brick, green-painted iron chipped to rust, brass, oiled steel.
-- Light: a hard white arc lamp from above, a green signal lamp and a red one on the mezzanine rail, and light coming **up** from the inspection pit under the car, so the chassis is lit from below. It is the only garage lit that way.
+- Architecture: the shed walls are riveted boiler plate, cut from locomotives, with the rivet lines still running in curves. No brick. An iron roof truss. The main line runs past the open door; inside, the car sits on **the shed road**, a stub of track he has switched out of the line, ending at a buffer stop. Its rails are black and cold, the only cold rails in Hell. Above, on a mezzanine reached by an iron stair, is the signal cabin: a frame of twenty levers banded red, blue, yellow and black, all of them connected. This is the only lever frame in the fifteen garages.
+- Props: block bells and brass block instruments on a shelf, one of which rings now and then. A big station clock with no hands. A wall of locomotive number plates, all different. A semaphore arm bolted to the wall as a coat rack. Oil cans in a row. A coal stove made from a buffer. An enamel train board with slots for tin plates: every DOWN slot is full and every UP slot is empty.
+- Materials: soot-black boiler plate, green-painted iron chipped to rust, brass, oiled steel.
+- Light: a hard white arc lamp from above, one red signal lamp on the mezzanine rail, and through the door the white glare of the main line's rails, which throws the car's shadow back up the shed. Nothing warm.
 - Through the door (sliding shed doors, open): the main line, two white-hot rails running dead straight east into red dark. A tall semaphore signal stands locked at danger, its lamp red. Now and then the lit windows of a Hearse Train cross far off on the loop.
 
 **The keeper: Shunt**, the Pointsman. A man of 44.
 
-- Look: broad, shaved head, with a clean band across his eyes where goggles sat for years and soot everywhere else. The left side of his jaw and neck is glazed with an old steam burn. His left forearm is wrapped in boiler lagging. He wears the striped cap of a railway company nobody remembers, and a whistle on a chain.
+- Look: broad and heavy in the shoulder, with grey-black stubble under the striped cap of a railway company nobody remembers. The left side of his jaw and neck is glazed with an old steam burn. On his left arm, a fireman's leather gauntlet to the elbow, which he does not take off. A whistle on a chain.
 - Temperament: loud, sardonic, restless. He jokes to cover dread and is ashamed of being afraid. He cannot sit down.
+- How he stands to the drivers: penance. Every driver is on the way to do what he could not, so he gives them everything he knows about it. He is the only keeper who tells a driver how the end of the game is won. He does not count them and does not look across at the lamps.
 - How he talks: fast and clipped, in railway talk: down trains, up trains, the board, the block. He gives orders and then apologises for them.
 - What he wants: the Prime Mover stopped. He tells every driver how it works, because it is the only part of the job he can do.
-- Portrait: head and shoulders, square on, leaning in toward the viewer as if over a lever. Cold white light from above flattens the top of his skull and throws his eye sockets into shadow, a green lamp edges one cheek and the red lamp the scarred one. The whistle catches a hard highlight. Broad angular strokes, cooler and harder than Tallow's. He is mid-word, grinning with his mouth and not with his eyes.
+- Portrait: head and shoulders from slightly below, as if he is on the cabin stair. Both hands are on a lever at the bottom edge of the frame. His head is down and he looks at the viewer from under the peak of the cap, eyes in shadow with one hard glint each. Cold white light from above flattens the cap and shoulders, the red lamp edges the scarred jaw, and the whistle catches a highlight. Broad angular strokes, cooler and harder than Glim's. He is mid-word and his jaw is tight: a man asking for something and not saying what.
 - Sample lines:
   - "Down train is due in six minutes. There is no up train. Never has been. I checked the whole board."
   - "I shovelled for it eleven years. It breathes, same as anything that burns. So give it something bad to breathe, and hit it while it is coughing."
-  - "Look at the state of that. I have seen better come back off the buffers. Get it on the table, I will find you some iron."
+  - "Look at the state of that. I have seen better come back off the buffers. Get it on the shed road, I will find you some iron."
+  - "That bell? Some station up top, offering me traffic. Every time one of you sets off. I give Line Clear. I always give Line Clear. Sorry. It is the one thing I have never refused."
+- His eight conversations, by subject: down trains and no up train; the Hearse Train and its stack car; the Flues round the hoards; the Sidings; the intakes, and what to give it to breathe; when it coughs; the bell from up the line; the lamp he is told she keeps lit for him across the way.
+
+(Cast: the car stood on a wheel-drop table over a pit lit from below, with a green and a red lamp on his face. The one pit is the Carbarn's at `urban_rail`, the one room lit from the floor is the Headworks at `magma_path`, and the green and red lamps are Sema's at `rainforest_rail`. His shaved head and the clean band left by goggles were Jube's at `magma_rail` too. He keeps what was his alone: the lever frame, the down trains, and being the one who jumped.)
 
 ## 10. Build notes
 
