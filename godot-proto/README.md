@@ -323,6 +323,8 @@ Biome 3 is `scripts/biomes/rainforest.gd`, with its larger parts in `scripts/bio
 
 Measured with `tools/rainforest_speed.gd` (the scripted driver holding a line 45 to 60 m off the path, seed 1234) the car holds about 31.5 m/s on the path, 30 in the cutting, 29 to 31 across a glade, 24 in open forest and 18 to 19 in thicket.
 
+A 35-minute census (`tools/census.gd -- 35 1234 biome=rainforest`) has 24 raiders alive at 5:00, 55 at 10:00, 58 at 15:00, 82 at 20:00 and at most 86, under the cap of 100; the bot is level 21 at 5:00, 30 at 10:00, 34 at 15:00 and 40 at 30:00 (the Desert's bot: 17 and 31 at 5:00 and 10:00). The scrap multiplier is 1.6 and has a cliff below it: at 1.45 most raiders drop one piece fewer and the same bot is level 23 at 10:00. The benchmark with `biome=rainforest enemies=100 blasts=50` averages 6.6 ms a frame where the Desert's averages 5.8 ms on the same machine at the same moment; a chunk takes about 2 ms to build against the Desert's 0.5 ms.
+
 **Smoke** lasts half as long again under thicket and a quarter longer in open forest, and spreads more slowly there (`smoke_cover`).
 
 **Raiders.** The sheet is the brief's. Variants: Trail Bikes, Swamp Buggies (with a snorkel), Log Trucks (a wrecked one spills three logs that block the way for 25 s), Burn Crews (leave fire where they die), Tappers (lob latex pots that land as a pool the car bogs down in), Toads (keep their distance), Peccaries (the stampede) and the Feller (a yellow rig that mows brush as it comes). Road kinds lose up to half their speed in thicket and forest kinds little (`COVER_FACTOR`), which is what makes the forest a place to lose a pack and the path a place to be caught.

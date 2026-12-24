@@ -430,7 +430,7 @@ func raiders() -> void:
 	# Authored here and not left to the framework's steps: half the Desert's
 	# head-count on tougher raiders, and each one worth more, so that the
 	# round still levels the car.
-	baseline = {"hp": 1.55, "damage": 1.3, "speed": 1.0, "count": 1.0, "scrap": 1.45}
+	baseline = {"hp": 1.55, "damage": 1.3, "speed": 1.0, "count": 1.0, "scrap": 1.6}
 
 	alive_cap = 100
 	spawn_distance = Vector2(95.0, 120.0)

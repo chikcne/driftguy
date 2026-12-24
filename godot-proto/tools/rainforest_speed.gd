@@ -77,8 +77,6 @@ func _pilot(dt: float) -> Vector3:
 		return super._pilot(dt)
 	var desired := atan2(target.x - car.x, target.y - car.z)
 	var heading := _dodge(car, desired, look)
-	if OS.has_environment("TRACE") and int(_main._time * 2.0) != int((_main._time - dt) * 2.0) and _main._time - _start_time > float(OS.get_environment("TRACE")):
-		print("t %.1f at (%.0f, %.0f) speed %.1f heading %.2f wants %.2f dodge %.2f target (%.0f, %.0f) obstacles %d" % [_main._time - _start_time, car.x, car.z, car.speed, car.heading, desired, heading, target.x, target.y, _main._world.obstacles_near(car.x, car.z, look + 8.0).size()])
 	var steer := clampf(SimMath.wrap_angle(heading - car.heading) * STEER_GAIN - car.yaw_rate * YAW_DAMPING, -1.0, 1.0)
 	return Vector3(steer, 1.0, 0.0)
 
