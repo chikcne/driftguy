@@ -136,7 +136,7 @@ The writing is placeholder: fluff that fits a dry wasteland, with no story to ke
 
 `design/portrait_template.png` shows these lines, and a red box to keep the face and anything else that matters inside; paint over it.
 
-The portrait is shown about 195 by 240 pixels beside the talk box on a phone, and 100 by 125 in the corner of the shop. Faces need to read at the small size: strong light and shadow shapes, one colour that carries (the keeper's `accent`), and no detail that matters smaller than a fingernail on the original. The style is painterly and expressive, in keeping with the painted terrain; each biome brief has a paragraph for the painter.
+The portrait is shown about 195 by 240 pixels beside the talk box on a phone, and 100 by 125 in the corner of the shop. Faces need to read at the small size: strong light and shadow shapes, one colour that carries (the keeper's `accent`), and no detail that matters smaller than a fingernail on the original. The style is painterly and expressive, in keeping with the painted terrain; each biome brief has a paragraph for the painter. `PORTRAIT_STYLE.md` is the recipe the portraits are painted by, worked through on Tally.
 
 A keeper may be painted facing either way. The portrait sits on the left of the screen, so one facing right looks into the room.
 
