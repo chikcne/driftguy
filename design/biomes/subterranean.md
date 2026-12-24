@@ -415,33 +415,41 @@ The railway is the safer route for rock (the stations are shelter and light) and
 
 The Urban round ends on the surface at one of these. The Subterranean round starts at the bottom of its shaft.
 
+The fifteen keepers and garages were edited as one set after the briefs were written; `design/CAST.md` has the whole cast and says how each differs from the ones most like it. Notes below in the form "(Cast: ...)" say what this pair must not share with the others.
+
 ### `subterranean_path`: Station Nine, the Deep Survey
 
-A research outpost built into the old winding house at the top of Pit Nine's main shaft, at the eastern edge of the dead city.
+A research outpost built into the old winding house at the top of Pit Nine's main shaft, at the eastern edge of the dead city. It is the field station of the Institute whose quarter the path has just come through, and it is the one place in the city with the lights still on.
 
 **How the descent is shown.** The car parks on the surface. The garage is at the **top** of the shaft. On Drive On the cage drops: three seconds of shaft wall and lamps strobing upward past the car, then the gate at the bottom rattles open onto the lit shaft-bottom station and the round begins.
 
 **Garage.** A tall brick hall, whitewashed to head height and bare red brick above, with steel-framed windows patched in clouded plastic. The legs of the headframe come down through the roof and into the floor, oxide red, and the winding drum, taller than the car, sits behind it with greased cable running up into the dark. The car stands on the **cage deck** in the middle of the room: chequer plate, yellow rails, and a mesh floor panel at each end through which the shaft drops away, a string of lamps shrinking to a point. The orbiting camera can look straight down it.
 
-It is a laboratory, and a tidy one. A wall of drum seismographs, their needles twitching on paper rolls. Racks of rock cores in labelled trays. A chalkboard with a cross-section of the mine, depth marks down the side, and a ring drawn round a question mark at the bottom. Bundled geophone cables going over the lip of the shaft. Jars of ore glowing teal on a shelf. A tea urn. Green-shaded desk lamps.
+It is a laboratory, and a tidy one. A wall of drum seismographs, their needles twitching on paper rolls. Racks of rock cores in labelled trays. A cross-section of the mine three metres tall, inked on seismograph paper taped sheet to sheet, with depth marks down the side and a ring drawn round a question mark at the bottom. Bundled geophone cables going over the lip of the shaft. On a trolley beside the car, a geophone the size of a fist in a padded case, with a spanner: the one that goes under the car. Jars of ore glowing teal on a shelf. A tea urn. A shaft telephone on the wall. Green-shaded desk lamps.
 
 Light: cool morning daylight from the door, green-white from the desk lamps, a little teal from the jars, and one red lamp over the cage marked CAGE UP.
 
 Through the door (a roller shutter, open, facing west): the street the player drove in on, the broken skyline of the city behind it, and the outpost's gate guns on their posts.
 
-**Keeper: Dr. Mina Quist.** Surveyor and seismologist, 58, the head of the Deep Survey and the last of its staff.
+**Keeper: Dr. Odile Quist.** Surveyor and seismologist, 47, the head of the Deep Survey and the last of its staff. She came to Station Nine as a student the year the city emptied and has listened to the mine ever since.
 
-- **Look**: tall and thin, with cropped grey hair under a headband magnifier pushed up on her forehead. Pale from years indoors. A quilted lab coat over a boiler suit, chalk on both sleeves, ink on her fingers, ear defenders round her neck, and a hearing aid she built from a geophone, its wire running into her collar.
-- **Temperament**: exact, dry, hard to frighten, and delighted by a good reading. She is fond of drivers in the way she is fond of instruments.
-- **How she talks**: in measurements and full sentences. She calls the mine "she" and speaks of it as a patient. She calls the tremors "the signal" and will not say "Knocker", which she considers Mr. Marsh's word.
-- **What she wants**: data from the bottom. She has listened to the signal for thirty years and never seen its source. Every driver is asked to bring something back, and none has.
-- **Portrait**: three-quarter view, lit from the left by a green desk lamp, with the red cage lamp as a rim on her right cheek. She is looking past the viewer at a seismograph, one eyebrow up, a stick of chalk held like a cigarette. Pale skin in cool greens and greys, the lab coat in broad off-white strokes, the one warm note the red rim light. Behind her, out of focus, paper rolls and a needle mid-twitch.
+- **Look**: short, round and quick, pale from years indoors, with pink in her cheeks. A great deal of frizzy dark hair going grey, held down by a big pair of headphones worn with one ear uncovered. A quilted lab coat over a boiler suit, chalk on both sleeves, the pockets stuffed with torn-off paper trace. A hearing aid she built from a geophone, its wire running into her collar.
+- **Temperament**: cheerful, exact, and hard to frighten. She is delighted by a good reading, and the delight is real, which is what makes it alarming. She is fond of drivers in the way she is fond of instruments.
+- **How she stands to the drivers**: research. A driver is the best instrument she has ever been able to lower into the mine. She bolts a geophone under every car before the cage drops and listens to it for as long as it goes on sending. She does not count drivers or ask for them back; she files each trace by the depth it reached.
+- **How she talks**: brightly, in measurements and full sentences. She calls the driver "the volunteer". She calls the mine "the patient". She calls the tremors "the signal" and will not say "Knocker", which she considers Mr. Marsh's word. Her word of praise is "Lovely."
+- **What she wants**: the dimensions of whatever is making the signal. She has heard it for twenty-five years and never seen its source. She does not need the driver to come back. She needs them to get close to it with the geophone still on.
+- **Portrait**: head and shoulders, nearly front on, her head cocked toward the covered ear with one hand pressing the headphone to it and the other raised, a finger up for quiet, a stick of chalk between two fingers. Her eyes are wide and turned down and aside toward a paper roll, and she is smiling at what she hears. Lit from the left by a green desk lamp, with the red cage lamp as a rim on her right cheek. A round pale face in cool greens with the pink of the cheeks kept, the hair a loose dark mass, the lab coat in broad off-white strokes. Behind her, out of focus, paper rolls and a needle mid-twitch. She is the only keeper who is not looking at the driver, and the only one enjoying herself this much.
 
 Sample lines:
 
-- "Four hundred and ten metres to the bottom. The cage takes fifty seconds. The last driver said it felt longer; I timed it and it did not."
-- "The signal comes every seventy-five seconds this morning. By tonight it will be every twenty. I would not be down there by tonight. I say this to everyone."
+- (first visit by a new driver) "Ah, the volunteer! Hold still, this goes under the car. It weighs nothing and it hears everything. Do try to take it somewhere interesting."
+- "Four hundred and ten metres to the bottom. The cage takes fifty seconds. The last volunteer said it felt longer; I timed it and it did not."
+- "The signal comes every seventy-five seconds this morning. By tonight it will be every twenty. I would not be down there by tonight. I say this to everyone, and then I listen to them being down there tonight."
 - "Mr. Marsh at the freight shaft says something is knocking. Mr. Marsh also feeds a canary at the table. If you do see what is making it, look carefully. I shall want the dimensions."
+
+Her twelve conversations, by subject: the geophone under the car; the cage and the depth; the signal and its interval; the lamps, and what the mains will do; the roof, and what a warning looks like on the floor; pit props; the Pit Clans; the grubs; Mr. Marsh and the canary; the night the Institute rang its alarm, and the fire crew who answered it; what she thinks the patient has; the question mark.
+
+(Cast: she was Mina Quist, 58, tall, thin, cropped grey hair, dry. Mina was also the Plains rancher's first name, and three path keepers in a row were dry, exact, grey-cropped women of 58. Brandt at `urban_path` keeps the age, Kessel at `magma_path` keeps the height, the pallor and the dryness, and Quist is now short, round, younger and cheerful. Kessel also called her lava "she", so the mine is "the patient".)
 
 ### `subterranean_rail`: the Sump Yard
 
@@ -451,27 +459,33 @@ The railway's counterpart: the foot of the freight shaft where wagons were once 
 
 **Garage.** A chamber cut from slate at the foot of the shaft, low and wide, whitewashed to shoulder height and black above, held up by timber cribbing and three steel arches. The car stands on the lower deck of the **wagon hoist**, with rail stubs set in the deck under its wheels. Behind it the shaft goes up: a single column of grey daylight comes down it, full of dust and falling drips, and lands on the car's roof. The floor is wet and holds the reflections of the lamps.
 
-It is a place people have lived in for a long time. A lamp room along one wall: racks of hundreds of cap lamps on charge, most of them dark. A **tally board** beside the door, rows of brass hooks with a numbered brass token on some and nothing on most. A pot-bellied stove with a kettle. Ore tubs turned over for seats. A narrow-gauge turntable in the floor. A brass cage on a hook with a live yellow canary in it, the one bright colour in the room.
+It is a place people have lived in for a long time. A lamp room along one wall: racks of hundreds of cap lamps on charge, most of them dark, the pit's own from when there were shifts. A pot-bellied stove with a kettle, and two tin mugs set out. Ore tubs turned over for seats. Against the slate, **the dresser**: a kitchen dresser with its plates gone and its shelves full of what has come down the hoist from up the line. A jar of clear spirit stoppered with a scrap of signal flag. A thermos and a child's tin bucket, each with a luggage label in a careful hand. An ingot with a foundry mark. A loaf wrapped in a cloth. Beside the dresser, a candlestick telephone on a bracket, the shaft telephone to Station Nine, and a telegraph sounder he cannot read. A brass cage on a hook with a live yellow canary in it, the one bright colour in the room.
 
 Light: warm, low and yellow from carbide lamps and the stove, with the cold grey shaft of daylight cutting through the middle of it.
 
 Through the door (a steel blast door, half raised, facing east): the main drift running away under its arches, the track shining, the string of lamps drawing to a point, and a few teal glints in the walls.
 
-**Keeper: Tobiah "Tally" Marsh.** Onsetter and lampman, 71. He works the hoist, keeps the lamps and keeps the count.
+**Keeper: Davy Marsh.** Onsetter and lampman, 70. He works the hoist, keeps the lamps, and knows everybody's business from here to the sand. Nobody remembers whether Davy is his name or the lamp's.
 
-- **Look**: short, broad and stooped, with forearms like a younger man's. Old cuts in his face and hands have healed blue with rock dust. A milky left eye. A flat cap with a brass cap lamp, a leather waistcoat hung with tally tokens that clink when he moves, and the canary, Deputy, usually on his shoulder.
+- **Look**: short, broad and stooped, with forearms like a younger man's. Old cuts in his face and hands have healed blue with rock dust. Small bright eyes, both good. A flat cap with a brass cap lamp, a leather waistcoat with its pockets full of other people's letters and a ring of lamp-room keys that clinks when he moves, and the canary, Deputy, usually on his shoulder.
 - **Temperament**: warm, nosy, superstitious, and cheerful about death in the way of someone who has outlived a lot of people.
-- **How he talks**: short sentences, pit words, sayings. He counts things aloud. He calls the tremors the Knocker and leaves it a crust by the wall each night. He calls Dr. Quist "the Doctor" and thinks she is clever and wrong.
-- **What he wants**: his tokens back. Every driver is given one and told to hang it at the next outpost so he knows who is still down. The board says how that has gone.
-- **Portrait**: close and front-on, lit from below and to the right by a carbide lamp, warm yellow on the brow and cheek, the rest falling into brown-black. The good eye is bright and looking straight out, the milky one catches the grey daylight. The blue scars are single strokes of cold colour in a warm face. The canary on his shoulder is a few dabs of pure yellow. He is half smiling and holding a brass token up between finger and thumb.
+- **How he stands to the drivers**: gossip. A driver is news. The driver says nothing, so he reads the car instead (whose dust, whose grease, whose bread on the seat), works out where they have been and who they saw, and then tells them everything he knows about those people. He is the hub of the railway keepers: what is sent down the line ends up on his dresser. He does not count drivers and gives them nothing to carry.
+- **How he talks**: short sentences, pit words, sayings, and "they say". He calls the driver "butty". He calls the tremors the Knocker and leaves it a crust by the wall each night. He calls Dr. Quist "the Doctor" and thinks she is clever and wrong.
+- **What he wants**: news from up top, where he has not been in forty years. And to be proved right about the Knocker while the Doctor is still on the other end of the telephone to hear it.
+- **Portrait**: close and front-on, leaning in, half smiling, holding a steaming tin mug out toward the viewer. Lit warm from the right by the stove, the rest falling into brown-black, with the cold grey daylight from the shaft on the top of his cap and one shoulder. The blue scars are single strokes of cold colour in a warm face. The canary on his shoulder is a few dabs of pure yellow. Both eyes are bright and looking straight out, and he is plainly about to ask something.
 
 Sample lines:
 
-- "That's your token. Number's on it. Hang it up at the far end so I know. Three hundred and six hooks on that board and I've got forty tokens. You can count."
+- "Kettle's on, butty. That's tram grease on your sills, so you came by the rails, so you've seen the lad at the Carbarn. Still polishing that tram? Course he is."
 - "Hear that? Three knocks. He does it before a fall, always has. The Doctor calls it a signal. He's not signalling her."
 - "Lamps on the road east are good till the fans stop. After that, go by the green arrows and keep off the rails when they sing."
+- "The lass at the Tapping Floor's got money on you making the Landing. They say. I've a bit on it myself. Don't tell the Doctor, she thinks I only bet on the bird."
 
-The two are meant to be heard against each other: top of the shaft and bottom, daylight and lamplight, readings and sayings. They talk on the shaft telephone and each has an opinion of the other, which gives twenty conversations something to be about.
+His eight conversations, by subject: reading where a car has been; the hoist and the main drift; the Knocker and the crust; the Night Shift, and the rails that sing; the lamp room and whose lamps they were; the dresser and who sent what; the Doctor; Deputy.
+
+(Cast: he was Tobiah "Tally" Marsh, with a tally board of numbered brass tokens, a token for every driver and a milky left eye. Tally is the Desert's keeper, the count and the blind eye are hers, and Tobias was the Plains rail keeper's name. What was his alone is kept: the canary, the blue scars, the crust for the Knocker, the quarrel with the Doctor.)
+
+The two are meant to be heard against each other: top of the shaft and bottom, daylight and lamplight, readings and sayings, a woman who listens to rock and a man who listens to people. They talk on the shaft telephone and each has an opinion of the other, which gives twenty conversations something to be about.
 
 ### The shaft-bottom station
 
