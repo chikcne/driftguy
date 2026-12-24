@@ -33,7 +33,7 @@ const DOOR_WIDTH := 4.8
 const DOOR_HEIGHT := 3.7
 const GANTRY_HEIGHT := 4.15
 const GANTRIES: Array[float] = [-6.0, -2.9, 3.1] # where the three arches stand, along Z
-const BRUSH_Z := 1.0
+const BRUSH_Z := 2.2
 const NEON_ENERGY := 1.0
 const HALF_PI := PI * 0.5
 
@@ -276,8 +276,8 @@ func _north_wall(wall_node: GarageWall) -> void:
 	_damage(wall_node, 3)
 	wall_node.mount(_tile_band(DEPTH), DEPTH * 0.5, 3.75)
 	wall_node.mount(_price_board(), 3.55, 2.3, 0.02)
-	wall_node.mount(_neon_sign(), 6.75, 2.98, 0.03)
-	wall_node.mount(_card_board(), 6.75, 1.9, 0.02)
+	wall_node.mount(_neon_sign(), 6.1, 2.98, 0.03)
+	wall_node.mount(_card_board(), 6.1, 1.9, 0.02)
 	wall_node.mount(_air_fresheners(), 10.15, 2.3, 0.02)
 	wall_node.mount(_hose_reel(), 13.4, 1.7)
 	wall_node.mount(GarageProps.pipe_run(3.2, STEEL), 13.6, 4.35)
@@ -587,7 +587,7 @@ func _lettering(text: String, letter_height: float, ink: Color, at: Vector3, fro
 # Only the neon is powered. The rest is daylight: down through the roof, in at
 # each door, and back off the tiles.
 func _lights() -> void:
-	_neon_lamp = lamp(Vector3(-2.3, 3.5, -1.3), NEON, NEON_ENERGY, 6.0)
+	_neon_lamp = lamp(Vector3(-2.3, 3.5, -1.9), NEON, NEON_ENERGY, 6.0)
 	_spot(Vector3(0.7, 4.85, 0.9), Vector3(0.0, 0.0, 0.1), Color(0.86, 0.95, 1.0), {"shadow": true}, 3.4, 9.0, 58.0)
 	lamp(Vector3(0.3, 1.0, 5.4), Color(1.0, 0.86, 0.66), 0.7, 7.0)
 	lamp(Vector3(0.0, 1.5, -6.2), Color(0.62, 0.92, 0.66), 0.6, 6.0)
