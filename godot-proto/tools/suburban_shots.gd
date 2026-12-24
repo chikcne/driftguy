@@ -1,0 +1,152 @@
+extends "res://tools/drive_route.gd"
+
+# Stages the Suburban zone's set pieces in front of the camera and saves
+# screenshots of the moments that matter, for looking at how they read.
+#
+#   SCENE=<name> godot --path . --display-driver x11 --disable-vsync --fixed-fps 60 -s res://tools/suburban_shots.gd -- from=suburban_path minutes=1 shots=DIR [every=SECONDS] [clock=SECONDS] [seed=N]
+#
+# SCENE is one of:
+#   corner      drifts each corner of the Parkway with a wave behind it
+#   hopper      a Hedgehopper shadowing the car, coming out of a gap
+#   shut        the same with every gap beside the car smoked
+#   checkpoint  up to a checkpoint, through its gate
+#   garage      slowly past a garage the Watch use
+#   mower       the Groundskeeper: from the front, jammed, and from behind
+# It is drive_route with the car made unkillable, so the other arguments are
+# drive_route's. The scenes put the car where they need it: SKIP (metres of
+# path, in the environment) moves them.
+
+const START := {"corner": 7060.0, "hopper": 7900.0, "shut": 7900.0, "checkpoint": 9560.0, "garage": 13000.0, "mower": 13600.0}
+
+var _scene := "corner"
+var _staged := false
+var _snaps := {}
+var _smoke_cd := 0.0
+var _mode := ""
+
+
+func _initialize() -> void:
+	if OS.has_environment("SCENE"):
+		_scene = OS.get_environment("SCENE")
+	super._initialize()
+	_skip = float(OS.get_environment("SKIP")) if OS.has_environment("SKIP") else float(START[_scene])
+	_raiders = _scene == "corner"
+
+
+func _snap(name: String, most: int = 1) -> void:
+	var n := int(_snaps.get(name, 0))
+	if n >= most or DisplayServer.get_name() == "headless" or _shot_dir == "":
+		return
+	_snaps[name] = n + 1
+	root.get_texture().get_image().save_png("%s/%s_%d.png" % [_shot_dir, name, n])
+
+
+func _stage(ctx: BiomeContext) -> void:
+	_staged = true
+	var car: CarBody = _main._car
+	match _scene:
+		"hopper", "shut":
+			car.vx = 26.0
+			car.vz = 0.0
+			var at: Variant = SuburbHopper.place(ctx)
+			if at is Vector3:
+				var e := ctx.spawn(SuburbHopper.KIND, at.x, at.y, at.z)
+				print("hopper at ", at, " ", e)
+		"garage":
+			_main._time = maxf(_main._time, 760.0)
+			var here := SuburbPlan.local(car.x, car.z)
+			for door in SuburbPlan.garages_near(here.x, here.y, 500.0):
+				if door.z > 0.0:
+					continue # one facing south, so the camera sees its door
+				var spot := SuburbPlan.world(door.x - 42.0, roundf((door.y - 6.0) / SuburbPlan.BLOCK_Z) * SuburbPlan.BLOCK_Z)
+				car.x = spot.x
+				car.z = spot.y
+				car.heading = PI * 0.5
+				_main._world.update_around(car.x, car.z)
+				_main._snap_camera()
+				break
+	_start_time = _main._time
+	_stuck_clock = 0.0
+	_next_shot = 0.5
+
+
+func _pilot(dt: float) -> Vector3:
+	var car: CarBody = _main._car
+	var ctx: BiomeContext = _main._biomes.ctx
+	_main._stats.max_hp = 1.0e7
+	_main._hp = 1.0e7
+	_stuck_clock = _main._time - _start_time
+	if not _staged:
+		_stage(ctx)
+	var drive := super._pilot(dt)
+	match _scene:
+		"corner":
+			var ahead := Route.path_point_ahead(car.x, car.z, 26.0)
+			var turn := absf(SimMath.wrap_angle(atan2(ahead.x - car.x, ahead.y - car.z) - car.heading))
+			_hold(KEY_SPACE, turn > 0.45 and car.speed > 13.0)
+		"hopper", "shut":
+			for e: EnemySystem.Enemy in _main._enemies.active:
+				if e.spec.id != SuburbHopper.KIND:
+					continue
+				if e.mon_state == SuburbHopper.TELL and e.mon_timer < 0.45:
+					_snap("tell", 4)
+				if e.mon_state == SuburbHopper.LUNGE and e.mon_timer < 1.25:
+					_snap("lunge_%d" % int(e.mon_timer * 10.0), 2)
+			if _scene == "shut":
+				_smoke_doors(car, dt)
+			var creature: SuburbHopper = Biomes.named("suburban")._hoppers
+			if creature.balked > 0:
+				_snap("balked", 3)
+			var state := "%d lunges, %d hits, %d balked" % [creature.lunges, creature.hits, creature.balked]
+			if state != _mode:
+				_mode = state
+				print("%.1f s: %s" % [_main._time - _start_time, state])
+			if car.speed > 26.0:
+				drive.y = 0.0
+		"checkpoint":
+			for post in (Biomes.named("suburban")._checkpoints as RoadCheckpoint).posts:
+				var off := ctx.distance_to_car(post.x, post.z)
+				if off < 48.0:
+					_snap("near", 1)
+				if off < 24.0:
+					_snap("gate", 1)
+				if off < 11.0:
+					_snap("through", 2)
+			if car.speed > 20.0:
+				drive.y = 0.0
+		"garage":
+			drive.x = clampf(SimMath.wrap_angle(PI * 0.5 - car.heading) * 2.0 - car.yaw_rate * 0.3, -1.0, 1.0)
+			if car.speed > 7.0:
+				drive.y = 0.0
+		"mower":
+			drive = _bait(drive, car, ctx)
+	return drive
+
+
+# White smoke across the mouth of every gap beside the car.
+func _smoke_doors(car: CarBody, dt: float) -> void:
+	_smoke_cd -= dt
+	if _smoke_cd > 0.0:
+		return
+	_smoke_cd = 0.25
+	var at := SuburbPlan.local(car.x, car.z)
+	var street := SuburbStreets.nearest_street(at.y)
+	for side: int in [-1, 1]:
+		for door in SuburbPlan.doors(street, side, at.x + 10.0, at.x + 110.0):
+			var mouth := SuburbPlan.world(door.x, float(street) * SuburbPlan.BLOCK_Z + float(side) * (SuburbPlan.EDGE + 8.0))
+			for _i in 2:
+				_main._smoke.emit(SmokeSystem.PUFF_WHITE, mouth.x + randf_range(-2.0, 2.0), 0.6, mouth.y + randf_range(-3.0, 3.0), 0.0, 1.0, 0.0, 1.6, 1.4, 6.0, 0.9, 0.0)
+
+
+func _bait(drive: Vector3, _car: CarBody, _ctx: BiomeContext) -> Vector3:
+	return drive
+
+
+func _hold(code: Key, down: bool) -> void:
+	if Input.is_key_pressed(code) == down:
+		return
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.physical_keycode = code
+	event.pressed = down
+	Input.parse_input_event(event)
