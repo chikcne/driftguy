@@ -4,12 +4,17 @@ render_mode cull_disabled, specular_disabled, ambient_light_disabled;
 // The cel look for a keeper's bust (scripts/busts/keeper_bust.gd): two flat
 // tones with one clean edge between them, and a trace of the garage's brush
 // strokes, laid in the model's own space so they stay on the head as it turns.
-// The shadow tone is the colour lit by `shadow_light`. A corner whose alpha is
-// below 1 glows by that much: the glint of an eye.
+// The shadow tone is the colour lit by `shadow_light`. A second light, with no
+// shadows of its own, lays a flat band of `second_color` on whatever faces
+// `second_from`: a rim down one side, a lamp from below. A corner whose alpha
+// is below 1 glows by that much: the glint of an eye, a flame.
 
 #include "res://shaders/look/paint_common.gdshaderinc"
 
 uniform vec3 shadow_light : source_color = vec3(0.6, 0.5, 0.6);
+uniform vec3 second_from = vec3(0.0, 0.0, -1.0); // toward the second light, in the world
+uniform vec3 second_color : source_color = vec3(0.0);
+uniform float second_reach = 0.3; // 0 lights the half of every form that faces it, toward 1 only its edge
 uniform float terminator_softness = 0.012;
 uniform float stroke_length_metres = 0.1;
 uniform float stroke_width_metres = 0.03;
@@ -37,7 +42,9 @@ void fragment() {
 	float hue_shift = front.hue_shift * weight.z + side.hue_shift * weight.x + top.hue_shift * weight.y;
 	vec3 painted = max(warmer_or_cooler(COLOR.rgb, hue_shift * hue_wander) * (1.0 + value_shift * stroke_contrast), vec3(0.0));
 	ALBEDO = painted;
-	EMISSION = painted * (1.0 - COLOR.a) * 2.0;
+	vec3 world_normal = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	float second = smoothstep(second_reach - terminator_softness, second_reach + terminator_softness, dot(world_normal, normalize(second_from)));
+	EMISSION = painted * ((1.0 - COLOR.a) * 2.0 + second_color * second);
 }
 
 void light() {

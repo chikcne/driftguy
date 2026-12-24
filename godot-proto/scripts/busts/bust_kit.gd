@@ -7,14 +7,16 @@ extends RefCounted
 # already built. Positions are in metres in Godot's own axes: +Y up, +Z toward
 # the viewer, +X to the viewer's right, which is the keeper's left.
 #
-# The shading is rounded over the facets (`smooth`), so the light falls across
-# a cheek in one clean edge and not facet by facet.
+# The shading is rounded over the facets, so the light falls across a cheek in
+# one clean edge and not facet by facet. `crease_deg` keeps a hard edge where
+# two facets meet more sharply than that: the rim of a mug, the corner of a
+# box. The ink line goes round the whole part either way.
 
 const RAY_REACH := 1000.0 # long, or the engine takes a ray past a facet this small for one that runs along it
 const WELD_PER_METRE := 50000.0 # corners closer than a fiftieth of a millimetre are one
 const BUCKET_METRES := 0.012
 
-var smooth := true
+var crease_deg := 180.0
 
 var _points := PackedVector3Array() # three corners to a facet
 var _colors := PackedColorArray()
@@ -28,28 +30,50 @@ func is_empty() -> bool:
 
 func build() -> ArrayMesh:
 	assert(not _points.is_empty(), "BustKit.build() called with no parts")
+	var facets := _points.size() / 3
+	var facings := PackedVector3Array()
+	facings.resize(facets)
+	var rounded := {} # the facings of all the facets at a corner, summed
+	var meeting := {} # which facets meet at a corner
+	var creased := crease_deg < 180.0
+	for t in facets:
+		# As long as twice the facet's area, so large facets count for more.
+		facings[t] = (_points[t * 3 + 2] - _points[t * 3]).cross(_points[t * 3 + 1] - _points[t * 3])
+		for corner in 3:
+			var key := _weld(_points[t * 3 + corner])
+			rounded[key] = rounded.get(key, Vector3.ZERO) + facings[t]
+			if creased:
+				if not meeting.has(key):
+					meeting[key] = []
+				(meeting[key] as Array).append(t)
 	var normals := PackedVector3Array()
 	normals.resize(_points.size())
-	var shared := {}
-	for t in _points.size() / 3:
-		# As long as twice the facet's area, so large facets count for more.
-		var facing := (_points[t * 3 + 2] - _points[t * 3]).cross(_points[t * 3 + 1] - _points[t * 3])
-		for corner in 3:
-			if smooth:
-				var key := _weld(_points[t * 3 + corner])
-				shared[key] = shared.get(key, Vector3.ZERO) + facing
-			else:
-				normals[t * 3 + corner] = facing.normalized()
-	if smooth:
-		for i in _points.size():
-			normals[i] = (shared[_weld(_points[i])] as Vector3).normalized()
+	var hull := PackedFloat32Array() # the fully rounded normal, which the ink line swells along
+	hull.resize(_points.size() * 3)
+	var sharpest := cos(deg_to_rad(crease_deg))
+	for i in _points.size():
+		var key := _weld(_points[i])
+		var all_round: Vector3 = (rounded[key] as Vector3).normalized()
+		hull[i * 3] = all_round.x
+		hull[i * 3 + 1] = all_round.y
+		hull[i * 3 + 2] = all_round.z
+		if not creased:
+			normals[i] = all_round
+			continue
+		var mine := facings[i / 3].normalized()
+		var sum := Vector3.ZERO
+		for t: int in meeting[key]:
+			if facings[t].normalized().dot(mine) >= sharpest:
+				sum += facings[t]
+		normals[i] = sum.normalized()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _points
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = _colors
+	arrays[Mesh.ARRAY_CUSTOM0] = hull
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	return mesh
 
 
@@ -131,6 +155,78 @@ func tube(path: PackedVector3Array, radii: Variant, sides: int, color: Variant, 
 	if capped:
 		cap(rings[0], path[0], color)
 		cap(rings[rings.size() - 1], path[path.size() - 1], color)
+
+
+# A tube that closes on itself: the rim of a pair of spectacles, a ring.
+# `radius` is a float, or a Vector2 as tube() takes it. `up` is any direction
+# out of the plane the loop lies in.
+func hoop(path: PackedVector3Array, radius: Variant, sides: int, color: Variant, up := Vector3.BACK) -> void:
+	var rings: Array[PackedVector3Array] = []
+	var count := path.size()
+	var across_radius: Vector2 = radius if radius is Vector2 else Vector2(radius, radius)
+	for i in count + 1:
+		var at := path[i % count]
+		var along := (path[(i + 1) % count] - path[(i - 1 + count) % count]).normalized()
+		var across := up.cross(along).normalized()
+		var rise := along.cross(across).normalized()
+		var ring := PackedVector3Array()
+		for s in sides:
+			var turn := TAU * (float(s) + 0.5) / float(sides)
+			ring.append(at + across * cos(turn) * across_radius.x + rise * sin(turn) * across_radius.y)
+		rings.append(ring)
+	loft(rings, color)
+
+
+# A tube that swells and thins along its length like a rope, a plait or a
+# string of beads: `lump` is the length of one swelling and `depth` how much
+# of the thickness it takes. `sway` carries each swelling to one side and the
+# next to the other, as the strands of a plait cross, by that share of the
+# thickness.
+func rope(path: PackedVector3Array, thick: float, color: Variant, lump: float = 0.0, depth: float = 0.22, up := Vector3.UP, sway: float = 0.0) -> void:
+	var every := lump if lump > 0.0 else thick * 2.4
+	# The path again, in even steps of an eighth of a lump.
+	var even := PackedVector3Array([path[0]])
+	var pace := every / 8.0
+	var owed := pace
+	for i in path.size() - 1:
+		var span := path[i].distance_to(path[i + 1])
+		var gone := 0.0
+		while span - gone >= owed:
+			gone += owed
+			owed = pace
+			even.append(path[i].lerp(path[i + 1], gone / span))
+		owed -= span - gone
+	var radii: Array = []
+	var swayed := PackedVector3Array()
+	for i in even.size():
+		var turn := TAU * float(i) / 8.0
+		var along := (even[mini(i + 1, even.size() - 1)] - even[maxi(i - 1, 0)]).normalized()
+		var swell := 1.0 + depth * cos(turn)
+		radii.append(Vector2(thick * swell, thick * swell))
+		swayed.append(even[i] + up.cross(along).normalized() * thick * sway * sin(turn * 0.5))
+	tube(swayed, radii, 10, color, up)
+
+
+# A flat shape with `outline` as its edge, facing `out`. It must be one a
+# line from its middle to any point of its edge stays inside.
+func plate(outline: PackedVector3Array, color: Variant, out: Vector3) -> void:
+	var middle := _middle(outline)
+	for j in outline.size():
+		tri(outline[j], outline[(j + 1) % outline.size()], middle, color, out)
+
+
+# A box: the cube from -1 to 1 each way, shaped and placed by `xform`. Set
+# `crease_deg` on the kit to keep its edges sharp.
+func box(xform: Transform3D, color: Variant) -> void:
+	for axis in 3:
+		for way: float in [-1.0, 1.0]:
+			var out := Vector3.ZERO
+			out[axis] = way
+			var one := Vector3.ZERO
+			one[(axis + 1) % 3] = 1.0
+			var other := Vector3.ZERO
+			other[(axis + 2) % 3] = 1.0
+			quad(xform * (out - one - other), xform * (out + one - other), xform * (out + one + other), xform * (out - one + other), color, xform.basis * out)
 
 
 # A ball, shaped and placed by `xform`. `detail` is how finely it is faceted.

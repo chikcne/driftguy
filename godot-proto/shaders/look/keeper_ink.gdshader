@@ -13,7 +13,9 @@ instance uniform float weight = 1.0;
 
 void vertex() {
 	vec4 clip = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0));
-	vec3 view_normal = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL);
+	// The rounded normal (BustKit puts it in CUSTOM0): a part with hard edges in
+	// its shading still has one unbroken line round it.
+	vec3 view_normal = normalize(MODELVIEW_NORMAL_MATRIX * CUSTOM0.xyz);
 	vec2 across = (PROJECTION_MATRIX * vec4(view_normal, 0.0)).xy * vec2(VIEWPORT_SIZE.x / VIEWPORT_SIZE.y, 1.0);
 	across = length(across) > 1e-6 ? normalize(across) : vec2(0.0);
 	clip.xy += across * vec2(VIEWPORT_SIZE.y / VIEWPORT_SIZE.x, 1.0) * width * weight * 2.0 * clip.w;

@@ -9,10 +9,12 @@ extends Node3D
 # and colours below and overrides _build() to call the pieces:
 #
 #   head_skin()   the head, from the `skull` sections and the `sculpt` pushes
-#   eye(), brow(), nose(), mouth(), ear()
+#   eye(), brow(), nose(), mouth(), ear(), glasses()
 #   crease()      a line drawn on the face: a wrinkle, a scar
-#   shell()       a cap over the skull from an edge of your own: hair, a scarf, a hood
-#   neck(), neck_cord(), shoulders(), arm()
+#   shell()       a cap over the skull from an edge of your own: hair, a scarf, a knitted cap
+#   crown(), brim()   a hat standing on such an edge, and what stands out from it: a brim, a peak
+#   neck(), neck_cord(), shoulders(), arm(), collar()
+#   hand(), limb()    a hand in the picture, and the forearm it is on
 #   decal(), chest_line(), neck_line(), line_on()   flat shapes and lines laid on the skin, the clothes or a part of your own
 #   on_face(), on_chest()   a point on the skin, for fixing anything else to it
 #   add_part()    a mesh of your own (BustKit), on the head or on the body
@@ -43,8 +45,12 @@ var key_color := Color(1.0, 1.0, 1.0)
 var shadow_light := Color(0.6, 0.5, 0.6) # what the shadow tone is lit by
 var ground_behind_lit := Color("#35585a")
 var ground_behind_shadow := Color("#3e6163")
+var second_from := Vector3(0.8, 0.2, -0.6) # toward a second light, which casts no shadow
+var second_color := Color(0.0, 0.0, 0.0) # black for none
+var second_reach := 0.3 # 0 lights the half of every form that faces it, toward 1 only its edge
 var frame_middle := Vector3(0.0, 0.066, 0.0) # what the middle of the picture shows
 var frame_height := 0.5 # metres of the keeper from top to bottom of the picture
+var view_rise_deg := 0.0 # the camera above the keeper's eye level; below it when negative
 
 # --- The sitter ----------------------------------------------------------
 
@@ -53,6 +59,7 @@ var head_turn_deg := 21.0 # the head, further than the shoulders
 var head_nod_deg := 0.0 # chin down
 var head_tilt_deg := 0.0 # toward the keeper's left shoulder
 var head_pivot := Vector3(0.0, 0.03, -0.02)
+var jaw_drop := 0.0 # metres the chin hangs for an open mouth
 
 var skin := Color("#a8673f")
 var line := INK # the lines drawn on the skin
@@ -154,6 +161,9 @@ func build() -> void:
 	head.transform = Transform3D(held, head_pivot - held * head_pivot)
 	for painted: ShaderMaterial in [material, unlined]:
 		painted.set_shader_parameter("shadow_light", shadow_light)
+		painted.set_shader_parameter("second_from", second_from)
+		painted.set_shader_parameter("second_color", second_color)
+		painted.set_shader_parameter("second_reach", second_reach)
 	if not _marks.is_empty():
 		add_part(_marks, head, "Marks", 0.0)
 	if not _body_marks.is_empty():
@@ -336,16 +346,30 @@ func nose(opts: Dictionary = {}) -> void:
 	add_part(kit, head, "Nose")
 
 
-# Options: "height", "wide" (half width), "droop" (how far the corners hang),
+# Options: "height" (of the upper lip's edge at the middle), "wide" (half
+# width), "droop" (how far the corners hang below that; negative for a smile),
 # "upper" and "lower" (how full each lip is), "color", "line" (the colour of
-# the line between them).
+# the line between the lips), "line_width".
+# For an open mouth: "open" (the gap between the lips at the middle), "inside"
+# (its colour), "teeth" (how far the upper teeth show below the lip, 0 for
+# none), "lower_teeth" (the same above the lower lip), "tooth_color",
+# "tooth_lines" (how many gaps are drawn each side of the middle, 0 for one
+# white band), "gold" and "chipped" (which upper tooth: 1 is the first on the
+# keeper's left of the middle, -1 the first on their right; needs
+# "tooth_lines"), "tongue" (a Color, or leave it out).
 func mouth(opts: Dictionary = {}) -> void:
 	var kit := BustKit.new()
 	var height: float = opts.get("height", 0.047)
 	var wide: float = opts.get("wide", 0.024)
 	var droop: float = opts.get("droop", 0.003)
+	var gap: float = opts.get("open", 0.0)
 	var fullness := {1.0: float(opts.get("upper", 0.0024)), -1.0: float(opts.get("lower", 0.0032))}
 	var lip: Color = opts.get("color", skin.darkened(0.2))
+	var ink: Color = opts.get("line", INK)
+	var line_width: float = opts.get("line_width", 0.0026)
+	# The edge of each lip at a place along the mouth, -1 to 1.
+	var upper_edge := func(along: float) -> float: return height - droop * along * along
+	var lower_edge := func(along: float) -> float: return height - droop * along * along - gap * pow(maxf(1.0 - along * along, 0.0), 0.7)
 	for which: float in [1.0, -1.0]:
 		var path := PackedVector3Array()
 		var radii: Array = []
@@ -353,15 +377,81 @@ func mouth(opts: Dictionary = {}) -> void:
 			var along := -1.0 + 2.0 * float(step) / 16.0
 			var full := 1.0 - along * along
 			var half: float = fullness[which] * full
-			path.append(on_face(along * wide, height - droop * along * along + which * half, 0.0004)["point"])
+			var edge: float = upper_edge.call(along) if which > 0.0 else lower_edge.call(along)
+			path.append(on_face(along * wide, edge + which * half, 0.0004)["point"])
 			radii.append(Vector2(0.0008 + 0.0026 * sqrt(full), 0.0003 + half))
 		kit.tube(path, radii, 8, lip)
 	add_part(kit, head, "Lips", 0.0)
-	var between: Array = []
-	for step in 9:
-		var along := -1.12 + 2.24 * float(step) / 8.0
-		between.append([along * wide, height - droop * along * along])
-	_draw_on(_marks, _face, between, float(opts.get("line_width", 0.0026)), opts.get("line", INK), 0.0, 0.0036)
+	var edges: Array = [upper_edge] if gap <= 0.0 else [upper_edge, lower_edge]
+	for edge: Callable in edges:
+		var between: Array = []
+		for step in 9:
+			var along := -1.12 + 2.24 * float(step) / 8.0
+			between.append([along * wide, edge.call(clampf(along, -1.0, 1.0)) - droop * (along * along - minf(along * along, 1.0))])
+		_draw_on(_marks, _face, between, line_width, ink, 0.0, 0.0036)
+	if gap <= 0.0:
+		return
+
+	var inside: Color = opts.get("inside", Color("#3d1614"))
+	var outline: Array = []
+	for step in 13:
+		var along := -1.0 + 2.0 * float(step) / 12.0
+		outline.append([along * wide, upper_edge.call(along)])
+	for step in range(11, 0, -1):
+		var along := -1.0 + 2.0 * float(step) / 12.0
+		outline.append([along * wide, lower_edge.call(along)])
+	decal(outline, inside, 0.0009)
+	if opts.has("tongue"):
+		var tongue: Array = []
+		for step in 9:
+			var along := -0.6 + 1.2 * float(step) / 8.0
+			tongue.append([along * wide, lower_edge.call(along) + gap * 0.5 * (1.0 - pow(along / 0.6, 2.0))])
+		for step in range(7, 0, -1):
+			var along := -0.6 + 1.2 * float(step) / 8.0
+			tongue.append([along * wide, lower_edge.call(along) + 0.0002])
+		decal(tongue, opts["tongue"], 0.0013)
+
+	var tooth: Color = opts.get("tooth_color", Color("#f1e8d2"))
+	var reach := 0.93 # the teeth stop short of the corners
+	var gaps: int = opts.get("tooth_lines", 0)
+	var upper_teeth: float = opts.get("teeth", 0.0)
+	var lower_teeth: float = opts.get("lower_teeth", 0.0)
+	# Where the teeth end at a place along the mouth: the upper ones' lower
+	# edge, or the lower ones' upper edge.
+	var bite := func(along: float, from_above: bool) -> float:
+		var depth := (upper_teeth if from_above else lower_teeth) * pow(maxf(1.0 - along * along, 0.0), 0.3)
+		var room: float = (upper_edge.call(along) - lower_edge.call(along)) * 0.96
+		return upper_edge.call(along) - minf(depth, room) if from_above else lower_edge.call(along) + minf(depth, room)
+	for from_above: bool in [true, false]:
+		if (upper_teeth if from_above else lower_teeth) <= 0.0:
+			continue
+		var row: Array = []
+		for step in 13:
+			var along := (-1.0 + 2.0 * float(step) / 12.0) * reach
+			row.append([along * wide, (upper_edge.call(along) if from_above else lower_edge.call(along))])
+		for step in range(12, -1, -1):
+			var along := (-1.0 + 2.0 * float(step) / 12.0) * reach
+			row.append([along * wide, bite.call(along, from_above)])
+		decal(row, tooth, 0.0016)
+		for gap_at in range(-gaps, gaps + 1):
+			if gaps == 0:
+				break
+			var along := reach * float(gap_at) / float(gaps + 1)
+			var from: float = upper_edge.call(along) if from_above else lower_edge.call(along)
+			_draw_on(_marks, _face, [[along * wide, from], [along * wide, bite.call(along, from_above)]], 0.001, tooth.darkened(0.38), 0.0, 0.0024, false, 2)
+	# One tooth of the upper row, picked out.
+	for pick: String in ["gold", "chipped"]:
+		if not opts.has(pick) or gaps == 0 or upper_teeth <= 0.0:
+			continue
+		var which: int = opts[pick]
+		var from := reach * float(which - 1 if which > 0 else which) / float(gaps + 1)
+		var to := reach * float(which if which > 0 else which + 1) / float(gaps + 1)
+		if pick == "gold":
+			decal([[from * wide, upper_edge.call(from)], [to * wide, upper_edge.call(to)], [to * wide, bite.call(to, true)], [from * wide, bite.call(from, true)]], Color(1.0, 0.76, 0.2, 0.75), 0.002)
+		else:
+			var middle := (from + to) * 0.5
+			var foot: float = bite.call(middle, true)
+			decal([[from * wide, foot - 0.0002], [to * wide, foot - 0.0002], [lerpf(from, to, 0.7) * wide, foot + upper_teeth * 0.55]], inside, 0.002)
 
 
 # Options: "at" (its middle), "out_deg" (how far it stands off the head),
@@ -462,6 +552,166 @@ func shell(edge: Callable, swell: float, color: Variant, opts: Dictionary = {}) 
 	return kit
 
 
+# Spectacles. Options: "shape" ("round", "half" for half-moons, "aviator",
+# "square"), "size" (half width and half height of a lens), "height" and
+# "apart" (where the lenses' middles are; the eyes' by default), "stand" (how
+# far in front of the eyeball), "wrap_deg" (how far each lens turns to the
+# side), "rim" (colour) and "wire" (its thickness), "ink" (the weight of the
+# ink line round the rims: 0 for wire, which is a line already), "lens" (a
+# Color for glass that cannot be seen through, or a Dictionary of them by
+# side; none by default), "arms" (false for none), and "marks": shapes on a
+# lens, each {"side", "outline", "color"} with the outline in shares of the
+# lens's size, -1 to 1 each way, +x toward the keeper's left.
+func glasses(opts: Dictionary = {}) -> void:
+	var frame := BustKit.new()
+	var glass := BustKit.new()
+	var size: Vector2 = opts.get("size", Vector2(0.021, 0.018))
+	var height: float = opts.get("height", eye_height)
+	var apart: float = opts.get("apart", eye_apart)
+	var wire: float = opts.get("wire", 0.0014)
+	var rim: Color = opts.get("rim", INK)
+	var shape: String = opts.get("shape", "round")
+	var inner := {}
+	for side: float in [-1.0, 1.0]:
+		var wrap := deg_to_rad(float(opts.get("wrap_deg", 8.0)))
+		var forward := Vector3(side * sin(wrap), 0.0, cos(wrap))
+		var right := Vector3.UP.cross(forward).normalized()
+		var up := forward.cross(right)
+		var middle := Vector3(side * apart, height, eye_depth + eye_radius + float(opts.get("stand", 0.008)))
+		var outline := PackedVector3Array()
+		for step in 32:
+			var turn := TAU * float(step) / 32.0
+			var at := Vector2(cos(turn), sin(turn))
+			match shape:
+				"half":
+					at.y *= 0.22 if at.y > 0.0 else 1.0
+				"aviator":
+					at.y *= 0.8 if at.y > 0.0 else 1.12
+					at.x = signf(at.x) * pow(absf(at.x), 0.8) + side * 0.2 * maxf(-at.y, 0.0)
+				"square":
+					at = Vector2(signf(at.x) * pow(absf(at.x), 0.45), signf(at.y) * pow(absf(at.y), 0.45))
+			outline.append(middle + right * at.x * size.x + up * at.y * size.y)
+		frame.hoop(outline, wire, 8, rim, forward)
+		var lens: Variant = opts.get("lens")
+		if lens is Dictionary:
+			lens = (lens as Dictionary).get(side)
+		if lens is Color:
+			glass.plate(outline, lens, forward)
+		for mark: Dictionary in opts.get("marks", []):
+			if float(mark["side"]) != side:
+				continue
+			var edge := PackedVector3Array()
+			for at: Array in mark["outline"]:
+				edge.append(middle + right * float(at[0]) * size.x + up * float(at[1]) * size.y + forward * 0.0008)
+			glass.plate(edge, mark["color"], forward)
+		inner[side] = middle - right * side * size.x * 0.96 + up * size.y * (0.1 if shape == "half" else 0.3)
+		if opts.get("arms", true):
+			var hinge := middle + right * side * size.x * 0.97 + up * size.y * (0.1 if shape == "half" else 0.35)
+			var over_ear := skull_at(hinge.y + 0.004, side * 93.0, 0.03)
+			frame.tube(PackedVector3Array([hinge, over_ear, over_ear + Vector3(0.0, -0.012, -0.012)]), Vector2(wire, wire), 6, rim, Vector3.UP)
+	var bridge: Vector3 = ((inner[-1.0] as Vector3) + (inner[1.0] as Vector3)) * 0.5 + Vector3(0.0, 0.003, 0.003)
+	frame.tube(BustKit.curve(PackedVector3Array([inner[-1.0], bridge, inner[1.0]]), 5), Vector2(wire, wire), 6, rim, Vector3.UP)
+	if not glass.is_empty():
+		add_part(glass, head, "Lenses", 0.0)
+	add_part(frame, head, "Spectacles", float(opts.get("ink", 0.0)))
+
+
+# The crown of a hat, standing on an edge round the head as shell() takes it.
+# `profile` is [rise, out] pairs from the edge up: how far above the edge each
+# ring is and how far out from the skull it stands. The top is closed, level
+# and flat. Options: "around", "dome" (how far the middle of the top rises),
+# "lean" (how far the top is carried, as a Vector3), "hem" (the colour under
+# the edge), "crease_deg" (the kit's, for a hard edge round the top), "band"
+# ([from rise, to rise, Color]: a ribbon round it).
+func crown(edge: Callable, swell: float, profile: Array, color: Variant, opts: Dictionary = {}) -> BustKit:
+	var kit := BustKit.new()
+	kit.crease_deg = opts.get("crease_deg", 180.0)
+	var around: int = opts.get("around", 64)
+	var lean: Vector3 = opts.get("lean", Vector3.ZERO)
+	var top_rise: float = profile[profile.size() - 1][0]
+	var feet := PackedVector3Array()
+	var tucked := PackedVector3Array()
+	var level := 0.0
+	for a in around:
+		var angle := -180.0 + 360.0 * float(a) / float(around)
+		feet.append(skull_at(float(edge.call(angle)), angle, swell))
+		tucked.append(skull_at(float(edge.call(angle)) - 0.002, angle, swell * 0.1))
+		level += feet[a].y / float(around)
+	# A ring of the crown at a rise above the edge, standing `out` from it.
+	var ring_at := func(rise: float, out: float) -> PackedVector3Array:
+		var ring := PackedVector3Array()
+		var up := rise / maxf(top_rise, 0.0001)
+		for a in around:
+			var from_axis := Vector3(feet[a].x - skull_middle.x, 0.0, feet[a].z - skull_middle.z).normalized()
+			ring.append(Vector3(feet[a].x, lerpf(feet[a].y, level, up) + rise, feet[a].z) + from_axis * out + lean * up)
+		return ring
+	var rings: Array[PackedVector3Array] = []
+	for step: Array in profile:
+		rings.append(ring_at.call(float(step[0]), float(step[1])))
+	kit.loft([tucked, rings[0]] as Array[PackedVector3Array], opts.get("hem", color))
+	kit.loft(rings, color)
+	var last := rings[rings.size() - 1]
+	var middle := Vector3.ZERO
+	for point in last:
+		middle += point / float(last.size())
+	kit.cap(last, middle + Vector3(0.0, float(opts.get("dome", 0.0)), 0.0), color)
+	if opts.has("band"):
+		var band: Array = opts["band"]
+		var ribbon: Array[PackedVector3Array] = []
+		for share: float in [0.0, 0.5, 1.0]:
+			var rise := lerpf(band[0], band[1], share)
+			ribbon.append(ring_at.call(rise, _along_profile(profile, rise) + 0.0016))
+		kit.loft(ribbon, band[2])
+	return kit
+
+
+# What stands out from a hat along its edge: a brim all the way round, or a
+# peak at the front. `edge` and `swell` are the hat's own. `reach` is how far
+# out it stands and "droop" how far its rim hangs below where it starts: each
+# a number, or a Callable that takes the angle round the head, so a peak is a
+# reach that is nothing except at the front. Other options: "thick", "under"
+# (the colour of its underside), "around", "rise" (how far above the edge it
+# starts).
+func brim(edge: Callable, swell: float, reach: Variant, color: Color, opts: Dictionary = {}) -> BustKit:
+	var kit := BustKit.new()
+	var around: int = opts.get("around", 72)
+	var thick: float = opts.get("thick", 0.004)
+	var droop: Variant = opts.get("droop", 0.0)
+	var under: Color = opts.get("under", color)
+	var across := 5
+	var top: Array[PackedVector3Array] = []
+	var bottom: Array[PackedVector3Array] = []
+	var outs := PackedVector3Array()
+	var stands := PackedFloat32Array()
+	for a in around:
+		var angle := -180.0 + 360.0 * float(a) / float(around)
+		var root := skull_at(float(edge.call(angle)), angle, swell) + Vector3(0.0, float(opts.get("rise", 0.0)), 0.0)
+		var out := Vector3(root.x - skull_middle.x, 0.0, root.z - skull_middle.z).normalized()
+		var far: float = reach.call(angle) if reach is Callable else reach
+		var hang: float = droop.call(angle) if droop is Callable else droop
+		var over := PackedVector3Array()
+		var below := PackedVector3Array()
+		for step in across + 1:
+			var share := float(step) / float(across)
+			# It starts a little inside the hat, so no gap shows between them.
+			var at := root + out * (far * share - 0.004 * (1.0 - share)) + Vector3.DOWN * hang * share * share
+			over.append(at + Vector3.UP * thick * 0.5)
+			below.append(at + Vector3.DOWN * thick * 0.5)
+		top.append(over)
+		bottom.append(below)
+		outs.append(out)
+		stands.append(far)
+	for a in around:
+		var b := (a + 1) % around
+		if maxf(stands[a], stands[b]) < 0.002:
+			continue
+		for step in across:
+			kit.quad(top[a][step], top[b][step], top[b][step + 1], top[a][step + 1], color, Vector3.UP)
+			kit.quad(bottom[a][step], bottom[b][step], bottom[b][step + 1], bottom[a][step + 1], under, Vector3.DOWN)
+		kit.quad(top[a][across], top[b][across], bottom[b][across], bottom[a][across], color, outs[a] + outs[b])
+	return kit
+
+
 # --- The body -------------------------------------------------------------
 
 # The neck: a column from inside the head to inside the shoulders. `widths`
@@ -513,13 +763,150 @@ func shoulders(color: Variant) -> void:
 	add_part(_body, self, "Body")
 
 
-# A bare arm hanging from the shoulder.
+# An arm hanging from the shoulder. Options: "at" (the shoulder), "color"
+# (the skin's by default; a sleeve's), "thick" (1 the usual), "to" (where it
+# goes, out of the picture).
 func arm(side: float, opts: Dictionary = {}) -> void:
 	var kit := BustKit.new()
 	var shoulder: Vector3 = opts.get("at", Vector3(side * 0.148, -0.168, -0.03))
-	kit.blob(Transform3D(Basis.IDENTITY.scaled(Vector3(0.042, 0.06, 0.05)), shoulder), skin, 3)
-	kit.tube(PackedVector3Array([shoulder + Vector3(side * 0.004, -0.02, 0.0), shoulder + Vector3(side * 0.022, -0.36, 0.01)]), Vector2(0.038, 0.044), 20, skin, Vector3.BACK)
+	var color: Color = opts.get("color", skin)
+	var thick: float = opts.get("thick", 1.0)
+	var to: Vector3 = opts.get("to", shoulder + Vector3(side * 0.022, -0.36, 0.01))
+	kit.blob(Transform3D(Basis.IDENTITY.scaled(Vector3(0.042, 0.06, 0.05) * thick), shoulder), color, 3)
+	kit.tube(PackedVector3Array([shoulder + Vector3(side * 0.004, -0.02, 0.0), to]), Vector2(0.038, 0.044) * thick, 20, color, Vector3.BACK)
 	add_part(kit, self, "Arm")
+
+
+# A collar standing round the neck, open at the front. Options: "color",
+# "low" (the height of its foot), "high" (of its top at the back), "front" (of
+# its top where it ends at the front), "gap_deg" (half the opening at the
+# front), "wide" (its foot's half width and half depth), "flare" (how much
+# further out its top stands), "middle" (how far back its middle is), "thick".
+func collar(opts: Dictionary = {}) -> BustKit:
+	var kit := BustKit.new()
+	var color: Color = opts.get("color", Color.WHITE)
+	var low: float = opts.get("low", -0.088)
+	var high: float = opts.get("high", -0.03)
+	var front: float = opts.get("front", -0.055)
+	var gap: float = opts.get("gap_deg", 24.0)
+	var wide: Vector2 = opts.get("wide", Vector2(0.066, 0.066))
+	var flare: float = opts.get("flare", 0.012)
+	var middle: float = opts.get("middle", -0.03)
+	var thick: float = opts.get("thick", 0.005)
+	var rings: Array[PackedVector3Array] = []
+	var steps := 40
+	for step in steps + 1:
+		var angle := lerpf(gap, 360.0 - gap, float(step) / float(steps))
+		var turn := deg_to_rad(angle)
+		var out := Vector3(sin(turn), 0.0, cos(turn))
+		var top := lerpf(front, high, smoothstep(gap, 110.0, 180.0 - absf(angle - 180.0)))
+		var ring := PackedVector3Array()
+		for corner: Array in [[low, 0.0, 0.0], [top, flare, 0.0], [top, flare, -thick], [low, 0.0, -thick]]:
+			var stands: float = 1.0 + (float(corner[1]) + float(corner[2])) / wide.x
+			ring.append(Vector3(out.x * wide.x * stands, corner[0], middle + out.z * wide.y * stands))
+		rings.append(ring)
+	kit.loft(rings, color)
+	for end: PackedVector3Array in [rings[0], rings[steps]]:
+		kit.plate(end, color, (end[0] + end[1]) * 0.5 - (rings[steps / 2][0] + rings[steps / 2][1]) * 0.5)
+	return kit
+
+
+# A round limb through `points`: a forearm, a sleeve, the handle of
+# something. `thick` is one radius or one for each point.
+func limb(points: Array, thick: Variant, color: Color, on: Node3D = null, part_name: String = "Limb", ink_weight: float = 1.0) -> void:
+	var kit := BustKit.new()
+	var rough := PackedVector3Array(points)
+	var widths := PackedVector3Array()
+	for i in rough.size():
+		var radius: float = thick[i] if thick is Array else thick
+		widths.append(Vector3(radius, 0.0, 0.0))
+	var path := BustKit.curve(rough, 4) if rough.size() > 2 else rough
+	var widened := BustKit.curve(widths, 4) if rough.size() > 2 else widths
+	var radii: Array = []
+	for width in widened:
+		radii.append(Vector2(width.x, width.x))
+	var along := (rough[rough.size() - 1] - rough[0]).normalized()
+	kit.tube(path, radii, 16, color, Vector3.BACK if absf(along.z) < 0.8 else Vector3.UP)
+	add_part(kit, on, part_name, ink_weight)
+
+
+# A hand. Options: "wrist" (where it starts), "toward" (the way the fingers
+# point), "palm" (the way the palm faces), "left" (true for a left hand),
+# "curl" (0 for open, 1 for a fist: one number, or five, for the thumb and
+# then the first to the fourth finger), "spread" (0 to 1), "size" (1 is a
+# grown hand), "color", "missing" (fingers that are gone, 1 to 4: stumps are
+# left), "on" (the head, for a hand that moves with it; the body by default),
+# "ink". Returns where the hand is: its origin is the wrist, +Y runs along
+# the fingers and +Z out of the palm, so what it holds can be put in it.
+func hand(opts: Dictionary = {}) -> Transform3D:
+	var kit := BustKit.new()
+	var size: float = opts.get("size", 1.0)
+	var color: Color = opts.get("color", skin)
+	var along: Vector3 = (opts.get("toward", Vector3.UP) as Vector3).normalized()
+	var palm: Vector3 = (opts.get("palm", Vector3.BACK) as Vector3).normalized()
+	var across := along.cross(palm).normalized()
+	palm = across.cross(along).normalized()
+	var held := Transform3D(Basis(across, along, palm), opts.get("wrist", Vector3.ZERO))
+	var thumb_side := -1.0 if opts.get("left", false) else 1.0
+	var curls: Array = [0.0, 0.0, 0.0, 0.0, 0.0]
+	var curl: Variant = opts.get("curl", 0.15)
+	for i in 5:
+		curls[i] = float(curl[i]) if curl is Array else float(curl)
+	var spread: float = opts.get("spread", 0.3)
+	var missing: Array = opts.get("missing", [])
+
+	# The palm, from the wrist to the knuckles: [how far along, half width, half thickness]
+	var palm_rings: Array[PackedVector3Array] = []
+	for section: Array in [[-0.014, 0.024, 0.017], [0.01, 0.03, 0.0185], [0.04, 0.0395, 0.018], [0.07, 0.042, 0.0155], [0.09, 0.04, 0.012]]:
+		var ring := PackedVector3Array()
+		for step in 18:
+			var turn := TAU * float(step) / 18.0
+			var x := signf(cos(turn)) * pow(absf(cos(turn)), 0.7) * float(section[1])
+			var z := signf(sin(turn)) * pow(absf(sin(turn)), 0.7) * float(section[2])
+			ring.append(held * (Vector3(x, section[0], z) * size))
+		palm_rings.append(ring)
+	kit.loft(palm_rings, color)
+	kit.cap(palm_rings[0], held * (Vector3(0.0, -0.016, 0.0) * size), color)
+	kit.cap(palm_rings[4], held * (Vector3(0.0, 0.094, 0.0) * size), color)
+	# The four fingers: [where on the knuckles, length, thickness, how it fans].
+	# They stand a little apart, and the ink line fills the gaps.
+	var fingers: Array = [[0.031, 0.07, 0.0088, 9.0], [0.0105, 0.079, 0.0092, 2.0], [-0.01, 0.073, 0.0087, -5.0], [-0.03, 0.057, 0.0077, -13.0]]
+	for i in 4:
+		var finger: Array = fingers[i]
+		var fan := deg_to_rad(float(finger[3]) * spread) * thumb_side
+		var root := Vector3(float(finger[0]) * thumb_side, 0.09 - absf(float(finger[0]) + 0.004) * 0.35, 0.0) * size
+		var gone := missing.has(i + 1)
+		var long: float = float(finger[1]) * size * (0.24 if gone else 1.0)
+		var bend := 0.0
+		var joints := PackedVector3Array([root - Vector3(sin(fan), cos(fan), 0.0) * 0.012 * size, root])
+		for bone: Array in [[0.46, 80.0], [0.3, 95.0], [0.24, 60.0]]:
+			bend += deg_to_rad(float(bone[1]) * float(curls[i + 1])) * (0.3 if gone else 1.0)
+			var way := Vector3(sin(fan) * cos(bend), cos(fan) * cos(bend), sin(bend))
+			joints.append(joints[joints.size() - 1] + way * long * float(bone[0]))
+		_digit(kit, held, joints, float(finger[2]) * size)
+	# The thumb, from the heel of the hand.
+	var open_way := Vector3(thumb_side * 0.8, 0.55, 0.2).normalized()
+	var first := open_way.lerp(Vector3(thumb_side * 0.2, 0.55, 0.8), float(curls[0])).normalized()
+	var second := open_way.lerp(Vector3(-thumb_side * 0.5, 0.35, 0.8), float(curls[0])).normalized()
+	var heel := Vector3(thumb_side * 0.03, 0.028, 0.008) * size
+	kit.blob(held * Transform3D(Basis.IDENTITY.scaled(Vector3(0.019, 0.028, 0.017) * size), heel + Vector3(0.0, 0.006, 0.002) * size), color, 2)
+	_digit(kit, held, PackedVector3Array([heel, heel + first * 0.044 * size, heel + first * 0.044 * size + second * 0.034 * size]), 0.0105 * size)
+	for i in kit._colors.size():
+		kit._colors[i] = color
+	add_part(kit, opts.get("on"), "Hand", float(opts.get("ink", 0.8)))
+	return held
+
+
+func _digit(kit: BustKit, held: Transform3D, joints: PackedVector3Array, thick: float) -> void:
+	var path := PackedVector3Array()
+	for joint in BustKit.curve(joints, 3):
+		path.append(held * joint)
+	var radii: Array = []
+	for i in path.size():
+		var radius := thick * lerpf(1.0, 0.8, float(i) / float(path.size() - 1))
+		radii.append(Vector2(radius, radius))
+	kit.tube(path, radii, 8, Color.WHITE, held.basis.z, false)
+	kit.blob(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * thick * 0.8), path[path.size() - 1]), Color.WHITE, 1)
 
 
 # --- Working ---------------------------------------------------------------
@@ -532,6 +919,15 @@ static func round_the_head(keys: Array, around_deg: float) -> float:
 			var share := smoothstep(float(keys[i][0]), float(keys[i + 1][0]), around_deg)
 			return lerpf(keys[i][1], keys[i + 1][1], share)
 	return keys[keys.size() - 1][1]
+
+
+# How far out a hat's profile stands at a rise between two of its steps.
+func _along_profile(profile: Array, rise: float) -> float:
+	for i in profile.size() - 1:
+		if rise <= float(profile[i + 1][0]):
+			var span := float(profile[i + 1][0]) - float(profile[i][0])
+			return lerpf(profile[i][1], profile[i + 1][1], clampf((rise - float(profile[i][0])) / maxf(span, 0.00001), 0.0, 1.0))
+	return profile[profile.size() - 1][1]
 
 
 func _head_held() -> Basis:
@@ -589,6 +985,10 @@ func _sculpted(point: Vector3) -> Vector3:
 		if at.x != 0.0:
 			var mirror := Vector3(-1.0, 1.0, 1.0)
 			moved += by * mirror * exp(-point.distance_squared_to(at * mirror) / (reach * reach))
+	if jaw_drop != 0.0:
+		# The jaw swings on its hinge under the ear: the chin goes furthest.
+		var hung := jaw_drop * smoothstep(0.06, 0.018, point.y) * smoothstep(-0.02, 0.05, point.z)
+		moved += Vector3(0.0, -hung, -hung * 0.3)
 	return moved
 
 

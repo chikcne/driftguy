@@ -79,7 +79,9 @@ func seat(outpost_id: String, turned_deg: float = 0.0) -> bool:
 	var middle := bust.frame_middle * scale_up
 	var tall := bust.frame_height * scale_up
 	var distance := tall * 0.5 / tan(deg_to_rad(FIELD_OF_VIEW_DEG) * 0.5)
-	_camera.look_at_from_position(middle + Vector3(0.0, 0.0, distance), middle, Vector3.UP)
+	var rise := deg_to_rad(bust.view_rise_deg)
+	var toward_camera := Vector3(0.0, sin(rise), cos(rise))
+	_camera.look_at_from_position(middle + toward_camera * distance, middle, Vector3.UP)
 	_key.light_color = bust.key_color
 	# The shadow map is spent on the slab of space the keeper sits in.
 	_camera.near = distance - SITTER_DEPTH * scale_up
@@ -89,7 +91,7 @@ func seat(outpost_id: String, turned_deg: float = 0.0) -> bool:
 	var behind := GROUND_BEHIND * scale_up
 	var ground_size := Vector2(tall * float(size.x) / float(size.y), tall) * GROUND_SPARE * (distance + behind) / distance
 	(_ground.mesh as QuadMesh).size = ground_size
-	_ground.position = middle - Vector3(0.0, 0.0, behind)
+	_ground.transform = Transform3D(_camera.global_basis, middle - toward_camera * behind)
 	_ground_material.set_shader_parameter("behind_lit_side", bust.ground_behind_lit)
 	_ground_material.set_shader_parameter("behind_shadow_side", bust.ground_behind_shadow)
 	_ground_material.set_shader_parameter("size_metres", ground_size / scale_up)
