@@ -247,7 +247,7 @@ func _stockade_think(e: EnemySystem.Enemy, _dt: float, ctx: BiomeContext) -> voi
 
 
 func enter(ctx: BiomeContext) -> void:
-	herds.clear(ctx)
+	herds.begin_round(ctx)
 	herds.on_gore = _on_gore
 	field_scale = 1.0
 	_stage = -1
@@ -303,6 +303,15 @@ func update(dt: float, ctx: BiomeContext) -> void:
 	var bulls := pale_bull.alive_count(ctx)
 	field_scale = NEMESIS_FIELD if bulls > 0 else 1.0
 	herds.real_limit = NEMESIS_REAL_LIMIT if bulls > 0 else PlainsHerds.REAL_MAX
+
+	# A plough on the nose parts the animals pressing on the car.
+	herds.press_ease = 1.0
+	if ctx.stats.ram_immune:
+		herds.press_ease = 0.2
+	elif ctx.stats.ram_front_armor >= Upgrades.RAM_FRONT_ARMOR[4]:
+		herds.press_ease = 0.5
+	elif ctx.stats.ram_front_armor > 0.0:
+		herds.press_ease = 0.7
 
 	# Hooves.
 	_thunder = SimMath.damp(_thunder, herds.thunder, 5.0, dt)

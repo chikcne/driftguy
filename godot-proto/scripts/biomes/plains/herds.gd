@@ -82,6 +82,7 @@ const RIVER_GAP := Vector2(4.2, 8.0)
 const RIVER_ABREAST := 8
 const RIVER_BREAK := 12.0 # extra metres between pods
 const BULL_SHARE := 0.125
+const RANK_LOOSE := Vector2(0.9, 1.5) # how far out of its place in a rank an animal runs: across, along
 
 const PROMOTE_RANGE := 70.0
 const DEMOTE_RANGE := 85.0
@@ -95,14 +96,20 @@ const TRAMPLE_AGAIN := 0.6
 
 const SMOKE_SHY := 0.2 # the density that blinds a raider
 const SHY_SECONDS := 1.5
-const TURN_RATE := 0.5 # radians a second a herd swings away from smoke
-const LOOK_AHEAD := [14.0, 28.0, 42.0]
+const TURN_RATE := 0.7 # radians a second a herd swings away from smoke
+const LOOK_AHEAD := [9.0, 20.0, 32.0, 44.0, 56.0]
+const FRONT_SHY := 1.25 # it swings once smoke stands before this many of the five files of its front
 const LOOK_STEP := 0.4 # radians between the headings tried
 
 const HEAD_ON_KEEP := 0.55
 const SPOOK_HIT_SPEED := 12.0
 const BLAST_REACH := 60.0
 const NITRO_REACH := 35.0
+
+const PRESS_REACH := 5.2 # animals this close to the car are pressing on it
+const PRESS_FULL := 4 # and this many of them is as hard as a herd presses
+const PRESS_DRAG := 1.5 # the share of its speed the car loses a second in the press
+const PRESS_ENGINE := 0.5 # and the share of its engine it keeps
 
 const BUNCH_SPEED := 12.0 # the car bunches a herd below this
 const BUNCH_RELEASE := 14.0
@@ -229,6 +236,8 @@ var reach_scale := 1.0 # 2 once the herds are restless
 var touched_at := -100.0 # the clock when the car last touched an animal
 var thunder := 0.0 # how loud the nearest running herd is, 0 to 1
 var on_gore := Callable() # (enemy, ctx): a bull has gored the car
+var press := 0.0 # how hard the animals round the car are pressing on it, 0 to 1
+var press_ease := 1.0 # what a plough on the car's nose makes of that: 1 none, 0 it drives through
 var trampled := 0 # raiders killed under hooves this round
 var turned := 0 # times a stampede was turned by smoke this round
 
@@ -258,6 +267,7 @@ var _candidates: Array = []
 #   "abreast"    how many run side by side in a stampede
 #   "crescent"   how far a stampede's wings run ahead of its middle
 func add_herd(ctx: BiomeContext, x: float, z: float, count: int, heading: float, state: int = GRAZE, options: Dictionary = {}) -> Herd:
+	begin_round(ctx)
 	var h := Herd.new()
 	h.x = x
 	h.z = z
@@ -315,6 +325,12 @@ func remove_herd(h: Herd, ctx: BiomeContext) -> void:
 	h.reals = 0
 
 
+# Forgets the last round's herds, the first time it is called in a round.
+func begin_round(ctx: BiomeContext) -> void:
+	if ctx.once("plains_herds_round"):
+		clear(ctx)
+
+
 func clear(ctx: BiomeContext) -> void:
 	for h in herds:
 		h.removed = true
@@ -324,6 +340,7 @@ func clear(ctx: BiomeContext) -> void:
 	trampled = 0
 	turned = 0
 	thunder = 0.0
+	press = 0.0
 	real_limit = REAL_MAX
 	reach_scale = 1.0
 	_hit_until.clear()
@@ -435,7 +452,10 @@ func _form(h: Herd, state: int) -> void:
 				var col := k % abreast
 				var shift := h.stagger if row % 2 == 1 else 0.0
 				var across := (float(col) - float(abreast - 1) * 0.5) * gap.x + shift
-				places.append(Vector2(across, h.row_al[row] + h.crescent * across * across))
+				# Nobody runs in step: each is a little out of its place, by its luck.
+				var who: float = h.luck[order[k]]
+				var loose := RANK_LOOSE if state != RIVER else RANK_LOOSE * 0.6
+				places.append(Vector2(across + (who * 2.0 - 1.0) * loose.x, h.row_al[row] + h.crescent * across * across + (fmod(who * 7.3, 1.0) * 2.0 - 1.0) * loose.y))
 			h.half_w = float(abreast) * gap.x * 0.5 + 1.0
 			h.front = length * 0.5 + 2.0
 			h.back = -length * 0.5 - 2.0
@@ -655,11 +675,11 @@ func animal_killed(e: EnemySystem.Enemy, ctx: BiomeContext) -> void:
 # --- the frame -------------------------------------------------------------
 
 func update(dt: float, ctx: BiomeContext) -> void:
-	if ctx.time < _last_time - 1.0:
-		clear(ctx)
+	begin_round(ctx)
 	_last_time = ctx.time
 	_frame += 1
 	if herds.is_empty():
+		press = 0.0
 		thunder = SimMath.damp(thunder, 0.0, 3.0, dt)
 		_nitro_was = ctx.nitro
 		return
@@ -679,6 +699,12 @@ func update(dt: float, ctx: BiomeContext) -> void:
 		if h.running() or h.state == SCATTER:
 			loudest = maxf(loudest, SimMath.saturate(1.2 - ctx.distance_to_car(h.x, h.z) / 160.0) * SimMath.saturate(float(h.alive) / 24.0 + 0.3))
 	thunder = SimMath.damp(thunder, loudest, 4.0, dt)
+
+	# In among them the car is wading: it is held back for as long as it is
+	# shoulder to shoulder with animals, whichever way it points.
+	if press > 0.0:
+		ctx.car_mods.add_drag(PRESS_DRAG * press * press_ease)
+		ctx.car_mods.scale_engine(1.0 - (1.0 - PRESS_ENGINE) * press * press_ease)
 
 	_assign -= dt
 	if _assign <= 0.0:
@@ -788,6 +814,7 @@ func _assign_reals(ctx: BiomeContext) -> void:
 	var promote_sq := PROMOTE_RANGE * PROMOTE_RANGE
 	var demote_sq := DEMOTE_RANGE * DEMOTE_RANGE
 	_candidates.clear()
+	var pressing := 0
 	var furthest: EnemySystem.Enemy = null
 	var furthest_sq := 0.0
 	for h in herds:
@@ -815,6 +842,8 @@ func _assign_reals(ctx: BiomeContext) -> void:
 					continue
 				if e.seize_timer > 0.0:
 					frozen += 1
+				if (e.x - car.x) * (e.x - car.x) + (e.z - car.z) * (e.z - car.z) < PRESS_REACH * PRESS_REACH:
+					pressing += 1
 				var d := (e.x - fx) * (e.x - fx) + (e.z - fz) * (e.z - fz)
 				if d > demote_sq:
 					_demote(h, i, ctx)
@@ -830,6 +859,7 @@ func _assign_reals(ctx: BiomeContext) -> void:
 			if d2 < promote_sq:
 				_candidates.append([d2, h, i])
 		h.frozen = float(frozen) / float(maxi(1, h.reals))
+	press = SimMath.saturate(float(pressing - 1) / float(PRESS_FULL - 1))
 	if _candidates.is_empty():
 		return
 	_candidates.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
@@ -995,17 +1025,17 @@ func _sense_smoke(h: Herd, ctx: BiomeContext) -> void:
 		return
 	var f := h.front_point()
 	var here := _smoke_along(smoke, f, h.heading, h.half_w)
-	if here <= SMOKE_SHY:
+	if here <= FRONT_SHY:
 		h.turn = 0.0
 		return
 	var best := here
 	var best_k := 0
 	for k: int in [-1, 1, -2, 2, -3, 3]:
-		var d := _smoke_along(smoke, f, h.heading + float(k) * LOOK_STEP, h.half_w) + 0.04 * absf(float(k))
+		var d := _smoke_along(smoke, f, h.heading + float(k) * LOOK_STEP, h.half_w) + 0.12 * absf(float(k))
 		# Keep swinging the way it already is unless the other way is much clearer.
 		if h.turn != 0.0 and signf(float(k)) != signf(h.turn):
-			d += 0.3
-		if d < best - 0.01:
+			d += 1.0
+		if d < best - 0.05:
 			best = d
 			best_k = k
 	if best_k == 0:
@@ -1017,14 +1047,21 @@ func _sense_smoke(h: Herd, ctx: BiomeContext) -> void:
 	# The herd keeps its shape as it swings: the slots are fixed in its frame.
 
 
+# How much of a herd's front has smoke ahead of it on a heading: five files
+# across the front, each counted by the thickest smoke in its way, so a thin
+# line drawn right across scores as much as a cloud. 0 to 5.
 static func _smoke_along(smoke: SmokeSystem, from: Vector2, heading: float, half_w: float) -> float:
 	var fx := sin(heading)
 	var fz := cos(heading)
 	var total := 0.0
-	for reach: float in LOOK_AHEAD:
-		for side: float in [-0.6, 0.0, 0.6]:
-			total += smoke.sample_density(from.x + fx * reach + fz * side * half_w, from.y + fz * reach - fx * side * half_w)
-	return total / 9.0
+	for side: float in [-0.8, -0.4, 0.0, 0.4, 0.8]:
+		var ox := fz * side * half_w
+		var oz := -fx * side * half_w
+		var thickest := 0.0
+		for reach: float in LOOK_AHEAD:
+			thickest = maxf(thickest, smoke.sample_density(from.x + fx * reach + ox, from.y + fz * reach + oz))
+		total += minf(1.0, thickest / SMOKE_SHY) if thickest > SMOKE_SHY * 0.5 else 0.0
+	return total
 
 
 # What a running herd does to raiders it catches: bikes are killed outright,
