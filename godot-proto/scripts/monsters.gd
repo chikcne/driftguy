@@ -141,6 +141,7 @@ class Spit:
 	var age := 0.0
 	var damage: float
 	var radius := SPIT_RADIUS
+	var kind := "" # the id of what spat it
 	var trail: Trail3D = null
 
 	func position_at(u: float) -> Vector3:
@@ -457,6 +458,7 @@ func _spit(e: EnemySystem.Enemy, car: CarBody, smoke: SmokeSystem, damage_scale:
 	s.flight = flight
 	s.damage = e.spec.damage * damage_scale
 	s.radius = _trait(e, "spit_radius", SPIT_RADIUS)
+	s.kind = e.spec.id
 	s.trail = _spit_trails.acquire(s.x0, s.y0, s.z0)
 	_spits.append(s)
 	if on_fx.is_valid():
@@ -474,6 +476,10 @@ func _update_spits(dt: float, car: CarBody, smoke: SmokeSystem) -> void:
 		_spit_trails.release(s.trail)
 		s.trail = null
 		_spits.remove_at(i)
+		# A biome may make something else of it (Biome.on_spit): a satchel
+		# charge, a rock from the roof.
+		if _enemies != null and _enemies.director != null and _enemies.director.on_spit(s.kind, s.tx, s.tz, s.radius):
+			continue
 		if _pools.size() >= MAX_POOLS:
 			_pools.pop_front()
 		var pool := Pool.new()

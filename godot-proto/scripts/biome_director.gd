@@ -371,6 +371,11 @@ func on_blast(x: float, z: float, radius: float, damage: float) -> void:
 		_biome.on_blast(x, z, radius, damage, ctx)
 
 
+# A monster's spit has landed. True when the biome dealt with it itself.
+func on_spit(kind: String, x: float, z: float, radius: float) -> bool:
+	return _biome != null and _biome.on_spit(kind, x, z, radius, ctx)
+
+
 func on_enemy_wrecked(e: EnemySystem.Enemy) -> void:
 	if _biome != null:
 		_biome.on_enemy_wrecked(e, ctx)

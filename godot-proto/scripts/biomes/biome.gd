@@ -188,6 +188,13 @@ func on_player_hit(_e: EnemySystem.Enemy, _damage: float, _closing_speed: float,
 	pass
 
 
+# A spitting monster's shot (a dromedary's, or a variant's of it: `kind` is
+# the spitter's id) has landed at (x, z). Return true to have dealt with it
+# here: it then leaves no pool and does no splash damage of its own.
+func on_spit(_kind: String, _x: float, _z: float, _radius: float, _ctx: BiomeContext) -> bool:
+	return false
+
+
 # Tyre smoke was laid this frame: `puffs` of them behind the car at (x, z),
 # of SmokeSystem puff kind `compound`.
 func on_smoke(_x: float, _z: float, _compound: int, _puffs: int, _ctx: BiomeContext) -> void:

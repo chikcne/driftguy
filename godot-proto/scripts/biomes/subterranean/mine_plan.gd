@@ -431,6 +431,46 @@ static func rooms() -> Array[Vector4]:
 	return _rooms
 
 
+# "outpost", "depot" or "landing".
+static func room_kind(index: int) -> String:
+	return _room_kind[index]
+
+
+# True on the floor of the path's own workings, as against the railway's
+# tunnel or a room. Leaves last_u and last_d set.
+static func in_workings(x: float, z: float) -> bool:
+	if not valid:
+		return false
+	depth_rock(x, z)
+	return _workings(last_u, last_d) > 0.0
+
+
+# The patches of bad roof between two u, as (u of the first prop, d, how many
+# props, 7 m apart along the path). About one every 180 m, on the side of the
+# path the cart track is not, and never in the running lane.
+static func bad_roof_between(from_u: float, to_u: float) -> PackedVector3Array:
+	var found := PackedVector3Array()
+	if not valid:
+		return found
+	for k in range(int(floor(from_u / 180.0)) - 1, int(floor(to_u / 180.0)) + 1):
+		if k < 1:
+			continue
+		var u := float(k) * 180.0 + 30.0 + SimMath.hash2(k, (_seed & 0xFFFF) + 71) * 110.0
+		var count := 1 + int(SimMath.hash2(k, (_seed & 0xFFFF) + 72) * 2.99)
+		if u < from_u - 14.0 or u >= to_u or u > _s_to[segments - 1] - 60.0:
+			continue
+		var side := -cart_side(u)
+		var walls := walls_at(u + 7.0)
+		var half := minf(13.0, walls.y if side > 0.0 else walls.x)
+		match _s_type[segment_at(u)]:
+			TWIN:
+				half = minf(half, PATH_HALF)
+			FORK:
+				half = minf(half, FORK_ROAD)
+		found.append(Vector3(u, side * maxf(6.8, half - 4.0), float(count)))
+	return found
+
+
 # True inside a depot's bay or the Landing, which have a steel roof: no rock
 # falls there.
 static func under_steel(x: float, z: float) -> bool:

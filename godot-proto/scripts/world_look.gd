@@ -506,6 +506,31 @@ static func _between(from: Dictionary, to: Dictionary, progress: float) -> Dicti
 	return mixed
 
 
+# Underground the clock is the biome's to show (Biome.show_clock), and its
+# lamps need not fail in a straight line. set_cave_light() says what share of
+# the biome's "cave" light is showing, in place of the line from 1 to its
+# midnight_dim, and a short-lived multiplier on top of either: a blackout, a
+# flicker in a quake. A share under 0 goes back to the line. Call it every
+# frame from show_clock(), and clear_cave_light() from the biome's exit().
+static var _cave_share := -1.0
+static var _cave_flicker := 1.0
+
+
+func set_cave_light(share: float, flicker: float = 1.0) -> void:
+	share = -1.0 if share < 0.0 else snappedf(share, 0.01)
+	flicker = snappedf(flicker, 0.02)
+	if is_equal_approx(share, _cave_share) and is_equal_approx(flicker, _cave_flicker):
+		return
+	_cave_share = share
+	_cave_flicker = flicker
+	_light_is_stale = true
+	_repaint()
+
+
+func clear_cave_light() -> void:
+	set_cave_light(-1.0, 1.0)
+
+
 static func _mood_in_biome(biome: Dictionary, sky_mood: Dictionary) -> Dictionary:
 	var light: Dictionary = biome["light"]
 	var mood := sky_mood.duplicate()
@@ -514,7 +539,8 @@ static func _mood_in_biome(biome: Dictionary, sky_mood: Dictionary) -> Dictionar
 		mood["haze"] = sky_mood["haze"] * light["haze_tint"]
 		return mood
 	var cave: Dictionary = light["cave"]
-	var dim := lerpf(1.0, light["midnight_dim"], sky_mood["night"])
+	var dim: float = lerpf(1.0, light["midnight_dim"], sky_mood["night"]) if _cave_share < 0.0 else _cave_share
+	dim *= _cave_flicker
 	for key: String in cave:
 		mood[key] = cave[key]
 	mood["sun_energy"] = cave["sun_energy"] * dim

@@ -751,10 +751,15 @@ func _hatch_pod(pod: EnemySystem.Enemy, time_s: float, hp_scale: float, car: Car
 	if EnemySystem.Spawner.alive(_enemies) >= EnemySystem.Spawner.sheet().alive_cap:
 		return
 	var toward := atan2(car.x - pod.x, car.z - pod.z)
-	if time_s >= DevTuning.pod_buggy_time and randf() < DevTuning.pod_buggy_chance:
+	# A variant may hatch a kind of its own (the traits "hatches" and
+	# "hatch_count"), and then never a buggy.
+	var hatches := String((pod.spec as EnemySystem.EnemySpec).traits.get("hatches", ""))
+	if hatches.is_empty() or not _enemies.specs.has(hatches):
+		hatches = "bike"
+	if hatches == "bike" and time_s >= DevTuning.pod_buggy_time and randf() < DevTuning.pod_buggy_chance:
 		_enemies.spawn("buggy", pod.x, pod.z, hp_scale, toward)
 	else:
-		var count := clampi(int(round(DevTuning.pod_hatch_bikes)), 1, 5)
+		var count := clampi(int(round(_trait(pod, "hatch_count", DevTuning.pod_hatch_bikes))), 1, 5)
 		var spread := 1.1 if count <= 2 else 1.6
 		for k in count:
 			if EnemySystem.Spawner.alive(_enemies) >= EnemySystem.Spawner.sheet().alive_cap:
@@ -763,7 +768,7 @@ func _hatch_pod(pod: EnemySystem.Enemy, time_s: float, hp_scale: float, car: Car
 			var angle := toward + s * 0.4
 			var px := pod.x + cos(toward) * s * spread
 			var pz := pod.z - sin(toward) * s * spread
-			_enemies.spawn("bike", px, pz, hp_scale, angle)
+			_enemies.spawn(hatches, px, pz, hp_scale, angle)
 
 
 func _puff_dust(smoke: SmokeSystem, x: float, z: float, spread: float, count: int, lift: float) -> void:

@@ -61,6 +61,10 @@ const TRAITS := {
 	"scarab": {
 		"run_seconds": "seconds it runs before digging in (SCARAB_SECONDS)",
 	},
+	"pod": {
+		"hatches": "the id of the kind it hatches, in place of bikes (and then never a buggy)",
+		"hatch_count": "how many it hatches (DevTuning.pod_hatch_bikes)",
+	},
 	"bomber": {
 		"fuse_seconds": "seconds from priming to the blast (DevTuning.bomber_fuse_seconds)",
 		"blast_radius": "metres the blast reaches (DevTuning.bomber_blast_radius)",
