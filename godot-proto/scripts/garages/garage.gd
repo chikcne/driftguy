@@ -21,6 +21,8 @@ extends Node3D
 #   wall(), floor_slab(), roof_slab()   the same, one at a time, for other shapes
 #   wall_from(), piece()   a wall or any part of the building from your own mesh
 #   open_side()   a side with no wall, to mount things on
+#   in_the_way()  something tall in the room, which goes only while it hides the car
+#   dig()         a hole in the land outside, for a pit
 #   car_moved()   override, to carry the car over a ramp of the garage's own
 #   put()         stands a prop in the room; GarageWall.mount() fixes one to a wall
 #   scenery()     stands one of the biome's own scenery props outside
@@ -229,6 +231,31 @@ func outside(biome: String = "", opts: Dictionary = {}) -> void:
 	add_child(land)
 
 
+# Cuts a hole through the land outside, for a pit that goes below the ground:
+# `hole` is in X and Z. Call it after outside(). The pit's own sides and floor
+# are the garage's to build.
+func dig(hole: Rect2) -> void:
+	var land := get_node_or_null("Land") as MeshInstance3D
+	if land == null:
+		return
+	var half := GROUND_METRES * 0.5
+	var near := -hole.end.y # Godot's Z runs the other way
+	var far := -hole.position.y
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tool.set_normal(Vector3.UP)
+	for strip: Rect2 in [
+		Rect2(-half, -half, GROUND_METRES, near + half), Rect2(-half, far, GROUND_METRES, half - far),
+		Rect2(-half, near, hole.position.x + half, far - near), Rect2(hole.end.x, near, half - hole.end.x, far - near),
+	]:
+		var corners := [strip.position, Vector2(strip.end.x, strip.position.y), strip.end, Vector2(strip.position.x, strip.end.y)]
+		for index: int in [0, 1, 2, 0, 2, 3]:
+			var corner: Vector2 = corners[index]
+			tool.set_uv((corner + Vector2(half, half)) / GROUND_METRES)
+			tool.add_vertex(Vector3(corner.x, 0.0, corner.y))
+	land.mesh = tool.commit()
+
+
 # How bright the room is where no lamp reaches. The car is lit by it too.
 func ambience(color: Color) -> void:
 	_room_ambient = color
@@ -348,6 +375,26 @@ func open_side(from: Vector2, to: Vector2, height: float) -> GarageWall:
 	add_child(side_node)
 	_cutaways.append(side_node)
 	return side_node
+
+
+# Something tall standing in the room near the car: a tram on the next road, a
+# column, a crane. It stands along the line from `from` to `to` in X and Z (the
+# same point twice for a post) and is `height` tall; `girth` is how far a line
+# of sight must pass from that line to clear it, so half its width and a metre
+# more. adopt() what it is made of. Where a piece() goes whenever the camera
+# is behind its plane, this goes only while it stands between the camera and
+# the car, and is the backdrop from everywhere else.
+func in_the_way(from: Vector2, to: Vector2, girth: float, height: float) -> GarageWall:
+	var thing := GarageWall.new()
+	thing.garage = self
+	thing.start = to_godot(Vector3(from.x, 0.0, from.y))
+	thing.stands_from = Vector2(from.x, -from.y)
+	thing.stands_to = Vector2(to.x, -to.y)
+	thing.girth = girth
+	thing.height = height
+	add_child(thing)
+	_cutaways.append(thing)
+	return thing
 
 
 # A floor, its top at y = 0. `centre` and `size` are in X and Z.

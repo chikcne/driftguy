@@ -8,6 +8,7 @@ extends Node3D
 const FADE_SECONDS := 0.16
 const CLEARANCE := 0.7 # it goes when the camera is this close to its inner face
 const RETURN_MARGIN := 0.35 # and comes back this much further in, so it never flickers
+const CAR_HALF_LENGTH := 2.0
 
 var garage: Garage
 var start := Vector3.ZERO # a point on the inner face, at the floor
@@ -15,6 +16,13 @@ var along := Vector3.RIGHT # unit vector the wall runs in, from its first corner
 var inward := Vector3.BACK # unit vector pointing into the room
 var length := 0.0
 var height := 0.0
+
+# For something standing in the room (Garage.in_the_way): the line on the floor
+# it stands along, in X and Z of the garage's own (Godot) space, and how far a
+# line of sight must pass from it to clear it. A wall has a `girth` of 0.
+var stands_from := Vector2.ZERO
+var stands_to := Vector2.ZERO
+var girth := 0.0
 
 var _meshes: Array[MeshInstance3D] = []
 var _others: Array[Node3D] = []
@@ -62,6 +70,8 @@ func adopt(node: Node) -> void:
 # `delta` is the frame's seconds; 0 or less jumps to the result.
 func show_from(camera_position: Vector3, delta: float = 0.0) -> void:
 	var inside := (camera_position - start).dot(inward)
+	if girth > 0.0:
+		inside = CLEARANCE + _clear_of_view(camera_position)
 	if inside < CLEARANCE:
 		_cut = true
 	elif inside > CLEARANCE + RETURN_MARGIN:
@@ -75,3 +85,23 @@ func show_from(camera_position: Vector3, delta: float = 0.0) -> void:
 		mesh.set_instance_shader_parameter(&"cutaway", maxf(cutaway, float(_sheer.get(mesh, 0.0))))
 	for other in _others:
 		other.visible = cutaway < 0.5
+
+
+# How far the camera's view of the car passes from a thing standing in the
+# room: less than nothing when the thing is in the way. The view is taken as
+# three lines of sight, to the car's nose, middle and tail, and one that
+# passes over the top of the thing does not count.
+func _clear_of_view(camera_position: Vector3) -> float:
+	var eye := Vector2(camera_position.x, camera_position.z)
+	var middle := Garage.to_godot(garage.car_spot)
+	var yaw := deg_to_rad(garage.car_yaw_deg)
+	var reach := Vector2(sin(yaw), -cos(yaw)) * CAR_HALF_LENGTH
+	var nearest := INF
+	for end: float in [-1.0, 0.0, 1.0]:
+		var target := Vector2(middle.x, middle.z) + reach * end
+		var closest := Geometry2D.get_closest_points_between_segments(eye, target, stands_from, stands_to)
+		var share := eye.distance_to(closest[0]) / maxf(eye.distance_to(target), 0.01)
+		if lerpf(camera_position.y, middle.y + Garage.CAR_LOOK_HEIGHT, share) < height + 0.4:
+			nearest = minf(nearest, closest[0].distance_to(closest[1]))
+	return nearest - girth
+
