@@ -422,6 +422,19 @@ func _build_dressing(job: Job) -> void:
 		_box(at.x, at.y, at.z, Vector3(0.5, 7.0, 0.5), 0.0, STEEL_YELLOW, Vector2(-walls.x + 0.5, 0.0))
 		_box(at.x, at.y, at.z, Vector3(walls.x + walls.y, 0.5, 0.5), 6.9, STEEL_YELLOW, Vector2((walls.y - walls.x) * 0.5, 0.0))
 
+	# Bad roof: black and yellow chevrons on the floor under the pit props.
+	for patch in MinePlan.bad_roof_between(from, to):
+		for stripe in int(patch.z) * 4 + 2:
+			var u := patch.x - 5.0 + 1.75 * float(stripe)
+			var mid := MinePlan.point(u, patch.y)
+			if not _inside(job, mid.x, mid.y) or MinePlan.depth(mid.x, mid.y) < 1.5:
+				continue
+			var fx := sin(mid.z) * 0.9
+			var fz := cos(mid.z) * 0.9
+			var rx := cos(mid.z) * 2.6
+			var rz := -sin(mid.z) * 2.6
+			_floor_strip(mid.x - rx - fx, mid.y - rz - fz, mid.x + rx + fx, mid.y + rz + fz, 0.7, STEEL_YELLOW if stripe % 2 == 0 else Color(0.06, 0.06, 0.07), 0.07)
+
 	# The cart track: two rails flush with the floor, on one side of the path.
 	var step := 8.0
 	n = int(floor(from / step))

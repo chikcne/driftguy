@@ -54,7 +54,8 @@ var max_warnings := 16
 var clearance := Callable()
 # (x, z) -> bool: true where no rock may land (a steel roof, the start, a gate).
 var sheltered := Callable()
-# (x, z, radius) -> bool: whether a boulder may be left there. Refused, it is rubble.
+# (x, z, radius) -> bool, or a Vector2: whether a boulder may be left there,
+# or where beside it one may. Refused, it is rubble.
 var boulder_fits := Callable()
 # Enemy id -> multiplier on what rock does to it. 0 is immune.
 var rock_scale := {}
@@ -232,7 +233,12 @@ func add_rubble(x: float, z: float) -> void:
 func add_boulder(x: float, z: float, ctx: BiomeContext) -> bool:
 	var fits := true
 	if boulder_fits.is_valid():
-		fits = boulder_fits.call(x, z, BOULDER_RADIUS)
+		var answer: Variant = boulder_fits.call(x, z, BOULDER_RADIUS)
+		if answer is Vector2:
+			x = answer.x
+			z = answer.y
+		else:
+			fits = bool(answer)
 	elif clearance.is_valid():
 		fits = float(clearance.call(x, z)) > BOULDER_RADIUS + 9.0
 	if fits:

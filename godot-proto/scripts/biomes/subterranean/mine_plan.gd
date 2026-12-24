@@ -78,6 +78,7 @@ const DEPOT_BAY := 40.0
 const OUTPOST_ROOM := 60.0
 
 static var valid := false
+static var epoch := 0 # counts the plans built: what was noted under an earlier one is stale
 static var segments := 0
 
 static var _seed := -1
@@ -137,6 +138,7 @@ static func ensure() -> void:
 		return
 	_seed = Route.run_seed
 	_world = world
+	epoch += 1
 	valid = world == 1
 	if valid:
 		_build()

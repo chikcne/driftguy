@@ -300,7 +300,8 @@ func update(_dt: float, ctx: BiomeContext) -> void:
 			continue
 		var at: Vector2 = _powder[cart]
 		_powder.erase(cart)
-		if ctx.distance_to_car(at.x, at.y) < 160.0:
+		# One sent off out of sight to make room has not gone up.
+		if ctx.distance_to_car(at.x, at.y) < 75.0 or (SimMath.view_active and ctx.in_view(at.x, at.y, 10.0)):
 			rock.fall(at.x, at.y, true, {"forced": true, "wait": 0.4, "by_player": true})
 	rock.max_warnings = 24 if knocker.alive > 0 else 16
 

@@ -254,6 +254,12 @@ func show_clock(ctx: BiomeContext) -> void:
 		ctx.shake(1.0)
 ```
 
+A biome whose lamps do not fail in a straight line sets the cave's light itself: `ctx.main._look.set_cave_light(share, flicker)` every frame from `show_clock()`, where `share` is how much of the biome's `"cave"` light shows (in place of the line from 1 to its `midnight_dim`) and `flicker` a short-lived multiplier for a blackout or a quake. Call `clear_cave_light()` from `exit()`. The Subterranean zone's `MineShift` is the worked example.
+
+## Falling rock
+
+`Rockfall` (`scripts/biomes/subterranean/rockfall.gd`) is a `BiomeHazard` any biome can add to its `hazards`: `fall(x, z, big, options)` for one rockfall or roof fall, and `stitch`, `curtain`, `scatter` and `ring` for the patterns. It owns the warning (a black shadow in a white ring, shown unshaded), the impact on the car and on raiders, rubble and boulders. It does not decide when rock falls: call it from your own clock. Set its callables for a biome with walls (`clearance`, `sheltered`, `boulder_fits`), `rock_scale` for kinds rock hurts less, and `landed` to hear of each impact. With none set, everywhere is open ground.
+
 ## What is not here
 
 A biome that needs one of these brings its own.
@@ -263,5 +269,6 @@ A biome that needs one of these brings its own.
 - Enemies seeded dormant and woken later: spawn them with `"keep": true` and steer them yourself.
 - A speed limit by terrain for native raiders: clamp `e.vx`, `e.vz` in a `think` or over `ctx.enemies.active` in `update()`.
 - Hard colliders added at run time, street queries, the path as a polyline: the world-and-route area.
-- Pods fixed to a wall, war parties held until released, a per-biome train: not built.
+- Pods fixed to a wall, war parties held until released, a per-biome train: not built. A pod variant can hatch a kind of its own with the traits `"hatches"` (an id) and `"hatch_count"`.
+- A dromedary variant whose spit is something else: override `Biome.on_spit(kind, x, z, radius, ctx)` and return true, and the shot leaves no pool and does no splash damage of its own.
 - Sounds: `GameAudio` has what the Desert uses. `ctx.audio` and `ctx.loudness(x, z)` are the way in.

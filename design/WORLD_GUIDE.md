@@ -119,6 +119,8 @@ The path and the track (with a margin), depots, outposts and the Terminus are ne
 
 The world fills solid ground in cells `wall_cell` metres across (16, or 8 for streets). Each cell on the face of the rock gets a round collider, which is what raiders steer by, since the native code only knows circles. Cells with rock on all four sides get none. With `walls_flat = true` the car (and anything else that uses `World.resolve`) meets the cells as flat-sided squares that join into straight walls; otherwise it meets the same rounds. One `wall_prop` is drawn on each cell at `wall_scale`; set `wall_prop = ""` and draw your own walls in `lay_out_chunk()` with `add_mesh()`.
 
+**Walls of your own.** Set `builds_own_walls = true` (with `solid_mask`) and the world marks no cells, lays no wall colliders and draws no wall props in your chunks: you build the rock in `lay_out_chunk()`, with `layout.add_collider()` for what raiders and the car meet and `layout.add_node(node)` for a mesh or light of the chunk's own, which is freed when the chunk streams out. `solid_at()` is still what `Route.blocked_at()` answers with. The Subterranean zone does this (`scripts/biomes/subterranean/mine_rock.gd`): its walls are a distance field, with circle colliders on a 4 m lattice along every face, each as large as it is deep in the rock.
+
 Queries for spawns, steering and sight lines:
 
 | Call | Gives |

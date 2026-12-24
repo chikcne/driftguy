@@ -83,6 +83,7 @@ class Prop:
 	var x := 0.0
 	var z := 0.0
 	var done := false
+	var epoch := 0
 
 
 class Emerging:
@@ -102,7 +103,11 @@ class Emerging:
 # A pit prop has been set down (Biome.lay_out_chunk). One that streams back in
 # already broken is not counted again.
 static func note_prop(plant: World.Rooted) -> void:
+	for i in range(props.size() - 1, -1, -1):
+		if props[i].epoch != MinePlan.epoch or props[i].plant.id == plant.id:
+			props.remove_at(i)
 	var prop := Prop.new()
+	prop.epoch = MinePlan.epoch
 	prop.plant = plant
 	prop.x = plant.x
 	prop.z = plant.z
@@ -308,7 +313,8 @@ func _scripted(t: float, ctx: BiomeContext) -> void:
 	if t >= MIDNIGHT and t < MIDNIGHT + 2.0 and ctx.once("mine_midnight"):
 		start_tremor(4, ctx)
 	if t >= BIG_ONE and is_inf(_wave_from):
-		_wave_from = MinePlan.locate(ctx.car.x, ctx.car.z).x - 420.0 - (t - BIG_ONE) * 60.0
+		# Joined after the big one: the wave has long since passed.
+		_wave_from = -INF
 
 
 # A tremor of a size from 1 (a settle) to 4 (the big one): heard first, then
@@ -452,12 +458,23 @@ func sheltered(x: float, z: float) -> bool:
 
 # Whether a boulder may be left at a point: never in the running lane, and
 # only where it leaves nine metres of floor clear to one side of itself.
-func boulder_fits(x: float, z: float, radius: float) -> bool:
+func boulder_fits(x: float, z: float, radius: float) -> Variant:
 	var heading := Route.travel_heading_at(x, z)
+	var moved := false
 	if MinePlan.in_workings(x, z):
-		if absf(MinePlan.last_d) < 6.0 + radius:
-			return false
 		heading = MinePlan.point(MinePlan.last_u).z
+		var d := MinePlan.last_d
+		var short := 6.0 + radius + 0.2 - absf(d)
+		if short > 0.0:
+			# It would lie in the running lane. A little further from the
+			# path it may not: against the wall, where a pit prop stood.
+			if short > 2.6 or absf(d) < 1.0:
+				return false
+			x += cos(heading) * signf(d) * short
+			z -= sin(heading) * signf(d) * short
+			if MinePlan.depth(x, z) < 0.8:
+				return false
+			moved = true
 	var rx := cos(heading)
 	var rz := -sin(heading)
 	for side: float in [-1.0, 1.0]:
@@ -476,7 +493,7 @@ func boulder_fits(x: float, z: float, radius: float) -> bool:
 				blocked = true
 				break
 		if not blocked:
-			return true
+			return Vector2(x, z) if moved else true
 	return false
 
 
@@ -523,7 +540,7 @@ func _update_props(dt: float, ctx: BiomeContext) -> void:
 		var prop := props[i]
 		var dx := prop.x - car.x
 		var dz := prop.z - car.z
-		if absf(dx) > 520.0 or absf(dz) > 520.0:
+		if absf(dx) > 520.0 or absf(dz) > 520.0 or prop.epoch != MinePlan.epoch:
 			props.remove_at(i)
 			continue
 		if prop.done:
@@ -748,7 +765,7 @@ func lamp_state(index: int, u: float, t: float) -> int:
 	if t < MAINS_FAIL + BLACKOUT_SECONDS:
 		return LAMP_FALLEN if dice < 0.15 else LAMP_DEAD
 	if index % 3 == 0:
-		if t >= BIG_ONE and u < _wave_from + (t - BIG_ONE) * 60.0:
+		if t >= BIG_ONE and (is_inf(_wave_from) or u < _wave_from + (t - BIG_ONE) * 60.0):
 			return LAMP_DEAD
 		return LAMP_EMERGENCY
 	return LAMP_FALLEN if dice < 0.15 + 0.85 * SimMath.saturate((t - MAINS_FAIL) / (DUSK - MAINS_FAIL)) else LAMP_DEAD

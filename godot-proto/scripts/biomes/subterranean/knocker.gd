@@ -575,10 +575,13 @@ func rock_landed(f: Rockfall.Fall, ctx: BiomeContext) -> void:
 					break
 		if not struck:
 			continue
+		# A roof fall counts in full only when it stuns: one that lands while
+		# it is still reeling from the last, or cannot be stunned yet, is rock.
+		var stuns := f.big and ctx.time >= m.stun_free
 		ctx.shield(m.e, false)
-		ctx.hurt_enemy(m.e, m.e.max_hp * (BIG_ROCK if f.big else SMALL_ROCK))
+		ctx.hurt_enemy(m.e, m.e.max_hp * (BIG_ROCK if stuns else SMALL_ROCK))
 		m.last_hp = m.e.hp
-		if f.big and ctx.time >= m.stun_free:
+		if stuns:
 			m.stun = STUN_SECONDS
 			m.stun_free = ctx.time + STUN_SECONDS + STUN_REST
 			ctx.banner("KNOCKER STUNNED")
@@ -659,5 +662,5 @@ func _draw_tower(m: Mind, band: Color, time_s: float, ctx: BiomeContext) -> void
 			_plates.push_transform(xform)
 		_studs.push_transform(xform)
 		if i > 0:
-			_bands.push(m.rx, height + SEGMENT * 0.5 - 1.6, m.rz, yaw, 0.0, 0.0, flare * 1.05, 0.26, flare * 5.4)
+			_bands.push(m.rx, height + SEGMENT * 0.5 - 1.6, m.rz, yaw, 0.0, 0.0, flare * 0.82, 0.26, flare * 4.0)
 			_bands.tint(lit)
