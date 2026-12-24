@@ -96,7 +96,8 @@ func _build() -> void:
 
 	# Two tungsten work lamps on short stands, low enough to throw the car's
 	# shadow up the brick, and the daylight coming back off the floor.
-	_low_lamp(Vector3(4.4, 0.0, 2.6), Vector3(-0.5, 1.0, -0.6), {"shadow": true, "energy": 5.6, "angle_deg": 50.0})
+	# The near one goes when the camera looks past it at the car.
+	in_the_way(Vector2(4.4, 2.6), Vector2(4.4, 2.6), 3.1, 1.7).adopt(_low_lamp(Vector3(4.4, 0.0, 2.6), Vector3(-0.5, 1.0, -0.6), {"shadow": true, "energy": 5.6, "angle_deg": 50.0}))
 	walls["left"].adopt(_low_lamp(Vector3(-4.8, 0.0, -2.3), Vector3(0.4, 0.9, -0.6), {"energy": 3.0}))
 	lamp(Vector3(0.0, 1.2, 4.4), Color(0.86, 0.9, 1.0), 0.55, 7.5)
 	lamp(Vector3(3.2, 3.0, -4.2), TUNGSTEN, 0.55, 5.5)
