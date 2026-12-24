@@ -395,6 +395,11 @@ var wall_cell := 16.0
 var walls_flat := false
 var wall_prop := "rockB"
 var wall_scale := Vector2(6.5, 2.6)
+# True for a biome that builds its solid ground itself in lay_out_chunk(), with
+# its own colliders (ChunkLayout.add_collider) and meshes (ChunkLayout.add_node):
+# the world then marks no cells, lays no wall colliders and draws no wall props
+# in its chunks. solid_at() is still what Route.blocked_at() answers with.
+var builds_own_walls := false
 
 
 # The cave's half width `into` metres east of the biome's west border.

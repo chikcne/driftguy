@@ -205,6 +205,7 @@ class ChunkData:
 	var cache_count: int = 0
 	var prop_count: int = 0
 	var reserved := PackedVector3Array() # (x, z, radius) kept clear of scatter
+	var nodes: Array[Node3D] = [] # a biome's own, freed with the chunk (ChunkLayout.add_node)
 
 
 var on_spawn_cache: Callable
@@ -392,6 +393,10 @@ func _dispose_chunk(chunk: ChunkData) -> void:
 	chunk.placements.clear()
 	if is_instance_valid(chunk.ground):
 		chunk.ground.queue_free()
+	for node in chunk.nodes:
+		if is_instance_valid(node):
+			node.queue_free()
+	chunk.nodes.clear()
 
 
 func _exit_tree() -> void:
@@ -1014,7 +1019,7 @@ func _place_outposts(chunk: ChunkData, origin_x: float, origin_z: float) -> void
 # wall at the end of a world), gives each cell that borders open ground a
 # collider, and draws the biome's wall prop over it.
 func _place_solid_ground(chunk: ChunkData, origin_x: float, origin_z: float) -> void:
-	if not Route.solid_ground_near(origin_x, DesertTerrain.CHUNK_SIZE):
+	if chunk.zone.builds_own_walls or not Route.solid_ground_near(origin_x, DesertTerrain.CHUNK_SIZE):
 		return
 	var zone := chunk.zone
 	var side := 8 if zone.wall_cell <= 8.0 else 4

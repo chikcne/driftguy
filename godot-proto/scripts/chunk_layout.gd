@@ -87,6 +87,13 @@ func add_collider(x: float, z: float, radius: float, hard: bool = true, makes_ga
 		chunk.colliders.append(World.Collider.new(x, z, radius, hard, owner, makes_gates))
 
 
+# A node of the biome's own that belongs to this chunk: a mesh built for it,
+# a light. It is added to the world now and freed when the chunk streams out.
+func add_node(node: Node3D) -> void:
+	chunk.nodes.append(node)
+	world.add_child(node)
+
+
 # Keeps the scatter, ruins and gates `radius` clear of a point.
 func reserve(x: float, z: float, radius: float) -> void:
 	chunk.reserved.append(Vector3(x, z, radius))
