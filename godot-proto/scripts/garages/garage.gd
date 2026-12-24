@@ -20,6 +20,7 @@ extends Node3D
 #   shell()       floor, four walls with doors and windows, and a roof
 #   wall(), floor_slab(), roof_slab()   the same, one at a time, for other shapes
 #   wall_from(), piece()   a wall or any part of the building from your own mesh
+#   open_side()   a side with no wall, to mount things on
 #   put()         stands a prop in the room; GarageWall.mount() fixes one to a wall
 #   scenery()     stands one of the biome's own scenery props outside
 #   hanging_lamp(), wall_lamp(), tube_light(), work_light(), fire_barrel(), lamp()
@@ -303,17 +304,9 @@ func shell(width: float, depth: float, height: float, opts: Dictionary = {}) -> 
 #   "openings"   [{"at": metres along to its middle, "width", "height", "sill"}]
 #   "thickness"
 func wall(from: Vector2, to: Vector2, height: float, color: Color, opts: Dictionary = {}) -> GarageWall:
-	var wall_node := GarageWall.new()
-	wall_node.garage = self
-	wall_node.start = to_godot(Vector3(from.x, 0.0, from.y))
-	var end := to_godot(Vector3(to.x, 0.0, to.y))
-	wall_node.length = wall_node.start.distance_to(end)
-	wall_node.along = (end - wall_node.start).normalized()
-	wall_node.height = height
+	var wall_node := open_side(from, to, height)
 	var face := wall_node.along.cross(Vector3.UP)
-	var side := 1.0 if face.dot(-(wall_node.start + end) * 0.5) >= 0.0 else -1.0
-	wall_node.inward = face * side
-	add_child(wall_node)
+	var side := 1.0 if face.dot(wall_node.inward) >= 0.0 else -1.0
 
 	var thickness: float = opts.get("thickness", WALL_THICKNESS)
 	var openings: Array = opts.get("openings", [])
@@ -325,8 +318,26 @@ func wall(from: Vector2, to: Vector2, height: float, color: Color, opts: Diction
 		_frame(kit, opening, thickness, trim, side)
 	var basis := Basis(wall_node.along, Vector3.UP, face)
 	_add_cutaway_mesh(wall_node, kit.build(), Transform3D(basis, wall_node.start))
-	_cutaways.append(wall_node)
 	return wall_node
+
+
+# A side of the room with no wall built on it: a line from one corner to
+# another to mount() things on, which dissolve when the camera goes behind it
+# as a wall's fittings do. For a deck on posts, a colonnade, a fence, or a row
+# of things standing in a big room that would hide the car from one side.
+func open_side(from: Vector2, to: Vector2, height: float) -> GarageWall:
+	var side_node := GarageWall.new()
+	side_node.garage = self
+	side_node.start = to_godot(Vector3(from.x, 0.0, from.y))
+	var end := to_godot(Vector3(to.x, 0.0, to.y))
+	side_node.length = side_node.start.distance_to(end)
+	side_node.along = (end - side_node.start).normalized()
+	side_node.height = height
+	var face := side_node.along.cross(Vector3.UP)
+	side_node.inward = face * (1.0 if face.dot(-(side_node.start + end) * 0.5) >= 0.0 else -1.0)
+	add_child(side_node)
+	_cutaways.append(side_node)
+	return side_node
 
 
 # A floor, its top at y = 0. `centre` and `size` are in X and Z.

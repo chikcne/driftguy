@@ -18,6 +18,7 @@ var height := 0.0
 
 var _meshes: Array[MeshInstance3D] = []
 var _others: Array[Node3D] = []
+var _sheer: Dictionary = {} # MeshInstance3D -> the share of it that is never drawn
 var _cut := false
 var _shown := -1.0
 
@@ -37,6 +38,16 @@ func mount(thing: Variant, along_m: float, height_m: float = 0.0, out: float = 0
 # Where a spot on the wall is, in the garage's own (Godot) space.
 func point(along_m: float, height_m: float, out: float = 0.0) -> Vector3:
 	return start + along * along_m + Vector3.UP * height_m + inward * out
+
+
+# Makes something mounted here see-through, as netting or gauze is: `share`
+# (0 to 1) of it is never drawn. It still dissolves with the wall.
+func sheer(node: Node, share: float = 0.5) -> void:
+	if node is MeshInstance3D:
+		_sheer[node] = share
+		node.set_instance_shader_parameter(&"cutaway", maxf(share, _shown))
+	for child in node.get_children():
+		sheer(child, share)
 
 
 func adopt(node: Node) -> void:
@@ -61,6 +72,6 @@ func show_from(camera_position: Vector3, delta: float = 0.0) -> void:
 		return
 	_shown = cutaway
 	for mesh in _meshes:
-		mesh.set_instance_shader_parameter(&"cutaway", cutaway)
+		mesh.set_instance_shader_parameter(&"cutaway", maxf(cutaway, float(_sheer.get(mesh, 0.0))))
 	for other in _others:
 		other.visible = cutaway < 0.5
