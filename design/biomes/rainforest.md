@@ -347,54 +347,68 @@ Played that way, copy 1 dies in four or five windows, a little over a minute, we
 
 ## 7. The two outposts
 
-Both stand on the Plains-Rainforest border, a few kilometres apart, with grassland behind them and the forest wall in front. They are meant to be opposites: wood against iron, low against tall, an old man who counts against a girl who times.
+Both stand on the Plains-Rainforest border, a few kilometres apart, with grassland behind them and the forest wall in front. They are meant to be opposites: wood against iron, low against tall, an old man who knows every tree and no driver against a woman who is hunting a train.
 
-### 7.1 `rainforest_path`: the Tally House
+The fifteen keepers and garages were edited as one set after the briefs were written; `design/CAST.md` has the whole cast and says how each differs from the ones most like it. Notes below in the form "(Cast: ...)" say what this pair must not share with the others.
+
+### 7.1 `rainforest_path`: the Stilt House
 
 **Garage.** An old forestry checkpoint: a stilt house of dark hardwood, and the garage is the space underneath it. The car stands on a deck of wide, worn planks between eight thick posts, with the house's floor joists 3 m overhead. There are no solid walls. The sides are hung with rolled-up bamboo blinds and mosquito netting that moves in the draught, so the orbit camera looks through gauze and posts at green.
 
 - Materials: black-brown hardwood, split bamboo, rattan lashings, a rusted tin gutter, rope.
-- Props: a rack of machetes and a two-man saw on one post; rain barrels with a bamboo pipe dripping into them; orchids growing in cut tin cans along a beam; a hammock; a hand-cranked winch for the weapon stripping; and on the back posts the **tally board**, a wall of slate covered in chalked five-bar gates, one mark per driver who went in, with a much shorter row beneath it.
-- Light: soft green daylight filtered through the netting, with one warm hurricane lamp hanging over the bonnet. Rain on the tin roof above, always, a little.
+- Props: a rack of machetes and a two-man saw on one post; rain barrels with a bamboo pipe dripping into them; orchids growing in cut tin cans along a beam; a hammock; a hand-cranked winch for the weapon stripping; a standing desk with **the ledger** on it, a book the size of a paving slab, open, a pen in the gutter. Hung on the back posts, in place of a wall, **the rounds**: forty or so discs sawn from trunks, pale end-grain a hand's width to a cartwheel across, each with its growth rings showing and a brass tag nailed at its heart. One from every stand he cruised.
+- Light: soft green daylight filtered through the netting, with one hissing pressure lamp, white-warm, hanging over the bonnet. Rain on the tin roof above, always, a little.
 - Through the door (east): the dirt path running 60 m across cut grass and into a black archway in the forest wall, the first two trail markers either side of it, mist lying in the opening.
 
-**Keeper: Tally.** Efraim Tallis, 71, gatekeeper. Before the collapse he was a timber cruiser: the man a logging company sends in to count and tag the trees worth cutting. He tagged this forest. Now he counts drivers.
+**Keeper: Efraim Rook**, 78, gatekeeper. Before the collapse he was a timber cruiser: the man a logging company sends in to count and tag the trees worth cutting. He tagged this forest. Every tree he tagged is in the ledger. Some of them have since got up.
 
-- Look: tall, gaunt and stooped; a long face, deep brown skin gone leathery, white stubble; half-moon spectacles mended at the bridge with copper wire; a pencil stub behind one ear; an oilskin rain cape the colour of wet bark; a brass tree tag stamped with a number on a cord round his neck.
-- Temperament: dry, exact, unhurried, quietly mournful and funnier than he lets on. He is never unkind and never encouraging.
-- How he talks: short declarative sentences. He counts things aloud, gives drivers numbers instead of names, and corrects himself to the exact figure.
-- What he wants: to close his ledger. Every tree he ever tagged is in it. Some of the ones that walk still carry his brass tags, and he wants to know which numbers got up. He asks drivers to read him any tag they see.
-- Portrait, for the painter: head and shoulders, three-quarter view facing left, looking at the viewer over the top of his spectacles with one eyebrow raised, mid-count. Lamp light warm on the near cheek, cool green on the far side. The brass tag catches the light at his collar; the pencil is behind his ear. Background a dark wash of green with a few chalk marks ghosted into it. Palette of ochre, bark brown and deep green; broad dry brushwork in the cape, finer in the face.
+- Look: very tall, gaunt and stooped; a long face, deep brown skin gone leathery, white stubble, heavy eyelids. He wears an oilskin rain cape the colour of wet bark with the hood up, indoors and out, and water beads on it. A girthing tape hangs round his neck like a tailor's, and under it a brass tree tag stamped with a number on a cord. Long hands, a lumber crayon in the right one. No spectacles.
+- Temperament: courtly, mournful, absent, and funnier than he lets on. He is never unkind and never encouraging. He is listening to the forest for most of any conversation and to the driver for the rest.
+- How he stands to the drivers: he cannot tell them apart and has stopped trying. They all come in the same car, and he never had the eye for people. He greets each one unsure whether they have met. Trees he knows one by one, by number, species and lean. A driver matters to him as a pair of eyes that is going where his tags are. He does not count drivers and has no board for them; what he counts is trees.
+- How he talks: slowly and politely, in long sentences that fork and sometimes do not come back. He gives a tree its number and its species in full. He calls the driver "my friend" because he has no other way to be sure. He breaks off to listen, and then says "Where was I."
+- What he wants: to close his ledger. Some of the ones that walk still carry his brass tags, and he wants to know which numbers got up. He asks drivers to read him any tag they see. Under that, and said only late in his queue: he thinks they are looking for the man who nailed a number to them, and he lives at the edge of the forest so that they will not have far to come.
+- Portrait, for the painter: head and shoulders, three-quarter view facing left, the hood up and the long face inside it. His head is tilted and his eyes are raised past the viewer into the canopy: he is listening, mouth a little open in the middle of a sentence he has lost. The pressure lamp is white-warm on the near cheek and the wet shoulder of the cape; the far side is cool green. The brass tag catches the light at his collar and the tape hangs beside it. Background a dark wash of green with two or three of the pale rounds ghosted into it. Palette of ochre, bark brown and deep green; broad dry brushwork in the cape, finer in the face. The hood is the silhouette: no other keeper wears one.
 
 Sample lines:
 
-1. "Driver two hundred and twelve. Don't take the number personally. Two hundred and eleven didn't."
+1. (first visit by a new driver) "Have we met? No. Forgive me. You all come in the same car, and I never had the eye for people. Come in under the house, my friend. The rain is only pretending to have stopped."
 2. "Keep to the dirt until the light goes gold. After that, keep to it harder. Nothing grows on the verge. If something is standing there, I didn't count it this morning."
 3. "If one comes close enough, read me its tag. Brass, about so big, nailed at chest height. Chest height on me. On it, somewhat higher now."
+4. (after a Banyan was killed) "Number one. A strangler fig, on a host I never did identify. She was the first I ever tagged, and I was a young man and very pleased with myself. I shall write it in. Thank you. No, I don't believe I am glad."
+
+His twelve conversations, by subject: why he cannot place the driver; keeping to the dirt; the tags; the ledger and what closing it would mean; how a forest is counted; the rounds on the posts; the Downpour and what it does to smoke; the loggers who are still cutting; the first one he saw standing on the verge; the railway cut, which took a strip of his numbers, and the woman at the shed who has never set foot under the trees; the Old Banyan, who is number one; why he lives at the edge.
+
+(Cast: he was "Tally" at "the Tally House" with a chalk board of drivers. The name, the board and the driver numbers are gone: Tally is the Desert's keeper, and she is the one who numbers drivers. His dry, exact, unhurried manner was hers too, and is now courtly and absent. No spectacles: three other keepers have them.)
 
 ### 7.2 `rainforest_rail`: the Cutting Shed
 
-**Garage.** A brick and iron engine shed at the mouth of the railway cut, built for locomotives and far too big for a car. The car stands on the shed's **turntable**, a steel bridge over a round brick pit, and the orbit camera's circle is the turntable's.
+**Garage.** An iron engine shed at the mouth of the railway cut, built for locomotives and far too big for a car. The car stands on a low deck of creosoted sleepers laid across the rails of the shed's one road, and the orbit camera circles the deck.
 
-- Architecture: riveted iron columns, a roof of iron trusses and glass 11 m up with half its panes gone, soot-black brick walls. A strangler fig has come through the back wall and its roots run down the brickwork like pipes.
-- Materials: iron, soot, brick, oil, wet glass.
-- Props: a travelling gantry crane with a chain hoist, which lifts the weapons off; stacked sleepers; a locomotive boiler turned into a still; a wall of pigeonholes full of signal flags; a blackboard timetable with one train on it, chalked over and over; a workbench of lamp parts.
-- Light: tall cold shafts of grey-green daylight from the broken roof, falling through hanging dust, and two signal lanterns, one red and one green, that put coloured edges on the car. No warm light anywhere.
+- Architecture: riveted iron columns and walls of corrugated iron, rust-red and green with moss to head height, under a roof of iron trusses and glass 11 m up with half its panes gone. No brick. A strangler fig has come through the back wall and its roots run down the iron like pipes.
+- Materials: iron, rust, moss, oil, wet glass.
+- Props: **the Train**, painted on the long north wall in whitewash, life size and car by car: locomotive, tanker, gun car, flatbed, caboose, with every gunner and thrower drawn at their post and notes beside each in a quick hand (which arm, how far, how often they miss). A hand-cranked breakdown crane on its own wagon, which lifts the weapons off. Stacked sleepers. A locomotive boiler turned into a still. Signal flags strung from truss to truss like bunting. A telegraph sounder nailed to a column, with a wire going out through the roof. A pair of goggles on a nail. A workbench of lamp parts.
+- Light: tall cold shafts of grey-green daylight from the broken roof, falling through hanging dust, and two signal lanterns, one red and one green, that put coloured edges on the car. No warm light anywhere. This is the only garage lit by signal lamps.
 - Through the door (east): twin rails running dead straight down a 28 m cut between two walls of forest, wet and shining, to a vanishing point. A semaphore signal beside the track, its arm at danger.
 
-**Keeper: Sema.** Short for Semaphore, the only name the shed crew ever gave her. 19, signal keeper and stoker. She was born in the shed, has run it alone for three years, and has never been into the forest.
+**Keeper: Sema.** Short for Semaphore, the only name the shed crew ever gave her. 33, signal keeper and stoker. She was born in the shed, has run it alone for eleven years, and has never been into the forest.
 
-- Look: small and wiry; a round face smudged with coal dust; cropped black hair under a railwayman's peaked cap two sizes too big, with a brass badge; welding goggles pushed up on the cap; a red signal flag knotted round her neck as a scarf; a grin with a chipped front tooth.
-- Temperament: quick, cocky, restless, cheerful about terrible things. She likes drivers and does not expect to see any of them twice.
-- How she talks: fast, clipped, in railway slang. She calls every driver "Freight". Everything is timed in minutes ahead of or behind the Train.
+- Look: lean and long-armed, with a stoker's shoulders; brown skin with coal dust in every crease; black hair in a dozen short braids wired back off her face; a boiler suit with the top half tied round her waist; a red signal flag knotted round her neck as a scarf; a stopwatch on a bootlace round her wrist; a chipped front tooth that shows when she smirks. No cap and no goggles.
+- Temperament: competitive, cocky, restless, cheerful about terrible things. She has a hunter's patience about one thing and none about anything else. She likes drivers and does not expect to see any of them twice.
+- How she stands to the drivers: rivalry. The Train is her quarry and every driver is a runner she clocks against it. She tells each one how she would have done it, and she has never driven anything. She does not count drivers; she keeps times.
+- How she talks: fast, clipped, in railway slang. She calls every driver "Hotshot". Everything is timed in minutes ahead of or behind the Train: of the fifteen keepers she is the one who talks in times.
 - What she wants: the War Train's whistle. She logs every pass, knows each of its gunners by their throwing arm, and has decided the whistle is going on her shed. She would like a driver to bring it to her and understands why none has.
-- Portrait, for the painter: head and shoulders, square on, chin up, grinning, holding a green signal lantern at chest height so it lights her face from below and to the left. A red rim light on the other side from the danger lamp. The cap's brass badge and the goggle lenses pick up both colours. Background iron black with a suggestion of trusses. Palette of soot black, signal red and lantern green; quick, loaded strokes, thick paint on the lit planes.
+- Portrait, for the painter: head and shoulders in profile, facing right, down the cut, chin up, with her eyes cut sideways to the viewer and a smirk that shows the chipped tooth. She holds a green signal lantern up in front of her, level with her face, so the profile is lit green from ahead; the danger lamp puts a red rim down the back of her head and shoulder. The red flag at her neck is the strongest colour. Background rust-dark, with a few whitewash lines of the painted Train crossing it. Palette of rust black, signal red and lantern green; quick, loaded strokes, thick paint on the lit planes. Hers is the only profile in the cast.
 
 Sample lines:
 
-1. "Morning, Freight! You're eleven minutes ahead of the Train. That's not a compliment, that's a timetable."
+1. "Morning, Hotshot! You're eleven minutes ahead of the Train. That's not a compliment, that's a timetable."
 2. "Stay in the cut and she shells you. Go in the trees and she can't see you, but then you're in the trees. I'd take the shelling. I've never been in the trees."
 3. "Last driver said the rails were the easy way and left me his goggles in case he was wrong. They're good goggles."
+4. (limped in nearly dead) "That's the third gunner, the left-hander. I can tell by where it landed. He's good. I've got him on the wall, go and look, I did his arm specially."
+
+Her eight conversations, by subject: the Train and the clock; the cut against the trees; the wall, gunner by gunner; the whistle and where it is going; the still; the trees she has never been under; the wire (the boy at Longwire Halt who reports everything, and her bets with the Tapping Floor, which she loses); the old man at the Stilt House, who has not forgiven the cut.
+
+(Cast: she was 19 in a cap two sizes too big, one of three young signal apprentices who talked in times. She is now the only one: Pip at `plains_rail` is a telegraph boy and Notch at `urban_rail` wants to drive trams. She called drivers "Freight", which is Jube's word at `magma_rail`. The turntable she stood the car on is now only at `plains_rail`.)
 
 ## 8. Build notes
 
@@ -455,4 +469,4 @@ Not in the code today. Each is something this biome calls or relies on, not some
 
 24. `train.gd`: crew sight range and artillery scatter as functions of the cover the car is under, and a callback where a shell lands so the biome can clear the ground.
 25. `rails.gd`: the cut's width passed to the layout so nothing is placed in it, and depot structures that a biome can redress.
-26. Garage and dialogue: the two rooms and keepers of section 7. The Cutting Shed wants the orbit camera's centre and radius to match its turntable.
+26. Garage and dialogue: the two rooms and keepers of section 7. The Cutting Shed wants the orbit camera's centre and radius to match its sleeper deck.
