@@ -508,7 +508,7 @@ func _ready() -> void:
 	_hud.retry_pressed.connect(_return_to_title)
 	_hud.quit_to_title_pressed.connect(_return_to_title)
 	_hud.abandon_pressed.connect(_finish_run.bind(RunState.END_ABANDONED))
-	_hud.debug_run_requested.connect(_debug_begin_run)
+	_hud.debug_run_requested.connect(_begin_run)
 	_hud.debug_park_requested.connect(_debug_park)
 	_hud.pause_pressed.connect(_toggle_pause)
 	_hud.smoke_creator_pressed.connect(_open_smoke_creator)
@@ -954,7 +954,8 @@ func _set_phase(new_phase: int) -> void:
 # --- Runs and rounds. See design/PLAN.md, RunState and GamePhase. ---
 
 # A new run sets out from `outpost_id` and opens in that outpost's screen. A
-# run that was saved ends first, as abandoning it would.
+# run that was saved ends first, as abandoning it at its last outpost would.
+# The Debug Menu's run row comes here too, with any outpost, locked or not.
 func _begin_run(outpost_id: String) -> void:
 	var saved := RunState.load_saved()
 	if saved != null:
@@ -1060,13 +1061,6 @@ func nemesis_killed(biome_id: String, tier: int) -> void:
 # Called when the final boss at the end of Hell dies: the run is won.
 func win_run() -> void:
 	_finish_run(RunState.END_WON)
-
-
-# The Debug Menu's run row: a new run from any outpost, dropping the one
-# under way without paying for it.
-func _debug_begin_run(outpost_id: String) -> void:
-	RunState.clear_save()
-	_begin_run(outpost_id)
 
 
 # The Debug Menu's Park Now: ends the round at the next path outpost, by the

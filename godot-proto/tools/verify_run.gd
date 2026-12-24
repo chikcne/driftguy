@@ -117,6 +117,7 @@ func _check_run_state() -> void:
 func _check_first_round() -> void:
 	_check(_main._phase == GamePhase.TITLE and _main._run == null, "The game opens on the title with no run")
 	_check(not _main._hud.title_menu._continue_btn.visible, "Continue is hidden when no run is saved")
+	_check(_main._profile.runs_ended == 0 and _main._profile.driver_number() == 1 and _main._profile.last_run.is_empty(), "Before any run has ended this is driver 1, with no run before it")
 
 	_main._begin_run("desert_path")
 	var visit: Dictionary = _main._run_menus.last_visit
@@ -258,6 +259,10 @@ func _check_death() -> void:
 	var reloaded := Profile.new()
 	reloaded.load_profile()
 	_check(reloaded.knowledge == before + 2 and reloaded.runs_ended == 1, "The Knowledge is saved in the profile")
+	_check(reloaded.driver_number() == 2 and _main._profile.driver_number() == 2, "The next driver is number 2, and the profile on disk says so")
+	var last: Dictionary = reloaded.last_run
+	_check(last.get("ending") == "died" and last.get("biome_id") == "plains" and int(last.get("rounds_completed", -1)) == 1, "The profile on disk remembers that the last run died in the Plains after 1 round")
+	_check(float(last.get("round_seconds", -1.0)) > 0.0 and float(last["round_seconds"]) < 5.0 and float(last["round_seconds"]) < float(result["seconds"]), "It keeps that round's clock (%.2f s), not the run's whole time" % float(last.get("round_seconds", -1.0)))
 	var career: Dictionary = _main._player_stats.all_time
 	_check(_near(career["rounds"], 1.0) and _near(career["furthest_biome"], 2.0) and _near(career["knowledge_earned"], 2.0) and _near(career["best_level"], 15.0), "Career stats record the rounds, the furthest biome (%s) and the Knowledge" % PlayerStats.format_value(career["furthest_biome"], "biome"))
 	_main._return_to_title()
@@ -288,6 +293,8 @@ func _check_win() -> void:
 	_check(int(result["points_earned"]) == earned and int(result["knowledge_from_points"]) == earned / 10, "The last round is paid too, and the 18 granted points do not count (%d points, %d Knowledge)" % [earned, earned / 10])
 	_check(int(result["win_bonus"]) == Chassis.WIN_KNOWLEDGE and profile.knowledge == before + Chassis.HELL_NEMESIS_KNOWLEDGE + earned / 10 + Chassis.WIN_KNOWLEDGE, "Winning adds %d Knowledge" % Chassis.WIN_KNOWLEDGE)
 	_check(not RunState.has_save() and _near(_main._player_stats.all_time["runs_won"], 1.0), "The save is deleted and the win is counted")
+	_check(profile.runs_ended == 2 and profile.driver_number() == 3, "A won run counts as ended: the next driver is number 3")
+	_check(profile.last_run["ending"] == "won" and profile.last_run["biome_id"] == "rainforest" and int(profile.last_run["rounds_completed"]) == 2, "The last run is remembered as won in the Rainforest after 2 rounds")
 	_main._return_to_title()
 
 
@@ -304,6 +311,7 @@ func _check_abandon_and_replace() -> void:
 	_main._hud.abandon_pressed.emit()
 	_check(_main._phase == GamePhase.GAMEOVER and _main._run_result["reason"] == RunState.END_ABANDONED and profile.knowledge == before + 1, "Abandon Run ends the run and pays its Knowledge")
 	_check(not RunState.has_save(), "An abandoned run's save is deleted")
+	_check(profile.runs_ended == 3 and profile.last_run["ending"] == "abandoned" and profile.last_run["biome_id"] == "plains" and int(profile.last_run["rounds_completed"]) == 1 and float(profile.last_run["round_seconds"]) > 0.0, "It counts as ended, and is remembered as abandoned in the Plains after 1 round")
 	_main._return_to_title()
 
 	_main._begin_run("desert_path")
@@ -316,14 +324,17 @@ func _check_abandon_and_replace() -> void:
 	before = profile.knowledge
 	_main._begin_run("desert_path")
 	_check(profile.knowledge == before + 3 and _main._run.points_earned == 0 and _main._run.rounds_completed == 0, "Starting a new run over a saved one pays the saved one's Knowledge first")
-	_main._debug_begin_run("hell_rail")
+	_check(profile.runs_ended == 4 and profile.last_run["ending"] == "abandoned" and profile.last_run["biome_id"] == "plains" and _near(float(profile.last_run["round_seconds"]), 0.0), "The saved run counts as abandoned at its outpost, with the clock at zero")
+	_main._hud.debug_run_requested.emit("hell_rail")
 	_check(profile.knowledge == before + 3 and _main._run.outpost_id == "hell_rail" and _main._run.points_granted == Chassis.start_grant(7), "The Debug Menu starts a run at any outpost, locked or not")
+	_check(profile.runs_ended == 5 and profile.last_run["biome_id"] == "desert" and int(profile.last_run["rounds_completed"]) == 0, "The run it replaced counts as ended too")
 	_main._drive_on()
 	_main._set_phase(GamePhase.PAUSED)
 	_main._debug_park()
 	_check(_main._phase == GamePhase.GAMEOVER and _main._run_result["reason"] == RunState.END_WON, "Its Park Now wins the run from Hell, where there is no outpost ahead")
+	_check(profile.runs_ended == 6 and profile.last_run["ending"] == "won" and profile.last_run["biome_id"] == "hell", "That run is remembered as won in Hell")
 	_main._return_to_title()
-	_main._debug_begin_run("urban_path")
+	_main._hud.debug_run_requested.emit("urban_path")
 	_main._drive_on()
 	_main._set_phase(GamePhase.PAUSED)
 	_main._debug_park()
@@ -332,6 +343,12 @@ func _check_abandon_and_replace() -> void:
 	_main._set_phase(GamePhase.PLAYING)
 	_main._finish_run(RunState.END_ABANDONED)
 	_main._return_to_title()
+	var reloaded := Profile.new()
+	reloaded.load_profile()
+	_check(reloaded.runs_ended == 7 and reloaded.driver_number() == 8, "Seven runs have ended, by every route, and the profile on disk agrees: driver 8 is next (%d ended)" % reloaded.runs_ended)
+	var kept: Dictionary = reloaded.last_run
+	var same: bool = kept.get("ending") == profile.last_run["ending"] and kept.get("biome_id") == profile.last_run["biome_id"] and int(kept.get("rounds_completed", -1)) == int(profile.last_run["rounds_completed"]) and _near(float(kept.get("round_seconds", -1.0)), float(profile.last_run["round_seconds"]))
+	_check(same and kept.get("ending") == "abandoned" and kept.get("biome_id") == "subterranean" and int(kept.get("rounds_completed", -1)) == 1, "The last run's summary comes back from disk as it was written: %s" % [kept])
 
 
 func _check_test_drive() -> void:
@@ -342,6 +359,7 @@ func _check_test_drive() -> void:
 	_main._hp = 0.0
 	await _play(DEATH_FRAMES)
 	_check(_main._phase == GamePhase.GAMEOVER and _main._profile.knowledge == before, "It pays nothing when it ends")
+	_check(_main._profile.runs_ended == 7 and _main._profile.last_run["biome_id"] == "subterranean", "It is not counted as a run, and leaves the last run's summary alone")
 	_main._return_to_title()
 
 
@@ -357,7 +375,12 @@ func _check_navigation() -> void:
 	_check(nav._path_on and nav._path_words == "PATH 500 M", "With the path 500 m off and out of sight, the needle shows and says so (%s)" % nav._path_words)
 	nav._point_at(Vector2(_main._car.x + 8.0, _main._car.z + 6.0), _main._car, _main._camera)
 	_check(not nav._path_on, "It hides again once the path is on screen")
+	_main._set_phase(GamePhase.PAUSED)
+	_check(not nav.visible and not _main._hud._timer_label.visible and not _main._hud._top_bar.visible, "Behind the pause screen the level, the clock and the navigation readouts are hidden")
+	_main._set_phase(GamePhase.PLAYING)
+	_check(nav.is_visible_in_tree() and _main._hud._timer_label.is_visible_in_tree() and _main._hud._top_bar.is_visible_in_tree(), "They come back when the round resumes")
 	_main._return_to_title()
+	_check(is_equal_approx(_main._run_menus._knowledge.color.a, 1.0) and is_equal_approx(_main._run_menus._picker.color.a, 1.0), "The Knowledge shop and the outpost picker cover the title completely")
 
 
 func _key(code: Key) -> void:

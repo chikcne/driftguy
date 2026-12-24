@@ -153,7 +153,7 @@ func _shoot_everything() -> void:
 	await _save("14_gameover_wrecked")
 	_main._return_to_title()
 
-	_main._debug_begin_run("hell_path")
+	_main._begin_run("hell_path")
 	_main._drive_on()
 	await _play(60)
 	_main.nemesis_killed("hell", 2)

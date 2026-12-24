@@ -67,10 +67,9 @@ func show_title() -> void:
 	_hud.title_menu.show_state(RunState.load_saved(), _profile)
 
 
-# Follows main.gd's phase. The navigation readouts belong to a round under
-# way, and would show through the game-over screen.
+# Follows main.gd's phase. The HUD shows and hides the navigation readouts
+# with its own.
 func show_phase(phase: int) -> void:
-	_nav.visible = phase in [GamePhase.PLAYING, GamePhase.LEVELUP, GamePhase.PAUSED]
 	if phase == GamePhase.TITLE:
 		show_title()
 	elif phase == GamePhase.OUTPOST or phase == GamePhase.GAMEOVER:

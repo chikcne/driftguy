@@ -89,7 +89,7 @@ static func panel(accent: Color) -> PanelContainer:
 
 # Turns `root` into a full-screen dark backdrop with the screens' usual
 # margins, hidden until opened, and returns the column its content goes in.
-static func fill_screen(root: ColorRect, opacity: float = 0.985) -> VBoxContainer:
+static func fill_screen(root: ColorRect, opacity: float = 1.0) -> VBoxContainer:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.color = Color(0.145, 0.098, 0.088, opacity)
 	root.visible = false

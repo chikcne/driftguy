@@ -59,6 +59,11 @@ func biome_index() -> int:
 	return Route.outpost_biome(outpost_id)
 
 
+# The biome the current round is driven in.
+func biome_id() -> String:
+	return Route.BIOME_ORDER[clampi(biome_index(), 0, Route.BIOME_ORDER.size() - 1)]
+
+
 func points_available() -> int:
 	return points_earned + points_granted - points_spent
 
@@ -185,7 +190,7 @@ func finish(profile: Profile, reason: String, level: int, round_seconds: float, 
 		result["knowledge_total"] = profile.knowledge
 		return result
 	profile.knowledge += from_points + win_bonus
-	profile.runs_ended += 1
+	profile.note_run_ended(reason, biome_id(), round_seconds, rounds_completed)
 	profile.save_profile()
 	result["knowledge_total"] = profile.knowledge
 	clear_save()

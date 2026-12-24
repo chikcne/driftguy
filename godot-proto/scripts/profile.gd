@@ -16,7 +16,14 @@ static var save_path := ""
 var knowledge := 0 # unspent
 var knowledge_tiers := {} # Chassis stat id -> tier, 0..Chassis.MAX_TIER
 var unlocked_outposts: Array[String] = ["desert_path"]
-var runs_ended := 0
+var runs_ended := 0 # every run that has ended: destroyed, abandoned or won
+# How the run before this one ended, for keepers who remark on it. Empty until
+# a run has ended.
+#   ending            RunState.END_DIED, END_ABANDONED or END_WON
+#   biome_id          the biome of the round it ended in, as in Route.BIOME_ORDER
+#   round_seconds     that round's clock when it ended
+#   rounds_completed  the rounds it finished
+var last_run := {}
 var dialogue := {} # keeper id -> whatever the dialogue system keeps for them
 
 
@@ -40,6 +47,24 @@ func buy_knowledge(stat_id: String) -> bool:
 	return true
 
 
+# The number of the driver at the wheel: 1 for the first run, one more for
+# each run that has ended. Once a run ends it is the next driver's number.
+func driver_number() -> int:
+	return runs_ended + 1
+
+
+# Counts a run that has ended and keeps how it went. RunState.finish() calls
+# this, then saves.
+func note_run_ended(ending: String, biome_id: String, round_seconds: float, rounds_completed: int) -> void:
+	runs_ended += 1
+	last_run = {
+		"ending": ending,
+		"biome_id": biome_id,
+		"round_seconds": maxf(0.0, round_seconds),
+		"rounds_completed": rounds_completed,
+	}
+
+
 func is_unlocked(outpost_id: String) -> bool:
 	return unlocked_outposts.has(outpost_id)
 
@@ -55,7 +80,16 @@ func load_profile() -> void:
 	if path.is_empty() or cfg.load(path) != OK:
 		return
 	knowledge = maxi(0, int(cfg.get_value(SECTION, "knowledge", 0)))
-	runs_ended = int(cfg.get_value(SECTION, "runs_ended", 0))
+	runs_ended = maxi(0, int(cfg.get_value(SECTION, "runs_ended", 0)))
+	last_run = {}
+	var last: Dictionary = cfg.get_value(SECTION, "last_run", {})
+	if last.has("ending"):
+		last_run = {
+			"ending": str(last["ending"]),
+			"biome_id": str(last.get("biome_id", Route.BIOME_ORDER[0])),
+			"round_seconds": float(last.get("round_seconds", 0.0)),
+			"rounds_completed": int(last.get("rounds_completed", 0)),
+		}
 	knowledge_tiers.clear()
 	var tiers: Dictionary = cfg.get_value(SECTION, "knowledge_tiers", {})
 	for stat_id: String in Chassis.stat_ids():
@@ -76,6 +110,7 @@ func save_profile() -> void:
 	cfg.set_value(SECTION, "knowledge_tiers", knowledge_tiers)
 	cfg.set_value(SECTION, "unlocked_outposts", Array(unlocked_outposts))
 	cfg.set_value(SECTION, "runs_ended", runs_ended)
+	cfg.set_value(SECTION, "last_run", last_run)
 	cfg.set_value(SECTION, "dialogue", dialogue)
 	write_config(cfg, resolve_path(save_path, SAVE_PATH))
 

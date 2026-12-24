@@ -49,7 +49,7 @@ The design is in `design/PLAN.md`. A **run** is a series of **rounds**, one biom
 | File | What it holds |
 | --- | --- |
 | `scripts/run_state.gd` (`RunState`) | One run: where it is, its points, its chassis tiers. `arrive()` is parking, `finish()` is the end, `claim_nemesis()` is a nemesis kill. Saved to `user://run_save.cfg` at every outpost and on every chassis purchase; a finished run deletes it. |
-| `scripts/profile.gd` (`Profile`) | What outlasts a run: Knowledge, Knowledge tiers, unlocked starting outposts, the keepers' dialogue progress. Saved to `user://profile.cfg`. |
+| `scripts/profile.gd` (`Profile`) | What outlasts a run: Knowledge, Knowledge tiers, unlocked starting outposts, the keepers' dialogue progress. It also counts every run that has ended (`runs_ended`, and `driver_number()` is that plus one) and keeps how the last one went in `last_run`: `ending` ("died", "abandoned" or "won"), `biome_id`, `round_seconds` and `rounds_completed`. Saved to `user://profile.cfg`. |
 | `scripts/chassis.gd` (`Chassis`) | The eight stats, what a tier does to the car, and what tiers cost. |
 | `scripts/main.gd` | The lifecycle: `_begin_run`, `_continue_run`, `_drive_on`, `_start_run` (starts a round), `_park`, `_finish_run`, `_return_to_title`. `nemesis_killed(biome_id, tier)` and `win_run()` are called by the biome framework. `_run` and `_profile` are read by other areas under those names. |
 | `scripts/run_menus.gd` (`RunMenus`) | Puts the screens below on the HUD and keeps keyboard and gamepad focus on whichever is in front. |
@@ -88,9 +88,9 @@ Costs are worked out from the assumptions at the top of `scripts/chassis.gd`, so
 ### Screens
 
 - **Title**: Continue (when a run is saved), New Run, Knowledge. New Run opens the outpost picker: the eight biomes west to east, each with its path and railway outposts, locked until the nemesis of the biome before is killed. Starting a new run over a saved one ends the saved one and pays its Knowledge.
-- **Pause**: Quit to Title, and Abandon Run, which asks twice.
+- **Pause**: Quit to Title, and Abandon Run, which asks twice. The level, the clock and the navigation readouts are hidden behind the pause and game-over screens.
 - **HUD**: under the round clock, the distance along the path to the next outpost. While the dirt path is off screen, a needle under that points to it and says how far off it is.
-- **Debug Menu**: a Run row starts a run at any of the 15 outposts, and Park Now ends the round at the next path outpost as driving into it would (in Hell, which has none, it wins the run).
+- **Debug Menu**: a Run row starts a run at any of the 15 outposts, ending the saved one as New Run does, and Park Now ends the round at the next path outpost as driving into it would (in Hell, which has none, it wins the run).
 - **Keyboard and gamepad**: arrows or the d-pad move between buttons, Enter, Space or A press one, Escape or B go back. Nothing is focused until a key or pad is used.
 
 `tools/verify_run.gd` plays all of this headless and checks it, and `tools/run_shots.gd` saves a screenshot of each screen:

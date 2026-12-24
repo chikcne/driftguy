@@ -87,6 +87,7 @@ var _rush_kick := 0.0
 
 # Gameplay HUD container
 var _hud_layer: Control
+var _readouts: Array[Control] = [] # hidden behind the pause and game-over screens
 var _touch_layer: TwinStickTouchLayer
 var _car_arcs: CarHugArcsLayer
 var _xp_popups: XpPopupLayer
@@ -2346,6 +2347,7 @@ func consume_touch_reverse_dash() -> bool:
 
 func show_phase(phase: int) -> void:
 	_current_phase = phase
+	_refresh_readouts()
 	if phase == GamePhase.CREATOR:
 		_set_overlay(OVERLAY_NONE)
 	elif _overlay == OVERLAY_LAYOUT_EDIT:
@@ -2398,6 +2400,7 @@ func _set_overlay(next: int) -> void:
 			_car_arcs.visible = not editing
 		_layout_edit_bar.visible = editing
 		_touch_layer.set_edit_mode(editing)
+	_refresh_readouts()
 	_refresh_pause_btn()
 
 
@@ -2505,9 +2508,21 @@ func add_screen(screen: Control) -> void:
 	_root.move_child(_pause_btn, -1)
 
 
-# Adds a readout to the playing HUD, shown and hidden with it.
+# Adds a readout to the playing HUD, shown and hidden with the level, the
+# clock and the kill count.
 func add_hud_widget(widget: Control) -> void:
 	_hud_layer.add_child(widget)
+	_readouts.append(widget)
+	_refresh_readouts()
+
+
+# The pause and game-over screens are see-through, and the readouts along
+# the top would show through their headings, so they are hidden behind them.
+# The layout editor shows the whole playing HUD whatever the phase.
+func _refresh_readouts() -> void:
+	var covered := _overlay != OVERLAY_LAYOUT_EDIT and (_current_phase == GamePhase.PAUSED or _current_phase == GamePhase.GAMEOVER)
+	for readout: Control in _readouts:
+		readout.visible = not covered
 
 
 func is_overlay_open() -> bool:
@@ -3039,6 +3054,7 @@ func _build_playing_hud() -> void:
 	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_timer_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_timer_label)
+	_readouts = [_top_bar, _timer_label]
 
 	_pause_btn = Button.new()
 	_pause_btn.text = "II"
