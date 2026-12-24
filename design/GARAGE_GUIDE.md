@@ -39,7 +39,7 @@ The camera's yaw uses the same angles: at yaw 0 the camera is ahead of the car l
 
 ## What the outpost screen does with it
 
-The screen parks the car, orbits a camera around it and runs these stages: the car rolls in, the keeper talks, the weapons come off and the payout is counted, the shop opens, the car rolls out. Whichever wall is between the camera and the car dissolves, and what is mounted on it goes with it, so you never need to think about the camera being blocked. The roof dissolves when the camera rises above it.
+The screen parks the car, orbits a camera around it and runs these stages: the car rolls in, the keeper talks, the weapons come off and the payout is counted, the shop opens, the car rolls out. Whichever wall is between the camera and the car dissolves, and what is mounted on it goes with it, so you never need to think about the camera being blocked. While the shop is open the screen slides the camera a few metres sideways to make room for it, and the walls go for where it has slid to; so run the floor on a few metres past the walls, or the land outside shows in a corner of the view. The roof dissolves when the camera rises above it.
 
 ## The pieces
 
@@ -138,7 +138,7 @@ Last Pump's front door shows a road (`GarageProps.road`), a boom gate, two tower
 - At most 7 lamps in a garage; the phone's renderer lights a mesh with no more. The script warns when you go over.
 - At most one lamp with `"shadow": true`.
 - `flicker(light)` makes any light gutter like a fire, as `fire_barrel` does.
-- `GarageAir.shaft(garage, centre, half_across, half_up)` is a blade of light through the air from an opening, a gap between boards or a skylight, along the sun or `toward` a direction, with `dust` motes in it if asked. `GarageAir.dust()` is the motes alone. A shaft only adds light to what is behind it, so keep `strength` low (0.01 to 0.05) and look at it from against the light as well as with it.
+- `GarageAir.shaft(garage, centre, half_across, half_up)` is a blade of light through the air from an opening, a gap between boards or a skylight, along the sun or `toward` a direction, with `dust` motes in it if asked. `GarageAir.dust()` is the motes alone. `GarageAir.mist(garage, centre, size)` is mist or steam lying level and drifting: over a grating (`magma_path.gd`, the Headworks) or a quench trough (`magma_rail.gd`, the Tapping Floor). A shaft only adds light to what is behind it, so keep `strength` low (0.01 to 0.05) and look at it from against the light as well as with it.
 - A bare `lamp()` can be put anywhere, including below the floor or in a pit to light the car from underneath.
 
 ### Reacting to the stages

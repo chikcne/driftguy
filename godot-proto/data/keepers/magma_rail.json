@@ -1,0 +1,121 @@
+{
+	"name": "Jubilee \"Jube\" Tamm",
+	"role": "First Tapper and bookmaker",
+	"place": "The Tapping Floor",
+	"accent": "#f0762a",
+	"conversations": [
+		[
+			"Ha! Mind the gutter, Freight, that's fourteen hundred degrees and it doesn't say sorry. In you come. What do you weigh?",
+			"Here's the trade. What's bolted on comes off, goes in the mould, and it's mine. You get points. I get iron. Everybody's rich.",
+			"Strip, weigh, pour. I've had a car like yours down to the axles while the driver was still asking where to park."
+		],
+		[
+			"The rails run hot out there. Good for smoke, bad for rubber. I've got money on you making the junction, so make the junction.",
+			"Bank's eighteen metres wide with a train on it. Tyres start to whistle, you've a second and a half, then you've three wheels and a story.",
+			"Pour houses have cold floors. Pull in, let the rubber shut up, pull out. I give five to one on the first. That's generous. That's nearly love."
+		],
+		[
+			"Junction's Number Nine Siding. Three kilometres, maybe six. Empty hopper, dead weighbridge, and the old girl's cold road coming across.",
+			"Two to one you see it. I had it at evens, then I watched you come in. Ha! No, no. Two to one's good. Two to one's practically a cousin.",
+			"If you win, I win. If you don't, I go out with a barrow. See? Whichever way it goes, somebody's thinking of you."
+		],
+		[
+			"Tail lamp you can see, that's the Ladle Train. Forty tonnes a wagon. And one of those wagons is a ladle car, and I want it.",
+			"Not melted. Whole. Do you know what I could pour with a ladle that size? Ha! Nor do I! That's what's keeping me up.",
+			"Crack its weak band and it tips, on whichever side you're on, so don't be on it. Bell rings one second before. Forty to one, Freight."
+		],
+		[
+			"You're looking at the tooth. Everyone looks at the tooth. First ingot I ever poured, first gram off the top. I cast it myself.",
+			"Three old hands said that heat was cold. I said it wasn't. They said, who's this? Then it ran like water, and they said, First Tapper.",
+			"I was nineteen. I'd have had them all done, both rows, only then what would I bet with?"
+		],
+		[
+			"That's the tote. Numerals are cast iron, two kilos each, so nobody changes the odds in a temper. I use tongs. They're always hot.",
+			"Bets come by wire. The lass at the Cutting Shed backs the Train, every time, big money. Loses more than she'd like. Always pays.",
+			"Old Marsh at the Sump Yard bets small and often. Four bolts on you today. And there's a kid up the line who logs it all and disapproves.",
+			"What have I got on you? Ha! Look at the board, Freight. I hung it before you'd got the door open."
+		],
+		[
+			"You could've gone by the Headworks. Lovely and safe. It's where smoke goes to die. Kessel'd read you your own temperature and go back to her desk.",
+			"She says we melt what her road carries. We do! I sent her a bell once, made out of her own valve wheel. Not a word. Not a clang.",
+			"Lava's punctual, she says. I've fed it for ten years. Punctual! It's got a mouth on it. I've heard it swallow.",
+			"Don't tell her, but if her pumps stop, my floor's a pond in an hour. I've priced it. I send up a drum of bolts every month. No label."
+		],
+		[
+			"Some of what we get comes up the line. From down the end, past where the train turns. I used to pay double for it.",
+			"It won't pour clean. Goes in the ladle red and it comes out red, and it stays red. There's a bar of it behind the coke that's been hot since spring.",
+			"Weighs different at night, too. I don't laugh at much, Freight, that's a lie, I laugh at everything. I don't laugh at that.",
+			"Ninety-nine to one, end of the line. There's no hook for a third figure. I've got one ticket on it, at my own window. Go on. Be scrap or be rich."
+		]
+	],
+	"events": {
+		"new_driver": [
+			[
+				"Ha! Fresh one! Same car, though. I know that chassis, I've had an offer in on it for years.",
+				"You're two to one to the junction, Freight. Nothing personal. Actually it's very personal, it's my money."
+			],
+			"New hands! Hold them up. Ten fingers, good, that's better than the last one I backed. Get on the scales, Freight.",
+			[
+				"Starting from here, are you? No bolt-ons, no scrap, nothing for the mould. You're costing me coke just standing there.",
+				"Ha! I'll put it on the slate. Come back heavy."
+			]
+		],
+		"nemesis_killed": [
+			[
+				"Hang on. Hang ON. That's slate on your bumper, and it's still ringing. You killed the Knocker? The knocking-in-the-walls Knocker?",
+				"I had that at two hundred to one! Nobody bet! Marsh leaves it his crusts! Ha! I've got to wire him. I've got to sit down."
+			],
+			"Something in the rock stopped knocking and four tonnes of ore fell out of my wall. That was you? Freight, I could kiss you. I'll weigh it first."
+		],
+		"near_dead": [
+			[
+				"Look at the state of that! Ha! There's more hole than car. I've poured things in better shape than you.",
+				"Don't you dare die on my scales. I've got you to the junction, and I don't refund me."
+			],
+			"Quarter of a car, that. Scrap price is up, Freight, I'm only saying. No? Good. I'd have been sad for minutes."
+		],
+		"after_midnight": [
+			"Kessel up at the Headworks will tell you the lava's punctual. Down here we say she's hungry. Same thing, fewer manners. You're late, Freight.",
+			"Past midnight in the mine and still rolling! I had you in before twelve. That's six kilos of brass you owe me. Ha! Worth it."
+		],
+		"skipped_outpost": [
+			"You drove straight past the last stop with all that iron on! Ha! More for me. Did they wave? I bet they waved. I had money on waving.",
+			"Skipped a yard, did you? Loyal to me before we'd even met. That's worth a half point on the odds. A quarter. It's worth a smile."
+		],
+		"last_won": [
+			[
+				"The last one went ALL the way. Ninety-nine to one! I had a ticket! I've still got it, I can't pay it, I'm the bank!",
+				"Ha! Best day of my life. I owe myself a yard."
+			]
+		],
+		"last_reached_hell": [
+			"The last one got to the end of my rails and kept going. I paid out on that. PAID OUT. Sema sent one word back. I can't say it in front of the ladle."
+		],
+		"last_died_in_magma": [
+			"The last one went in the lake at the second pour house. I had them to the third. Nice wheels. That's them, bottom row, still warm.",
+			"The last one cooked the tyres and wouldn't lift off. Lovely smoke. You could see it from here. I tore the ticket up slow."
+		],
+		"last_died_after_midnight": [
+			"The last one was still out at high tide. I'd stopped taking bets by then. You don't like to, once the bow wave starts."
+		],
+		"last_died": [
+			"The last one never got this far. They all bet they will. I'd hung the odds and everything. Two kilos a numeral, Freight."
+		],
+		"last_abandoned": [
+			"The last one got out and walked! Left the car! Do you know what that does to a book? There's no hook for walked!"
+		]
+	},
+	"generic": [
+		"Two to one the junction, five to one a pour house, forty to one my ladle car. Same board, Freight. Better driver. Maybe. Ha!",
+		[
+			"Rails are hot, lake's up, train's just gone.",
+			"If you hurry you can be run over by it."
+		],
+		"Marsh has got four bolts on you. Sema's got forty on the Train. I've got lunch on you, so eat up some road.",
+		"You again! Not you, the car. Ha! I've nearly bought that car so many times it ought to call me Mum."
+	],
+	"payout": [
+		"Strip it, weigh it, pour it. Level {level}, that's {points} to you. Don't look sour, Freight, you'll bolt on more before the first bend.",
+		"Ha! Listen to that sizzle. Level {level}, {points} points, and I'm robbing you, and you're smiling. Best trade on the line."
+	]
+}
