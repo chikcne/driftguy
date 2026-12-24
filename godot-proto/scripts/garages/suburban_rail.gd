@@ -67,7 +67,7 @@ func _build() -> void:
 	_north_screen()
 	_booth()
 	_south_side()
-	_train = open_side(Vector2(-HALF_WIDTH, 5.6), Vector2(HALF_WIDTH, 5.6))
+	_train = open_side(Vector2(-HALF_WIDTH, 5.6), Vector2(HALF_WIDTH, 5.6), 4.0)
 	_hold(_train, _wagons())
 	_hold(_train, signboard("MOTORAIL", {"height": 0.3, "board": MAROON, "ink": CREAM}), Vector3(WAGON_HALF_WIDTH + 0.08, UPPER_DECK + 0.62, 12.6), 90.0)
 	for z: float in [8.0, 13.0]:
@@ -186,7 +186,7 @@ func _canopy() -> void:
 		for bar in int(length):
 			iron.box(Vector3(rafter, 0.09, 0.14), Vector3(side * (HALF_WIDTH + 0.2) * 0.5, (EAVES + RIDGE) * 0.5 + 0.06, WEST_END - 0.5 + float(bar) + 0.5), CREAM.darkened(0.2), Vector3(0.0, 0.0, -side * slope))
 	iron.box(Vector3(0.2, 0.2, length), Vector3(0.0, RIDGE + 0.05, middle), MAROON)
-	roof_mesh(iron.build(), EAVES + 0.5)
+	piece(iron.build(), Vector3(0.0, EAVES + 0.5, 0.0), Vector3.DOWN)
 
 	# The panes: amber with age, fewer toward the west end.
 	var glass := ModelKit.new()
@@ -201,7 +201,11 @@ func _canopy() -> void:
 				var along := (float(pane) + 0.5) / 6.0
 				var tone := AMBER.lerp(Color("#f3e2b4"), 0.6 * SimMath.hash2(pick, 23)).darkened(0.25 * SimMath.hash2(pick, 25))
 				glass.box(Vector3(rafter / 6.0 - 0.12, 0.02, 0.87), Vector3(side * (HALF_WIDTH + 0.2) * (1.0 - along), lerpf(EAVES, RIDGE, along) + 0.1, z), Garage.glow(tone, 0.3 + 0.2 * SimMath.hash2(pick, 27)), Vector3(0.0, 0.0, -side * slope))
-	roof_mesh(glass.build(), EAVES + 0.5, false)
+	# The panes let the sun through, so they are held by a plane with no mesh of
+	# its own, which would keep a shadow.
+	var panes := _hold(piece(null, Vector3(0.0, EAVES + 0.5, 0.0), Vector3.DOWN), glass.build())
+	if panes is GeometryInstance3D:
+		(panes as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	# The vines: along the ribs of the west end, and down through the gaps.
 	var vines := ModelKit.new()
@@ -217,7 +221,7 @@ func _canopy() -> void:
 	for side: float in [-1.0, 1.0]:
 		for z: float in [-17.0, -12.0]:
 			vines.box(Vector3(rafter * 0.9, 0.1, 0.1), Vector3(side * (HALF_WIDTH + 0.2) * 0.5, (EAVES + RIDGE) * 0.5 - 0.3, z + 0.12), VINE.darkened(0.3), Vector3(0.0, 0.0, -side * slope))
-	roof_mesh(vines.build(), EAVES + 0.5)
+	piece(vines.build(), Vector3(0.0, EAVES + 0.5, 0.0), Vector3.DOWN)
 
 
 # --- The north side -----------------------------------------------------------
@@ -385,7 +389,7 @@ func _trolley(loaded: bool) -> ArrayMesh:
 # counter, the Lost Property shelves on the outside of it, and the horn
 # loudspeaker on the roof. It goes when the camera comes round behind it.
 func _booth() -> void:
-	var corner := open_side(Vector2(-HALF_WIDTH - 0.2, BOOTH_FROM - 0.2), Vector2(BOOTH_FACE + 0.7, BOOTH_TO + 0.4))
+	var corner := open_side(Vector2(-HALF_WIDTH - 0.2, BOOTH_FROM - 0.2), Vector2(BOOTH_FACE + 0.7, BOOTH_TO + 0.4), 3.6)
 	var kit := ModelKit.new()
 	var back := -HALF_WIDTH + 0.1
 	var wide := BOOTH_FACE - back
@@ -498,7 +502,7 @@ func _lost_property(kit: ModelKit, from: float, to: float) -> void:
 
 # Open: columns, and a rail between them. They go when the camera is outside.
 func _south_side() -> void:
-	_south = open_side(Vector2(HALF_WIDTH, CANOPY_EAST), Vector2(HALF_WIDTH, WEST_END))
+	_south = open_side(Vector2(HALF_WIDTH, CANOPY_EAST), Vector2(HALF_WIDTH, WEST_END), EAVES)
 	for z in BAYS:
 		var on_dock := z < DOCK_END
 		_hold(_south, _column(EAVES if on_dock else EAVES + DOCK), Vector3(HALF_WIDTH, 0.0 if on_dock else -DOCK, z))

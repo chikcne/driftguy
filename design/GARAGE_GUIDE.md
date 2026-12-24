@@ -68,7 +68,7 @@ A rectangular room around the car: a floor, four walls and a roof. The walls are
 | --- | --- |
 | `"wall"`, `"trim"`, `"floor"`, `"roof"` | Colours. `"roof": false` leaves the room open to the sky. |
 | `"dado"`, `"dado_height"` | A second colour for the foot of the walls and how high it goes. |
-| `"style"`, `"floor_style"`, `"roof_style"` | `plain`, `corrugated`, `planks`, `blocks`, `panels` or `slabs`. |
+| `"style"`, `"floor_style"`, `"roof_style"` | `plain`, `corrugated`, `planks`, `blocks`, `tiles`, `panels` or `slabs`. |
 | `"doors"` | `{"front": {"width": 4.6, "height": 3.4, "at": 0.0}, "back": {...}}`. `"at"` shifts the door along its wall. |
 | `"windows"` | `{"left": [{"at": 3.0, "width": 1.6, "height": 1.0, "sill": 1.4}]}`. |
 | `"skylights"` | `[Rect2]` in X and Z: holes in the roof that let the sun fall on the floor. |
@@ -92,6 +92,8 @@ park_at(Vector3(0.0, 0.3, 0.0))             # on a lift, 30 cm up
 ```
 
 A car parked above or below the ground climbs to its spot over the last `car_ramp` metres (3 by default) of its way in.
+
+For ground of the garage's own on the way in or out (a loading ramp, the deck of a wagon), override `car_moved(car, at)`. The view calls it each time it moves the car, with where the car is in garage space; set `car.position.y` and tip the car with `car.rotation.x`. Vine End Motorail (`suburban_rail.gd`) takes the height of the ground under each axle and drives the car up a ramp onto its dock, and up a let-down deck onto a wagon when it leaves.
 
 ### The camera
 
@@ -164,7 +166,7 @@ Run it with `--headless` to check that a garage builds without errors; it draws 
 ## Limits to know about
 
 - Walls are straight. A curve is a run of short walls.
-- The car always arrives and leaves by rolling in a straight line. A garage where the car is lowered on a hoist can animate its own machinery in `stage_changed()`, but the car's own move is the roll.
+- The car always arrives and leaves by rolling in a straight line. A garage where the car is lowered on a hoist can animate its own machinery in `stage_changed()`, but the car's own move is the roll. `car_moved()` can raise and tip it along that line, and no more.
 - The weapons always come off the same way, flying off to the sides. A crane or a hoist can move at the same time but does not carry them.
 - There is no glass or other see-through material. A window is a hole.
 - Everything is flat-coloured boxes, cylinders and blobs under the painted shader. Detail comes from many small pieces and from colour.
