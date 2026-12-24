@@ -468,72 +468,88 @@ The reserve is always clear of wrecks. Raiders treat the track as street. The Cu
 
 Both stand on the ring road, where the last suburban road meets the first block of the city. They must not feel like the same place.
 
+The fifteen keepers and garages were edited as one set after the briefs were written; `design/CAST.md` has the whole cast and says how each differs from the ones most like it. Notes below in the form "(Cast: ...)" say what this pair must not share with the others.
+
 | | `urban_path` | `urban_rail` |
 | --- | --- | --- |
-| Place | Engine House 9, a fire station | The Carbarn, a tram depot |
+| Place | Engine House 31, a fire station | The Carbarn, a tram depot |
 | Material | Glazed brick, brass, red paint | Riveted steel, broken glass, grease |
-| Light | Warm tungsten, low | Cold green signal lamps, shafts of dusty daylight |
-| Keeper | Chief Imelda Brandt, 58, steady | "Points" (Teodor Lisek), 22, jittery |
+| Light | Warm tungsten, low | Shafts of dusty daylight, a wall of red lamps, amber tram windows |
+| Keeper | Chief Imelda Brandt, 58, loud, in command | "Notch" (Teodor Lisek), 22, star-struck |
+| Does with a driver | Enlists them | Believes in them |
 
-### 7.1 `urban_path`: Engine House 9
+### 7.1 `urban_path`: Engine House 31
 
-**The garage.** The appliance bay of an old fire station. Walls of glazed brick, oxblood to shoulder height and cream above, crazed and chipped. Three tall arched doorways in the east wall with wooden roller doors; the middle one is up. A red-painted concrete floor with a brass drain channel down the middle and the worn outline of where the engine stood for sixty years: the car sits inside that outline. A brass pole comes down through a round hole in the ceiling at the back. Along the north wall, a row of open wooden lockers, each with a helmet on the shelf and a name on a strip of tape; most of the tape has been crossed through. On the south wall a long wooden ladder on iron hooks and loops of flat canvas hose. By the door, a chalk duty board ruled into columns, full of tally marks.
+**The garage.** The appliance bay of an old fire station. Walls of glazed brick, oxblood to shoulder height and cream above, crazed and chipped. Three tall arched doorways in the east wall with wooden roller doors; the middle one is up. A red-painted concrete floor with a brass drain channel down the middle and the worn outline of where the engine stood for sixty years: the car sits inside that outline. A brass pole comes down through a round hole in the ceiling at the back. Along the north wall, a row of open wooden lockers, each with a helmet on the shelf and a name on a strip of tape; most of the tape has been crossed through. The locker nearest the door has fresh tape, and the word on it is PROBIE. On the south wall a long wooden ladder on iron hooks and loops of flat canvas hose. By the door, **the run board**: an enamelled street plan of the whole city, taller than she is, the grid in white on dark blue, with a brass peg in every block she knows to be shut and a single red peg at the far east edge. Under it a radio set with a dead dial and a desk microphone.
 
 Light: two tungsten work lamps on stands, low and warm, throwing the car's shadow up the brick, and a hard block of daylight (or dusk blue, or black) through the open door. Dust in the door light.
 
 Through the door: the first avenue, dead straight, running east between the street walls until the haze closes it. The first few wrecks. A yellow X sprayed on something a long way down. A hydrant across the road, leaking, with a green stain round it.
 
-As the camera orbits: the lockers, then the pole and the dark stair behind it, then the ladder wall, then the door and the avenue.
+As the camera orbits: the lockers, then the pole and the dark stair behind it, then the ladder wall, then the run board, the door and the avenue.
 
-**The keeper: Chief Imelda Brandt.** Station chief, 58. Her crew answered a call to the Institute at the far end of the city on the night of the curfew and she stayed to mind the house. She has minded it ever since.
+**The keeper: Chief Imelda Brandt.** Station chief, 58. Her crew took Engine 31 to a call at the Institute, at the far end of the city, on the night of the curfew, and she stayed to mind the house. Nobody has stood her down since.
 
-Look: broad and upright, sun-darkened, close-cropped grey hair, soot worked permanently into the lines round her eyes, a scar through the left eyebrow. A firefighter's turnout coat, tan gone grey, with its lime reflective bands, worn open over a vest. A brass whistle on a lanyard. Reading glasses pushed up into her hair.
+Look: broad, square and upright, sun-darkened, with steel-grey hair scraped back into a short tail, soot worked permanently into the lines round her eyes, and a scar through the left eyebrow. A firefighter's turnout coat, tan gone grey, with its lime reflective bands, worn open over a vest. A radio handset clipped at her left shoulder on a coiled cord: the set is dead, and she still thumbs the key before she gives an order. No glasses and no whistle.
 
-Temperament: brisk, dry, procedural. She is kind in the way of someone who has done a lot of headcounts. She does not raise her voice and does not say anything twice.
+Temperament: brisk, loud, procedural, entirely in command. She has one volume, the one that carries across an appliance bay over a running pump. She jokes without changing her face.
 
-How she talks: short. Radio habits ("Copy." "Say again." "Stand by."). She numbers people. She gives instructions as checklists and jokes without changing her face.
+How she stands to the drivers: she enlists them. A driver who rolls into her bay is a probationer on her watch: issued a locker, briefed off the run board, and sent in with orders. She does not number them, chalk them up or count them; the lockers with the crossed tape are her own crew's. She is the only keeper who gives the driver orders and expects them carried out.
 
-What she wants: every driver she sends in to come out at the other end, and one of them, some day, to tell her whether there is still a light on at the Institute.
+How she talks: short and loud. Radio habits ("Copy." "Say again." "Stand by."). She calls every driver "Probie". Instructions come as a drill, in order, and she does not say anything twice.
 
-Portrait, for the painter: head and shoulders, three-quarter view turned to her left, chin slightly up, eyes narrowed as if reading a gauge on your face. Warm lamp light from low on the left, so the cheekbone, the scarred brow and the collar are lit and the far side of the face falls into brown shadow. Behind her right shoulder the open bay door as a cold grey-blue rectangle, with one vertical stroke of the avenue in it. The coat collar is up; the reflective band across the chest is a single thick stroke of pale lime, the brightest thing in the picture. Palette: oxblood, cream, soot brown, that one lime. Loose brush in the coat and background, tight only in the eyes and mouth.
+What she wants: to be relieved. A watch is not left until somebody takes it over, and in twenty-odd years nobody has come to take it. She looks every driver over as a possible relief and every one of them drives on. Under that, and kept for late in her queue: Engine 31's call sign, which she still sends on the dead set every night, and whether there is a light on at the Institute.
+
+Portrait, for the painter: head and shoulders, three-quarter view turned to her left, chin up, eyes on the viewer and narrowed, as if deciding what job to give you. Her right hand is raised to the handset at her shoulder, thumb on the key. Warm lamp light from low on the left, so the cheekbone, the scarred brow and the collar are lit and the far side of the face falls into brown shadow. Behind her right shoulder the open bay door as a cold grey-blue rectangle, with one vertical stroke of the avenue in it. The coat collar is up; the reflective band across the chest is a single thick stroke of pale lime, the brightest thing in the picture. Palette: oxblood, cream, soot brown, that one lime. Loose brush in the coat and background, tight only in the eyes and mouth.
 
 Sample lines:
 
-- "Engine House Nine. You're on my board now. Forty-one. Don't make me chalk you off."
+- (first visit by a new driver) "Engine House Thirty-One. New face, same car. Copy. That locker's yours, Probie. Don't put anything in it you want back."
 - "Streets only. The buildings are shut and the gaps belong to somebody. If a lane looks clear, ask who cleared it."
 - "Smoke sits in there. Nothing to blow it away. First useful thing that city's done in years."
+- (from late in her queue) "Nobody's stood me down, Probie. That's all it is. You don't walk off a watch because it got long."
 
-Triggered lines, to show the range: arriving after midnight, "You heard the siren, then. Stand by. Sit down. Drink that."; first visit by a new driver, "New face. Same car. Copy."
+Triggered lines, to show the range: arriving after midnight, "You heard the siren, then. Stand by. Sit down. Drink that."; limping in nearly dead, "Say again? No. Don't say again. I can see it."
+
+Her twelve conversations, by subject: the locker and the word on the tape; streets only, off the run board; wrecks and which lane; smoke in a street; the Tollmen, and the pegs they have cost her; shutters; the red line of a Longshot; roadblocks; the crossing bells, and the lad at the Carbarn who sets his day by her noon bell; the night of the curfew; the radio she still keys; being relieved.
+
+(Cast: she had a chalk duty board of tally marks, numbered the drivers and never raised her voice, as four other keepers did. The count is Tally's at `desert_path`. Brandt is now the loud one and the one who gives orders. The house was Engine House 9; three other outposts were also a Nine, and that number is left to Station Nine on Pit Nine.)
 
 ### 7.2 `urban_rail`: the Carbarn
 
-**The garage.** The inspection road of a tram depot. The car stands over a maintenance pit, straddling it, on two rails set in a floor of oil-black setts; from the low orbit the camera can see down into the pit, where a lamp on a cable lights the underside of the car. Riveted steel columns in two rows, painted green long ago. A saw-tooth roof on lattice trusses, half its glass gone, the rest grey with soot. An overhead travelling crane with a chain hoist hanging over the bonnet. On the next road, close alongside, a dead tram: cream above and dark green below, curtains in its windows, a stovepipe through the roof, washing on a line between it and a column. This is where the keeper lives. Against the back wall a lever frame from a signal box, twelve tall levers with brass plates, connected to nothing.
+**The garage.** The inspection road of a tram depot. The car stands over a maintenance pit, straddling it, on two rails set in a floor of oil-black setts; from the low orbit the camera can see down into the pit, where a lamp on a cable lights the underside of the car. This is the only pit in the fifteen garages. Riveted steel columns in two rows, painted green long ago. A saw-tooth roof on lattice trusses, half its glass gone, the rest grey with soot. A tower wagon, the tramway's ladder truck for the overhead wire, stands alongside with its platform cranked up and a chain block hanging off it over the bonnet. On the next road, close alongside, a dead tram: cream above and dark green below, curtains in its windows, a stovepipe through the roof, washing on a line between it and a column. This is where the keeper lives, and the windows glow amber. Its driving cab faces the door, glass polished, the brass controller handle worn bright. Against the back wall, **the board**: a black panel as long as the tram with the whole Tramway drawn on it as one white line, a lamp at every crossing and a larger one at the far end lettered TERMINUS. Every lamp on it is red.
 
-Light: cold. Three signal lamps rigged on the columns, two green-white and one red, give the fixed light. By day, hard slanting shafts come through the holes in the roof and move across the floor. At night it is the signal lamps and the lamp in the pit.
+Light: cold from above. By day, hard slanting shafts come through the holes in the roof and move across the floor. Against that, the row of red lamps on the board, the amber of the tram's windows, and the lamp in the pit. At night it is those three. No signal lanterns.
 
 Through the door (a tall sliding steel door, half open, the track running out under it): the Tramway going east, the two rails shining down the middle of the avenue, catenary masts leaning, and at the first cross street a pair of crossing lamps blinking red, left, right, left.
 
-As the camera orbits: the tram and its washing, the lever frame, the pit, then the door and the rails.
+As the camera orbits: the tram and its washing, the board, the pit, then the door and the rails.
 
-**The keeper: "Points".** Teodor Lisek, 22, pointsman. Born after the city emptied, raised in the Carbarn by the last of the tramway staff, all of whom are gone now. He has never driven a tram that moved. He keeps the timetable anyway.
+**The keeper: "Notch".** Teodor Lisek, 22. Born after the city emptied, raised in the Carbarn by the last of the tramway staff, all of whom are gone now. They taught him to drive a tram on one that does not move, and named him for the notches of its controller, which he can run through in his sleep. He has never driven anything that went.
 
-Look: tall, thin, all elbows, with big ears and a long neck. A conductor's greatcoat two sizes too big, sleeves turned back, brass buttons he polishes. A peaked cap too large, worn low. Fingerless gloves, ink on the fingers. A ticket punch on a chain that he clicks when he is thinking. A miner's lamp pushed up on the cap.
+Look: tall, thin, all elbows, with big ears and a long neck. A motorman's double-breasted jacket that he has grown out of, the cuffs well short of his wrists, brass buttons he polishes. A cap that fits, worn dead square. Fingerless gloves, brass polish on the fingers. Round his neck on a bootlace, the tram's reverser key: the handle without which no tram moves, which has never been in a tram that did.
 
-Temperament: quick, anxious, exact. He counts things. He is superstitious about the War Train, which he calls the twelve-oh-five and will not call anything else. He is easily delighted and easily frightened, often inside one sentence.
+Temperament: eager, earnest, star-struck. He is superstitious about the War Train, which he calls the twelve-oh-five and will not call anything else. He is easily delighted and easily frightened, often inside one sentence.
 
-How he talks: fast, in times and intervals ("three seconds", "every fourth crossing", "you're eleven minutes down"). He corrects himself. He asks questions and does not wait for the answer, which suits a driver who never gives one.
+How he stands to the drivers: faith. A driver has done the one thing he has not, which is go, and he treats each of them as the real article. He believes that if one driver gets all the way down the Tramway the board will clear, and each new arrival might be that one. He does not count them and could not tell you how many there have been.
 
-What he wants: a green signal at the Terminus, the rail gate at the far end. Every signal on his board has shown red his whole life. He believes that if one driver gets all the way down the Tramway, the board will clear, and then he can take the tram out.
+How he talks: fast, in questions he does not wait to have answered, which suits a driver who never gives an answer. He calls every driver "Motorman". He measures time by saying the Tramway's stops in order ("Carbarn, Market, Exchange: that long").
 
-Portrait, for the painter: nearly full face, seen slightly from below, leaning in too close. Lit green-white from the left by a signal lamp, with a thin red rim along the right side of the cap and cheek from the other. Very wide pale eyes, a half-open mouth caught between two words. The cap sits low and throws a band of shadow that the eyes shine out of. One hand is raised into the frame holding the ticket punch like a charm. Behind him the diagonals of the saw-tooth roof, and one shaft of dusty light. Palette: bottle green, soot black, cream, brass, and the two lamp colours. Thin, quick, nervous strokes; the brass buttons are the only warm notes.
+What he wants: one green lamp at the Terminus, the rail gate at the far end. Every lamp on his board has shown red his whole life. When one clears he can put the key in and take the tram out.
+
+Portrait, for the painter: head and shoulders seen from a little behind, turned three-quarters away, looking back at the viewer over his right shoulder with a wide, unguarded grin. The tram's windows behind him are amber and the light comes through his ears. The cap is square, the neck is long, and one hand is at his collar holding the reverser key up to show it. Across the dark behind him, out of focus, a row of red points: the board. Cold daylight from above on the cap and shoulder. Palette: bottle green, cream, amber, soot black and the red dots. Thin, quick strokes. His is the only wholly open smile in the cast, and the only face seen over a shoulder.
 
 Sample lines:
 
-- "You're late. Everything's late. The twelve-oh-five's the only thing that still keeps time and it wants you dead."
-- "There's no standing off on the Tramway, the walls are too close. When the bells start at a crossing that's three seconds. I counted. Three."
+- (first visit by a new driver) "Motorman! Sorry. Is that all right? It's the best word I've got. What's it like when it goes? No, don't. I'll find out. I'll find out."
+- "There's no standing off on the Tramway, the walls are too close. When the bells start at a crossing you've got Carbarn, Market, Exchange. Said quick. Then it's there."
 - "One green at the Terminus. That's all. One. I've never seen one lit. I've got the bulbs."
 
 Triggered lines: after a nemesis kill, "It's down? The thing with the light? It's down. Oh. Oh, that changes the whole timetable."; limping in nearly dead, "Over the pit. Now. Don't talk. You don't, do you. Good."
+
+His eight conversations, by subject: what a motorman is, and the controller he practises on; the board and its one lamp; the twelve-oh-five, the only thing in the city that still keeps its time; the crossing bells; stations as rooms to fight in; the staff who raised him, and the tram; the Chief's bell at noon from Engine House 31, which is how he knows it is noon; the bulbs, and the lady down the line who sent them labelled Lost Property.
+
+(Cast: he was "Points", a pointsman in a coat two sizes too big who talked in times and intervals, with a lever frame behind him and green and red signal lamps on his face. Pip at `plains_rail` has the oversized coat, Sema at `rainforest_rail` has the times and the signal lamps, and Shunt at `hell_rail` is the pointsman with the lever frame. What was his alone is kept: the tram he lives in, the twelve-oh-five, the one green lamp and the bulbs.)
 
 ---
 

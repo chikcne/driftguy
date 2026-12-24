@@ -522,7 +522,7 @@ Killing one pays as `design/PLAN.md` says: a scrap jackpot at once, bonus points
 
 Both stand where the forest stops. They are opposites: one bright, cool, tiled and quick; the other dim, warm, glazed and slow.
 
-Other biomes' briefs were written at the same time as this one. Checked against them: no other garage is a car wash or a loading dock, and no other keeper is a salesman or an announcer. Several others have a tally board, a turntable, a signal lever frame and a young signal apprentice, so none of those is used here.
+The fifteen keepers and garages were edited as one set after the briefs were written; `design/CAST.md` has the whole cast and says how each differs from the ones most like it. This pair needed the least change. No other garage is a car wash or a loading dock, and no other keeper is a salesman or an announcer. There is no tally board, turntable, lever frame or signal apprentice here, and after the edit there is one of each at most in the whole set.
 
 ### `suburban_path`: Mile Zero Car Wash
 
@@ -540,8 +540,9 @@ Other biomes' briefs were written at the same time as this one. Checked against 
 - **Age.** 36.
 - **Look.** Tall, narrow and immaculate in a place where nothing else is. A pressed white short-sleeved shirt with SUDS stitched over the pocket, a clip-on bow tie, yellow rubber gloves to the elbow, a squeegee in a holster on his belt. Dark brown skin, a pencil moustache, hair parted with a ruler. Mirrored aviators that he takes off to look at the car and puts back on to look at the driver.
 - **Temperament.** Bright, fussy, proud. A salesman with nothing to sell, so he sells anyway. Dirt on the car offends him personally. Brittle under it: he cleans because cleaning is the part of the day that works.
+- **How he stands to the drivers.** Commerce. A driver is a customer, and the car is the customer he actually cares about: he looks at it first and longest. He is the only keeper who is selling something, and the only one who would be put out to be thanked instead of paid.
 - **How he talks.** Fast patter, in packages and upgrades ("that's the Deluxe; for the Supreme I'd do the arches"). He narrates what he is doing to the car. He never asks the driver a question he cannot answer himself in the next breath.
-- **What he wants.** A returning customer. Every driver gets a loyalty card and one stamp; the tenth wash is free, and nobody has had a second. And, once, to see a car leave clean and come back clean.
+- **What he wants.** Repeat business. Every driver gets a loyalty card and one stamp; the tenth wash is free, and nobody has had a second. He does not want news from the east or word of anyone: he wants a second stamp on one card, and, once, to see a car leave clean and come back clean.
 - **Portrait.** Head and shoulders, turned a little, one gloved hand raised mid-gesture with a chamois in it, smiling with every tooth and not with the eyes. The pink neon rims one cheek and shows as two bars in the aviators; cool aqua tile out of focus behind. Crisp, flat brushwork in the shirt and gloves, looser in the face. White, rubber-glove yellow and aqua, with the pink as the only warm note. A single bead of water on the moustache.
 - **Sample lines.**
   - "Welcome to Mile Zero! That's forest on your sills, that's forest in your arches, and I don't know what that is. We'll call it the Works."
@@ -555,7 +556,7 @@ Other biomes' briefs were written at the same time as this one. Checked against 
 
 - **Architecture.** A long platform under an iron-and-glass canopy on slender columns, open at the sides, 30 m by 12 m and 7 m to the ridge. At the head of the dock a timber booth with a sliding window, the announcer's box, with a horn loudspeaker on its roof. The forest has taken the west end: vines run along the canopy's ribs and hang through the missing panes.
 - **Materials.** Cream and maroon paint peeling off cast iron, wired glass gone amber with age, herringbone brick underfoot worn in two tracks by tyres, the wagon's galvanised deck plates and chains.
-- **Props.** Enamel holiday posters in a row, sun-bleached to pinks and pale blues: a beach, a pier, a lighthouse, "TAKE THE CAR. LEAVE THE DRIVING." A split-flap departures board showing one destination and no time. Luggage trolleys. Wheel chocks and ratchet straps hung on pegs. Along the booth's wall, shelves labelled LOST PROPERTY, full and tagged: a child's bucket, a thermos, single gloves, a steering-wheel cover, a pair of sunglasses.
+- **Props.** Enamel holiday posters in a row, sun-bleached to pinks and pale blues: a beach, a pier, a lighthouse, "TAKE THE CAR. LEAVE THE DRIVING." A split-flap departures board showing one destination and no time. Luggage trolleys. Wheel chocks and ratchet straps hung on pegs. Along the booth's wall, shelves labelled LOST PROPERTY, full and tagged: a child's bucket, a thermos, single gloves, a steering-wheel cover, a pair of sunglasses. On the booth's counter a telegraph sounder with a knitted tea cosy over it: the line's wire comes through here, and she finds the clicking common.
 - **Light.** Daylight through the glass, broken into a grid of soft amber squares that lies across the car and moves if the camera does. A green cast from the vines at one end. One warm bulb in the booth.
 - **Through the open end.** Past the wagon, two rails running dead straight east across scrub to a level crossing, a semaphore signal with its arm raised, a water tower. Very small on the horizon, a billboard.
 
@@ -565,14 +566,15 @@ Other biomes' briefs were written at the same time as this one. Checked against 
 - **Age.** 63.
 - **Look.** Short, round and upright. Pale, powdered skin, a great deal of silver hair pinned up under a maroon pillbox cap with a gold band, half-moon glasses on a bead chain, coral lipstick put on carefully. A maroon uniform jacket with brass buttons over a hand-knitted cardigan. An old stalk microphone on a heavy base, always within reach, and a brass hand bell.
 - **Temperament.** Unhurried, gracious, a little grand, a little deaf. Entirely at ease. Nothing has surprised her since the trains stopped, and that did not surprise her much.
+- **How she stands to the drivers.** Ceremony. A driver is a passenger, and a passenger is someone to be announced, advised and reunited with their belongings. She does not teach, count or sell. Of the seven railway keepers she is the one who behaves as if the railway were still a public service.
 - **How she talks.** In announcements. Whole, rounded sentences with a rise at the end, the important word said twice. She addresses the driver as "the passenger" and the car as "your vehicle". When she is moved she drops the voice for half a line and then picks it up again.
-- **What she wants.** To give things back. Every visit she takes something off the Lost Property shelf and asks whether it is the driver's, because it was the last one's, or might have been. And to announce one departure that is followed by an arrival.
+- **What she wants.** To give things back. Every visit she takes something off the Lost Property shelf and asks whether it is the driver's, because it was the last one's, or might have been. What stays unclaimed long enough she labels and sends on down the line with the next wagon that will take it, as the rule book says. And, once, to announce an arrival: forty years of departures went out over that loudspeaker and the arrivals were always somebody else's board.
 - **Portrait.** Head and shoulders, full face, leaning slightly toward the microphone at the lower edge of the frame, eyes raised over the half-moon glasses to the viewer, mouth just open to speak. An amber square of canopy light across one side of the face and the cap's gold band; the warm booth bulb behind. Soft, blended paint in the face and hair, the maroon jacket in a few broad strokes. Maroon, cream and amber, with coral at the lips and a vine's green in one corner.
 - **Sample lines.**
   - "The passenger is advised that this service calls at Parkway Halt, and after that at wherever it can. At wherever it can. Mind the gap between the houses."
   - "Should the passenger hear bells at a level crossing, the passenger is reminded that the next train does not stop. Please stand behind somebody's fence."
   - "One pair of sunglasses, gentleman's, left on the dock. Not yours? No. They never are. I'll keep them on the shelf, dear."
-- **Her eight conversations, by subject.** The departures board and its one destination. The posters, and which beach was real. Lost Property. The crossing bells and the train that does not stop. The fence, and why its crew cannot see over it. The halts down the line and what is left on their platforms. The last holiday train she loaded. The announcement she has ready for midnight.
+- **Her eight conversations, by subject.** The departures board and its one destination. The posters, and which beach was real. Lost Property, and where it goes when nobody claims it. The crossing bells and the train that does not stop. The fence, and why its crew cannot see over it. The halts down the line and what is left on their platforms. The last holiday train she loaded. The announcement she has ready for midnight.
 
 ## 8. Build notes
 
