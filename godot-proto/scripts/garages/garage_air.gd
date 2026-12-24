@@ -1,8 +1,8 @@
 class_name GarageAir
 extends RefCounted
 
-# What hangs in the air of a garage: shafts of light and the dust turning in
-# them. Neither is a lamp, so neither counts against Garage.MAX_LAMPS, and
+# What hangs in the air of a garage: shafts of light, the dust turning in
+# them, and water dripping. Neither is a lamp, so neither counts against Garage.MAX_LAMPS, and
 # neither lights anything: stand a shaft where the sun or a lamp already
 # falls. Positions and directions are in garage space.
 
@@ -112,3 +112,37 @@ static func dust(garage: Garage, centre: Vector3, size: Vector3, count: int = 40
 	garage.add_child(cloud)
 	cloud.position = Garage.to_godot(centre)
 	return cloud
+
+
+# Drops of water falling to the floor from a rectangle `size` across (X and Z)
+# around `centre`: under a shaft, a leaking roof, a gutter. Options: "color",
+# "length" of a drop in metres (0.09).
+# It is already placed: do not put() it.
+static func drips(garage: Garage, centre: Vector3, size: Vector2, count: int = 12, opts: Dictionary = {}) -> CPUParticles3D:
+	var color: Color = opts.get("color", Color(0.8, 0.88, 1.0))
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	material.albedo_color = Color(color.r, color.g, color.b, 0.5)
+	material.disable_fog = true
+	var drop := BoxMesh.new()
+	drop.size = Vector3(0.014, float(opts.get("length", 0.09)), 0.014)
+	drop.material = material
+	var fall := 9.8
+	var rain := CPUParticles3D.new()
+	rain.name = "Drips"
+	rain.mesh = drop
+	rain.amount = count
+	rain.lifetime = sqrt(2.0 * maxf(centre.y, 0.1) / fall)
+	rain.preprocess = rain.lifetime
+	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	rain.emission_box_extents = Vector3(size.x * 0.5, 0.02, size.y * 0.5)
+	rain.direction = Vector3.DOWN
+	rain.spread = 0.0
+	rain.gravity = Vector3(0.0, -fall, 0.0)
+	rain.initial_velocity_min = 0.0
+	rain.initial_velocity_max = 0.0
+	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	garage.add_child(rain)
+	rain.position = Garage.to_godot(centre)
+	return rain

@@ -53,7 +53,7 @@ const SHAFT_RING := 3.6 # how deep the first ring of lining is
 const SHAFT_TAPER := 0.9 # each ring is this much smaller than the one above, so the shaft looks deeper than it is built
 const DECK := Vector2(1.9, 3.85)
 const DECK_TOP := 0.06
-const PLATE_END := 2.5 # the deck is chequer plate this far each way, and open mesh beyond
+const PLATE_END := 2.35 # the deck is chequer plate this far each way, and open mesh beyond
 const CAGE_TOP := 3.3
 const CAGE_DROP := 18.0
 const TIE := 4.3 # the headframe's first ring of ties
@@ -61,6 +61,7 @@ const LEG_FOOT := Vector2(3.0, 4.8)
 const LEG_HEAD := Vector2(2.5, 3.4)
 const DRUM_AT := Vector3(0.0, 2.05, 6.75)
 const DRUM_PLANE := 4.95
+const CAGE_LAMP_ENERGY := 0.75
 const HALF_PI := PI * 0.5
 const WINDOW := {"width": 1.8, "height": 3.3, "sill": 3.0}
 const RIGHT_WINDOWS: Array[float] = [4.0, 9.0, 14.0]
@@ -69,6 +70,8 @@ const FRONT_WINDOWS: Array[float] = [2.3, 10.7]
 const BACK_DOOR := {"at": WIDTH * 0.5, "width": 4.8, "height": 3.6}
 const BENCH_AT := 6.6 # the seismographs, along the north wall
 const SECTION_AT := 12.6 # the cross-section
+const SECTION_UP := 2.55
+const CHART := Color("#e3d4a4") # the paper it is drawn on, gone yellow
 
 var _cage: Node3D
 var _drum: Node3D
@@ -124,7 +127,7 @@ func _build() -> void:
 
 	# The morning through the south and east windows, and the dust in it.
 	for along in RIGHT_WINDOWS:
-		GarageAir.shaft(self, Vector3(half_width, 4.65, half_depth - along), Vector3(0.0, 0.0, 0.85), Vector3(0.0, 1.6, 0.0), Vector3.ZERO, {"color": Color(0.95, 0.96, 1.0), "strength": 0.03, "fade": 0.25, "dust": 16})
+		GarageAir.shaft(self, Vector3(half_width, 4.65, half_depth - along), Vector3(0.0, 0.0, 0.85), Vector3(0.0, 1.6, 0.0), Vector3.ZERO, {"color": Color(0.95, 0.96, 1.0), "strength": 0.024, "fade": 0.25, "dust": 16})
 	for along in FRONT_WINDOWS:
 		GarageAir.shaft(self, Vector3(-half_width + along, 4.65, half_depth), Vector3(0.85, 0.0, 0.0), Vector3(0.0, 1.6, 0.0), Vector3.ZERO, {"color": Color(0.95, 0.96, 1.0), "strength": 0.022, "fade": 0.25, "dust": 10})
 
@@ -165,7 +168,7 @@ func stage_changed(stage: String) -> void:
 		_leaving = create_tween()
 		_leaving.tween_property(_cage_lamp, "light_energy", 0.0, 0.25)
 	else:
-		_cage_lamp.light_energy = 1.5
+		_cage_lamp.light_energy = CAGE_LAMP_ENERGY
 
 
 # --- The building -------------------------------------------------------
@@ -313,9 +316,12 @@ func _shaft() -> ArrayMesh:
 		kit.box(Vector3(thick, drop, half.y * 2.0), Vector3(half.x + thick * 0.5, y, 0.0), tone.darkened(0.06))
 		kit.box(Vector3(thick, drop, half.y * 2.0), Vector3(-half.x - thick * 0.5, y, 0.0), tone.darkened(0.18))
 		# The lamp of this ring, and its light on the lining.
-		var lamp_z := -half.y * 0.5
-		kit.box(Vector3(0.02, 1.7 * shrink, 2.0 * shrink), Vector3(-half.x + 0.012, top - drop * 0.42, lamp_z), Garage.glow(Color(WARM.r * 0.5 * dark, WARM.g * 0.42 * dark, WARM.b * 0.3 * dark), 0.4))
-		kit.box(Vector3(0.12, 0.3, 0.22) * shrink, Vector3(-half.x + 0.08 * shrink, top - drop * 0.36, lamp_z), Garage.glow(WARM, 0.95))
+		# The lamps of this ring, one at each end where the mesh of the deck
+		# shows them, and their light on the lining.
+		for end: float in [-1.0, 1.0]:
+			var lamp_x := end * half.x * 0.35
+			kit.box(Vector3(1.6 * shrink, 1.4 * shrink, 0.02), Vector3(lamp_x, top - drop * 0.42, end * (half.y - 0.012)), Garage.glow(Color(0.4 * dark, 0.33 * dark, 0.24 * dark), 0.3))
+			kit.box(Vector3(0.22, 0.3, 0.12) * shrink, Vector3(lamp_x, top - drop * 0.36, end * (half.y - 0.08 * shrink)), Garage.glow(WARM, 0.95))
 		top -= drop
 	kit.box(Vector3(half.x * 2.0 + 1.0, 0.2, half.y * 2.0 + 1.0), Vector3(0.0, top - 0.1, 0.0), Color(0.01, 0.01, 0.015))
 	# The lit landing at the bottom.
@@ -405,8 +411,8 @@ func _build_cage() -> Node3D:
 			kit.box(Vector3(0.11, 0.01, 0.028), at, PLATE.lightened(0.17), Vector3(0.0, 0.785 if (i + j) % 2 == 0 else -0.785, 0.0))
 	for end: float in [-1.0, 1.0]:
 		var span := DECK.y - PLATE_END
-		for bar in 12:
-			kit.box(Vector3(DECK.x * 2.0, 0.045, 0.03), Vector3(0.0, DECK_TOP - 0.022, end * (PLATE_END + span * (float(bar) + 0.5) / 12.0)), STEEL_WORN.darkened(0.15))
+		for bar in 10:
+			kit.box(Vector3(DECK.x * 2.0, 0.045, 0.03), Vector3(0.0, DECK_TOP - 0.022, end * (PLATE_END + span * (float(bar) + 0.5) / 10.0)), STEEL_WORN.darkened(0.15))
 		for x: float in [-1.84, -0.62, 0.62, 1.84]:
 			kit.box(Vector3(0.05, 0.05, span), Vector3(x, DECK_TOP - 0.03, end * (PLATE_END + span * 0.5)), STEEL)
 		kit.box(Vector3(DECK.x * 2.0, 0.12, 0.08), Vector3(0.0, DECK_TOP - 0.06, end * (DECK.y - 0.04)), STEEL)
@@ -454,7 +460,7 @@ func _signs() -> void:
 		bulb.box(Vector3(0.02, 0.3, 0.02), Vector3(sin(around) * 0.13, 0.21, cos(around) * 0.13), STEEL)
 	bulb.box(Vector3(0.3, 0.03, 0.3), Vector3(0.0, 0.36, 0.0), STEEL)
 	(_ends[1.0] as GarageWall).adopt(put(bulb.build(), front_tie + Vector3(0.0, 0.1, 0.0)))
-	_cage_lamp = lamp(front_tie + Vector3(0.0, -0.1, -0.7), CAGE_RED, 1.5, 6.5)
+	_cage_lamp = lamp(front_tie + Vector3(0.0, 0.2, -0.5), CAGE_RED, CAGE_LAMP_ENERGY, 4.4)
 	(_ends[-1.0] as GarageWall).adopt(put(signboard("PIT NINE\nMAIN SHAFT  410 M", {"height": 0.17, "board": ENAMEL.darkened(0.08), "ink": INK}), back_tie + Vector3(0.0, -0.45, -0.14), 180.0))
 
 
@@ -600,7 +606,7 @@ func _desk_lamp(kit: ModelKit, at: Vector3, lean: float) -> void:
 # side, and at the bottom a ring drawn round a question mark.
 func _cross_section(wall_node: GarageWall) -> void:
 	var kit := ModelKit.new()
-	var size := Vector2(2.6, 3.3)
+	var size := Vector2(2.9, 3.5)
 	var columns := 3
 	var rows := 5
 	var sheet := Vector2(size.x / float(columns), size.y / float(rows))
@@ -608,27 +614,29 @@ func _cross_section(wall_node: GarageWall) -> void:
 		for j in rows:
 			var pick := i * 7 + j * 13
 			var at := Vector3(-size.x * 0.5 + sheet.x * (float(i) + 0.5), -size.y * 0.5 + sheet.y * (float(j) + 0.5), 0.008 + 0.004 * float((i + j) % 2))
-			kit.box(Vector3(sheet.x + 0.02, sheet.y + 0.02, 0.006), at, _varied(SHEET, pick, 0.05), Vector3(0.0, 0.0, (SimMath.hash2(pick, 2) - 0.5) * 0.03))
+			kit.box(Vector3(sheet.x + 0.02, sheet.y + 0.02, 0.006), at, _varied(CHART, pick, 0.05), Vector3(0.0, 0.0, (SimMath.hash2(pick, 2) - 0.5) * 0.03))
 			kit.box(Vector3(0.1, 0.035, 0.004), at + Vector3(sheet.x * 0.5, sheet.y * 0.5, 0.008), Color("#c9b26a"), Vector3(0.0, 0.0, 0.7))
 	var z := 0.02
 	var shaft_x := 0.55
 	var top := size.y * 0.5 - 0.3
 	# The ground, the headframe over the shaft, and the shaft.
-	kit.box(Vector3(size.x - 0.3, 0.025, 0.004), Vector3(0.0, top, z), INK)
+	kit.box(Vector3(size.x - 0.3, 0.04, 0.004), Vector3(0.0, top, z), INK)
+	for batten: float in [-1.0, 1.0]:
+		kit.box(Vector3(size.x + 0.16, 0.07, 0.04), Vector3(0.0, batten * (size.y * 0.5 + 0.02), 0.02), WOOD.darkened(0.2))
 	_rod(kit, Vector3(shaft_x - 0.14, top, z), Vector3(shaft_x, top + 0.2, z), 0.014, INK)
 	_rod(kit, Vector3(shaft_x + 0.14, top, z), Vector3(shaft_x, top + 0.2, z), 0.014, INK)
 	var level_four := top - 1.9
 	for side: float in [-0.035, 0.035]:
-		kit.box(Vector3(0.012, top - level_four, 0.004), Vector3(shaft_x + side, (top + level_four) * 0.5, z), INK)
+		kit.box(Vector3(0.022, top - level_four, 0.004), Vector3(shaft_x + side * 1.4, (top + level_four) * 0.5, z), INK)
 	# The levels: a gallery each, running off east, with its workings.
 	for level in 4:
 		var y := top - 0.5 - 0.467 * float(level)
 		var reach := 1.5 - 0.22 * float(level)
-		kit.box(Vector3(reach, 0.02, 0.004), Vector3(shaft_x - reach * 0.5, y, z), INK)
+		kit.box(Vector3(reach, 0.034, 0.004), Vector3(shaft_x - reach * 0.5, y, z), INK)
 		for stall in int(reach / 0.22):
 			kit.box(Vector3(0.1, 0.07, 0.004), Vector3(shaft_x - 0.28 - 0.22 * float(stall), y - 0.045, z), INK.lightened(0.35))
 		if level > 0:
-			kit.box(Vector3(0.05, 0.05, 0.004), Vector3(shaft_x - reach - 0.06, y, z), Garage.glow(ORE, 0.6))
+			kit.box(Vector3(0.09, 0.09, 0.004), Vector3(shaft_x - reach - 0.08, y, z), Garage.glow(ORE, 0.6))
 	# Strata, in pencil.
 	for bed in 7:
 		_rod(kit, Vector3(-size.x * 0.5 + 0.3, top - 0.3 - 0.36 * float(bed), z - 0.004), Vector3(size.x * 0.5 - 0.15, top - 0.18 - 0.36 * float(bed), z - 0.004), 0.006, INK.lightened(0.55))
@@ -644,17 +652,17 @@ func _cross_section(wall_node: GarageWall) -> void:
 		kit.box(Vector3(0.022, 0.022, 0.004), Vector3(shaft_x, level_four, z).lerp(mystery + Vector3(0.2, 0.3, 0.0), along), INK)
 	for i in 22:
 		var around := float(i) / 22.0 * TAU
-		kit.box(Vector3(0.1, 0.022, 0.004), mystery + Vector3(cos(around) * 0.36, sin(around) * 0.33, 0.002), PENCIL_RED, Vector3(0.0, 0.0, -(around + HALF_PI)))
+		kit.box(Vector3(0.12, 0.035, 0.004), mystery + Vector3(cos(around) * 0.4, sin(around) * 0.37, 0.002), PENCIL_RED, Vector3(0.0, 0.0, -(around + HALF_PI)))
 	for i in 9:
 		var around := 0.5 + float(i) / 9.0 * 2.2
 		kit.box(Vector3(0.07, 0.012, 0.004), mystery + Vector3(cos(around) * 0.56, sin(around) * 0.5, 0.0), PENCIL_RED.lightened(0.3), Vector3(0.0, 0.0, -(around + HALF_PI)))
-	wall_node.mount(kit.build(), SECTION_AT, 2.4, 0.0)
-	var question := signboard("?", {"height": 0.36, "ink": INK})
+	wall_node.mount(kit.build(), SECTION_AT, SECTION_UP, 0.0)
+	var question := signboard("?", {"height": 0.44, "ink": INK})
 	(question.get_child(0) as Node3D).visible = false
-	wall_node.mount(question, SECTION_AT - mystery.x, 2.4 + mystery.y, -0.04)
+	wall_node.mount(question, SECTION_AT - mystery.x, SECTION_UP + mystery.y, -0.04)
 	var title := signboard("PIT NINE  E-W", {"height": 0.09, "ink": INK})
 	(title.get_child(0) as Node3D).visible = false
-	wall_node.mount(title, SECTION_AT + 0.55, 2.4 + size.y * 0.5 - 0.13, -0.04)
+	wall_node.mount(title, SECTION_AT + 0.55, SECTION_UP + size.y * 0.5 - 0.13, -0.04)
 
 
 # The shaft telephone, by the cross-section: the line to the Sump Yard.
@@ -802,7 +810,7 @@ func _trolley() -> void:
 	kit.cylinder(0.2, 0.2, 0.04, 8, Vector3(-0.2, 0.29, 0.05), RAIL_YELLOW.darkened(0.15))
 	kit.box(Vector3(0.26, 0.016, 0.05), Vector3(0.22, 0.83, 0.1), STEEL_WORN.lightened(0.25), Vector3(0.0, 0.5, 0.0))
 	kit.box(Vector3(0.07, 0.016, 0.08), Vector3(0.33, 0.83, 0.04), STEEL_WORN.lightened(0.25), Vector3(0.0, 0.5, 0.0))
-	put(kit.build(), Vector3(3.1, 0.0, 0.9), -70.0)
+	put(kit.build(), Vector3(3.35, 0.0, 3.0), -70.0)
 
 
 # Bundled geophone cables, from the seismographs over the lip of the shaft.
