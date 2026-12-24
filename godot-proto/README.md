@@ -232,6 +232,33 @@ Each biome is a `Biome` (`scripts/biomes/<id>.gd`) that declares, in `raiders()`
 godot --path . --headless --fixed-fps 60 -s res://tools/verify_biome.gd -- [biome=<id>] [script=<path to a Biome script>]
 ```
 
+#### The Plains as built
+
+Biome 2 (`scripts/biomes/plains.gd`, with its parts in `scripts/biomes/plains/`; the brief is `design/biomes/plains.md`). Open ground, fast raiders in small numbers, and buffalo herds that supply the crowd.
+
+- **The herds** (`plains/herds.gd`, `PlainsHerds`): a herd is one object with a formation of slots. The 20 to 36 animals nearest the car are real enemies (`plains_buffalo`, `plains_bull`), which weapons hit and which count against the cap of 100; the rest are drawn from the formation. They stand at sites laid 900 to 1,500 m apart along the path and at least 150 m from the railway, two awake at a time: bands of 10 to 16 until 5:00, herds of 28 to 90 after, bedded down from 17:00 and restless from 27:00. A grazing herd goes ALERT for 2 s when shot, rammed, burnt, blasted or bellowed at, then stampedes away from what scared it, with a lane of chevrons drawn ahead of it and a HUD marker.
+  - *Head-on*: the first animal the car hits leaves it 55% of its speed (70% with Ram Plow, 80% at its fourth level, 90% for the Juggernaut), and while animals press round it within 5 m the car drags and its engine gives half. A car driven in at 27 m/s is down to 6 m/s inside the herd. Bulls in reach gore for 6 after a 0.7 s wind-up and throw the car sideways.
+  - *Smoke*: a stampede reads the tyre smoke ahead of each of five files across its front and swings away from the thick side at up to 0.7 rad/s, so a drift laid across its front turns it. A committed herd (the Crossing, the Night Herd after a Call) does not turn.
+  - *Trampling*: raiders under a running herd take damage four times a second and are thrown; `herds.trampled` counts the kills. Raiders are steered natively and do not avoid herds.
+  - A herd that loses 40% of its animals in a short time scatters and is gone.
+- **Raiders**: the brief's wave sheet (32 rows, looping the last four), baseline health x1.3 and damage x1.15, cap 100 with 20 held back for buffalo. Variants: Outriders (bikes), Bullcatchers (cobalt trucks), Longhorns (interceptors), Striders (a flock of snaking bikes from 8:00) and the Stockade Rig (a boss that drops eight buffalo at 66% and 33% health). Stock firebikes, bombers, drummers and hoarders ride too.
+- **Riders** (`plains/riders.gd`): *Drovers* light a standing herd with a flare, ride with it and goad its heading toward the car every 2.5 s; two or more with no standing herd within 260 m have a band of 16 brought in for them, at most every 45 s. *Ropers* (from 9:00) draw abeam, whirl for 0.9 s, then tether the car for 5 s and pull it toward them. Smoke, any damage, a Back Dash, nitro or distance breaks the rope; spinning the car faster than 1.6 rad/s for half a second whips the Roper off its bike.
+- **Bulls** (`plains/bulls.gd`): the *Herd Bull* (a boss from 12:00, alternating with the Stockade Rig) gallops to a place ahead of the car, paws for 1.8 s behind a 6 by 90 m lane, charges at 34 m/s for 22 damage and a throw, and stands blown for 3 s. Its bellow stampedes herds within 60 m.
+- **The Crossing**: from 12:30, every 150 s, a river of 160 to 240 buffalo crosses the path 350 m ahead after a 7 s warning and a marker. It cannot be turned or scattered; drive round its head or tail, or through it slowly.
+- **The nemesis, the Pale Bull** (30:00, and a tougher copy every 4 minutes): 62,000 health (x1.35 a tier), and a hide that gives back 90% of damage except from the flank and rear while it skids after a charge. It stalks ahead of the car, lines up behind a 9 by 170 m lane with a ring where it will stop, charges at 46 m/s (+2 a tier) for 30 and stomps where it stops. Every third cycle it Calls: the Night Herd (30 black bulls with ember eyes, one herd however many Pale Bulls) re-forms ahead out of sight and stampedes deaf to smoke for 6 s, and every other herd within 300 m runs at the car. A stampede driven into its flank costs it 0.4% an animal; two Pale Bulls colliding stun each other for 4 s and lose 12%. While one lives the raider field is 0.6 of the sheet.
+- **Scenery** (`plains/scenery.gd`): sparse scatter with four chunks in ten bare, cairns, windpumps with a tank (one in three with scrap), fence lines of breakable panels, kopjes (rings of rock with drift gates between), burrow towns whose mounds cost 2 m/s and a twitch of yaw above 15 m/s, pale hardpan (top speed +6%, grip -12%) and telegraph poles along the railway. *Long Slide*: a drift held for 3 s pays 8% of a perfect gate's experience, and again each second up to 10 s.
+- **Sound**: a hoof rumble that rises with the size and nearness of running herds, and a bellow.
+
+Not built: the outposts' side of the brief (another thread), termite mounds, stock crossings and depot stockyards on the railway, the War Train's stock car, trains braking for herds, and the Long Slide counter beside the speed readout (a pop-up shows each payment).
+
+`tools/plains_shots.gd` stages each of these in a windowed run and saves screenshots:
+
+```
+godot --path . --display-driver x11 --disable-vsync --fixed-fps 60 -s res://tools/plains_shots.gd -- <out_dir> [only=day_graze,bogged,turned,dusk_bedded,midnight,crossing,drover,roper,herdbull,stockade,flock,palebull,tour,variants] [size=1792x828]
+```
+
+`tools/bench.gd ... biome=plains stage=herd` keeps a stampede of 60 on screen for the benchmark.
+
 #### Biome looks
 
 `WorldLook.BIOMES` is the look of each biome: desert, plains, rainforest, highway, suburban, urban, subterranean, magma and hell. `WorldLook.show_biome(id)` cross-fades to one. The game follows the car: `WorldLook.follow()` is given `Route.look_blend_at()` each frame, so the look is the biome the car is in and fades across a border with it. The pause screen's Debug Menu has a "Biome look" row to pick one by hand, which holds until the car next crosses into a blend.

@@ -482,20 +482,7 @@ func _release_crossing(ctx: BiomeContext) -> void:
 # --- notices -----------------------------------------------------------------
 
 func on_player_hit(e: EnemySystem.Enemy, _damage: float, closing_speed: float, ctx: BiomeContext) -> void:
-	var driver: BiomeCreature = (e.spec as EnemySystem.EnemySpec).driver
-	if driver == null or driver.get("is_herd_animal") != true:
-		return
-	# Ram Plow parts the herd a little; the Juggernaut nearly drives through.
-	var keep := PlainsHerds.HEAD_ON_KEEP
-	if ctx.stats.ram_immune:
-		keep = 0.9
-		e.seize_timer = maxf(e.seize_timer, 1.2) # its shockwave staggers the animal
-	elif ctx.stats.ram_front_armor >= Upgrades.RAM_FRONT_ARMOR[4]:
-		keep = 0.8
-	elif ctx.stats.ram_front_armor > 0.0:
-		keep = 0.7
-	herds.car_hit(e, closing_speed, keep, ctx)
-	ctx.audio.bellow(0.5)
+	herds.player_hit(e, closing_speed, ctx)
 
 
 func on_blast(x: float, z: float, _radius: float, _damage: float, ctx: BiomeContext) -> void:

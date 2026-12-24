@@ -260,6 +260,15 @@ A biome whose lamps do not fail in a straight line sets the cave's light itself:
 
 `Rockfall` (`scripts/biomes/subterranean/rockfall.gd`) is a `BiomeHazard` any biome can add to its `hazards`: `fall(x, z, big, options)` for one rockfall or roof fall, and `stitch`, `curtain`, `scatter` and `ring` for the patterns. It owns the warning (a black shadow in a white ring, shown unshaded), the impact on the car and on raiders, rubble and boulders. It does not decide when rock falls: call it from your own clock. Set its callables for a biome with walls (`clearance`, `sheltered`, `boulder_fits`), `rock_scale` for kinds rock hurts less, and `landed` to hear of each impact. With none set, everywhere is open ground.
 
+## Borrowing from another biome
+
+Every biome's kinds are declared at boot, so `ctx.spawn()` takes any biome's variant or creature id anywhere, and a creature's `update()` and `draw()` run in every biome once it is built. Two things are written to be borrowed:
+
+- **Herds** (`scripts/biomes/plains/herds.gd`). `PlainsHerds.shared(ctx)` returns the one herd system and builds it where you are. `add_herd(ctx, x, z, count, heading, state, options)` makes a herd grazing, walking, bedded or already stampeding (`options`: `bulls`, `kind` for the black Night Herd animals, `committed` for one that smoke cannot turn, `no_scrap`, `abreast`, `crescent`); `spook_toward(herd, heading, ctx)`, `spook_near(x, z, reach, ctx)`, `goad()`, `move_herd()` and `remove_herd()` drive it. Pass your `on_player_hit` on to `herds.player_hit(e, closing_speed, ctx)` and your `on_blast` to `herds.blast_at(x, z, ctx)`, or the herd neither bogs the car down nor bolts from an explosion. Animals near the car are real enemies and count against your cap (at least 20, at most `herds.real_limit`); the rest are drawn only.
+- **Sounds** in `GameAudio`: `hooves(dt, level)` is a low rumble loop to call each frame with a level from 0 to 1, and `bellow(loudness)` is a one-shot.
+
+`tools/bench.gd` takes `stage=<name>` and calls your biome's `bench_stage(name, ctx)` once a second if it has one, so a bench can be run with your heaviest thing on screen.
+
 ## What is not here
 
 A biome that needs one of these brings its own.

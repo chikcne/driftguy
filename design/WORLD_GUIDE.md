@@ -56,7 +56,7 @@ The ground streams in as 64 m chunks. Each chunk belongs to one `Biome` (its `zo
 
 **Knobs** (all in `biome.gd` with their defaults): `scatter` (rows of `[prop, weight]`), `scatter_min`, `scatter_max`, `scatter_scale`, `pebbles`, `shrubs`, `ruins_chance`, `gate_chance`, `gates_between_obstacles`.
 
-**Props** are named as in `Props.build_props()`. A prop is drawn with your biome's mesh for it where `BiomeProps` has one, and keeps the Desert prop's collider, roots and loose body. A new kind of prop (a new collider, a breakable that is not a barrel, a brittle flag) is not something the world adds for you: add it to `Props` and say so.
+**Props** are named as in `Props.build_props()`. A prop is drawn with your biome's mesh for it where `BiomeProps` has one, and keeps the Desert prop's collider, roots and loose body. A mesh `BiomeProps` gives your biome under a name no Desert prop has (the Plains' `fence`, `cairn`, `windpump`) is a prop too, with no collider: `add_mesh()` draws it, brush can be made of it, and you add colliders with `add_collider()`. A new kind of prop (a new collider, a breakable that is not a barrel, a brittle flag) is not something the world adds for you: add it to `Props` and say so.
 
 **Features along a line.** `features` is a list of rows, each a `Dictionary`. Distances are metres of line into the biome from its west border (for the Desert's track, from its buffer stop).
 

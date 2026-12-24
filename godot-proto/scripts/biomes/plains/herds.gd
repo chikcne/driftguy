@@ -10,6 +10,12 @@ extends RefCounted
 #   var herd := herds.add_herd(ctx, x, z, 30, heading, PlainsHerds.GRAZE)
 #   herds.spook_toward(herd, heading_to_run, ctx)
 #
+# and pass two of that biome's hooks on, or its herds neither bog the car down
+# nor bolt from an explosion:
+#
+#   func on_player_hit(e, _damage, closing_speed, ctx): herds.player_hit(e, closing_speed, ctx)
+#   func on_blast(x, z, _radius, _damage, ctx): herds.blast_at(x, z, ctx)
+#
 # A herd is one object: a centre, a heading and a list of slots, one per
 # animal, each an offset in the herd's formation. An animal steers for its own
 # slot and that is the whole of the flocking. Only the animals nearest the car
@@ -620,6 +626,26 @@ func _scatter(h: Herd, ctx: BiomeContext) -> void:
 		var e := h.real[i]
 		if e != null:
 			e.mon_cooldown = 0.0
+
+
+# The whole of what a car hitting a herd animal does, for a biome's
+# on_player_hit(): returns false if `e` is not one of a herd's. Ram Plow parts
+# the herd a little; the Juggernaut nearly drives through.
+func player_hit(e: EnemySystem.Enemy, closing_speed: float, ctx: BiomeContext) -> bool:
+	var driver: BiomeCreature = (e.spec as EnemySystem.EnemySpec).driver
+	if driver == null or driver.get("is_herd_animal") != true:
+		return false
+	var keep := HEAD_ON_KEEP
+	if ctx.stats.ram_immune:
+		keep = 0.9
+		e.seize_timer = maxf(e.seize_timer, 1.2) # its shockwave staggers the animal
+	elif ctx.stats.ram_front_armor >= Upgrades.RAM_FRONT_ARMOR[4]:
+		keep = 0.8
+	elif ctx.stats.ram_front_armor > 0.0:
+		keep = 0.7
+	car_hit(e, closing_speed, keep, ctx)
+	ctx.audio.bellow(0.5)
+	return true
 
 
 # --- notices from the biome ------------------------------------------------
