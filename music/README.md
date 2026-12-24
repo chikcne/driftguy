@@ -43,7 +43,7 @@ Each track borrows something from its biome brief in `design/biomes/`:
 | `<track>_loop_master.wav` | A seamless loop of exactly the bar count, tails wrapped round to the start, lightly compressed and limited to about -12 LUFS. This is the one to drop into the game. |
 | `NN_<track>.mid` | Every part as MIDI with the tempo set and a marker at each section. Drum parts are on channel 10 with General MIDI note numbers. Swing is written into the note positions. |
 
-Committed alongside the code: `previews/NN_<track>.ogg` (the mastered loop) and `midi/NN_<track>.mid`.
+Committed alongside the code: `midi/NN_<track>.mid`, and the mastered loop as `godot-proto/music/NN_<track>.ogg`, which is the file the game plays. Rendering a track overwrites its `.ogg`, so a re-render changes the game's music.
 
 Stems:
 
@@ -62,7 +62,7 @@ Reverb, delay and sidechain ducking are printed into each stem. To re-voice a pa
 
 ## Rendering
 
-Needs [uv](https://docs.astral.sh/uv/) and, for the `.ogg` previews, `ffmpeg`.
+Needs [uv](https://docs.astral.sh/uv/) and, for the `.ogg` loops the game plays, `ffmpeg`.
 
 ```
 uv run music/render.py                 # all ten tracks, about a minute each
@@ -81,6 +81,15 @@ Rendering is deterministic: the same code gives the same audio on any machine. I
 - `peak_db` on a channel is the level its dry signal is brought to before effects, so parts can be balanced against each other by number.
 - `driftmusic/drums.py` and `driftmusic/synths.py` hold the instruments; `driftmusic/dsp.py` the oscillators, filters and effects.
 
-## Not done yet
+## In the game
 
-The tracks are not wired into the game. `scripts/game_audio.gd` has no music player.
+`godot-proto/scripts/game_music.gd` plays the loops on a `Music` bus:
+
+- Title, outpost garage and the run-end screen: Lamps On.
+- Driving: the track of the biome the car is in. A new biome's track takes over once the car has been in it for 4 seconds.
+- 30:00 on the round clock: the biome track fades out, 4 seconds of hush, then Thirty Hundred until the car parks.
+- Paused or picking an upgrade: the music is low-passed, not stopped. Dying fades it out.
+
+Music level is `Music Volume` in Dev Mode under World (default -8 dB). The pause menu's Audio toggle mutes it with everything else.
+
+To put your own produced version of a track in the game, export it as a seamless loop of the same length and replace `godot-proto/music/NN_<track>.ogg`.

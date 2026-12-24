@@ -20,6 +20,7 @@ from driftmusic import export
 from driftmusic.dsp import SR
 
 MUSIC_DIR = Path(__file__).resolve().parent
+GAME_MUSIC_DIR = MUSIC_DIR.parent / "godot-proto" / "music"
 SILENCE_FLOOR = 1e-4
 
 
@@ -95,7 +96,7 @@ def main():
             print(f"{slug}: {song.bars} bars, {song.bars * song.bar_sec:.0f} s")
             print_channel_levels(song)
             continue
-        info = export.render_song(song, arguments.out, MUSIC_DIR / "previews", MUSIC_DIR / "midi", index)
+        info = export.render_song(song, arguments.out, GAME_MUSIC_DIR, MUSIC_DIR / "midi", index)
         print(f"{slug}: {info['seconds']:.0f} s, master {info['master_lufs']:.1f} LUFS, {time.time() - started:.0f} s to render")
         print("  stem peaks:", json.dumps({stem: round(level, 1) for stem, level in info["stem_peaks_db"].items()}))
 

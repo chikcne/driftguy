@@ -257,6 +257,7 @@ var _gibs: GibSystem
 var _tracks: SkidTracks
 var _enemy_tracks: SkidTracks
 var _audio: GameAudio
+var _music: GameMusic
 var _haptics: Object # "Haptics" engine singleton (addons/haptics), null if absent.
 var _car_model: CarModel
 var _camera: Camera3D
@@ -414,6 +415,10 @@ func _ready() -> void:
 	_audio.name = "GameAudio"
 	add_child(_audio)
 	_audio.setup()
+	_music = GameMusic.new()
+	_music.name = "GameMusic"
+	add_child(_music)
+	_music.setup()
 
 	_world = World.new()
 	_world.name = "World"
@@ -828,6 +833,7 @@ func _process(delta: float) -> void:
 		driving,
 	)
 	_audio.flame(dt, _combat.flame_firing, driving)
+	_music.follow(_phase, Route.biome_id_at(_car.x, _car.z), _time, dt)
 	_hud.set_rush(_nitro_view if driving else 0.0)
 	_look.follow(Route.look_blend_at(_car.x, _car.z))
 	_look.show_run_time(0.0 if _phase == GamePhase.TITLE else _time)

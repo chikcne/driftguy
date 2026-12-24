@@ -36,6 +36,7 @@ Full Godot 4.8 (Metal / `Mobile` renderer) port of **Driftguy**, complete with g
   - **Recordings** (`art/upgrades/*.ogv`, played by `scripts/upgrade_clip.gd`) are the game itself in its own look, played by a script on bare painted desert at midday and looped with a direct cross-dissolve. Raiders are cel-shaded grey models there, so only the car and what the upgrade does carry colour. Base weapons have per-tier clips (`<id>.ogv` for Tier 1 and `<id>_t2.ogv`..`<id>_t6.ogv` for Tiers 2–6), so both level-up offer cards and build tiles show the exact tier's visuals. After changing how an upgrade looks or works, film it again with `tools/record_upgrades.sh <id>` (or `weapon_tiers` / `<weapon>_tiers`); `CLIPS` and `WEAPON_TIER_OVERRIDES` in `tools/record_upgrades.gd` say what happens in each.
   - **Roll**: 3 cards, weighted by rarity, ×2.5 for what is already fitted and ×1.5 for the partner a fitted weapon is waiting on; an unarmed car is always offered a weapon; every 5th level promises a rare. When nothing is left, Overtune (+3% damage, stacks without limit) and Field Repair fill in.
 - `scripts/game_audio.gd` — Procedural synthesized audio (4-gear engine, tyre skid, nitrous roar, explosions, wrecks, screeches, crunches, gunshots, pickups, chimes, warnings) using pre-generated PCM buffers and native `AudioServer` DSP buses.
+- `scripts/game_music.gd` — The soundtrack: picks the loop in `music/` for the title, garage, current biome or midnight and crossfades to it on the `Music` bus. The loops are rendered by `../music/render.py`.
 - `scripts/game_audio.gd`, `scripts/hud.gd` — Godot 4.8 GUI theme sound items play HUD feedback through the dedicated `UI` audio bus.
 - `scripts/gyro_stabilizer.gd`, `scripts/hud.gd`, `shaders/vignette.gdshader`, `scripts/main.gd` — Complete game loop (`Title`, `Outpost`, `Playing`, `Level Up`, `Paused`, `Dying`, `Game Over`; see Runs and rounds below), nitrous charging & ignition rush, horizon-aware off-screen threat indicators, fixed-to-glass touch controls, gamepad + keyboard support, and live Gyro Tuning drawer.
 
@@ -330,6 +331,7 @@ godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_run.gd
 godot --headless --path godot-proto -s res://tools/verify_route.gd
 godot --headless --path godot-proto -s res://tools/verify_keepers.gd
 godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_biome.gd -- biome=desert
+godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_music.gd
 ```
 
 Leave out `--headless` to render on the GPU, which needs a desktop session. If the session is locked or its screen is off, vsync blocks forever: add `--display-driver x11 --disable-vsync`. Exporting to iOS still needs the Mac.

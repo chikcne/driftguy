@@ -284,6 +284,7 @@ static var wreck_scrap_value := 1.0
 static var depot_hoard_reward := 3.0
 static var gate_xp_reward := 1.0
 static var pickup_radius := 15.0
+static var music_volume_db := -8.0
 
 
 class ParamDef:
@@ -647,6 +648,7 @@ static func _register_world() -> void:
 	_reg("depot_hoard_reward", SECTION_WORLD, "PICKUP BONUSES", "Depot Hoard", "Size of the scrap hoard at a train depot", 3.0, 0.25, 10.0, 0.25, "x")
 	_reg("gate_xp_reward", SECTION_WORLD, "PICKUP BONUSES", "Drift Gate XP", "Levels' worth of XP a perfect drift gate pays", 1.0, 0.0, 5.0, 0.05, "lvl")
 	_reg("pickup_radius", SECTION_WORLD, "PICKUP BONUSES", "Pickup Range", "Distance scrap and crates fly to you from, before Scrap Magnet and the Scrap Pull chassis stat", 15.0, 2.0, 40.0, 0.5, "m")
+	_reg("music_volume_db", SECTION_WORLD, "MUSIC", "Music Volume", "Level of the soundtrack against the engine and effects", -8.0, -40.0, 6.0, 0.5, "dB")
 
 
 static func _sync_static(id: String, val: float) -> void:
@@ -820,6 +822,7 @@ static func _sync_static(id: String, val: float) -> void:
 		"depot_hoard_reward": depot_hoard_reward = val
 		"gate_xp_reward": gate_xp_reward = val
 		"pickup_radius": pickup_radius = val
+		"music_volume_db": music_volume_db = val
 
 
 static func smoke_max_intensity() -> float:
