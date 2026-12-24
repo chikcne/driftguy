@@ -15,9 +15,9 @@ extends Garage
 const OXBLOOD := Color("#6e2622")
 const CREAM := Color("#e2d6b6")
 const BLACK_GLAZE := Color("#2b1f1e")
-const CLAY := Color("#a86443") # where the glaze has chipped off
-const FLOOR_RED := Color("#93392d")
-const FLOOR_WORN := Color("#b5806c")
+const CLAY := Color("#8f5a40") # where the glaze has chipped off
+const FLOOR_RED := Color("#74332b")
+const FLOOR_WORN := Color("#a67868")
 const BARE_CONCRETE := Color("#a59a8c")
 const BRASS := Color("#d6a83c")
 const BRASS_DULL := Color("#a07a2c")
@@ -63,7 +63,7 @@ func _build() -> void:
 
 	var half_width := WIDTH * 0.5
 	var half_depth := DEPTH * 0.5
-	floor_slab(Vector2.ZERO, Vector2(WIDTH + 0.8, DEPTH + 0.8), FLOOR_RED, {"style": "plain"})
+	floor_slab(Vector2.ZERO, Vector2(WIDTH + 0.8, DEPTH + 0.8), FLOOR_RED, {"style": "slabs"})
 	var arches: Array = []
 	for bay in 3:
 		arches.append({"at": half_width + BAY * float(bay - 1), "half": ARCH_HALF, "top": ARCH_SPRING, "arched": true})
@@ -96,8 +96,8 @@ func _build() -> void:
 
 	# Two tungsten work lamps on short stands, low enough to throw the car's
 	# shadow up the brick, and the daylight coming back off the floor.
-	_low_lamp(Vector3(4.7, 0.0, 4.3), Vector3(-0.6, 1.0, -0.4), {"shadow": true, "energy": 5.2})
-	_low_lamp(Vector3(-4.6, 0.0, -2.3), Vector3(0.4, 0.9, -0.6), {"energy": 3.4})
+	_low_lamp(Vector3(4.4, 0.0, 2.6), Vector3(-0.5, 1.0, -0.6), {"shadow": true, "energy": 5.6, "angle_deg": 50.0})
+	walls["left"].adopt(_low_lamp(Vector3(-4.8, 0.0, -2.3), Vector3(0.4, 0.9, -0.6), {"energy": 3.0}))
 	lamp(Vector3(0.0, 1.2, 4.4), Color(0.86, 0.9, 1.0), 0.55, 7.5)
 	lamp(Vector3(3.2, 3.0, -4.2), TUNGSTEN, 0.55, 5.5)
 
@@ -156,7 +156,7 @@ func _brick_wall(length: float, openings: Array, wall_seed: int) -> ModelKit:
 				continue
 			var pick := wall_seed * 7919 + row * 131 + column * 17
 			var tone := CREAM
-			var jitter := 0.14
+			var jitter := 0.2
 			if foot < DADO - 0.01:
 				tone = OXBLOOD
 				jitter = 0.3
@@ -165,10 +165,10 @@ func _brick_wall(length: float, openings: Array, wall_seed: int) -> ModelKit:
 			var shade := (SimMath.hash2(pick, 1) - 0.5) * jitter
 			tone = tone.lightened(shade) if shade > 0.0 else tone.darkened(-shade)
 			var chance := SimMath.hash2(pick, 2)
-			if chance < 0.03:
+			if chance < 0.014:
 				tone = CLAY.darkened(0.2 * SimMath.hash2(pick, 3))
-			elif chance < 0.07:
-				tone = tone.darkened(0.2)
+			elif chance < 0.06:
+				tone = tone.darkened(0.16)
 			if y > HEIGHT - 1.3:
 				tone = tone.darkened(0.3 * (y - (HEIGHT - 1.3)) / 1.3) # sixty years of exhaust
 			if row < 2:
@@ -244,11 +244,11 @@ func _back(openings: Array) -> ArrayMesh:
 func _floor_marks() -> ArrayMesh:
 	var kit := ModelKit.new()
 	var length := DEPTH - 0.5
-	kit.box(Vector3(0.16, 0.012, length), Vector3(0.0, 0.004, 0.0), Color(0.07, 0.06, 0.06))
+	kit.box(Vector3(0.1, 0.012, length), Vector3(0.0, 0.004, 0.0), Color(0.07, 0.06, 0.06))
 	for side: float in [-1.0, 1.0]:
-		kit.box(Vector3(0.035, 0.016, length), Vector3(side * 0.1, 0.006, 0.0), BRASS)
-	for bar in int(length / 0.22):
-		kit.box(Vector3(0.17, 0.014, 0.035), Vector3(0.0, 0.007, -length * 0.5 + 0.22 * (float(bar) + 0.5)), BRASS_DULL)
+		kit.box(Vector3(0.03, 0.016, length), Vector3(side * 0.065, 0.006, 0.0), BRASS_DULL.lightened(0.15))
+	for bar in int(length / 0.9):
+		kit.box(Vector3(0.1, 0.014, 0.05), Vector3(0.0, 0.007, -length * 0.5 + 0.9 * (float(bar) + 0.5)), BRASS_DULL)
 	# The outline, worn through in places.
 	var outline := Vector2(1.5, 4.1)
 	for i in 36:
@@ -361,7 +361,7 @@ func _locker_wall(wall_node: GarageWall) -> void:
 	wall_node.mount(signboard("PROBIE", {"height": 0.085, "board": Color.WHITE, "ink": IRON, "pad": 0.03}), probie_at, 1.555, 0.5)
 
 	# The hose cart in the corner, and the fire buckets over it.
-	put(_hose_cart(), Vector3(-4.7, 0.0, -5.0), 28.0)
+	walls["back"].adopt(put(_hose_cart(), Vector3(-4.7, 0.0, -5.0), 28.0))
 	var buckets := ModelKit.new()
 	buckets.box(Vector3(2.9, 0.07, 0.07), Vector3(0.0, 0.0, 0.14), IRON)
 	for i in 5:
@@ -419,12 +419,13 @@ func _board_wall(wall_node: GarageWall) -> void:
 		hose.cylinder(0.07, 0.07, 0.34, 6, Vector3(x, 0.0, 0.17), IRON, Vector3(HALF_PI, 0.0, 0.0))
 		for loop in 3:
 			var drop := 1.25 - 0.26 * float(loop) + 0.12 * SimMath.hash2(peg * 5 + loop, 51)
-			var half := 0.3 - 0.07 * float(loop)
-			var out := 0.1 + 0.07 * float(loop)
+			var half := 0.26 - 0.07 * float(loop)
+			var out := 0.08 + 0.055 * float(loop)
 			var tone := CANVAS.darkened(0.08 * float(loop) + 0.14 * SimMath.hash2(peg, 52))
 			for side: float in [-1.0, 1.0]:
-				_rod(hose, Vector3(x + side * 0.05, 0.03, out), Vector3(x + side * half, -drop + 0.12, out), 0.085, tone)
-			hose.box(Vector3(half * 2.0, 0.085, 0.085), Vector3(x, -drop + 0.1, out), tone.darkened(0.06))
+				hose.box(Vector3(0.085, drop, 0.05), Vector3(x + side * half, 0.04 - drop * 0.5, out), tone)
+			hose.box(Vector3(half * 2.0 + 0.085, 0.085, 0.05), Vector3(x, 0.04, out), tone.lightened(0.05))
+			hose.box(Vector3(half * 2.0 + 0.085, 0.085, 0.05), Vector3(x, 0.04 - drop, out), tone.darkened(0.08))
 		if peg % 2 == 0:
 			hose.cylinder(0.11, 0.11, 0.14, 7, Vector3(x - 0.3, -1.1, 0.12), BRASS) # a coupling
 	wall_node.mount(hose.build(), 8.9, 2.75, 0.0)
@@ -564,21 +565,22 @@ func _ceiling_lamps() -> void:
 
 
 # A tungsten floodlight on a short stand, tipped back to look up at the car.
-func _low_lamp(position_m: Vector3, aim_at: Vector3, opts: Dictionary = {}) -> void:
+func _low_lamp(position_m: Vector3, aim_at: Vector3, opts: Dictionary = {}) -> Node3D:
 	var to_aim := aim_at - position_m
 	var kit := ModelKit.new()
 	for i in 3:
 		var yaw := float(i) / 3.0 * TAU
-		kit.box(Vector3(0.04, 0.62, 0.04), Vector3(sin(yaw) * 0.2, 0.28, cos(yaw) * 0.2), IRON, Vector3(cos(yaw) * 0.6, 0.0, -sin(yaw) * 0.6))
-	kit.box(Vector3(0.05, 0.3, 0.05), Vector3(0.0, 0.62, 0.0), IRON.lightened(0.15))
-	kit.box(Vector3(0.52, 0.4, 0.2), Vector3(0.0, 0.88, 0.02), Color(0.2, 0.23, 0.22), Vector3(-0.2, 0.0, 0.0))
-	kit.box(Vector3(0.44, 0.32, 0.03), Vector3(0.0, 0.9, 0.125), Garage.glow(TUNGSTEN, 0.92), Vector3(-0.2, 0.0, 0.0))
-	put(kit.build(), position_m, rad_to_deg(atan2(to_aim.x, to_aim.z)))
+		kit.box(Vector3(0.04, 0.46, 0.04), Vector3(sin(yaw) * 0.18, 0.2, cos(yaw) * 0.18), IRON, Vector3(cos(yaw) * 0.7, 0.0, -sin(yaw) * 0.7))
+	kit.box(Vector3(0.05, 0.2, 0.05), Vector3(0.0, 0.45, 0.0), IRON.lightened(0.15))
+	kit.box(Vector3(0.52, 0.4, 0.2), Vector3(0.0, 0.68, 0.02), Color(0.2, 0.23, 0.22), Vector3(-0.2, 0.0, 0.0))
+	kit.box(Vector3(0.44, 0.32, 0.03), Vector3(0.0, 0.7, 0.125), Garage.glow(TUNGSTEN, 0.92), Vector3(-0.2, 0.0, 0.0))
+	var stand := put(kit.build(), position_m, rad_to_deg(atan2(to_aim.x, to_aim.z)))
 	# Its flex, off across the floor.
 	var flex := ModelKit.new()
 	_rod(flex, position_m + Vector3(0.0, 0.012, 0.0), Vector3(signf(position_m.x) * (WIDTH * 0.5 - 0.1), 0.012, position_m.z - 1.4), 0.03, Color(0.08, 0.07, 0.07))
-	put(flex.build(), Vector3.ZERO)
-	_spot(position_m + Vector3(0.0, 0.9, 0.0), aim_at, TUNGSTEN, opts, 4.0, 15.0, 44.0)
+	put(flex.build(), Vector3.ZERO).reparent(stand)
+	_spot(position_m + Vector3(0.0, 0.7, 0.0), aim_at, TUNGSTEN, opts, 4.0, 15.0, 44.0)
+	return stand
 
 
 # --- The land outside ---------------------------------------------------
