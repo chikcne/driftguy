@@ -282,7 +282,7 @@ func raiders() -> void:
 	knocker.shift = shift
 	hazards = [rock, shift]
 	creatures = [knocker]
-	nemesis = {"kind": Knocker.ID}
+	nemesis = {"kind": Knocker.ID, "tier_hp": 0.4, "tier_damage": 0.0, "tier_speed": 0.0}
 
 
 func enter(_ctx: BiomeContext) -> void:

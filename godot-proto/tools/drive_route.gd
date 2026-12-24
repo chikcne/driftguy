@@ -3,7 +3,7 @@ extends SceneTree
 # Drives the path from an outpost to the next one, on autopilot, and reports
 # how it went.
 #
-#   godot --path . --headless --fixed-fps 60 -s res://tools/drive_route.gd -- [from=desert_path] [seed=N] [skip=METRES] [minutes=N] [raiders=on] [shots=DIR] [every=SECONDS]
+#   godot --path . --headless --fixed-fps 60 -s res://tools/drive_route.gd -- [from=desert_path] [seed=N] [skip=METRES] [minutes=N] [raiders=on] [clock=SECONDS] [shots=DIR] [every=SECONDS]
 #
 #   from=ID       the outpost the round starts from (Route.all_outpost_ids()).
 #   seed=N        the run seed the corridor is laid out from.
@@ -12,6 +12,8 @@ extends SceneTree
 #   minutes=N     give up after this much game time (default 30).
 #   raiders=on    leave the spawner and the War Train running. They are off
 #                 by default, so the time is the empty-road time.
+#   clock=SECONDS start with the round clock already at this time, to look at
+#                 a biome's dusk or midnight (as the census's start_seconds).
 #   shots=DIR     windowed runs only: save a screenshot into DIR every
 #   every=SECONDS `every` seconds of game time (default 20), named by the
 #                 time, the metres left and the biome.
@@ -55,6 +57,7 @@ var _seed := Route.DEFAULT_SEED
 var _skip := 0.0
 var _minutes := 30.0
 var _raiders := false
+var _clock := 0.0
 var _shot_dir := ""
 var _shot_every := 20.0
 var _next_shot := 0.5 # the first frames of a run are not drawn yet
@@ -88,6 +91,8 @@ func _initialize() -> void:
 				_minutes = float(value)
 			"raiders":
 				_raiders = value == "on"
+			"clock":
+				_clock = float(value)
 			"shots":
 				_shot_dir = value
 			"every":
@@ -128,6 +133,8 @@ func _setup_run() -> void:
 	_main._snap_camera()
 	if not _raiders:
 		DevTuning.train_spawn_rate = 0.0
+	if _clock > 0.0:
+		_main._advance_debug_time(_clock)
 	_main.autopilot = Callable(self, "_pilot")
 	_start_time = _main._time
 	_last_at = at

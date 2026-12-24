@@ -71,6 +71,7 @@ var _dropping: Array = [] # [index, x, z, seconds]
 var _wave_from := INF # where the last lamps began to die, as a u
 var _prop_dust := 0.0
 
+var _pool := 0.2
 var _lamps: SimMath.InstanceBatch
 var _pools: SimMath.InstanceBatch
 var _shards: SimMath.InstanceBatch
@@ -114,8 +115,8 @@ func build(_ctx: BiomeContext) -> void:
 	# top of the cord, so it swings from there.
 	var kit := ModelKit.new()
 	kit.box(Vector3(0.07, LAMP_CORD, 0.07), Vector3(0.0, -LAMP_CORD * 0.5, 0.0), Color(0.25, 0.25, 0.25))
-	kit.cylinder(0.5, 1.5, 0.5, 8, Vector3(0.0, -LAMP_CORD - 0.1, 0.0), Color(0.3, 0.3, 0.3))
-	kit.cylinder(1.1, 0.7, 0.34, 8, Vector3(0.0, -LAMP_CORD - 0.5, 0.0), Color(1.0, 1.0, 1.0))
+	kit.cylinder(0.6, 2.0, 0.6, 8, Vector3(0.0, -LAMP_CORD - 0.1, 0.0), Color(0.3, 0.3, 0.3))
+	kit.cylinder(1.5, 0.9, 0.4, 8, Vector3(0.0, -LAMP_CORD - 0.55, 0.0), Color(1.0, 1.0, 1.0))
 	_lamps = add_batch(kit.build(), 64, true, true)
 	var shard := ModelKit.new()
 	shard.cylinder(0.3, 1.3, 0.3, 6, Vector3(0.0, 0.15, 0.0), Color(0.3, 0.3, 0.32), Vector3(0.5, 0.0, 0.2))
@@ -778,6 +779,8 @@ func draw(time_s: float, ctx: BiomeContext) -> void:
 	var t := ctx.time
 	var car := ctx.car
 	var sway := _sway * SimMath.saturate(_sway_left / 3.0)
+	# A pool shows more as the cave around it darkens.
+	_pool = lerpf(0.34, 0.2, SimMath.saturate((cave_light(t) - 0.25) / 0.75))
 	# The path's string.
 	var car_u := MinePlan.locate(car.x, car.z).x
 	var first := int(floor((car_u - 96.0) / LAMP_EVERY))
@@ -844,13 +847,13 @@ func _draw_lamp(index: int, x: float, z: float, state: int, sway: float, time_s:
 	match state:
 		LAMP_WARM:
 			color = WARM
-			strength = 0.5
+			strength = _pool
 		LAMP_AMBER:
 			color = AMBER
-			strength = 0.5 * 0.7 * (0.88 + 0.12 * sin(time_s * 31.0 + float(index)))
+			strength = _pool * 0.7 * (0.88 + 0.12 * sin(time_s * 31.0 + float(index)))
 		LAMP_EMERGENCY:
 			color = EMERGENCY
-			strength = 0.5 * 0.6
+			strength = _pool * 0.6
 	_lamps.tint(color)
 	if strength <= 0.0:
 		return
