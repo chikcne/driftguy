@@ -2,7 +2,7 @@
 
 This is the design the user signed off on 2026-12-24, plus the code seams the work is split along. Every agent building part of it reads this first. Where this file and the code disagree about a design decision, this file wins; where it is silent, use judgment and say what you chose in your report.
 
-Biome design briefs are in `design/biomes/<id>.md` once written.
+Biome design briefs are in `design/biomes/<id>.md` once written. The fifteen keepers and garages those briefs describe are set out together in `design/CAST.md`.
 
 ## 1. The game
 
