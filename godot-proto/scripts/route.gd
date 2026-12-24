@@ -505,10 +505,20 @@ static func near_path(x: float, z: float, pad: float) -> bool:
 	if at < -pad / STEP or at > float(_path.z.size() - 1) + pad / STEP:
 		return false
 	var off := absf(gz - _path.z_at(at))
-	if off >= pad * 2.4:
-		return false
 	if off < pad:
 		return true
+	if off >= pad * 2.4:
+		# Far north or south of the line here. Where the path turns sharply
+		# (Biome.shapes_path) it may still pass close by to the east or west.
+		var near_by := false
+		var first := maxi(0, int(floor(at - pad / STEP)))
+		var last_sample := mini(_path.z.size() - 1, int(ceil(at + pad / STEP)))
+		for i in range(first, last_sample):
+			if minf(_path.z[i], _path.z[i + 1]) - pad < gz and maxf(_path.z[i], _path.z[i + 1]) + pad > gz:
+				near_by = true
+				break
+		if not near_by:
+			return false
 	var near := _path.nearest(gx, gz)
 	var dx := _path.x_at(near) - gx
 	var dz := _path.z_at(near) - gz
@@ -633,6 +643,15 @@ static func rail_along_at_x(x: float) -> float:
 static func rail_length() -> float:
 	_ensure()
 	return _rail.s[_rail.s.size() - 1]
+
+
+# Which side of the path the track leaves a biome on: +1 when the railway
+# outpost on its east border stands north of the path outpost there, -1 south.
+# Safe to ask from Biome.path_offset_at(), while the corridor is being laid out.
+static func rail_side(biome_index: int) -> float:
+	if _rail_border_z.size() <= biome_index + 1:
+		return 1.0
+	return 1.0 if _rail_border_z[biome_index + 1] > _path_border_z[biome_index + 1] else -1.0
 
 
 # Where depots stand on the track: (x, z, 1 when it is an empty junction

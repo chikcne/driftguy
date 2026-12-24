@@ -396,6 +396,10 @@ var path_wander := 1.0
 var path_sweep := 1.0
 var rail_wander := 1.0
 var path_drift := 1.0
+# Set this when path_offset_at() turns right-angle corners (a road that
+# follows a street grid): tools/verify_route.gd then does not ask the path
+# to be smooth. Use it with path_wander = 0.
+var shapes_path := false
 # Where the junction depot stands: metres east of the biome's west border (0
 # picks 2.8 to 4.9 km by seed), and how much of the gap between the two
 # outposts the path covers to get there (0: the track comes all the way over).
@@ -480,7 +484,9 @@ func open_half_width_at(_into: float) -> float:
 # border, on top of its wander: a biome's own bends, tighter in one stretch
 # than another. It must be smooth, and zero at both borders and for 200 m
 # either side of the junction depot, which the path has to pass. More bend
-# is a longer drive: rerun tools/drive_route.gd.
+# is a longer drive: rerun tools/drive_route.gd. Route calls this while it
+# lays the corridor out, so it may ask Route nothing but run_seed and
+# rail_side(). A biome with `shapes_path` set need not be smooth.
 func path_offset_at(_into_x: float) -> float:
 	return 0.0
 
