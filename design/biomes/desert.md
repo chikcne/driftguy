@@ -419,6 +419,8 @@ The Desert is where the railway is introduced, so the line is gentler and more l
 
 Every Desert run starts here. Nobody ever arrives here: it is the west end of the road, so its garage never shows a payout or weapons being stripped. The car on show is always the bare level-1 car, wearing its chassis and Knowledge parts. That makes it the simplest of the fifteen to build.
 
+The fifteen keepers and garages were edited as one set after the briefs were written; `design/CAST.md` has the whole cast and says how each differs from the ones most like it.
+
 In the world it is a roadside fuel station from before: a flat canopy on four posts over two dead pumps, a cinder-block workshop, a water tower on a steel frame, and a ring of `wall` props with two `tower` props either side of a boom gate on the east side. The path leaves through the gate between the avenue of paired poles.
 
 ### The garage
@@ -426,10 +428,10 @@ In the world it is a roadside fuel station from before: a flat canopy on four po
 The workshop of the fuel station, at the start of a morning.
 
 - **Room**: one bay, 9 m wide, 12 m deep, 4.5 m to the trusses. Cinder-block walls painted cream to shoulder height and sun-faded teal above, flaking to grey block. A corrugated tin roof on rusted steel trusses, with a few sheets missing so that shafts of light come down. Oil-stained concrete floor.
-- **The car** stands in the middle on a steel turntable 5 m across, flush with the floor and ringed with worn yellow paint. The orbit camera turns about its centre.
+- **The car** stands in the middle of the bare floor, inside a ring of worn yellow paint 5 m across. The concrete inside the ring is darker than the rest: every car she has sent east stood here and dripped. The orbit camera turns about the ring's centre. (Not a turntable. The only turntable in the fifteen garages is at `plains_rail`.)
 - **The door**: the whole east wall is a roll-up door, fully open. Through it, in order of distance: the boom gate and its two gun towers of tyres and sheet metal, the path running east between paired poles until it drops over a dune, heat haze, and pale sky. The sun is up and to the right of the door, so light rakes across the floor toward the car.
 - **North wall, the tally wall**: covered from floor to truss in chalk tally marks in fives, hundreds of them, older ones ghosted and newer ones white. A chalk stub hangs on a string. If cheap, the newest marks count the player's runs (from `Profile`); if not, a fixed pattern.
-- **South wall**: a workbench with a vice, a pegboard of tools drawn round in paint, a stack of four tyres, a chain hoist hanging from a truss, and a board of numbered brass driver tags on nails with many nails empty.
+- **South wall**: a workbench with a vice, a pegboard of tools drawn round in paint, a stack of four tyres, a chain hoist hanging from a truss, and a row of spare steering wheels on nails, each bound in a different colour of tape.
 - **By the door**: an old glass-globe hand-cranked fuel pump brought indoors, and a blue water drum with a tin cup on a chain.
 - **Above the bench**: the station's old sign, the letters LAST PUMP in sheet metal, the second P hanging crooked.
 - **Light**: a warm key from the door and the roof gaps, dust motes in the shafts. Shadows are filled violet-teal, as the painted style fills them outdoors. One caged work lamp over the bench, off.
@@ -441,8 +443,9 @@ The workshop of the fuel station, at the start of a morning.
 
 - **Name**: Tally. Nobody at Last Pump uses another name for her.
 - **Role**: keeper of Last Pump and its only mechanic. She trains the drivers, numbers them, and sends them east. Knowledge, the permanent training in the plan, is diegetically hers.
+- **How she stands to the drivers**: she is their teacher and she counts them. Of the fifteen keepers she is the one who gives a driver a number and says it aloud, and the only one with a tally wall. (The other count is at the far end of the road: the lamplighter at `hell_path` hangs a lamp for each driver who reaches her and never says a number. Nobody has ever set the two counts side by side.) She is a new player's first friend, and the plainest and sanest voice in the cast; the keepers get stranger from here down.
 - **Age**: 61.
-- **Look**: a lean, weathered woman with deep brown, sun-lined skin and cropped grey hair under a faded orange headscarf marked with old oil. Welding goggles pushed up on her forehead. Her left eye is clouded pale; the right is dark and steady. A stub of chalk behind one ear. A sleeveless grey mechanic's coverall with a hand-stitched number patch that reads 00. Forearms dusted with chalk over grease.
+- **Look**: a lean, weathered woman with deep brown, sun-lined skin and cropped grey hair under a faded orange headscarf marked with old oil. Nothing else on her head: no goggles, no cap. Her left eye is clouded pale; the right is dark and steady. Hers is the only blind eye in the cast. A stub of chalk behind one ear. A sleeveless grey mechanic's coverall with a hand-stitched number patch that reads 00. Forearms dusted with chalk over grease.
 - **Temperament**: dry, exact, unhurried. She is kind in a way that comes out as instruction. She has trained herself not to get attached to drivers and has not quite managed it.
 - **How she talks**: short declarative sentences, present tense, straight to the driver. Distances and times as numbers. She calls the driver "Driver" or by number. She never raises her voice and never wishes anyone luck. One deadpan remark per conversation at most.
 - **What she wants**: for one of her numbers to send word back from the end of the road. No one has. Under that, and never asked for: the Dawn put out. It is why her left eye is white.

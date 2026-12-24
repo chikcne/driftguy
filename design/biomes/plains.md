@@ -428,66 +428,79 @@ This is the **stock line**, built to carry cattle east.
 
 Both stand on the line where the sand ends and the grass starts, about 4 km apart, with their doors facing east into the Plains.
 
+The fifteen keepers and garages were edited as one set after the briefs were written; `design/CAST.md` has the whole cast and says how each differs from the ones most like it. Notes below in the form "(Cast: ...)" say what this pair must not share with the others.
+
 ### `plains_path`: Dray's Barn
 
-**The garage.** A hay barn. A tall gambrel roof on grey, weathered posts, planked walls with gaps between the boards, so the morning comes in as thirty thin blades of light with dust turning in them. The car sits on a worn timber threshing floor in the middle; round it the floor is packed earth and loose straw. Overhead a hay loft with a block and tackle, which is what lifts the weapons off the car when the payout is taken. On the walls: branding irons in a row (one hook empty), coils of fence wire, two saddles nobody has used, a cattle crush pushed into a corner and used as a workbench, an anvil. A horned skull the width of the car hangs over the door. Three hurricane lanterns, lit only after dusk.
+**The garage.** A hay barn. A tall gambrel roof on grey, weathered posts, planked walls with gaps between the boards, so the morning comes in as thirty thin blades of light with dust turning in them. The car sits on a worn timber threshing floor in the middle; round it the floor is packed earth and loose straw. Overhead a hay loft with a block and tackle, which is what lifts the weapons off the car when the payout is taken. On the walls: branding irons in a row (one hook empty), coils of fence wire, two saddles nobody has used, a cattle crush pushed into a corner and used as a workbench, an anvil. A horned skull the width of the car hangs over the door. Against the north wall, the one thing no other garage has: a long plank table laid for one, with a bench, a bread crock, a ham under a cloth and a black range with a stockpot on it. Three oil lamps made from preserving jars, lit only after dusk.
 
 Materials: silvered wood, rust, rope, straw. Colour: honey and grey, with the gold of the grass outside as the brightest thing in the frame.
 
-Through the double doors: the path running out as two pale ruts, a fence line going with it for a way and then giving up, a windpump turning, and far out a herd, small and dark. After dusk, the lanterns and a blue field with eyes in it.
+Through the double doors: the path running out as two pale ruts, a fence line going with it for a way and then giving up, a windpump turning, and far out a herd, small and dark. After dusk, the jar lamps and a blue field with eyes in it.
 
-**The keeper: Mina Dray**, 67, the last rancher. Everyone calls her Ma Dray and she has stopped objecting.
+**The keeper: Hester Dray**, 67, the last rancher. Everyone calls her Ma Dray and she has stopped objecting.
 
-- **Look.** Small, broad, brown as a saddle, with deep lines that all run the way a squint into wind runs. A wide straw hat, never off, with a horn-tip toggle on its cord. Her left eye is white: a horn did it, forty years ago, and she tells the story differently every time. A canvas coat mended in three colours of thread; hands too big for her, the knuckles swollen. She is usually doing something with them, splicing or whittling.
-- **Temperament.** Unhurried, dry, kind in a way that sounds like being told off. She has seen a great many drivers and liked most of them.
-- **How she talks.** Slowly, in short plain sentences, and nearly always about animals or weather when she means people. She calls every driver "calf". She never raises her voice and never says a number if she can help it.
-- **What she wants.** Her herd back, which she knows she will not get: the Drovers took it and put their mark over hers. Failing that, she wants the fences to mean something, and for one driver, just one, to come back down the path and tell her what is at the end of it. She will not hear a word against the Pale Bull and does not want it killed, and says so to the drivers who have just killed it.
-- **Portrait.** Three-quarter view from slightly below, the hat brim cutting a hard shadow across the top of her face so the white eye is the brightest point in it. Lit from one side by a blade of barn light, warm, with straw dust in the air behind her. Loose, thick paint on the coat and hat, tighter on the face and the hands, which should be in the frame, working at a splice. Palette of ochres, greys and one cold note: the eye. She is nearly smiling.
-- **Conversation queue (twelve), in outline:** the herds and how to pass them; smoke and why buffalo hate it; the brand and the empty hook; the Drovers, whom she knew as children; the windpumps; the eye (three versions); Old Salt; the drivers she remembers; what she thinks is east.
+- **Look.** Short, broad and heavy, brown as a saddle, with deep lines that all run the way a squint into wind runs and very pale blue eyes, both good. A wide straw hat, never off, with a horn-tip toggle on its cord, and a grey plait as thick as a rope down her back. A canvas coat mended in three colours of thread over an apron with flour on it. Her hands are too big for her, the knuckles swollen, and the left one has no third or fourth finger: a rope took them, or a gate, or a horn, and she tells it differently every time. She is usually doing something with them, splicing or kneading.
+- **Temperament.** Warm, loud, bossy and tactile. She laughs with her whole chest and she handles drivers the way she handled stock: turns their face to the light, looks at their eyes and their teeth, and feeds them. She has seen a great many drivers and liked most of them.
+- **How she stands to the drivers.** Husbandry. A driver is a calf that has come in thin: to be fed, looked over, rested and turned out again. She does not count them, number them or ask them to come back. She has an opinion of the keeper before her, and says so: Tally at the Pump sends them out thin and full of numbers.
+- **How she talks.** Slowly and at length, in plain words, nearly always about animals or weather when she means people. She calls every driver "calf". She never says a number if she can help it: "a good few", "more than I'd want", "a while back". Half of what she says is an order to eat.
+- **What she wants.** Her herd back, which she knows she will not get: the Drovers took it and put their mark over hers. From the driver she wants two things she can have at her own table: that they eat before they go, and that they leave Old Salt alone. She will not hear a word against the Pale Bull and does not want it killed, and says so to the drivers who have just killed it.
+- **Portrait.** Three-quarter view from slightly below, the hat brim cutting a hard shadow across the top of her face, out of which the pale eyes look. Lit from one side by a blade of barn light, warm, with straw dust in the air behind her. Loose, thick paint on the coat and hat, tighter on the face and the hands, which are in the frame at the bottom, working at a splice, the left one plainly two fingers short. Palette of ochres, straw and greys with one cold note, the eyes. Her mouth is open: she is laughing, or about to tell someone to sit down.
+- **Conversation queue (twelve), in outline:** sit down and eat; the herds and how to pass them; smoke and why buffalo hate it; the brand and the empty hook; the Drovers, whom she knew as children; the windpumps; the hand (three versions, three visits apart); Old Salt; Tally at the Pump and her numbers; the drivers she remembers, by what they would and would not eat; the range, and who she used to cook for; what she thinks is east.
 
 Sample lines:
 
-> *(first visit by a new driver)* "Sit down, calf. That's sand in your teeth, that's the desert, that'll wash out. Out there it's grass. The grass is harder."
+> *(first visit by a new driver)* "Sit down, calf. Eat that. That's sand in your teeth, that's the desert, that'll wash out. Out there it's grass. The grass is harder."
 
 > *(queue, early)* "A herd is weather. You don't drive at weather. You go round it, or you go the way it's going, or you get a fire lit and you send it somewhere else."
 
 > *(arrived nearly dead)* "I've cut calves out of wire in better shape than this. No, don't tell me. I can see what it was. It had horns."
 
-### `plains_rail`: Ninemile Halt
+> *(after a Pale Bull was killed)* "You've been at Old Salt. I can smell him on the car. Eat your supper. I'm not speaking to you till you've eaten, and not a great deal after."
 
-**The garage.** A locomotive roundhouse. Soot-black brick, riveted iron trusses, a ring of sooty skylights that let down a cold, even, grey-blue light. The car sits on the **turntable**, a steel bridge over a circular pit, where an engine would. Rails run off it like spokes to arched doors, all bricked up but one. On the next road stands a dead shunting engine with its smokebox open, which donates parts. An inspection pit with a lamp down in it, oil cans in a rack by size, a chalk timetable covering one wall and corrected many times, a brass telegraph key on a desk that clicks now and then by itself. Signal lamps on the walls show red, and one shows green: the only warm colours in the room. A travelling crane on the trusses lifts the weapons off.
+(Cast: no blind or white eye, which is Tally's alone at `desert_path`; no counting; she is the cast's only cook and its loudest laugh. Where Tally instructs, Ma Dray feeds.)
 
-Materials: brick, cast iron, brass, glass. Colour: slate and soot, with red and green points.
+### `plains_rail`: Longwire Halt
 
-Through the one open arch: the rails running dead straight east to a vanishing point, the telegraph poles shrinking with them, a water tower, the embankment lifting the line just clear of the grass, heat shimmer. After dusk, a string of signal lights going away, and sometimes a headlamp a very long way off.
+**The garage.** A locomotive roundhouse. Soot-black brick, riveted iron trusses, a ring of sooty skylights that let down a cold, even, grey-blue light. The car sits on the **turntable**, a steel bridge over a circular pit, where an engine would. This is the only turntable in the fifteen garages, and the only roundhouse. Rails run off it like spokes to arched doors, all bricked up but one. On the next road stands a dead shunting engine with its smokebox open, which donates parts. Oil cans in a rack by size. A travelling crane on the trusses lifts the weapons off.
 
-**The keeper: Tobias Okafor**, 19, called Tick. He was the signalman's apprentice, and then the signalman stopped coming in.
+Against the wall by the open arch is the telegraph office, which is a desk: a brass key and sounder on green baize, a tall stool, a message pad, and one yellow oil lamp, the only warm colour in the room. The sounder clicks now and then by itself. Above the desk, running a third of the way round the wall, is **the wire wall**: a row of iron spikes, one for each station down the line, each with a painted name board over it and a sheaf of message forms impaled on it. The sheaves get thinner along the row. The last spike has a call sign painted over it, two letters, EB, and no station name. From the desk a single wire goes up to an insulator in the arch and away east along the poles.
 
-- **Look.** Thin, quick, very dark, with a stationmaster's coat two sizes too big and its brass buttons polished, sleeves rolled four times. A peaked cap pushed back, a pencil behind each ear, ink on his fingers to the second knuckle, welder's goggles round his neck that he has never needed. He holds a ledger against his chest like a shield.
-- **Temperament.** Nervous, exact, earnest. He is frightened most of the time and deals with it by counting. Under that he is braver than he knows: he is nineteen and keeping a railway open alone.
-- **How he talks.** Fast, in the clipped style of telegrams, with times and numbers in everything. He gives each driver a number and uses it. When he has written something down he says "Logged." He talks about the War Train as a service that is running badly.
-- **What he wants.** To know where the line ends. The timetable on his wall has a last column with no station name at the top, and no train or driver has ever come back to fill it in. He asks every driver to look at the next halt's signal and tell him its colour, knowing they will not be back. He would like to go himself and cannot leave the key.
-- **Portrait.** Straight on, a little too close, as if he has stepped up to the car window. Cool overhead light flattening his face, with a green signal lamp behind one shoulder and a red one behind the other, each catching an edge of his cheek and cap. Wide eyes, mouth open in the middle of a word. The ledger and the ink-stained fingers along the bottom of the frame. Thin, quick, scratchy brushwork, with the brass buttons the only thing painted thickly. Palette of slate blue and black, and the two signal colours.
-- **Conversation queue (eight), in outline:** the driver's number and the ledger; the timetable and its blank column; the War Train's lateness; the signalman who stopped coming in; herds on the line and the stock crossings; the key that clicks by itself; what he would pack; the colour of the next signal.
+Materials: brick, cast iron, brass, paper. Colour: slate and soot, the cream of the message forms, and the one yellow lamp.
+
+Through the one open arch: the rails running dead straight east to a vanishing point, the telegraph poles shrinking with them, a water tower, the embankment lifting the line just clear of the grass, heat shimmer. After dusk, the wire humming, and sometimes a headlamp a very long way off.
+
+**The keeper: Pip** (Philip Okafor), 16, telegraph boy. He was the operator's apprentice, and then the operator stopped coming in.
+
+- **Look.** Small, thin, quick, very dark, and plainly a boy. A stationmaster's coat two sizes too big with its brass buttons polished, sleeves rolled four times. A peaked cap pushed back because it comes down over his eyes otherwise. A pencil on a string round his neck, ink on his fingers to the second knuckle. He holds the message pad against his chest like a shield.
+- **Temperament.** Nervous, exact, earnest. He is frightened most of the time and deals with it by writing things down. Under that he is braver than he knows: he is sixteen and keeping a wire open alone.
+- **How he stands to the drivers.** He reports them. A car is traffic on his line, so he classes it ("unscheduled, one, eastbound"), logs its condition and wires it ahead as he would a train. He does not number drivers and does not count them. What happens to a driver after the wire has been sent is, he tells himself, the next station's business.
+- **How he talks.** Fast, in the clipped style of telegrams, and when he is tired the word "stop" gets into his speech and he has to apologise for it. When he has written something down he says "Logged." He talks about the War Train as a service that is running badly.
+- **What he wants.** To know who is at the end of the wire. Every message he sends east is acknowledged, promptly and correctly, from a station signing EB that is on no list he has. He has asked it who it is and it has acknowledged the question. He would like to go and look, and cannot leave the key. (For dialogue writers: EB is End of Block, the cabin at `hell_rail`, and the hand on the bell is Shunt's. Pip never learns this in so many words.)
+- **Portrait.** Straight on, a little too close, as if he has stepped up to the car window. Cool overhead light flattening his face under the cap, and the yellow desk lamp from low on one side warming his chin, the pad and the brass buttons. Wide eyes, mouth open in the middle of a word. The message pad and the ink-stained fingers along the bottom of the frame. Thin, quick, scratchy brushwork, with the brass buttons the only thing painted thickly. Palette of slate blue and black with lamp yellow. He is the only child in the cast and should read as one in a thumbnail: the cap and the coat are wearing him.
+- **Conversation queue (eight), in outline:** what "unscheduled" means and why he logs it; the wire wall and the last spike; the War Train's lateness; the operator who stopped coming in; herds on the line and the stock crossings; the key that clicks by itself; the others down the wire, who send things that are not railway business (the Cutting Shed's remarks, the Tapping Floor's bets) and which he relays anyway; what he would pack.
 
 Sample lines:
 
-> *(first visit by a new driver)* "Driver forty-three. Arrived oh-six-ten, one headlamp, brakes not worth the name. Logged. Welcome to Ninemile Halt. You're early. Nobody's early."
+> *(first visit by a new driver)* "Unscheduled, one, eastbound, off the sand. One headlamp, brakes not worth the name. Logged. Welcome to Longwire Halt. I've wired you ahead. Somebody acknowledged. Somebody always does."
 
-> *(queue, early)* "The Train's nine minutes down today. It is never late for a good reason. If you see cattle on the line, that's your chance, it has to slow for cattle. Regulations. I think it's regulations."
+> *(queue, early)* "The Train is running, stop. It slows for cattle on the line, stop. That is your chance, stop. Sorry. I do that when I've been on the key all night. Cattle on the line. That's your chance."
 
-> *(arrived after midnight)* "You came in after the last entry. I'd ruled the line under the day. I'll have to... no. No, I'll start a new page. Forty-three, arrived, and I am glad of it. Logged."
+> *(arrived after midnight)* "I'd closed the book. I'd ruled the line under the day and sent Good Night down the wire. I'll have to... no. No, new page. One, arrived, late, alive, and I am glad of it. Logged."
+
+(Cast: the seven railway keepers each have a different trade. Pip's is the telegraph, and his wire is what joins them. He is not a signalman, he does not talk in minutes and intervals, which is Sema's habit at `rainforest_rail`, and no signal lamps light this room.)
 
 ### How the two differ
 
-| | Dray's Barn | Ninemile Halt |
+| | Dray's Barn | Longwire Halt |
 | --- | --- | --- |
-| Building | Timber, earth, straw | Brick, iron, glass |
-| Light | Warm blades through gaps | Cold, even, from above, with signal colours |
+| Building | Timber, earth, straw | Brick, iron, brass, paper |
+| Light | Warm blades through gaps | Cold, even, from above, with one yellow lamp |
 | The car stands on | A threshing floor | A turntable over a pit |
-| Keeper | Old, slow, dry, looks back | Young, fast, anxious, looks forward |
-| Speaks in | Animals and weather | Times and numbers |
-| Calls the driver | "calf" | a number |
+| Keeper | Old, heavy, loud, warm | A boy, quick, anxious, exact |
+| Speaks in | Animals and weather | Telegrams |
+| Does with a driver | Feeds them | Reports them down the wire |
+| Calls the driver | "calf" | "unscheduled" |
 
 ---
 
