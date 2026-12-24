@@ -7,6 +7,8 @@ render_mode unshaded, depth_draw_never, depth_test_disabled, cull_disabled, blen
 // to this segment's near end, the segment's length, the lane's width, alpha).
 // The strip is a unit PlaneMesh; its far end is UV.y = 0.
 
+global uniform vec3 look_unlit_tint;
+
 varying vec4 v_lane;
 varying vec3 v_tint;
 
@@ -23,6 +25,6 @@ void fragment() {
 	float chevron = smoothstep(0.0, 0.06, v) * smoothstep(0.3, 0.22, v);
 	float rail = smoothstep(1.0 - 1.4 / v_lane.z, 1.0 - 0.7 / v_lane.z, edge);
 	float inside = smoothstep(1.0, 0.97, edge);
-	ALBEDO = v_tint;
-	ALPHA = v_lane.w * inside * clamp(chevron * 0.42 + rail * 0.6 + 0.06, 0.0, 1.0);
+	ALBEDO = v_tint * mix(vec3(1.0), look_unlit_tint, 0.5);
+	ALPHA = v_lane.w * inside * clamp(chevron * 0.3 + rail * 0.5 + 0.03, 0.0, 1.0);
 }

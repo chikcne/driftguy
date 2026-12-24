@@ -1392,11 +1392,16 @@ func _draw_lane(h: Herd, _time_s: float) -> void:
 	var fz := cos(heading)
 	var segments := int(LANE_METRES / LANE_SEGMENT)
 	var color := Color(1.0, 0.86, 0.5) if not h.night else Color(1.0, 0.45, 0.3)
+	# Each length is laid from the ground at one end to the ground at the
+	# other, so that they join up over rolling ground.
+	var near_y := DesertTerrain.ground_height(from.x, from.y)
 	for s in segments:
 		var mid := (float(s) + 0.5) * LANE_SEGMENT
 		var x := from.x + fx * mid
 		var z := from.y + fz * mid
-		_lanes.push(x, DesertTerrain.ground_height(x, z) + 0.35, z, heading, 0.0, 0.0, width, 1.0, LANE_SEGMENT)
+		var far_y := DesertTerrain.ground_height(x + fx * LANE_SEGMENT * 0.5, z + fz * LANE_SEGMENT * 0.5)
+		_lanes.push(x, (near_y + far_y) * 0.5 + 0.35, z, heading, -atan2(far_y - near_y, LANE_SEGMENT), 0.0, width, 1.0, LANE_SEGMENT)
+		near_y = far_y
 		_lanes.tint(color)
 		_lanes.set_custom(Color(float(s) * LANE_SEGMENT, LANE_SEGMENT, width, strength * (1.0 - float(s) / float(segments) * 0.75)))
 

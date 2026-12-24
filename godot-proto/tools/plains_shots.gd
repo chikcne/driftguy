@@ -128,7 +128,37 @@ func _build_scenes() -> void:
 		for k in 16:
 			_ctx().spawn("plains_strider", car.x + 50.0 + 3.0 * float(k % 4), car.z + 40.0 + 4.0 * float(k / 4), PI),
 		cruise, [60, 100])
-	_add("palebull", 1805.0, func() -> void: pass, func(f: int) -> Array: return [KEY_W] if f % 240 < 150 else [], [300, 620, 700, 760, 820, 900, 1100, 1400, 1700])
+	_add("palebull", 1792.0, func() -> void: pass, func(f: int) -> Array: return [KEY_W] if f % 240 < 150 else [], [300, 620, 700, 760, 820, 900, 1100, 1400, 1700],
+		func(f: int) -> void:
+			if f % 20 != 0:
+				return
+			for e: EnemySystem.Enemy in _main._enemies.active:
+				if e.tier > 0:
+					print("  palebull f%d: state %d, timer %.1f, %.0f m away, hp %.0f, car %.0f m/s" % [f, e.mon_state, e.mon_timer, _ctx().distance_to_car(e.x, e.z), e.hp, _main._car.speed]))
+	# The set pieces along the first 1.5 km of path, visited one after another.
+	_add("tour", 200.0, func() -> void: pass, idle, [75, 155, 235, 315, 395, 475, 555],
+		func(f: int) -> void:
+			var biome := Biomes.named("plains") as BiomePlains
+			var base := Route.biome_along(biome.index())
+			var stops := [
+				[250.0, 8.5, -16.0], [420.0, 0.0, -18.0], [700.0, 75.0, -8.0], [980.0, 110.0, -6.0], [1450.0, 24.0, -16.0], [2020.0, 0.0, -14.0],
+			]
+			var k := (f - 1) / 80
+			if (f - 1) % 80 != 0 or k > stops.size():
+				return
+			var car: CarBody = _main._car
+			var at := Vector2.ZERO
+			if k == stops.size():
+				var pan: Array = biome.scenery._pan(1)
+				at = Vector2(float(pan[0]) - 20.0, float(pan[1]))
+			else:
+				var on := Route.path_at(base + float(stops[k][0]))
+				at = Vector2(on.x + cos(on.z) * float(stops[k][1]) + float(stops[k][2]), on.y - sin(on.z) * float(stops[k][1]))
+			car.x = at.x
+			car.z = at.y
+			car.vx = 0.0
+			car.vz = 0.0
+			car.heading = PI * 0.5)
 	_add("variants", 380.0, func() -> void:
 		var car: CarBody = _main._car
 		var kinds := ["plains_outrider", "plains_bullcatcher", "plains_longhorn", "plains_stockade", "plains_drover", "plains_roper", "plains_buffalo", "plains_bull", "plains_nightbull"]

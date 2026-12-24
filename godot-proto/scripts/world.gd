@@ -339,6 +339,13 @@ func _dressed(zone: Biome, prop_name: String) -> String:
 	var meshes := BiomeProps.meshes_for(zone.id)
 	if not meshes.has(prop_name):
 		return prop_name
+	if not _props.has(prop_name):
+		# A mesh only this biome has, under a name of its own: it is drawn where
+		# ChunkLayout.add_mesh() or brush puts it, and has no collider.
+		var none: Array[Props.LocalCollider] = []
+		_props[key] = Props.PropDef.new(key, meshes[prop_name], none, 1.0, 1.0, true, 0.0, null, null, false)
+		_add_prop_batches(key)
+		return key
 	var base: Props.PropDef = _props[prop_name]
 	_props[key] = Props.PropDef.new(key, meshes[prop_name], base.colliders, base.min_scale, base.max_scale, base.casts_shadow, base.sink, base.loose, base.roots, base.hard)
 	_add_prop_batches(key)

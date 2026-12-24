@@ -82,6 +82,16 @@ func _init() -> void:
 	scenery.set_up(self)
 
 
+# --- Scenery: PlainsScenery lays it all ---
+
+func lay_out_chunk(layout: ChunkLayout) -> void:
+	scenery.lay_out_chunk(layout)
+
+
+func place_feature(layout: ChunkLayout, row: Dictionary, count: int, x: float, z: float, heading: float) -> void:
+	scenery.place_feature(layout, row, count, x, z, heading)
+
+
 # --- Raiders, herds and the nemesis ---
 
 func raiders() -> void:
@@ -173,7 +183,7 @@ func raiders() -> void:
 		{
 			"id": catcher, "of": "truck", "name": "Bull-catcher",
 			"speed": 1.128, "mass": 1.467, "front_armor": 1.43, "set": {"front_bonus": 22.0},
-			"colors": {Palette.RAIDER_RED: COBALT, Palette.RAIDER_YELLOW: BONE},
+			"colors": {Palette.RAIDER_RED: COBALT, Palette.RAIDER_YELLOW: BONE, Palette.RUST: COBALT, Palette.RUST_LIGHT: BONE, Palette.RUST_DARK: COBALT.darkened(0.35)},
 			"parts": func(kit: ModelKit) -> void:
 				# The catcher: a bone-white frame of bars across the nose.
 				kit.box(Vector3(2.5, 0.18, 0.18), Vector3(0.0, 0.75, 2.75), BONE)
@@ -199,7 +209,7 @@ func raiders() -> void:
 		{
 			"id": "plains_stockade", "of": "rig", "name": "Stockade Rig",
 			"hp": 1.111, "speed": 1.104,
-			"colors": {Palette.RAIDER_RED: COBALT, Palette.RAIDER_YELLOW: BONE},
+			"colors": {Palette.RAIDER_RED: COBALT, Palette.RAIDER_YELLOW: BONE, Palette.RUST: COBALT, Palette.RUST_LIGHT: BONE, Palette.RUST_DARK: COBALT.darkened(0.35)},
 			"parts": func(kit: ModelKit) -> void:
 				# Stock rails down both sides of the trailer.
 				for side: float in [-1.0, 1.0]:

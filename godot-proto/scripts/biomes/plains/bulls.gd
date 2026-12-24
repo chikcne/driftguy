@@ -169,6 +169,8 @@ class PaleBull:
 	const LINE_UP_SECONDS := 1.6
 	const LINE_UP_LEAST := 1.0
 	const AIM_FIXED := 0.5
+	const AIM_LEAD_MOST := 1.7
+	const LOST := 150.0 # further than this from where it wants to be, and unseen, it is put back ahead
 	const LANE := Vector2(9.0, 170.0)
 	const STOP_RING := 9.0
 	const CHARGE_SPEED := 46.0
@@ -277,6 +279,15 @@ class PaleBull:
 				var gap := sqrt((hold.x - e.x) * (hold.x - e.x) + (hold.y - e.z) * (hold.y - e.z))
 				var heading := atan2(hold.x - e.x, hold.y - e.z)
 				# A trot when it is where it wants to be, a gallop to get back in front.
+				if gap > LOST and not ctx.in_view(e.x, e.z, 14.0):
+					# Left far behind in the dark: it comes out of the dark ahead instead.
+					var out := ctx.point_ahead(HOLD_AHEAD + 50.0, HOLD_ASIDE * e.ai_side)
+					if not ctx.in_view(out.x, out.y, 14.0):
+						e.x = out.x
+						e.z = out.y
+						e.vx = 0.0
+						e.vz = 0.0
+						return
 				var pace := minf(gap * 1.2, TROT if gap < 40.0 else maxf(TROT, car.speed + 14.0))
 				PlainsBulls.run(e, heading, pace, 26.0, dt)
 				PlainsBulls.face(e, heading if gap > 8.0 else atan2(dx, dz), 2.5, dt)
@@ -290,7 +301,9 @@ class PaleBull:
 			LINE_UP:
 				PlainsBulls.run(e, e.heading, 0.0, 40.0, dt)
 				if e.mon_timer > AIM_FIXED:
-					e.mon_x = atan2(dx + car.vx * 0.6, dz + car.vz * 0.6)
+					# At where the car will be when the charge gets there, if it holds its line.
+					var lead := minf(AIM_LEAD_MOST, e.mon_timer + away / CHARGE_SPEED)
+					e.mon_x = atan2(dx + car.vx * lead, dz + car.vz * lead)
 				PlainsBulls.face(e, e.mon_x, 6.0, dt)
 				if e.mon_timer <= 0.0:
 					e.mon_state = CHARGE

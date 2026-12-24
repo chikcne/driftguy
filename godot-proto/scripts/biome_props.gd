@@ -55,7 +55,75 @@ static func _plains(kit: ModelKit) -> Dictionary:
 		.cylinder(0.15, 0.5, 1.0, 5, Vector3(-0.4, 0.5, -0.25), termite_clay.lightened(0.1), Vector3(0.0, 0.0, 0.15)) \
 		.blob(0.55, Vector3(0.0, -0.4, 0.0), termite_clay.darkened(0.2), Vector3(1.2, 0.6, 1.2), 0.3, 17) \
 		.build()
+	# Things only the Plains has, set down by PlainsScenery under names of
+	# their own. Each is modelled about its own origin, standing on y = 0.
+	var timber := Color(0.62, 0.55, 0.45)
+	var timber_dark := Color(0.44, 0.38, 0.31)
+	var iron := Color(0.56, 0.6, 0.62)
+	var bone := Color(0.94, 0.9, 0.8)
+	# A length of stock fence, 4 m along X.
+	var fence := kit \
+		.box(Vector3(0.24, 1.5, 0.24), Vector3(-1.9, 0.75, 0.0), timber_dark) \
+		.box(Vector3(0.24, 1.5, 0.24), Vector3(0.0, 0.75, 0.0), timber_dark) \
+		.box(Vector3(4.0, 0.16, 0.12), Vector3(0.0, 1.3, 0.0), bone) \
+		.box(Vector3(4.0, 0.16, 0.12), Vector3(0.0, 0.85, 0.0), bone) \
+		.box(Vector3(4.0, 0.16, 0.12), Vector3(0.0, 0.4, 0.0), bone) \
+		.build()
+	# A mile cairn: three stones and a whitewashed cap.
+	var cairn := kit \
+		.blob(0.75, Vector3(0.0, 0.4, 0.0), granite_dark, Vector3(1.1, 0.7, 1.0), 0.25, 3) \
+		.blob(0.55, Vector3(0.05, 1.05, 0.0), granite, Vector3(1.0, 0.7, 1.0), 0.25, 5) \
+		.blob(0.4, Vector3(-0.05, 1.55, 0.05), bone, Vector3(1.0, 0.8, 1.0), 0.2, 9) \
+		.build()
+	# A windpump: a 9 m lattice tower, its fan and vane, and a lantern.
+	for side_x: float in [-1.0, 1.0]:
+		for side_z: float in [-1.0, 1.0]:
+			kit.box(Vector3(0.14, 8.6, 0.14), Vector3(0.75 * side_x, 4.2, 0.75 * side_z), iron, Vector3(0.13 * side_z, 0.0, -0.13 * side_x))
+	for level: float in [2.2, 4.6, 6.8]:
+		var span := 2.5 - level * 0.24
+		kit.box(Vector3(span, 0.1, 0.1), Vector3(0.0, level, span * 0.5), iron)
+		kit.box(Vector3(span, 0.1, 0.1), Vector3(0.0, level, -span * 0.5), iron)
+		kit.box(Vector3(0.1, 0.1, span), Vector3(span * 0.5, level, 0.0), iron)
+		kit.box(Vector3(0.1, 0.1, span), Vector3(-span * 0.5, level, 0.0), iron)
+	for blade in 8:
+		var turn := float(blade) / 8.0 * TAU
+		kit.box(Vector3(0.5, 1.7, 0.05), Vector3(sin(turn) * 1.05, 8.9 + cos(turn) * 1.05, 0.55), bone if blade % 2 == 0 else iron, Vector3(0.0, 0.3, -turn))
+	var windpump := kit \
+		.box(Vector3(0.12, 0.12, 2.6), Vector3(0.0, 8.9, -0.9), iron) \
+		.box(Vector3(0.06, 1.0, 1.0), Vector3(0.0, 8.9, -2.3), Color(0.25, 0.36, 0.7)) \
+		.box(Vector3(0.34, 0.4, 0.34), Vector3(0.9, 2.6, 0.9), _self_lit(Color(1.0, 0.82, 0.45), 0.85)) \
+		.build()
+	# The stock tank beside it.
+	var tank := kit \
+		.cylinder(5.0, 5.0, 1.3, 12, Vector3(0.0, 0.65, 0.0), iron.darkened(0.12)) \
+		.cylinder(4.6, 4.6, 0.1, 12, Vector3(0.0, 1.31, 0.0), Color(0.3, 0.5, 0.62)) \
+		.build()
+	# A burrow mound: a low heap of spoil round a hole.
+	var burrow := kit \
+		.blob(1.0, Vector3(0.0, 0.05, 0.0), termite_clay.lightened(0.12), Vector3(1.0, 0.36, 1.0), 0.22, 11) \
+		.cylinder(0.5, 0.5, 0.06, 6, Vector3(0.1, 0.4, 0.05), Color(0.2, 0.15, 0.12)) \
+		.build()
+	# One plate of a hardpan: pale, flat, a metre across before it is scaled.
+	var pan := kit \
+		.cylinder(1.0, 1.0, 0.05, 7, Vector3(0.0, 0.0, 0.0), Color(0.83, 0.77, 0.6)) \
+		.cylinder(0.6, 0.6, 0.052, 5, Vector3(0.08, 0.0, 0.05), Color(0.87, 0.81, 0.65)) \
+		.build()
+	# A telegraph pole, for the railway.
+	var pole := kit \
+		.cylinder(0.2, 0.28, 7.2, 6, Vector3(0.0, 3.6, 0.0), timber_dark) \
+		.box(Vector3(2.0, 0.14, 0.14), Vector3(0.0, 6.6, 0.0), timber) \
+		.box(Vector3(1.4, 0.12, 0.12), Vector3(0.0, 6.0, 0.0), timber) \
+		.box(Vector3(0.12, 0.2, 0.12), Vector3(-0.85, 6.8, 0.0), bone) \
+		.box(Vector3(0.12, 0.2, 0.12), Vector3(0.85, 6.8, 0.0), bone) \
+		.build()
 	return {
+		"fence": fence,
+		"cairn": cairn,
+		"windpump": windpump,
+		"tank": tank,
+		"burrow": burrow,
+		"pan": pan,
+		"pylon": pole,
 		"rockA": _boulder(kit, granite, granite),
 		"rockB": _boulder_cluster(kit, granite_light, granite, granite_dark),
 		"spire": _rock_stack(kit, granite_dark, Color(0.8, 0.76, 0.66), granite, granite_light),
