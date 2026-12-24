@@ -46,7 +46,7 @@ const INDICATOR_MAX_COUNT := 16
 const INDICATOR_ONSCREEN_PAD := 14.0
 const GROUND_FORESHORTENING := 0.8
 # Which warning kinds (EnemySystem.Threat.kind) are drawn in the boss colour.
-const BOSS_THREATS := ["boss", "train", "worm", "elder"]
+const BOSS_THREATS := ["boss", "train", "worm", "elder", "nemesis", "final"]
 const NITRO_BURN_COLOR := Color("#e0f7ff")
 const RUSH_SPEED_COLOR := Color("#c9efff")
 
@@ -102,6 +102,7 @@ var _pause_icon: Control
 var _pause_strip: LoadoutStrip
 var _pause_strip_btn: Button
 var _enemy_health_bars: EnemyHealthBarsLayer
+var _boss_bar: BossBar
 var _enemy_arrows: Control
 var _arrow_pool: Array[IndicatorArrow] = []
 var _arrows_used := 0
@@ -2675,6 +2676,17 @@ func set_loadout(levels: Dictionary) -> void:
 	_pause_strip_btn.visible = Upgrades.total_upgrades_acquired(levels) > 0
 
 
+# The nemesis or boss in play: its name, its health as a share, and a second
+# gauge under it when `second` is 0 or more. A share under 0 takes it down.
+func set_boss_bar(title: String, share: float, second: float = -1.0) -> void:
+	if _boss_bar == null:
+		return
+	if share < 0.0:
+		_boss_bar.hide_bar()
+	else:
+		_boss_bar.show_bar(title, share, second)
+
+
 func clear_enemy_health_bars() -> void:
 	if _enemy_health_bars != null:
 		_enemy_health_bars.clear_bars()
@@ -2955,6 +2967,11 @@ func _build_playing_hud() -> void:
 	_enemy_health_bars.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_enemy_health_bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_enemy_health_bars)
+
+	_boss_bar = BossBar.new()
+	_boss_bar.name = "BossBar"
+	_boss_bar.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hud_layer.add_child(_boss_bar)
 
 	_car_arcs = CarHugArcsLayer.new()
 	_car_arcs.name = "CarHugArcs"
@@ -4099,6 +4116,13 @@ func _make_debug_time_row() -> PanelContainer:
 		btn.add_theme_font_size_override("font_size", 11)
 		btn.pressed.connect(func() -> void: debug_time_advanced.emit(delta_s))
 		controls.add_child(btn)
+	# Straight to ten seconds before midnight, to meet the nemesis.
+	var midnight := _make_pill_button("29:50", Palette.CAR_STRIPE, Palette.PAPER)
+	midnight.custom_minimum_size = Vector2(52.0, 38.0)
+	midnight.mouse_filter = Control.MOUSE_FILTER_PASS
+	midnight.add_theme_font_size_override("font_size", 11)
+	midnight.pressed.connect(func() -> void: debug_time_advanced.emit(Biome.MIDNIGHT - 10.0 - _debug_time_s))
+	controls.add_child(midnight)
 
 	return panel
 

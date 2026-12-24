@@ -1,0 +1,267 @@
+# Building a biome's raiders
+
+How to give a biome its waves, enemies, hazards and nemesis from its own file, `godot-proto/scripts/biomes/<id>.gd`. The Desert (`scripts/biomes/desert.gd`) is the worked example for the sheet. The code that reads all this is `EnemySystem.Spawner` (in `scripts/enemies.gd`), `EnemyVariants`, `BiomeDirector` and `BiomeContext`; each documents its own keys and methods, and this guide points at them.
+
+Everything here goes in the "Raiders, hazards and the nemesis" half of `scripts/biomes/biome.gd`. Scenery, obstacles and roads are the other half and belong to the world-and-route area.
+
+## The short version
+
+1. Override `raiders()` in your biome and fill in `waves`, `quotas`, `events`, `baseline`, `variants`, `creatures`, `hazards` and `nemesis`. Whatever you leave empty is the Desert's.
+2. Run `godot --headless --path godot-proto --import` once after adding a `class_name`, then check your work:
+
+```
+godot --path . --headless --fixed-fps 60 -s res://tools/verify_biome.gd -- biome=<id>
+godot --path . --headless --fixed-fps 60 -s res://tools/census.gd -- 34 1234 biome=<id>
+godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- 3000 1234 420 enemies=100 blasts=50 biome=<id>
+```
+
+`verify_biome.gd` plays the biome and fails on a mistake in a declaration, a kind that cannot be spawned or killed, a head-count over the cap, and a nemesis that does not come at 30:00 and 34:00. A script error in your code does not stop it, so read the output for `SCRIPT ERROR` too. The census shows the round minute by minute. The benchmark is the phone budget: compare it with and without your biome.
+
+Declaration mistakes (an unknown key, a kind that does not exist, a sheet with fewer than 31 rows) are printed as errors when the game starts.
+
+## What a biome file can do
+
+| You want | Use |
+| --- | --- |
+| Different waves, specials and events | `waves`, `quotas`, `events` |
+| Everything tougher than the last biome | `baseline` |
+| A stock enemy with a new name, look and numbers | a variant |
+| A stock enemy with one changed habit | a variant with `think` |
+| An enemy that moves in its own way | a `BiomeCreature` |
+| Something that is not an enemy: weather, rockfalls, lava | a `BiomeHazard`, or `update()` |
+| A boss at midnight | `nemesis`, or `spawn_nemesis()` |
+| The clock shown underground | `show_clock()` |
+
+## The wave sheet
+
+One row a minute: `[field, [[kind, weight], ...]]`. `field` is how many enemies the waves keep alive at the start of that minute, sliding to the next row's by its end. Write rows for minutes 0 to 30 at least; past the last row the final `waves_loop` rows repeat, which is what the minutes after midnight play.
+
+```gdscript
+func raiders() -> void:
+	waves = [
+		[5.0, [["bike", 1.0]]],
+		[9.0, [["bike", 3.0], ["plains_drover", 1.0]]],
+		# ... one row for every minute to 30
+	]
+	waves_loop = 4
+```
+
+Quotas are specials kept up to a head-count apart from the field, and events are things on a clock of their own (war parties, bosses, swarms, and one-off scripted spawns with `"once": true`). The keys of both are documented above `Spawner` in `scripts/enemies.gd`; `desert.gd` uses nearly all of them.
+
+```gdscript
+	quotas = [
+		{"kind": "plains_roper", "from": 240.0, "count": [1, 3], "full_at": 900.0, "respawn": 25.0, "warn": "roper"},
+	]
+	events = [
+		{"id": "drive", "first": 180.0, "every": 150.0, "warn": 6.0, "packs": [
+			{"icon": "stampede", "kind": "plains_buffalo", "size": [8, 20], "grow": 120.0, "approach": "across", "column": true},
+		]},
+		{"id": "first_bull", "first": 600.0, "once": true, "warn": 5.0, "packs": [{"icon": "herdbull", "kind": "plains_bull", "big": true}]},
+	]
+```
+
+The clock runs on across a border: a car that drives into your biome at 12:40 enters your sheet at 12:40, and nothing that fell due earlier is replayed.
+
+### The baseline
+
+`baseline = {"hp": 1.3, "damage": 1.5, "speed": 1.08, "count": 1.1, "scrap": 1.2}` multiplies every enemy's health, damage and top speed, the head-counts, and what a kill pays, on top of the clock's own growth. Leave a key out for the default, which rises with the biome's place in `Route.BIOME_ORDER` (`Biome.default_baseline()`). The Desert is 1.0 throughout. `scrap` is the levelling pace: the car starts every round at level 1, so a biome whose enemies take longer to kill should pay more for them.
+
+### The cap
+
+`alive_cap` (100) counts everything alive: the field, packs, specials, burrowed worms, pods, your creatures and nemeses. The waves stop 12 short of `alive_cap - reserve` and give way first: a pack, special or nemesis that finds no room has the furthest field raiders (stock vehicles out of sight) sent off to make it. `reserve` is head-count held back for what you spawn yourself with `ctx.spawn()`, which may fill the cap. Set `field_scale` at any time to thin or thicken the field (while a herd or a nemesis is about).
+
+### Where raiders come from
+
+Raiders are put ahead of and beside the way the car is going: the corridor's heading (`Route.travel_heading_at`) blended with the car's own motion, so a car that leaves the path is still met head on, and one that stops and circles is come at from every side. You can change this four ways.
+
+- `spawn_distance = Vector2(115, 140)`: how far out, in metres. Shorten it in a forest or a tunnel.
+- `spawn_roles = {"plains_roper": "side", "bomber": "path"}`: where a kind is put, whatever its wave is doing. `"ahead"`, `"path"` (ahead and on the dirt path), `"side"`, `"behind"`. A pack takes `"approach"` the same way.
+- `places_spawns = true` and `place_spawn(x, z, role, kind, ctx)`: asked about every point. Return a `Vector2` to use (the same, or a better one: on a street, out of the lava), a `Vector3(x, z, heading)` to turn it too, or `null` to refuse it. The spawner tries three more bearings and then gives up until its next turn, so refuse sparingly.
+- `recycle_behind` (140 m) and `catch_up` (1.35): a pursuer left that far behind along the way the car is going is brought round again, and a vehicle more than 40 m astern drives that much faster until it is back in the fight. A vehicle that sits still out of sight for four seconds is put back on the ring. Enemies you spawn with `"keep": true`, and kinds with `recycles` off, are left where they are.
+
+The camera always looks north, so east, the way the path runs, is to the right of the screen.
+
+## A variant
+
+A stock kind under a new id: it behaves as its base kind does, with its own name, numbers and look. `EnemyVariants` (`scripts/enemy_variants.gd`) documents every key.
+
+```gdscript
+	variants = [
+		{
+			"id": "plains_drover", "of": "bike", "name": "Drover",
+			"hp": 1.4, "speed": 1.1, "scrap": 1.5,            # multipliers on the bike's
+			"set": {"front_armor": 20.0, "molotov": false},  # EnemySpec fields, as they are
+			"tint": Color(0.9, 0.8, 0.6),
+			"colors": {Palette.RAIDER_RED: Color("#3a6b2a")},
+			"scale": 1.15,
+			"parts": func(kit: ModelKit) -> void: kit.box(Vector3(0.2, 1.4, 0.2), Vector3(0.0, 1.8, -0.5), Palette.INK),
+			"glows": [[Vector3(0.0, 1.0, 1.1), Color(1.0, 0.6, 0.2), 0.8]],
+		},
+		{"id": "plains_spitter", "of": "camel", "name": "Spitting Ox", "traits": {"spit_cooldown": 2.0, "keep_far": 30.0}},
+	]
+```
+
+Its id then goes in wave rows, quotas and packs like any kind. Ids are global, so start them with the biome's id.
+
+One changed habit is a `think`: `func(e, dt, ctx)`, called every frame for each one alive. It can read and write the enemy (`e.vx`, `e.vz`, `e.hp`, and `e.blind`, `e.reel`, `e.spin`, `e.knock_x` which the native update reads next frame), keep state in `e.data`, and call anything on `ctx`. To wreck a raider as a crash, `ctx.hurt_enemy(e, e.hp)`.
+
+### What a variant can and cannot change without native work
+
+It can change:
+
+- its name, the fourteen multiplied numbers, and any `EnemySpec` field through `"set"`: size and mass, armour and weak-side bonuses, `molotov`, `fragile`, `recycles`, how long its wreck slides
+- the `traits` its base kind's script reads (`EnemyVariants.TRAITS` lists them: a camel's spit, a worm's timing, a bomber's fuse and blast)
+- its look: a tint, exact colours swapped, the scale of model and body together, boxes, cylinders and blobs added, and glows after dusk
+- one habit, in `think`
+
+It cannot change:
+
+- **How it drives.** The native AI steers by the base kind (bike, buggy, truck, interceptor, rig) and its constants are not per kind. A Drover drives exactly as a bike does. A new way of moving is a creature.
+- **More than eight vehicle looks at once.** Bikes, molotov bikes, buggies, trucks, interceptors and rigs are drawn from eight native mesh slots (`EnemySystem.VEHICLE_SLOTS`), six of them the stock looks. A vehicle variant with a look of its own takes a spare slot the first time it is spawned, or the slot of a look nothing alive is using; when none is free it is drawn as its base kind and a warning is printed once. Two vehicle variants with looks are always safe. Variants of camels, worms, scarabs and the special raiders are drawn by script and have no such limit.
+- **One enemy's colour.** A look belongs to a kind. There is no tint at spawn: declare a second variant.
+- **A bike's rider.** Rider, legs, arms, pipe and bottle are the stock meshes at the stock size and place, whatever the bike under them looks like.
+- **Its wreckage.** Gibs are the base kind's recipe in the base kind's colours.
+- **How much smoke hurts it.** Smoke damage is native and the same for every kind: resistance to smoke is more health. Nothing tells a script what kind of damage (ram, bullet, blast, fire) an enemy took.
+- **What it steers round.** Natively steered raiders avoid scenery and each other, not your hazards or herds.
+- **A look inherited from another variant.** A variant of a variant keeps its parent's numbers but its mesh is made from the stock model with its own look keys only.
+
+## A creature
+
+An enemy only your biome has, steered and drawn by your script. It is an ordinary enemy to the rest of the game: smoke, weapons, nets and the bumper work on it, it drops scrap, and sheets name its id. Subclass `BiomeCreature` (`scripts/biome_creature.gd`) inside your biome's file:
+
+```gdscript
+class Buffalo:
+	extends BiomeCreature
+
+	var _bodies: SimMath.InstanceBatch
+
+	func _init() -> void:
+		id = "plains_buffalo"
+		title = "Buffalo"
+		like = "camel"   # the stock kind its numbers start as a copy of
+		stats = {"hp": 260.0, "speed": 14.0, "radius": 1.8, "mass": 3.0, "damage": 14.0, "scrap": 6.0}
+		gibs = "camel"
+		glows = [[Vector3(-0.3, 1.5, 1.4), Color(1.0, 0.8, 0.3), 0.3], [Vector3(0.3, 1.5, 1.4), Color(1.0, 0.8, 0.3), 0.3]]
+
+	func build(_ctx: BiomeContext) -> void:
+		var kit := ModelKit.new()
+		kit.box(Vector3(1.6, 1.5, 3.0), Vector3(0.0, 1.3, 0.0), Color("#4a3628"))
+		_bodies = add_batch(kit.build(), 48)
+
+	func on_spawn(e: EnemySystem.Enemy, _ctx: BiomeContext) -> void:
+		e.data = {"panic": 0.0}
+
+	func steer(e: EnemySystem.Enemy, dt: float, ctx: BiomeContext) -> void:
+		ctx.drive_toward(e, e.mon_x, e.mon_z, 1.0)   # drives as a raider drives: turn rate, scenery, smoke
+
+	func draw_one(e: EnemySystem.Enemy, _time_s: float, ctx: BiomeContext) -> void:
+		_bodies.push(e.x, ctx.ground(e.x, e.z), e.z, e.heading)
+
+	func on_killed(e: EnemySystem.Enemy, ctx: BiomeContext) -> void:
+		ctx.dust(e.x, e.z, 2.0, 8)
+```
+
+and in `raiders()`: `creatures = [Buffalo.new()]`. The native update still moves it by its velocity, holds it off scenery and other enemies, and hurts the car when it rams. `steer()` runs in GDScript for every one alive, every frame: keep a creature to a few dozen at once and watch the benchmark.
+
+A creature is also a hazard, so `update()` and `draw()` are there for what is not one enemy: projectiles in flight, a warning on the ground. `ctx.dismiss(e)` takes one out without a kill; `ctx.shield(e, true)` makes one take no damage while it lasts.
+
+## A hazard
+
+Something in the world that is not an enemy. Subclass `BiomeHazard` (`scripts/biome_hazard.gd`), add it to `hazards`, and use the context:
+
+```gdscript
+class Geyser:
+	extends BiomeHazard
+
+	var _at := Vector2.ZERO
+	var _left := 0.0
+
+	func update(dt: float, ctx: BiomeContext) -> void:
+		if _left <= 0.0:
+			if randf() < dt / 9.0:
+				var at := ctx.point_ahead(60.0, randf_range(-12.0, 12.0))
+				_at = at
+				_left = 1.6
+				ctx.warn_of_place("hazard", 1.6, at.x, at.y)
+			return
+		_left -= dt
+		if _left <= 0.0:
+			ctx.blast(_at.x, _at.y, 5.0, 60.0)           # hurts enemies
+			ctx.ground_fire(_at.x, _at.y, 4.0, 5.0, 6.0, "geyser")
+			if ctx.distance_to_car(_at.x, _at.y) < 5.0:
+				ctx.hurt_car(10.0, "geyser", _at.x, _at.y)
+
+	func draw(_time_s: float, ctx: BiomeContext) -> void:
+		if _left > 0.0:
+			ctx.mark(_at.x, _at.y, 5.0, _left / 1.6, Color(1.0, 0.5, 0.1))
+```
+
+Small things need no class: `Biome.enter(ctx)`, `update(dt, ctx)` and `exit(ctx)` are called for the biome the car is in.
+
+## The context
+
+`BiomeContext` (`scripts/biome_context.gd`) is what every hook is handed. Its fields reach the car, enemies, spawner, world, combat, effects, audio, smoke, gibs and HUD, the clock (`time`, `midnight` from 0 to 1), the frame's `dt`, and `main` for what is not wrapped. Its methods:
+
+- **Hurting the car**: `hurt_car(damage, tag, x, z, fixed, heavy)` is a hit, with the half second of safety after it. `burn_car(damage, tag)` is continuous damage (pass a rate times `ctx.dt`): it neither waits for that safety nor starts it. Both grow with the clock unless `fixed`. The tag is what did it; `BiomeDirector.damage_by_tag` keeps the round's totals and the census prints them.
+- **Moving the car**: `shove_car(dx, dz, speed, spin)` once, `slow_car(drag, floor_speed)` each frame, and `ctx.car_mods` for anything held over time (below).
+- **Enemies**: `spawn(kind, x, z, facing, options)`, `spawn_offscreen(kind, options)`, `warn_of_pack(icon, seconds, kind, size)`, `drive_toward`, `dismiss`, `shield`, `hurt_enemy`, `hurt_enemies`, `alive()`, `suspend_spawns(on)` for a sealed fight. Spawn options: `"hp_scale"` (1.0 is the kind's own health whatever the time), `"no_scrap"`, `"keep"`, `"role"`.
+- **Warnings on the ground**, drawn every frame from `draw()`: `mark` (a ring with a second closing in), `mark_lane` (a strip from a point along a heading, up to about 6 by 120 m, filling as the time runs out), `mark_patch` (a flat disc of colour). `ground_fire(x, z, radius, seconds, damage_per_second, tag)` is a burning patch that looks after itself.
+- **HUD**: `warn_of_place(icon, seconds, x, z)` for a marker with a distance, `banner(text)` for one line across the top, `boss_bar(title, share, second)` for a health bar with an optional second gauge. Icons are `ThreatArt` emblems; add your own with `ThreatArt.register("toad", func(ci, centre, radius, colour): ...)` from `raiders()`.
+- **World and effects**: `ground`, `in_view`, `point_ahead`, `distance_to_car`, `blast`, `ring`, `shake`, `dust`, `drop_scrap`, `loudness`.
+- **Once**: `once(key)` is true the first time it is asked in a round. A thing scripted for a place is `if ctx.distance_to_car(x, z) < 300.0 and ctx.once("grove_3"): ...` in `update()`; one scripted for a time is an event with `"once": true`.
+
+### Car modifiers
+
+`ctx.car_mods` (`scripts/car_mods.gd`) is the one place to ask something of the car for a frame, so that two hazards at once add up. Call from `update()` every frame the thing lasts; it applies to the car's next physics step and is then forgotten.
+
+`scale_grip(f)`, `scale_top_speed(f)`, `scale_engine(f)`, `add_drag(share_per_second)`, `push(ax, az)` (a force, as m/s²), `kick_yaw(rate)`, `hold(strength)`, `heat_tyres(per_second)`, `scale_heat_ceiling(f)`, `cool_tyres(share_per_second)`, `block_smoke()`.
+
+`ctx.nitro` is how hard the car is burning nitrous, 0 to 1.
+
+### Notices
+
+Override these on your `Biome` to hear what happened while the car is in it: `on_blast(x, z, radius, damage, ctx)`, `on_enemy_wrecked(e, ctx)` (destroyed and starting to slide), `on_enemy_killed(e, ctx)` (the wreck has come to rest; that is where its scrap is), `on_player_hit(e, damage, closing_speed, ctx)`, `on_smoke(x, z, compound, puffs, ctx)` (tyre smoke laid this frame). Set `covers_smoke = true` and override `smoke_cover(x, z, out)` to make smoke last longer, spread differently or rise less where the car is: `out.life`, `out.growth` and `out.launch` are multipliers.
+
+## The nemesis
+
+At 30:00 the nemesis of the biome the car is in arrives, with a warning, and a tougher copy every four minutes after whether or not the earlier ones are dead. Its health and ram damage do not grow with the clock or the baseline: the numbers you declare are what it has. Killing one drops a scrap jackpot and calls `nemesis_killed(biome_id, tier)` on `main.gd`. A biome with no `nemesis` gets a placeholder: a very large purple War Rig.
+
+Declared, it is a variant or a creature:
+
+```gdscript
+	nemesis = {"of": "rig", "name": "The Stockman", "scale": 1.8, "hp": 140.0, "damage": 7.0,
+		"tier_hp": 0.6, "tier_damage": 0.25, "tier_speed": 0.03, "jackpot": 400.0}
+	# or, for a creature of yours:
+	nemesis = {"kind": "plains_herdbull"}
+```
+
+`tier_hp`, `tier_damage` and `tier_speed` are what each copy past the first adds. Override `nemesis_point(tier, ctx)` to say where it arrives.
+
+A nemesis that is not one enemy (a helicopter, a boss of several parts, a serpent in lava) is yours to spawn. Override `spawn_nemesis(tier, ctx)`, do your own warning, and return the `Enemy` that must die for it to count: a creature whose enemy is the one part that can be hurt. Draw the rest from that creature's `draw()`, move it from `steer()`, shield it with `ctx.shield()` while it is closed, and show a second gauge with `ctx.boss_bar()`. Weapons, smoke, nets and blasts reach it because it is an enemy; the framework marks it, pays the jackpot and tells `main.gd` when it dies. Give the kind `"recycles": false` in its `stats` if it must stay where you put it.
+
+Flat damage covers rams. A nemesis built on a worm, camel or bomber still breaches, spits or blasts for damage that follows the clock.
+
+Hell also has `final_boss`, declared the same way. It comes when the car is within 450 m of the end of the path (`Route.distance_to_outpost`), and killing it calls `win_run()`.
+
+## The clock underground
+
+Above ground the sky shows the round clock. A biome with `underground = true` has no sky and shows it in `show_clock(ctx)`, called every frame the car is in it: `ctx.time` is the seconds and `ctx.midnight` runs 0 to 1 over the 30 minutes.
+
+```gdscript
+func show_clock(ctx: BiomeContext) -> void:
+	_lamps.set_failing(ctx.midnight)        # your own presentation
+	if ctx.midnight >= 1.0 and ctx.once("midnight_quake"):
+		ctx.shake(1.0)
+```
+
+## What is not here
+
+A biome that needs one of these brings its own.
+
+- The rings and warnings private to `monsters.gd`, `train.gd` and `special_raiders.gd` are still theirs; the shared ones above are new and nothing stock has been moved onto them. The dromedary's bile pool is still only drawn: it does no damage after the splash.
+- Lane strips and patches are flat and drawn over the ground, so on a steep slope a long strip floats or sinks at its ends.
+- Enemies seeded dormant and woken later: spawn them with `"keep": true` and steer them yourself.
+- A speed limit by terrain for native raiders: clamp `e.vx`, `e.vz` in a `think` or over `ctx.enemies.active` in `update()`.
+- Hard colliders added at run time, street queries, the path as a polyline: the world-and-route area.
+- Pods fixed to a wall, war parties held until released, a per-biome train: not built.
+- Sounds: `GameAudio` has what the Desert uses. `ctx.audio` and `ctx.loudness(x, z)` are the way in.

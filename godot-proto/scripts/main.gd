@@ -246,6 +246,7 @@ var autopilot: Callable
 var _train: TrainSystem
 var _monsters: MonsterSystem
 var _specials: SpecialRaiders
+var _biomes: BiomeDirector
 var _train_hit := TrainSystem.Hit.new()
 var _depots_met := 0 # depots that have streamed in this run
 var _smoke: SmokeSystem
@@ -573,6 +574,10 @@ func _ready() -> void:
 	_specials.on_hoarder_jackpot = Callable(self, "_on_hoarder_jackpot")
 	_specials.on_fx = Callable(self, "_on_special_fx")
 	_spawner.on_threat = Callable(self, "_on_threat")
+	_biomes = BiomeDirector.new()
+	_biomes.name = "BiomeDirector"
+	add_child(_biomes)
+	_biomes.setup(self)
 
 	_reset_run()
 	_snap_camera()
@@ -1136,6 +1141,7 @@ func _reset_run() -> void:
 	_car_model.clear_trails()
 	_enemies.clear()
 	_spawner.reset()
+	_biomes.reset()
 	_train.clear()
 	_depots_met = 0
 	_combat.clear()
@@ -1291,7 +1297,9 @@ func _simulate(dt: float) -> void:
 
 	var prev_x := _car.x
 	var prev_z := _car.z
+	_biomes.before_car_step()
 	_car.step(dt, throttle, brake, steer, _last_handbrake, boost, tail_drift_1d, handbrake_amount)
+	_biomes.after_car_step(dt)
 	Perf.mark("input+car")
 	_collide_car_with_world()
 	_collide_car_with_train()
@@ -1313,6 +1321,7 @@ func _simulate(dt: float) -> void:
 	_light_napalm_trail(dt)
 	Perf.mark("emit_smoke")
 	_spawner.update(dt, _time, _car, _enemies)
+	_biomes.update(dt, _time)
 	Perf.mark("spawner")
 	_enemies.update_enemies(
 		dt,
@@ -2228,14 +2237,16 @@ func _active_smoke_mix() -> SmokeMixtures.MixDef:
 
 func _emit_tyre_smoke(dt: float) -> void:
 	# Tyre heat model (CarBody._update_tyre_heat).
-	var rear_int := _car.smoke_intensity()
+	var rear_int := 0.0 if _biomes.car_mods.smoke_blocked else _car.smoke_intensity()
+	var cover := _biomes.smoke_cover(_car.x, _car.z)
+	var laid := 0
 	_smoke_output = SimMath.damp(_smoke_output, minf(1.5, _car.slide_intensity() + 0.7 * _car.burnout * _car.burnout) / 1.2, 8.0, dt)
 	var fx := sin(_car.heading)
 	var fz := cos(_car.heading)
 	var mix := _active_smoke_mix()
 	var smoke_kind := mix.puff_kind if mix != null else SmokeSystem.PUFF_WHITE
-	var mix_spread := mix.spread_mult if mix != null else 1.0
-	var mix_life := mix.life_mult if mix != null else 1.0
+	var mix_spread := (mix.spread_mult if mix != null else 1.0) * cover.growth
+	var mix_life := (mix.life_mult if mix != null else 1.0) * cover.life
 	var mix_heat := mix.heat_mult if mix != null else 1.0
 	var mix_scale := mix.scale_mult if mix != null else 1.0
 	var mix_density := mix.density_mult if mix != null else 1.0
@@ -2260,17 +2271,18 @@ func _emit_tyre_smoke(dt: float) -> void:
 			var size_scale := lerpf(DevTuning.smoke_min_size_scale, DevTuning.smoke_max_size_scale(), ramp * sqrt(ramp))
 			var puff_density := lerpf(DevTuning.smoke_min_density_scale, 1.0, ramp)
 			var life_scale := lerpf(DevTuning.smoke_min_life_scale, 1.0, ramp)
+			laid += n
 			for i in n:
 				var t := (float(i) + randf()) / float(n)
 				var sx := lerpf(from_x, spot.x, t)
 				var sz := lerpf(from_z, spot.y, t)
-				var fling := DevTuning.smoke_fling + _car.burnout * 5.0 + minf(4.0, slip_spd * 0.3)
+				var fling := (DevTuning.smoke_fling + _car.burnout * 5.0 + minf(4.0, slip_spd * 0.3)) * cover.launch
 				var spill := (-1.0 if w % 2 == 0 else 1.0) * randf_range(0.2, 1.4)
 				_smoke.emit(
 					smoke_kind,
 					sx, DesertTerrain.ground_height(sx, sz) + 0.35, sz,
 					_car.vx * DevTuning.smoke_carry - fx * fling + fz * spill + SimMath.rand_signed(0.6),
-					randf_range(1.0, 2.6),
+					randf_range(1.0, 2.6) * cover.launch,
 					_car.vz * DevTuning.smoke_carry - fz * fling - fx * spill + SimMath.rand_signed(0.6),
 					randf_range(0.7, 1.0) * size_scale * mix_scale,
 					DevTuning.smoke_growth * _stats.smoke_spread * mix_spread * size_scale * randf_range(0.85, 1.15),
@@ -2279,6 +2291,9 @@ func _emit_tyre_smoke(dt: float) -> void:
 				)
 		_prev_wheel[w * 2] = spot.x
 		_prev_wheel[w * 2 + 1] = spot.y
+
+	if laid > 0:
+		_biomes.on_smoke(_car.x - fx * CarBody.AXLE_REAR, _car.z - fz * CarBody.AXLE_REAR, smoke_kind, laid)
 
 	_dust_acc += _car.speed * DUST_PER_METRE * dt
 	while _dust_acc >= 1.0:
@@ -2341,7 +2356,7 @@ func _on_threat(threat: EnemySystem.Threat) -> void:
 	if threat.kind == "hoarder":
 		_audio.hoarder_alert()
 		return
-	_audio.warning(threat.kind == "boss" or threat.kind == "elder" or threat.kind == "worm")
+	_audio.warning(threat.big or threat.kind == "worm")
 
 
 func _on_special_player_hit(damage: float, _kind: String, x: float, z: float) -> void:
@@ -2450,7 +2465,7 @@ func _damage_player(damage: float) -> bool:
 
 
 func _hurt_player(enemy: EnemySystem.Enemy, damage: float, closing_speed: float, plow_hit: bool = false) -> void:
-	damage *= (enemy.spec as EnemySystem.EnemySpec).ram_scale
+	damage = _biomes.scale_hit(enemy, damage * (enemy.spec as EnemySystem.EnemySpec).ram_scale, closing_speed)
 	if plow_hit:
 		var strength := SimMath.saturate((closing_speed - EnemySystem.COLLISION_MIN_SPEED) / 25.0)
 		var fx := sin(_car.heading)
@@ -2668,6 +2683,7 @@ func _on_pipe_hit(_enemy: Variant, damage: float, impact_speed: float, hx: float
 
 
 func _on_enemy_wrecked(enemy: EnemySystem.Enemy) -> void:
+	_biomes.on_enemy_wrecked(enemy)
 	_audio.screech(enemy.wreck, SimMath.saturate(enemy.spec.radius / 3.6), _loudness_at(enemy.x, enemy.z))
 	if enemy.spec.kind != "bike":
 		return
@@ -2757,7 +2773,7 @@ func _on_enemy_akira(enemy: EnemySystem.Enemy) -> void:
 func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 	_kills += 1
 	var spec := enemy.spec as EnemySystem.EnemySpec
-	var scrap := spec.scrap * DevTuning.enemy_scrap_scale
+	var scrap := 0.0 if enemy.no_scrap else spec.scrap * DevTuning.enemy_scrap_scale * EnemySystem.Spawner.base_scrap
 	var pieces := mini(10, int(ceil(scrap / 3.0)))
 	_drop_scrap(enemy.x, enemy.z, pieces, scrap)
 	if randf() < DevTuning.repair_drop_chance / 100.0 * (1.0 + spec.mass * 2.0):
@@ -2800,6 +2816,7 @@ func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 	else:
 		_audio.wreck(sz, _loudness_at(enemy.x, enemy.z))
 		_shake = maxf(_shake, (0.12 + 0.3 * sz) * _nearness_at(enemy.x, enemy.z))
+	_biomes.on_enemy_killed(enemy)
 
 
 func _drop_scrap(x: float, z: float, pieces: int, total: float) -> void:
@@ -2841,6 +2858,7 @@ func _update_blasts(dt: float) -> void:
 
 func _detonate(x: float, z: float, radius: float, damage: float) -> void:
 	_fireball(x, z, radius)
+	_biomes.on_blast(x, z, radius, damage)
 	if damage > 0.0:
 		_enemies.hurt_area(x, z, radius, damage)
 		_train.hurt_area(x, z, radius, damage)

@@ -85,6 +85,11 @@ func _check_enemy_specs() -> void:
 	var unlisted: Array[String] = []
 	var unapplied: Array[String] = []
 	for kind: String in enemies.specs:
+		var spec: EnemySystem.EnemySpec = enemies.specs[kind]
+		if spec.base != null or spec.driver != null:
+			# A biome's variant follows the sliders of the kind it is built on,
+			# and a biome's own creature has its numbers in its biome file.
+			continue
 		if not DevTuning.ENEMY_TITLES.has(kind):
 			unlisted.append(kind)
 			continue

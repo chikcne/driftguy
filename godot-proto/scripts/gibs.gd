@@ -65,6 +65,7 @@ var _fast: FastGibs = FastGibs.new()
 var _batches: Dictionary = {} # String -> SimMath.InstanceBatch
 var _batch_nodes: Array[MultiMeshInstance3D] = []
 var _recipes: Dictionary = {} # String -> Array[Part]
+var _aliases: Dictionary = {} # enemy kind -> the recipe it borrows
 var _live: int:
 	get:
 		return _fast.get_live_count()
@@ -425,7 +426,13 @@ func burst(
 	power: float,
 	burning: bool,
 ) -> void:
-	_fast.burst(kind, x, z, heading, vx, vz, push_x, push_z, power, burning)
+	_fast.burst(_aliases.get(kind, kind), x, z, heading, vx, vz, push_x, push_z, power, burning)
+
+
+# Makes burst(kind) throw the wreckage of `recipe`, one of the kinds above,
+# for an enemy kind that has none of its own. An empty recipe throws nothing.
+func set_alias(kind: String, recipe: String) -> void:
+	_aliases[kind] = recipe
 
 
 func throw_rider(x: float, z: float, heading: float, vx: float, vy: float, vz: float, from_y := -INF) -> void:

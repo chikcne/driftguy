@@ -18,6 +18,271 @@ func index() -> int:
 
 
 # --- Raiders, hazards and the nemesis: owned by the biome framework area ---
+#
+# design/BIOME_GUIDE.md is the how-to and scripts/biomes/desert.gd the worked
+# example. A biome fills these fields in from raiders(). Whatever it leaves
+# empty is the Desert's (Biomes.named() copies it over), so a biome with an
+# empty raiders() plays as the Desert on a harder baseline.
+
+const MIDNIGHT := 1800.0 # the round clock at which the nemesis comes
+const NEMESIS_EVERY := 240.0 # and how long until each harder copy joins it
+
+# The round, one row a minute, the way Vampire Survivors lays a stage out:
+# [field, [[kind, weight], ...]]. `field` is how many enemies the waves work
+# to keep alive at the start of that minute, sliding to the next row's by its
+# end; the rest is what those waves are made of. Write rows for minutes 0 to
+# 30. Past the last row the final `waves_loop` rows repeat.
+var waves: Array = []
+var waves_loop := 4
+
+# Specials rationed apart from the field, each kept up to a head-count:
+# {"kind", "from", "count": [at first, when full], "full_at", "respawn",
+#  "warn": icon or "", "warn_always": bool}
+var quotas: Array = []
+
+# Things on a clock of their own (war parties, bosses, swarms):
+# {"id", "first", "every": seconds or a DevTuning id, "warn": seconds,
+#  "packs": [{"icon", "kind", "from", "size": [base, most], "grow", ...}]}
+# The packs of an event take turns. EnemySystem.Spawner documents every key.
+var events: Array = []
+
+# How much harder everything here is than in the Desert, as multipliers:
+# {"hp", "damage", "speed", "count", "scrap"}. "scrap" is what a kill pays,
+# which is how a biome sets its levelling pace. A key left out takes
+# default_baseline()'s.
+var baseline := {}
+
+# Enemies that are an existing kind with a new name, look and numbers.
+# EnemyVariants documents the keys: {"id", "of", "name", "hp": 1.5, ...}
+var variants: Array = []
+
+# Enemies steered and drawn by this biome's own script: BiomeCreature objects.
+var creatures: Array = []
+
+# Things in the world that are not enemies: BiomeHazard objects.
+var hazards: Array = []
+
+# What comes at midnight: a variant declaration ({"of": "rig", ...}) or
+# {"kind": id} naming a variant or creature of this biome, with optional
+# "tier_hp", "tier_damage", "tier_speed" (added per tier past the first) and
+# "jackpot" (scrap dropped by tier 1). Empty means placeholder_nemesis().
+var nemesis := {}
+
+# The boss met at the end of the biome's path, in the same form. Only Hell has
+# one. Killing it wins the run.
+var final_boss := {}
+
+# How many may be alive at once, everything counted: the field, packs,
+# specials, burrowed worms, pods, the biome's own creatures and nemeses. The
+# waves stop FIELD_HEADROOM short of `alive_cap - reserve` and give way first:
+# a pack, a special or a nemesis that finds no room has the furthest field
+# raiders sent off to make it. `reserve` is held back for what the biome
+# spawns itself with ctx.spawn() (herds, pods), which may fill the cap.
+var alive_cap := 100
+var reserve := 0
+
+# How far out raiders are put: [nearest, furthest] metres from where the car
+# will be in a second and a half. Never where the camera can see.
+var spawn_distance := Vector2(115.0, 140.0)
+
+# Where a kind is put, when it is not wherever its wave or pack is going:
+# {kind: "ahead" | "path" | "side" | "behind" | "any"}. "path" is ahead and
+# on the dirt path.
+var spawn_roles := {}
+
+# Set this to have place_spawn() asked about every spawn point.
+var places_spawns := false
+
+# A pursuer left this many metres behind along the way the car is going is
+# brought round again, ahead or beside. 0 leaves them to the 215 m box that
+# catches whatever falls out of the fight in any direction.
+var recycle_behind := 140.0
+
+# Pursuers more than CATCH_UP_FROM metres astern drive this much faster than
+# their top speed until they are back in the fight. 1 turns it off.
+var catch_up := 1.35
+
+# What the field's head-count is multiplied by. A biome can lower it while
+# something of its own is about (a herd, a nemesis) and raise it again.
+var field_scale := 1.0
+
+# Set this to have smoke_cover() asked where tyre smoke is laid.
+var covers_smoke := false
+
+
+# Fill the fields above in here. Called once, by Biomes.named().
+func raiders() -> void:
+	pass
+
+
+# The car has come into this biome, or a round has begun in it.
+func enter(_ctx: BiomeContext) -> void:
+	pass
+
+
+# Every simulated frame the car is in this biome.
+func update(_dt: float, _ctx: BiomeContext) -> void:
+	pass
+
+
+# The car has left, or the round is over. Take down whatever enter() put up.
+func exit(_ctx: BiomeContext) -> void:
+	pass
+
+
+# Every simulated frame the car is in this biome: show the round clock
+# (ctx.time, with ctx.midnight running 0 to 1 over the 30 minutes) in the
+# world. The sky does this above ground. An `underground` biome has no sky and
+# must do it here: lamps failing, quakes, lava rising.
+func show_clock(_ctx: BiomeContext) -> void:
+	pass
+
+
+# Asked about every spawn point when `places_spawns` is set. (x, z) is where
+# the spawner means to put one of `kind`, `role` why ("ahead", "path",
+# "side", "behind" or "any"). Return a Vector2 to put it there (the same
+# point, or a better one: on a street, out of the lava), a Vector3 (x, z,
+# heading) to turn it as well, or null to refuse the point: the spawner
+# tries a few more bearings and then gives up until its next turn.
+func place_spawn(x: float, z: float, _role: String, _kind: String, _ctx: BiomeContext) -> Variant:
+	return Vector2(x, z)
+
+
+# The nemesis of tier `tier` (1 at midnight, 2 four minutes on, ...) is due.
+# Return null to have the declared one sent (`nemesis`, scaled up by tier).
+# A biome whose nemesis is not one enemy spawns it here and returns the
+# Enemy that must die for it to count: the framework marks that one, pays
+# the jackpot and tells main.gd when it dies. See design/BIOME_GUIDE.md.
+func spawn_nemesis(_tier: int, _ctx: BiomeContext) -> Variant:
+	return null
+
+
+# Where the declared nemesis arrives. Vector2.INF, the default, is off
+# screen ahead of the car.
+func nemesis_point(_tier: int, _ctx: BiomeContext) -> Vector2:
+	return Vector2.INF
+
+
+# --- notices: what happened this frame, while the car is in this biome ---
+
+# An explosion, the player's or anything else's.
+func on_blast(_x: float, _z: float, _radius: float, _damage: float, _ctx: BiomeContext) -> void:
+	pass
+
+
+# A raider has just been destroyed and is starting to slide as a wreck.
+func on_enemy_wrecked(_e: EnemySystem.Enemy, _ctx: BiomeContext) -> void:
+	pass
+
+
+# The wreck has come to rest and gone up: (e.x, e.z) is where, and where
+# its scrap has just dropped. Monsters and creatures, which leave no wreck,
+# come straight here.
+func on_enemy_killed(_e: EnemySystem.Enemy, _ctx: BiomeContext) -> void:
+	pass
+
+
+# A raider has rammed the car for `damage` (already off its health unless
+# the car was briefly invulnerable).
+func on_player_hit(_e: EnemySystem.Enemy, _damage: float, _closing_speed: float, _ctx: BiomeContext) -> void:
+	pass
+
+
+# Tyre smoke was laid this frame: `puffs` of them behind the car at (x, z),
+# of SmokeSystem puff kind `compound`.
+func on_smoke(_x: float, _z: float, _compound: int, _puffs: int, _ctx: BiomeContext) -> void:
+	pass
+
+
+# Asked once a frame while smoke is being laid, when `covers_smoke` is set:
+# how the place changes the smoke. Fill `out` in: life, growth and launch
+# are multipliers, 1 for open ground. Under a canopy or a roof smoke lasts.
+func smoke_cover(_x: float, _z: float, _out: SmokeCover) -> void:
+	pass
+
+
+class SmokeCover:
+	extends RefCounted
+	var life := 1.0 # how long a puff lasts
+	var growth := 1.0 # how fast it spreads
+	var launch := 1.0 # how hard it is flung and how fast it rises
+
+
+func default_baseline() -> Dictionary:
+	var step := float(maxi(0, index()))
+	return {
+		"hp": 1.0 + 0.12 * step,
+		"damage": 1.0 + 0.22 * step,
+		"speed": 1.0 + 0.04 * step,
+		"count": 1.0 + 0.06 * step,
+		"scrap": 1.0 + 0.1 * step,
+	}
+
+
+# A War Rig made very large and very tough, so that the schedule works in a
+# biome that has no nemesis of its own yet.
+func placeholder_nemesis() -> Dictionary:
+	return {
+		"name": "%s Nemesis" % title,
+		"of": "rig",
+		"scale": 1.7,
+		"hp": 110.0,
+		"damage": 6.0,
+		"speed": 1.15,
+		"tint": Color(0.5, 0.36, 0.62),
+		"colors": {Palette.RAIDER_RED: Color("#7d2bd6"), Palette.RAIDER_YELLOW: Color("#ff3b6b")},
+	}
+
+
+func baseline_of(stat: String) -> float:
+	return float(baseline.get(stat, 1.0))
+
+
+# The row of the sheet for a minute of the round.
+func wave_row(minute: int) -> Array:
+	if minute < waves.size():
+		return waves[minute]
+	var loop := clampi(waves_loop, 1, waves.size())
+	return waves[waves.size() - loop + (minute - waves.size()) % loop]
+
+
+# The display name of an enemy kind met here.
+func kind_title(kind: String) -> String:
+	for variant: Dictionary in variants:
+		if variant.get("id", "") == kind:
+			return String(variant.get("name", kind.capitalize()))
+	for creature: BiomeCreature in creatures:
+		if creature.id == kind:
+			return creature.title if not creature.title.is_empty() else kind.capitalize()
+	return String(EnemySystem.TITLES.get(kind, kind.capitalize()))
+
+
+# When each thing is first met here, earliest first: [[name, seconds], ...].
+func debuts() -> Array:
+	if not _debuts.is_empty():
+		return _debuts
+	var first := {}
+	for minute in waves.size():
+		for entry: Array in waves[minute][1]:
+			_note_debut(first, entry[0], float(minute) * 60.0)
+	for quota: Dictionary in quotas:
+		_note_debut(first, quota["kind"], float(quota.get("from", 0.0)))
+	for event: Dictionary in events:
+		for pack: Dictionary in event["packs"]:
+			_note_debut(first, pack["kind"], maxf(float(event.get("first", 0.0)), float(pack.get("from", 0.0))))
+	for kind: String in first:
+		if float(first[kind]) > 0.0:
+			_debuts.append([kind_title(kind), first[kind]])
+	_debuts.sort_custom(func(a: Array, b: Array) -> bool: return a[1] < b[1])
+	return _debuts
+
+
+var _debuts: Array = []
+
+
+static func _note_debut(first: Dictionary, kind: String, at: float) -> void:
+	if not first.has(kind) or at < float(first[kind]):
+		first[kind] = at
 
 
 # --- Scenery, obstacles and roads: owned by the world-and-route area ---

@@ -8,10 +8,12 @@ Full Godot 4.8 (Metal / `Mobile` renderer) port of **Driftguy**, complete with g
 - `scripts/car_model.gd`, `scripts/model_kit.gd`, `scripts/models.gd` — Procedural player car + upgrade attachments (`Spiral Gun`, `Turbine Fan`, `Ram Plow`, mine chute, grenade rack, net launcher, oil tank, flamethrower, `Static Coil` mast, `Seeker Rockets` pod), all 5 enemy archetypes (`bike`, `buggy`, `truck`, `interceptor`, `rig`) plus the molotov bike variant (`firebike`), the late-run monsters (dromedary, sandworm, scarab), animated bike riders, pickups, bullets, and 7 gib piece shapes.
 - `scripts/world.gd`, `scripts/props.gd`, `scripts/roots.gd`, `scripts/loose.gd`, `scripts/terrain.gd` — Chunked heightfield laid out biome by biome (see "The world" below), deterministic ruins (rings of walls round a tower) & 16 wasteland props via `MultiMeshInstance3D`, breakable scrap barrels, rooted cacti/dead trees that resist, bend, sway, and uproot, and 120 Hz loose rigid-body physics for plants and knocked-over tyre stacks.
 - `scripts/smoke.gd`, `shaders/smoke_lump.gdshader`, `shaders/smoke_dust.gdshader`, `shaders/enemy_silhouette.gdshader` — Full puff simulation (wind, billows, eddies, car wake, turbine fan push, shockwaves, spatial damage/stir grid) rendered as GPU cel-shaded clustered 3D smoke clouds, plus view-space depth occluded grey silhouettes for enemies inside smoke or behind scenery.
-- `scripts/enemies.gd` — All 5 raider classes, molotov bikes (bikers who hold off on the car's flank with a lit torch and lob molotovs from up to 24 m, leaving fire on the ground; smoke in the way makes them throw wide), smoke blindness/slow/ember/toxic reactions, bike rider face-covering animation, skidding out-of-control wrecks, enemy-enemy bumping, thrown bike riders, and the `Spawner`, which is laid out like a survivors-game wave sheet:
-  - **`WAVES`**: one row per minute giving how many raiders the field is kept topped up to and which 1-4 kinds it is made of. The mix turns over every minute or two, and the head-count dips when a heavier kind arrives (trucks at 4:00, interceptors at 7:00) before surging again. The last four rows repeat for as long as the run goes on. Raider health grows ×4.8 by 12:00 while their damage only grows ×2.3.
-  - **`QUOTAS`**: the specialist units are rationed apart from the field, each with its own cap and respawn time — molotov bikes from 2:30 (2 alive, rising to 8 by 12:00), War Drummers from 3:30 (1 rising to 3), Bike Carriers from 5:30 (1 rising to 2), dromedaries from 12:00 (1 rising to 4), sandworms from 12:20 (1 rising to 3).
+- `scripts/enemies.gd` — All 5 raider classes, molotov bikes (bikers who hold off on the car's flank with a lit torch and lob molotovs from up to 24 m, leaving fire on the ground; smoke in the way makes them throw wide), smoke blindness/slow/ember/toxic reactions, bike rider face-covering animation, skidding out-of-control wrecks, enemy-enemy bumping, thrown bike riders, and the `Spawner`, which plays the wave sheet of the biome the car is in (`Biomes.at(x, z)`; see "Biomes define their raiders" below). What follows is the Desert's sheet, in `scripts/biomes/desert.gd`, which is also what a biome that declares nothing plays:
+  - **Waves**: one row per minute giving how many raiders the field is kept topped up to and which 1-4 kinds it is made of. The mix turns over every minute or two, and the head-count dips when a heavier kind arrives (trucks at 4:00, interceptors at 7:00) before surging again. Rows run to minute 33 and the last four repeat after that. Raider health grows ×4.8 by 12:00 while their damage only grows ×2.3.
+  - **Quotas**: the specialist units are rationed apart from the field, each with its own cap and respawn time — molotov bikes from 2:30 (2 alive, rising to 8 by 12:00), War Drummers from 3:30 (1 rising to 3), Bike Carriers from 5:30 (1 rising to 2), dromedaries from 12:00 (1 rising to 4), sandworms from 12:20 (1 rising to 3).
   - **Events**: a Scrap Hauler chase every 105 s from 1:45, a war party every 65 s (every third one a Fire Party of molotov bikes from 2:30, and from 7:00 a Pursuit Pack of interceptors), a boss every 165 s from 3:00 (War Rig, alternating with the Elder Worm after 12:00), and from 12:45 a Scarab Swarm every 70 s.
+  - **Where they come from**: ahead of and beside the way the car is going, not in a ring. That way is the corridor's heading (`Route.travel_heading_at`) blended with the car's own velocity averaged over 2.5 s, so a car off the path is still met head on, and one that stops or drifts in circles has no net motion and is come at from every side. Spawns are 115-140 m from where the car will be in 1.5 s and never where the camera can see. A pursuer left 140 m astern is brought round again, a vehicle more than 40 m astern drives 35% faster until it is back in the fight, and one stuck out of sight for 4 s is put back on the ring.
+  - **The cap**: at most 100 alive, everything counted. The waves stop 12 short and give way first: a pack, special or nemesis that finds no room has the furthest field raiders sent off.
 - `scripts/special_raiders.gd` — Specialist wasteland vehicles that join the raiders across the early and mid run:
   - **Nitro Bomber** (waves from 2:00): volatile fuel-drum buggy that charges in, primes with a dual ground blast ring when close, burning or low HP, and detonates with heavy friendly-fire damage that chain-primes nearby bombers. Killing it before the fuse finishes triggers an enemy-only chain blast; frost smoke holds its fuse while frozen.
   - **Scrap Hauler** (event from 1:45): gleaming gold runner that panics and flees across the dunes once spotted, spilling bonus scrap every 20% HP lost and bursting into a scrap jackpot plus a repair crate if caught before it escapes.
@@ -210,6 +212,26 @@ A mood sets the sun (colour, strength, height, shadow depth), the ambient light,
 
 ### Biomes
 
+#### Biomes define their raiders
+
+Each biome is a `Biome` (`scripts/biomes/<id>.gd`) that declares, in `raiders()`, its wave sheet for minutes 0 to 30 and beyond, a baseline (health, damage, speed, head-count and scrap multipliers that rise biome by biome), enemy variants, creatures and hazards of its own, and a nemesis. `design/BIOME_GUIDE.md` is the how-to and the Desert the worked example. The parts:
+
+- `scripts/enemy_variants.gd`: a variant is a stock kind under a new id with its own name, numbers and look (tint, swapped colours, scale, added parts, glows). Natively drawn vehicles share 8 mesh slots, 6 of them the stock looks, so two vehicle variants with looks of their own can be alive at once; the guide lists what a variant cannot change without native work.
+- `scripts/biome_creature.gd`, `scripts/biome_hazard.gd`: enemies steered and drawn by the biome's own script, which weapons and smoke hit like any other, and things in the world that are not enemies.
+- `scripts/biome_director.gd`, `scripts/biome_context.gd`: run the biome's enter, update and exit hooks and hand them a context reaching the car, enemies, world, combat, effects, audio and HUD, with calls to hurt, burn, slow, push and hold the car, spawn and warn, and draw rings, lane strips, patches and fire on the ground. `scripts/car_mods.gd` is where hazards ask for grip, top speed, engine force, drag, pushes and tyre heat for a frame.
+- **The nemesis**: at 30:00 the nemesis of the biome the car is in arrives with a warning and a health bar (`scripts/boss_bar.gd`), and a tougher copy every 4 minutes after whether or not the earlier ones are dead. Its health and ram damage ignore the clock. A kill drops a scrap jackpot and calls `nemesis_killed(biome_id, tier)` on `main.gd`. A biome with none declared gets a placeholder, a very large purple War Rig. Hell also has a final boss at the end of its path; killing it calls `win_run()`. The Debug Menu's clock row has a "29:50" button to reach midnight.
+- **The clock underground**: a biome with `underground = true` shows the round clock itself, in `Biome.show_clock(ctx)`.
+
+`combat.gd` takes scrap the car has left more than 200 m behind out of the pickup pool. The native pool holds 500 pickups and never expires one, and once full it adds every new drop to its first pickup, so a car that kept moving used to stop levelling a few minutes in.
+
+`tools/verify_biome.gd` plays one biome and checks its declarations, that each of its kinds can be spawned and killed, the cap, and the nemesis at 30:00 and 34:00:
+
+```
+godot --path . --headless --fixed-fps 60 -s res://tools/verify_biome.gd -- [biome=<id>] [script=<path to a Biome script>]
+```
+
+#### Biome looks
+
 `WorldLook.BIOMES` is the look of each biome: desert, plains, rainforest, highway, suburban, urban, subterranean, magma and hell. `WorldLook.show_biome(id)` cross-fades to one. The game follows the car: `WorldLook.follow()` is given `Route.look_blend_at()` each frame, so the look is the biome the car is in and fades across a border with it. The pause screen's Debug Menu has a "Biome look" row to pick one by hand, which holds until the car next crosses into a blend.
 
 This is the look only. What stands where is the world's (see "The world" above); the terrain's shape is the same in every biome, and lava does not burn until a biome makes it.
@@ -268,8 +290,10 @@ godot --path . --disable-vsync --fixed-fps 60 -s res://tools/look_shots.gd -- <o
 `tools/bench.gd` plays a deterministic, scripted stretch of late-run gameplay and reports the cost of a frame, broken down by subsystem:
 
 ```
-godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds]
+godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds] [biome=<id>]
 ```
+
+It plays a Desert round unless `biome=<id>` names another: that biome's wave sheet, variants, creatures and hazards on its baseline. All the tools start their round through `tools/round_harness.gd`.
 
 `loadout=max` (any position) fits every weapon, mod and evolution at its top level instead of the mid-game loadout, to exercise every weapon and combo at once. Two stress options can also be added in any position: `enemies=N` keeps at least N enemies alive, spawning the shortfall 18-45 m from the car so the crowd is on screen, and `blasts=N` blows up the N enemies nearest the car in a single frame every 10 s and reports the worst frames in the second after each burst. The iPhone 11 target is `enemies=100 blasts=50` at 60 fps:
 
@@ -285,11 +309,13 @@ The editor binary runs GDScript on Godot's debug engine library. The release lib
 
 ## Spawn census
 
-`tools/census.gd` drives the same scripted route as the benchmark with an unkillable car that takes a random upgrade at every level, and prints one line per minute of game time: how many enemies were alive, kills, damage taken, what was spawned by kind, which events fired (war parties, bosses, worm breaches, camel spits) and how many molotovs were thrown. Use it to check a change to `WAVES`, `QUOTAS` or the monsters across a whole run:
+`tools/census.gd` plays a round with an unkillable car that takes a random upgrade at every level, and prints one line per minute of game time: the car's level and the scrap experience it collected, its average speed, how many enemies were alive, kills, damage taken, what share of arrivals came in ahead of, alongside and behind the way the car was travelling, what was spawned by kind, which events fired (war parties, bosses, worm breaches, camel spits, the nemesis) and how many molotovs were thrown. It ends with the level at minutes 5 to 30, the round's arrival shares, how far the car got, and when each nemesis arrived. Use it to check a change to a biome's sheet.
 
 ```
-godot --path . --headless --fixed-fps 60 -s res://tools/census.gd -- [minutes] [seed] [start_seconds]
+godot --path . --headless --fixed-fps 60 -s res://tools/census.gd -- [minutes] [seed] [start_seconds] [biome=<id>] [magnet=<metres>] [driver=path|flat|circle]
 ```
+
+The default driver keeps to the path at the pace the plan is built round (about 15 m/s made good): it runs up the path for 5 s, weaving, then throws the car round one full drifting loop through whatever is chasing it and runs on, never turning back for scrap. `driver=flat` never loops and `driver=circle` never leaves where it started. A 35-minute round from the Desert's first outpost with seed 1234 reaches level 17 at 5:00, 31 at 10:00, 41 at 15:00 and 62 at 30:00, with 46% of arrivals ahead, 44% alongside and 10% behind and 26 to 83 raiders alive. The bot never parks, so it is 26 km down the corridor and in the Plains by midnight: the Plains' nemesis arrives at 30:00 and its tier 2 at 34:00. Before raiders came from ahead and abandoned scrap was cleared, the same driver stalled at level 14 from minute 6.
 
 ## Testing on Linux
 
@@ -302,6 +328,7 @@ godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_upgrade
 godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_run.gd
 godot --headless --path godot-proto -s res://tools/verify_route.gd
 godot --headless --path godot-proto -s res://tools/verify_keepers.gd
+godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_biome.gd -- biome=desert
 ```
 
 Leave out `--headless` to render on the GPU, which needs a desktop session. If the session is locked or its screen is off, vsync blocks forever: add `--display-driver x11 --disable-vsync`. Exporting to iOS still needs the Mac.

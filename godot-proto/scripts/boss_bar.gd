@@ -1,0 +1,59 @@
+class_name BossBar
+extends Control
+
+# The health of the nemesis or boss in play, across the top of the playing
+# HUD: its name, a bar, and under it a second, thinner gauge when the fight
+# has one (a shield, a phase, a timer). BiomeDirector shows a nemesis or
+# final boss by itself; a biome shows anything else with ctx.boss_bar().
+
+const TOP_SHARE := 0.17 # of the screen's height, clear of the clock and the banner
+const WIDTH_SHARE := 0.62
+const MAX_WIDTH := 520.0
+const BAR_HEIGHT := 12.0
+const SECOND_HEIGHT := 5.0
+const TITLE_SIZE := 15
+
+var _title := ""
+var _share := 1.0
+var _second := -1.0
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	visible = false
+
+
+# `share` and `second` are 0 to 1; a `second` under 0 leaves the gauge out.
+func show_bar(title: String, share: float, second: float = -1.0) -> void:
+	share = clampf(share, 0.0, 1.0)
+	if visible and title == _title and absf(share - _share) < 0.002 and absf(second - _second) < 0.002:
+		return
+	_title = title
+	_share = share
+	_second = second
+	visible = true
+	queue_redraw()
+
+
+func hide_bar() -> void:
+	visible = false
+
+
+func _draw() -> void:
+	var width := minf(size.x * WIDTH_SHARE, MAX_WIDTH)
+	var left := (size.x - width) * 0.5
+	var top := size.y * TOP_SHARE
+	var font := ThemeDB.fallback_font
+	var title := _title.to_upper()
+	var title_width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_SIZE).x
+	var title_at := Vector2((size.x - title_width) * 0.5, top - 6.0)
+	draw_string(font, title_at + Vector2(0.0, 1.5), title, HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_SIZE, Palette.INK)
+	draw_string(font, title_at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_SIZE, Palette.PAPER)
+	draw_rect(Rect2(left - 2.0, top - 2.0, width + 4.0, BAR_HEIGHT + 4.0), Palette.INK)
+	draw_rect(Rect2(left, top, width, BAR_HEIGHT), Color(0.16, 0.05, 0.08))
+	draw_rect(Rect2(left, top, width * _share, BAR_HEIGHT), Palette.RAIDER_RED)
+	draw_rect(Rect2(left, top, width * _share, BAR_HEIGHT * 0.35), Color(1.0, 1.0, 1.0, 0.22))
+	if _second >= 0.0:
+		var under := top + BAR_HEIGHT + 4.0
+		draw_rect(Rect2(left - 2.0, under - 1.0, width + 4.0, SECOND_HEIGHT + 3.0), Palette.INK)
+		draw_rect(Rect2(left, under, width * clampf(_second, 0.0, 1.0), SECOND_HEIGHT), Palette.NITRO_CYAN)

@@ -137,10 +137,31 @@ const MODE_GROUND := 1
 #   LOOSE --the car comes within magnet range--> HOMING --reaches the car--> collected
 #
 # HOMING is one-way: a pickup keeps chasing even if the car outruns the magnet.
+var _drops := PackedFloat64Array()
+var _dropped_pieces := 0
+var _drop_cursor := 0
+
 const PICKUP_LOOSE := 0
 const PICKUP_HOMING := 1
 
 const MAX_PICKUPS := 500
+
+# Scrap left behind. The native pool holds MAX_PICKUPS and nothing in it ever
+# expires: once it is full, every further drop is added to the value of the
+# pool's first pickup, wherever that lies, and a car that keeps moving stops
+# levelling. So every drop is noted here (_drops: x, z, pieces), the scrap
+# caches and depot hoards the world lays out included, and one the car has
+# left ABANDON_DISTANCE behind is taken out of the pool. With more
+# than ABANDON_BUDGET pieces noted, the oldest out of sight go too. A piece
+# comes to rest within SCATTER_REACH of where it dropped (it flies off at up
+# to 9 m/s against a friction of 3.5) and never moves again unless it is
+# homing on the car, so collecting at seven points round the drop, with no
+# one to pay, removes exactly what was left of it.
+const ABANDON_DISTANCE := 200.0
+const ABANDON_BUDGET := 400
+const ABANDON_OUT_OF_SIGHT := 75.0
+const ABANDON_CHECKS_PER_FRAME := 12
+const SCATTER_SWEEP_RING := 1.6
 # Off-screen pickups are not drawn. Halo and beacon reach about 2.5 m out, and
 # the beacons cast no shadow, so this is generous.
 const PICKUP_VIEW_PAD := 6.0
@@ -685,6 +706,9 @@ func end_prewarm_trails() -> void:
 
 
 func clear() -> void:
+	_drops.clear()
+	_dropped_pieces = 0
+	_drop_cursor = 0
 	_rocket_trails.clear_all()
 	_grenade_trails.clear_all()
 	_saw_trails.clear_all()
@@ -1567,10 +1591,18 @@ func update_nets(
 
 func drop_pickup(kind: String, x: float, z: float, pieces: int, value_each: float) -> void:
 	_fast.drop_pickup(kind != "scrap", x, z, pieces, value_each)
+	_drops.append(x)
+	_drops.append(z)
+	_drops.append(float(pieces))
+	_dropped_pieces += pieces
 
 
 func place_pickup(kind: String, x: float, z: float, value: float, spawned: bool = true) -> void:
 	_fast.place_pickup(kind != "scrap", x, z, value, spawned)
+	_drops.append(x)
+	_drops.append(z)
+	_drops.append(1.0)
+	_dropped_pieces += 1
 
 
 func place_pickup_cluster(kind: String, x: float, z: float, pieces: int, value_each: float) -> void:
@@ -1579,6 +1611,35 @@ func place_pickup_cluster(kind: String, x: float, z: float, pieces: int, value_e
 
 func update_pickups(dt: float, car: CarBody, magnet_radius: float, on_collect: Callable) -> void:
 	_fast.update_pickups(dt, car.x, car.z, car.speed, magnet_radius, on_collect)
+	_abandon_drops(car)
+
+
+# Takes drops the car has left behind out of the pickup pool: see _drops.
+func _abandon_drops(car: CarBody) -> void:
+	@warning_ignore("integer_division")
+	var count := _drops.size() / 3
+	for _i in mini(ABANDON_CHECKS_PER_FRAME, count):
+		_drop_cursor = _drop_cursor % count
+		var at := _drop_cursor * 3
+		var x := _drops[at]
+		var z := _drops[at + 1]
+		var away := maxf(absf(x - car.x), absf(z - car.z))
+		if away < ABANDON_DISTANCE and (_dropped_pieces <= ABANDON_BUDGET or away < ABANDON_OUT_OF_SIGHT):
+			_drop_cursor += 1
+			continue
+		_fast.update_pickups(0.0, x, z, 0.0, 0.0, Callable())
+		for k in 6:
+			var a := float(k) * TAU / 6.0
+			_fast.update_pickups(0.0, x + sin(a) * SCATTER_SWEEP_RING, z + cos(a) * SCATTER_SWEEP_RING, 0.0, 0.0, Callable())
+		_dropped_pieces -= int(_drops[at + 2])
+		var last := (count - 1) * 3
+		_drops[at] = _drops[last]
+		_drops[at + 1] = _drops[last + 1]
+		_drops[at + 2] = _drops[last + 2]
+		_drops.resize(last)
+		count -= 1
+		if count == 0:
+			break
 
 
 func render_all(time_s: float) -> void:

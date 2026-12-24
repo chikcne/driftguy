@@ -114,6 +114,11 @@ var _pods: SimMath.InstanceBatch
 var _beacons: SimMath.InstanceBatch
 var _rally_marks: SimMath.InstanceBatch
 
+# What each look is drawn with. The stock five are made in setup(); a variant
+# with a look of its own (EnemyVariants) gets a batch the first time it is drawn.
+var _skins := {}
+var _skin_batches: Array[SimMath.InstanceBatch] = []
+
 var _ring_nodes: Array[MeshInstance3D] = []
 var _ring_mats: Array[StandardMaterial3D] = []
 var _rings_used := 0
@@ -137,6 +142,10 @@ func setup(enemies: EnemySystem) -> void:
 	_drummers = SimMath.InstanceBatch.new(self, models["drummer"], mat, MAX_DRUMMERS, false, true, "SpecialDrummers")
 	_carriers = SimMath.InstanceBatch.new(self, models["carrier"], mat, MAX_CARRIERS, false, true, "SpecialCarriers")
 	_pods = SimMath.InstanceBatch.new(self, models["pod"], mat, MAX_PODS_BUFFER, false, true, "SpecialPods")
+	_skins = {"bomber": _bombers, "hoarder": _hoarders, "drummer": _drummers, "carrier": _carriers, "pod": _pods}
+	for look: String in _skins:
+		_skin_batches.append(_skins[look])
+		enemies.variants.add_model(look, "body", models[look])
 	_beacons = SimMath.InstanceBatch.new(self, models["beacon"], glow_mat, MAX_BEACONS, true, false, "SpecialBeacons")
 	_rally_marks = SimMath.InstanceBatch.new(self, models["rally"], glow_mat, MAX_RALLY_MARKS, true, false, "SpecialRallyMarks")
 
@@ -163,6 +172,22 @@ func setup(enemies: EnemySystem) -> void:
 		_ring_mats.append(rmat)
 
 
+# The batch a special is drawn with: its kind's, or its variant's own.
+func _skin_of(e: EnemySystem.Enemy) -> SimMath.InstanceBatch:
+	var spec := e.spec as EnemySystem.EnemySpec
+	var batch: SimMath.InstanceBatch = _skins.get(spec.look)
+	if batch == null:
+		var like: SimMath.InstanceBatch = _skins[spec.look_root]
+		batch = SimMath.InstanceBatch.new(self, _enemies.variants.look_mesh(spec, "body"), _enemies.enemy_material, like.capacity, false, true, "Special_" + spec.look)
+		_skins[spec.look] = batch
+		_skin_batches.append(batch)
+	return batch
+
+
+static func _trait(e: EnemySystem.Enemy, key: String, fallback: float) -> float:
+	return (e.spec as EnemySystem.EnemySpec).trait_of(key, fallback)
+
+
 func clear() -> void:
 	_near.clear()
 	for ring in _ring_nodes:
@@ -174,7 +199,7 @@ func on_spawn(e: EnemySystem.Enemy) -> void:
 	match e.spec.kind:
 		"bomber":
 			e.mon_state = BOMBER_CHASE
-			e.mon_timer = DevTuning.bomber_fuse_seconds
+			e.mon_timer = _trait(e, "fuse_seconds", DevTuning.bomber_fuse_seconds)
 			e.mon_phase = randf() * TAU
 			e.mon_anim = 0.0
 		"hoarder":
@@ -235,14 +260,14 @@ func update(dt: float, time_s: float, car: CarBody, smoke: SmokeSystem, damage_s
 	for i in range(active.size() - 1, -1, -1):
 		var e := active[i]
 		var spec := e.spec as EnemySystem.EnemySpec
-		if not spec.custom_raider:
+		if not spec.custom_raider or spec.driver != null:
 			continue
 		var kind := spec.kind
 		# Primed bombers still tick their fuse when netted (but frost freeze holds it).
 		if kind == "bomber" and e.mon_state == BOMBER_PRIMED and e.net_timer > 0.0 and e.seize_timer <= 0.0:
 			e.mon_timer -= dt
 			e.mon_phase += dt * 18.0
-			e.mon_anim = SimMath.saturate(1.0 - e.mon_timer / maxf(0.15, DevTuning.bomber_fuse_seconds))
+			e.mon_anim = SimMath.saturate(1.0 - e.mon_timer / maxf(0.15, _trait(e, "fuse_seconds", DevTuning.bomber_fuse_seconds)))
 			if e.mon_timer <= 0.0:
 				e.mon_state = SPECIAL_DETONATE
 		elif kind == "hoarder":
@@ -283,7 +308,7 @@ func on_killed(enemy: EnemySystem.Enemy, _car: CarBody, smoke: SmokeSystem, _dam
 	match enemy.spec.kind:
 		"bomber":
 			# Killed before its fuse expired: triggers an enemy-only volatile chain blast.
-			var radius := DevTuning.bomber_blast_radius
+			var radius := _trait(enemy, "blast_radius", DevTuning.bomber_blast_radius)
 			if on_blast.is_valid():
 				on_blast.call(enemy.x, enemy.z, radius, DevTuning.bomber_enemy_damage, DevTuning.bomber_burn_seconds, true)
 			chain_prime_near(enemy.x, enemy.z, radius + DevTuning.bomber_chain_pad)
@@ -341,7 +366,7 @@ func _steer_bomber(
 		)
 		if should_prime:
 			e.mon_state = BOMBER_PRIMED
-			e.mon_timer = DevTuning.bomber_fuse_seconds
+			e.mon_timer = _trait(e, "fuse_seconds", DevTuning.bomber_fuse_seconds)
 			if on_fx.is_valid():
 				on_fx.call("prime", e.x, e.z, 1.0)
 		var lead := clampf(dist / maxf(14.0, e.spec.speed), 0.05, 0.55)
@@ -349,7 +374,7 @@ func _steer_bomber(
 		return
 
 	# BOMBER_PRIMED: surges forward with flashing fuse; frost freezes the timer.
-	var fuse_s := maxf(0.15, DevTuning.bomber_fuse_seconds)
+	var fuse_s := maxf(0.15, _trait(e, "fuse_seconds", DevTuning.bomber_fuse_seconds))
 	e.mon_timer = minf(e.mon_timer, fuse_s)
 	if not frozen:
 		e.mon_timer -= dt
@@ -369,7 +394,7 @@ func _steer_bomber(
 
 
 func _detonate_bomber(e: EnemySystem.Enemy, car: CarBody, damage_scale: float) -> void:
-	var radius := DevTuning.bomber_blast_radius
+	var radius := _trait(e, "blast_radius", DevTuning.bomber_blast_radius)
 	if on_blast.is_valid():
 		on_blast.call(e.x, e.z, radius, DevTuning.bomber_enemy_damage, DevTuning.bomber_burn_seconds, false)
 	chain_prime_near(e.x, e.z, radius + DevTuning.bomber_chain_pad)
@@ -646,7 +671,7 @@ func _steer_carrier(
 			and dist <= deploy_max
 			and e.blind < DevTuning.carrier_jam_blind
 			and e.seize_timer <= 0.0
-			and _enemies.active.size() < EnemySystem.MAX_ENEMIES - 16
+			and EnemySystem.Spawner.alive(_enemies) < EnemySystem.Spawner.sheet().alive_cap - 4
 			and _enemies.count_kind("pod") < max_pods
 		):
 			e.mon_state = CARRIER_DEPLOY
@@ -723,7 +748,7 @@ func _hatch_pod(pod: EnemySystem.Enemy, time_s: float, hp_scale: float, car: Car
 		_puff_dust(smoke, pod.x, pod.z, 1.5, 7, 3.6)
 	if on_fx.is_valid():
 		on_fx.call("pod_hatch", pod.x, pod.z, 1.0)
-	if _enemies.active.size() >= EnemySystem.MAX_ENEMIES - 4:
+	if EnemySystem.Spawner.alive(_enemies) >= EnemySystem.Spawner.sheet().alive_cap:
 		return
 	var toward := atan2(car.x - pod.x, car.z - pod.z)
 	if time_s >= DevTuning.pod_buggy_time and randf() < DevTuning.pod_buggy_chance:
@@ -732,7 +757,7 @@ func _hatch_pod(pod: EnemySystem.Enemy, time_s: float, hp_scale: float, car: Car
 		var count := clampi(int(round(DevTuning.pod_hatch_bikes)), 1, 5)
 		var spread := 1.1 if count <= 2 else 1.6
 		for k in count:
-			if _enemies.active.size() >= EnemySystem.MAX_ENEMIES - 4:
+			if EnemySystem.Spawner.alive(_enemies) >= EnemySystem.Spawner.sheet().alive_cap:
 				break
 			var s := 0.0 if count == 1 else lerpf(-1.0, 1.0, float(k) / float(count - 1))
 			var angle := toward + s * 0.4
@@ -756,11 +781,8 @@ func _puff_dust(smoke: SmokeSystem, x: float, z: float, spread: float, count: in
 # --- drawing ---------------------------------------------------------------
 
 func begin_render() -> void:
-	_bombers.begin()
-	_hoarders.begin()
-	_drummers.begin()
-	_carriers.begin()
-	_pods.begin()
+	for batch in _skin_batches:
+		batch.begin()
 	_beacons.begin()
 	_rally_marks.begin()
 	_rings_used = 0
@@ -792,11 +814,8 @@ func finish_render(time_s: float) -> void:
 		_rally_marks.push(e.x, gy, e.z, time_s * 3.5 + e.flank, 0.0, 0.0, pop, pop, pop)
 		_rally_marks.tint(DRUMMER_CRIMSON.lerp(BOMBER_STRIPE, 0.35 + 0.35 * sin(time_s * 16.0)))
 
-	_bombers.commit()
-	_hoarders.commit()
-	_drummers.commit()
-	_carriers.commit()
-	_pods.commit()
+	for batch in _skin_batches:
+		batch.commit()
 	_beacons.commit()
 	_rally_marks.commit()
 	for i in range(_rings_used, MAX_RINGS):
@@ -812,7 +831,7 @@ func _draw_bomber(e: EnemySystem.Enemy, time_s: float) -> void:
 		pulse = 0.06 + 0.10 * e.mon_anim * (0.5 + 0.5 * sin(e.mon_phase * 2.2))
 	var shake := e.flinch * 0.07 * sin(time_s * 55.0 + e.flank * 9.0) + (0.04 * e.mon_anim * sin(time_s * 48.0) if primed else 0.0)
 	var lean := clampf((e.vx * cos(e.heading) - e.vz * sin(e.heading)) * 0.02, -0.3, 0.3)
-	_bombers.push(
+	_skin_of(e).push(
 		e.x, slope.x, e.z,
 		e.heading, slope.y, slope.z + lean + shake,
 		1.0 + shake + pulse, 1.0 - shake + pulse * 0.8, 1.0 + shake + pulse,
@@ -822,8 +841,8 @@ func _draw_bomber(e: EnemySystem.Enemy, time_s: float) -> void:
 	_beacons.push(e.x, slope.x + 2.05 + pulse * 0.6, e.z, 0.0, 0.0, 0.0, orb_sc, orb_sc, orb_sc)
 	_beacons.tint(BOMBER_ORANGE.lerp(Color(1.0, 0.96, 0.65), flash if primed else flash * 0.4))
 	if primed:
-		var left := SimMath.saturate(e.mon_timer / maxf(0.15, DevTuning.bomber_fuse_seconds))
-		_push_dual_ring(e.x, e.z, DevTuning.bomber_blast_radius, left, BOMBER_RING, time_s)
+		var left := SimMath.saturate(e.mon_timer / maxf(0.15, _trait(e, "fuse_seconds", DevTuning.bomber_fuse_seconds)))
+		_push_dual_ring(e.x, e.z, _trait(e, "blast_radius", DevTuning.bomber_blast_radius), left, BOMBER_RING, time_s)
 
 
 func _draw_hoarder(e: EnemySystem.Enemy, time_s: float) -> void:
@@ -832,7 +851,7 @@ func _draw_hoarder(e: EnemySystem.Enemy, time_s: float) -> void:
 	var shake := e.flinch * 0.09 * sin(time_s * 60.0 + e.flank * 9.0)
 	var lean := clampf((e.vx * cos(e.heading) - e.vz * sin(e.heading)) * 0.025, -0.34, 0.34)
 	var bounce := absf(sin(e.mon_phase)) * 0.08
-	_hoarders.push(
+	_skin_of(e).push(
 		e.x, slope.x + bounce, e.z,
 		e.heading, slope.y, slope.z + lean + shake,
 		1.0 + shake, 1.0 - shake, 1.0 + shake,
@@ -850,7 +869,7 @@ func _draw_drummer(e: EnemySystem.Enemy, time_s: float) -> void:
 	var shake := e.flinch * 0.06 * sin(time_s * 55.0 + e.flank * 9.0)
 	var thump := e.mon_phase * e.mon_anim * 0.09
 	var lean := clampf((e.vx * cos(e.heading) - e.vz * sin(e.heading)) * 0.016, -0.25, 0.25)
-	_drummers.push(
+	_skin_of(e).push(
 		e.x, slope.x + thump * 0.6, e.z,
 		e.heading, slope.y, slope.z + lean + shake,
 		1.0 + shake + thump * 0.7, 1.0 - shake + thump, 1.0 + shake + thump * 0.7,
@@ -879,7 +898,7 @@ func _draw_carrier(e: EnemySystem.Enemy, time_s: float) -> void:
 	var shake := e.flinch * 0.06 * sin(time_s * 55.0 + e.flank * 9.0)
 	var lean := clampf((e.vx * cos(e.heading) - e.vz * sin(e.heading)) * 0.015, -0.22, 0.22)
 	var pitch_dip := e.mon_anim * 0.07
-	_carriers.push(
+	_skin_of(e).push(
 		e.x, slope.x, e.z,
 		e.heading, slope.y + pitch_dip, slope.z + lean + shake,
 		1.0 + shake, 1.0 - shake, 1.0 + shake,
@@ -896,7 +915,7 @@ func _draw_pod(e: EnemySystem.Enemy, time_s: float) -> void:
 	var slope := DesertTerrain.sample_slope(e.x, e.z, e.heading, spec.half_length, spec.half_width)
 	var tremble := (0.04 + 0.14 * e.mon_anim) * sin(e.mon_phase)
 	var shake := e.flinch * 0.09 * sin(time_s * 55.0)
-	_pods.push(
+	_skin_of(e).push(
 		e.x, slope.x + absf(tremble) * 0.25, e.z,
 		e.heading + tremble * 0.4, slope.y, slope.z + tremble + shake,
 		1.0 + shake + 0.08 * e.mon_anim, 1.0 - shake + 0.06 * e.mon_anim, 1.0 + shake + 0.08 * e.mon_anim,

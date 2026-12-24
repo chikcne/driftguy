@@ -2,7 +2,10 @@ extends SceneTree
 
 # Deterministic stress benchmark for the game loop.
 #
-#   godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds] [shot_dir] [enemies=N] [blasts=N] [gpuprobe=WxH] [loadout=max]
+#   godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds] [shot_dir] [enemies=N] [blasts=N] [gpuprobe=WxH] [loadout=max] [biome=<id>]
+#
+# biome=<id> (any position) plays a round of that biome in place of the
+# Desert: its wave sheet, variants, creatures and hazards, on its baseline.
 #
 # loadout=max (any position) swaps the mid-game loadout for every weapon, mod
 # and evolution at its top level, so every weapon and combo runs at once.
@@ -22,8 +25,8 @@ extends SceneTree
 # frame, through the game's own kill path, once every BLAST_INTERVAL measured
 # frames. The report adds the worst frames in the second after each burst.
 #
-# Starts a real run, gives the car a mid-game loadout, jumps the clock to
-# start_seconds so the spawner fields a late-run enemy population, then drives
+# Starts a real round, gives the car a mid-game loadout, jumps the clock to
+# start_seconds so the spawner fields a late-round enemy population, then drives
 # a scripted run-and-drift pattern. Prints the average and worst frame cost,
 # a per-subsystem breakdown (the Perf.mark() calls in main.gd), and a digest of
 # the final game state.
@@ -38,6 +41,8 @@ extends SceneTree
 # keyboard focus, and real key presses would disturb it; a temporary
 # override.cfg with `[display] window/size/no_focus=true` avoids both. Mouse
 # and touch input are ignored either way.
+
+const RoundHarness := preload("res://tools/round_harness.gd")
 
 const WARMUP_FRAMES := 240
 const SHOT_INTERVAL := 300
@@ -69,6 +74,7 @@ var _shot_dir := ""
 var _hold_enemies := 0
 var _blast_count := 0
 var _max_loadout := false
+var _biome := "desert"
 var _blast_frames := PackedFloat64Array() # frame ms in the BLAST_WINDOW after each burst
 var _blast_peak := 0.0
 var _blasts_fired := 0
@@ -104,6 +110,8 @@ func _initialize() -> void:
 			_blast_count = int(arg.get_slice("=", 1))
 		elif arg.begins_with("loadout="):
 			_max_loadout = arg.get_slice("=", 1) == "max"
+		elif arg.begins_with("biome="):
+			_biome = arg.get_slice("=", 1)
 		else:
 			args.append(arg)
 	if args.size() > 0:
@@ -128,9 +136,7 @@ func _initialize() -> void:
 
 
 func _setup_run() -> void:
-	seed(_seed)
-	_main._start_run()
-	seed(_seed)
+	RoundHarness.start_round(_main, _biome, _seed)
 	var levels: Dictionary = _main._levels
 	if _max_loadout:
 		for upgrade in Upgrades.all_upgrades():
@@ -147,9 +153,8 @@ func _setup_run() -> void:
 		# The stress options make enough scrap to level up mid-run, and the
 		# level-up menu would land in the measurements.
 		_main._level = 99
-	# Skip the war parties and bosses that were due before start_seconds.
-	_main._spawner._next_war_party = ceilf(_start_seconds / 60.0) * 60.0 + 20.0
-	_main._spawner._next_boss = ceilf(_start_seconds / 150.0) * 150.0 + 45.0
+	# The spawner takes the biome's sheet up at start_seconds on its first
+	# update: nothing that fell due before then is replayed.
 
 
 func _top_up_enemies() -> void:
@@ -308,7 +313,7 @@ func _report() -> void:
 	var total := 0.0
 	for v in sorted:
 		total += v
-	print("=== bench: %d frames, seed %d, start %.0fs, hold %d enemies ===" % [n, _seed, _start_seconds, _hold_enemies])
+	print("=== bench: %d frames, seed %d, %s round, start %.0fs, hold %d enemies ===" % [n, _seed, _biome, _start_seconds, _hold_enemies])
 	# Headless frames run back to back, so this is the cost of a frame; windowed
 	# frames are paced by vsync and only the breakdown below is meaningful.
 	print("frame ms        avg %.3f  p50 %.3f  p95 %.3f  p99 %.3f  max %.3f" % [

@@ -140,6 +140,7 @@ class Spit:
 	var flight: float
 	var age := 0.0
 	var damage: float
+	var radius := SPIT_RADIUS
 	var trail: Trail3D = null
 
 	func position_at(u: float) -> Vector3:
@@ -155,6 +156,7 @@ class Pool:
 	var x: float
 	var z: float
 	var age := 0.0
+	var radius := SPIT_RADIUS
 
 
 # Callbacks set by main.
@@ -174,6 +176,11 @@ var _scarabs: SimMath.InstanceBatch
 var _worm_segments: SimMath.InstanceBatch
 var _worm_maws: SimMath.InstanceBatch
 var _mounds: SimMath.InstanceBatch
+# What each look is drawn with: {part: InstanceBatch}. The stock monsters'
+# are made in setup(); a variant with a look of its own (EnemyVariants) gets
+# its batches the first time one is drawn.
+var _skins := {}
+var _skin_batches: Array[SimMath.InstanceBatch] = []
 var _globs: SimMath.InstanceBatch
 var _pool_batch: SimMath.InstanceBatch
 var _mark_rings: Array[MeshInstance3D] = []
@@ -200,6 +207,15 @@ func setup(base_material: StandardMaterial3D, enemies: EnemySystem) -> void:
 	_mounds = SimMath.InstanceBatch.new(self, models["mound"], base_material, MAX_WORMS, false, false, "MonsterMounds")
 	_globs = SimMath.InstanceBatch.new(self, models["glob"], glow_mat, MAX_SPITS, false, false, "MonsterSpit")
 	_pool_batch = SimMath.InstanceBatch.new(self, models["pool"], glow_mat, MAX_POOLS, false, false, "MonsterBile")
+	_skins["camel"] = {"body": _camel_bodies, "leg": _camel_legs}
+	_skins["scarab"] = {"body": _scarabs}
+	_skins["worm"] = {"body": _worm_segments, "maw": _worm_maws}
+	_skin_batches = [_camel_bodies, _camel_legs, _scarabs, _worm_segments, _worm_maws]
+	enemies.variants.add_model("camel", "body", models["camel"])
+	enemies.variants.add_model("camel", "leg", models["camel_leg"])
+	enemies.variants.add_model("scarab", "body", models["scarab"])
+	enemies.variants.add_model("worm", "body", models["segment"])
+	enemies.variants.add_model("worm", "maw", models["maw"])
 	_spit_trails = TrailPool.new()
 	_spit_trails.setup(
 		"SpitTrails", MAX_SPITS, 0.42, 0.32, 0.25,
@@ -258,7 +274,7 @@ func on_spawn(e: EnemySystem.Enemy) -> void:
 			e.mon_cooldown = randf_range(1.2, 2.6)
 		"scarab":
 			e.mon_state = SCARAB_RUN
-			e.mon_timer = SCARAB_SECONDS * randf_range(0.9, 1.1)
+			e.mon_timer = _trait(e, "run_seconds", SCARAB_SECONDS) * randf_range(0.9, 1.1)
 			e.mon_phase = randf() * TAU
 			e.vx = sin(e.heading) * e.spec.speed
 			e.vz = cos(e.heading) * e.spec.speed
@@ -272,6 +288,28 @@ func spawn_burrowed(kind: String, x: float, z: float, hp_scale: float) -> EnemyS
 	worm.mon_cooldown = WORM_FIRST_REST
 	burrowed.append(worm)
 	return worm
+
+
+# The batches a monster is drawn with: its kind's, or its variant's own.
+func _skin_of(spec: EnemySystem.EnemySpec) -> Dictionary:
+	var skin: Variant = _skins.get(spec.look)
+	if skin != null:
+		return skin
+	var stock: Dictionary = _skins[spec.look_root]
+	var made := {}
+	for part: String in stock:
+		var like: SimMath.InstanceBatch = stock[part]
+		# A worm is drawn to its spec's radius and height, so its mesh is not scaled as well.
+		var mesh := _enemies.variants.look_mesh(spec, part, spec.look_root != "worm")
+		var batch := SimMath.InstanceBatch.new(self, mesh, _enemies.enemy_material, like.capacity, false, true, "Monster_%s_%s" % [spec.look, part])
+		made[part] = batch
+		_skin_batches.append(batch)
+	_skins[spec.look] = made
+	return made
+
+
+static func _trait(e: EnemySystem.Enemy, key: String, fallback: float) -> float:
+	return (e.spec as EnemySystem.EnemySpec).trait_of(key, fallback)
 
 
 # --- simulation ------------------------------------------------------------
@@ -302,7 +340,7 @@ func update(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float) ->
 	for i in range(active.size() - 1, -1, -1):
 		var e := active[i]
 		var spec := e.spec as EnemySystem.EnemySpec
-		if not spec.monster or spec.custom_raider or e.mon_state != MON_LEAVING:
+		if not spec.monster or spec.custom_raider or spec.driver != null or e.mon_state != MON_LEAVING:
 			continue
 		active[i] = active[active.size() - 1]
 		active.pop_back()
@@ -348,11 +386,11 @@ func _steer_camel(
 			var out_z := rel_z / dist
 			var round_x := out_z * e.ai_side
 			var round_z := -out_x * e.ai_side
-			if dist > CAMEL_FAR:
+			if dist > _trait(e, "keep_far", CAMEL_FAR):
 				var lead := clampf(dist / e.spec.speed, 0.0, 1.2)
 				target_x = car.x + car.vx * lead
 				target_z = car.z + car.vz * lead
-			elif dist < CAMEL_NEAR:
+			elif dist < _trait(e, "keep_near", CAMEL_NEAR):
 				target_x = e.x + (out_x * 0.8 + round_x * 0.6) * 14.0
 				target_z = e.z + (out_z * 0.8 + round_z * 0.6) * 14.0
 			else:
@@ -377,7 +415,7 @@ func _steer_camel(
 				_spit(e, car, smoke, damage_scale)
 				e.mon_state = CAMEL_RECOVER
 				e.mon_timer = CAMEL_RECOVER_SECONDS
-				e.mon_cooldown = DevTuning.camel_spit_cooldown * randf_range(0.85, 1.2)
+				e.mon_cooldown = _trait(e, "spit_cooldown", DevTuning.camel_spit_cooldown) * randf_range(0.85, 1.2)
 		CAMEL_RECOVER:
 			speed_mult = 0.3
 			e.mon_timer -= dt
@@ -390,8 +428,9 @@ func _steer_camel(
 
 
 func _spit(e: EnemySystem.Enemy, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:
-	var sx := e.x + sin(e.heading) * CAMEL_HEAD_FORWARD
-	var sz := e.z + cos(e.heading) * CAMEL_HEAD_FORWARD
+	var size := (e.spec as EnemySystem.EnemySpec).look_scale
+	var sx := e.x + sin(e.heading) * CAMEL_HEAD_FORWARD * size
+	var sz := e.z + cos(e.heading) * CAMEL_HEAD_FORWARD * size
 	var dx := car.x - sx
 	var dz := car.z - sz
 	var flight := clampf(sqrt(dx * dx + dz * dz) / SPIT_SPEED, SPIT_FLIGHT_MIN, SPIT_FLIGHT_MAX)
@@ -411,12 +450,13 @@ func _spit(e: EnemySystem.Enemy, car: CarBody, smoke: SmokeSystem, damage_scale:
 	s.tz += SimMath.rand_signed(spread)
 	s.ty = DesertTerrain.ground_height(s.tx, s.tz)
 	s.x0 = sx
-	s.y0 = DesertTerrain.ground_height(sx, sz) + CAMEL_HEAD_HEIGHT
+	s.y0 = DesertTerrain.ground_height(sx, sz) + CAMEL_HEAD_HEIGHT * size
 	s.z0 = sz
 	var reach := sqrt((s.tx - sx) * (s.tx - sx) + (s.tz - sz) * (s.tz - sz))
 	s.arc = SPIT_ARC + reach * SPIT_ARC_PER_METRE
 	s.flight = flight
 	s.damage = e.spec.damage * damage_scale
+	s.radius = _trait(e, "spit_radius", SPIT_RADIUS)
 	s.trail = _spit_trails.acquire(s.x0, s.y0, s.z0)
 	_spits.append(s)
 	if on_fx.is_valid():
@@ -439,16 +479,17 @@ func _update_spits(dt: float, car: CarBody, smoke: SmokeSystem) -> void:
 		var pool := Pool.new()
 		pool.x = s.tx
 		pool.z = s.tz
+		pool.radius = s.radius
 		_pools.append(pool)
 		if SimMath.in_view(s.tx, s.tz, 6.0):
-			_puff_dust(smoke, s.tx, s.tz, SPIT_RADIUS * 0.6, 5, 3.0)
+			_puff_dust(smoke, s.tx, s.tz, s.radius * 0.6, 5, 3.0)
 		var dx := car.x - s.tx
 		var dz := car.z - s.tz
-		var reach := SPIT_RADIUS + SPIT_CAR_PAD
+		var reach := s.radius + SPIT_CAR_PAD
 		if dx * dx + dz * dz < reach * reach and on_player_hit.is_valid():
 			on_player_hit.call(s.damage, "spit", s.tx, s.tz)
 		if on_fx.is_valid():
-			on_fx.call("splat", s.tx, s.tz, SPIT_RADIUS)
+			on_fx.call("splat", s.tx, s.tz, s.radius)
 
 
 # A surfaced worm: rooted where it came up until its time is spent. Only
@@ -486,7 +527,7 @@ func _steer_worm(e: EnemySystem.Enemy, dt: float, car: CarBody, world: World) ->
 func _go_under(worm: EnemySystem.Enemy) -> void:
 	worm.life = EnemySystem.LIFE_BURROWED
 	worm.mon_state = WORM_TUNNEL
-	worm.mon_cooldown = randf_range(WORM_REST_MIN, WORM_REST_MAX)
+	worm.mon_cooldown = randf_range(WORM_REST_MIN, WORM_REST_MAX) * _trait(worm, "rest", 1.0)
 	worm.mon_anim = 0.0
 	worm.net_timer = 0.0
 	worm.burn_timer = 0.0
@@ -524,11 +565,12 @@ func _update_burrowed(
 		var lead := clampf(dist / spec.speed, 0.0, 1.4)
 		var pace := spec.speed * (WORM_CATCH_UP if dist > WORM_CATCH_UP_RANGE else 1.0)
 		_tunnel(worm, car.x + car.vx * lead, car.z + car.vz * lead, pace, dt, smoke)
-		if worm.mon_cooldown <= 0.0 and dist < WORM_STRIKE_RANGE:
+		if worm.mon_cooldown <= 0.0 and dist < _trait(worm, "strike_range", WORM_STRIKE_RANGE):
+			var warn_seconds := _trait(worm, "warn_seconds", DevTuning.worm_warn_seconds)
 			worm.mon_state = WORM_LOCK
-			worm.mon_timer = DevTuning.worm_warn_seconds
-			worm.mon_x = car.x + car.vx * DevTuning.worm_warn_seconds * WORM_LEAD
-			worm.mon_z = car.z + car.vz * DevTuning.worm_warn_seconds * WORM_LEAD
+			worm.mon_timer = warn_seconds
+			worm.mon_x = car.x + car.vx * warn_seconds * WORM_LEAD
+			worm.mon_z = car.z + car.vz * warn_seconds * WORM_LEAD
 			if on_fx.is_valid():
 				on_fx.call("rumble", worm.mon_x, worm.mon_z, spec.radius)
 		return
@@ -580,7 +622,7 @@ func _breach(worm: EnemySystem.Enemy, index: int, car: CarBody, smoke: SmokeSyst
 	worm.vz = 0.0
 	worm.heading = atan2(car.x - worm.x, car.z - worm.z)
 	worm.mon_state = WORM_UP
-	worm.mon_timer = DevTuning.worm_up_seconds
+	worm.mon_timer = _trait(worm, "up_seconds", DevTuning.worm_up_seconds)
 	worm.mon_anim = 0.0
 	worm.flinch = 0.0
 
@@ -673,6 +715,8 @@ func burst(e: EnemySystem.Enemy, smoke: SmokeSystem) -> void:
 			e.vx * 0.3 + SimMath.rand_signed(4.0), randf_range(2.0, 6.0), e.vz * 0.3 + SimMath.rand_signed(4.0),
 			randf_range(0.7, 1.2) * (0.6 + spec.radius * 0.25), 1.8, randf_range(0.9, 1.7), 0.75, 0.3,
 		)
+	if (spec as EnemySystem.EnemySpec).driver != null:
+		return # a biome's own creature: dust, but none of the monsters' bile
 	if _pools.size() >= MAX_POOLS:
 		_pools.pop_front()
 	var pool := Pool.new()
@@ -686,11 +730,8 @@ func burst(e: EnemySystem.Enemy, smoke: SmokeSystem) -> void:
 # finish_render(), and calls draw() for each monster in view in between.
 
 func begin_render() -> void:
-	_camel_bodies.begin()
-	_camel_legs.begin()
-	_scarabs.begin()
-	_worm_segments.begin()
-	_worm_maws.begin()
+	for batch in _skin_batches:
+		batch.begin()
 	_mounds.begin()
 	_globs.begin()
 	_pool_batch.begin()
@@ -720,7 +761,7 @@ func finish_render(time_s: float) -> void:
 				spec.radius * 1.15, spec.radius * 0.5 * heave, spec.radius * 1.5,
 			)
 		if locking:
-			_mark(worm.mon_x, worm.mon_z, spec.radius + WORM_BREACH_PAD, worm.mon_timer / DevTuning.worm_warn_seconds, WORM_RING, time_s)
+			_mark(worm.mon_x, worm.mon_z, spec.radius + WORM_BREACH_PAD, worm.mon_timer / _trait(worm, "warn_seconds", DevTuning.worm_warn_seconds), WORM_RING, time_s)
 
 	for s in _spits:
 		var u := s.age / s.flight
@@ -730,17 +771,14 @@ func finish_render(time_s: float) -> void:
 			time_s * 9.0, time_s * 6.0, 0.0,
 			1.0 + 0.2 * sin(time_s * 31.0), 1.0, 1.0 - 0.2 * sin(time_s * 31.0),
 		)
-		_mark(s.tx, s.tz, SPIT_RADIUS, 1.0 - u, SPIT_RING, time_s)
+		_mark(s.tx, s.tz, s.radius, 1.0 - u, SPIT_RING, time_s)
 	for pool in _pools:
 		# Spreads fast, then soaks away.
-		var size := SPIT_RADIUS * SimMath.smoothstep_f(0.0, 0.18, pool.age) * (1.0 - SimMath.smoothstep_f(POOL_SECONDS * 0.55, POOL_SECONDS, pool.age))
+		var size := pool.radius * SimMath.smoothstep_f(0.0, 0.18, pool.age) * (1.0 - SimMath.smoothstep_f(POOL_SECONDS * 0.55, POOL_SECONDS, pool.age))
 		_pool_batch.push(pool.x, DesertTerrain.ground_height(pool.x, pool.z) + 0.12, pool.z, pool.x * 1.7, 0.0, 0.0, size, 1.0, size)
 
-	_camel_bodies.commit()
-	_camel_legs.commit()
-	_scarabs.commit()
-	_worm_segments.commit()
-	_worm_maws.commit()
+	for batch in _skin_batches:
+		batch.commit()
 	_mounds.commit()
 	_globs.commit()
 	_pool_batch.commit()
@@ -771,7 +809,9 @@ func _mark(x: float, z: float, radius: float, left: float, color: Color, time_s:
 
 
 func _draw_camel(e: EnemySystem.Enemy, time_s: float) -> void:
-	var spec := e.spec
+	var spec := e.spec as EnemySystem.EnemySpec
+	var skin := _skin_of(spec)
+	var size := spec.look_scale
 	var slope := DesertTerrain.sample_slope(e.x, e.z, e.heading, spec.half_length, spec.half_width)
 	var stride := SimMath.saturate(sqrt(e.vx * e.vx + e.vz * e.vz) / spec.speed)
 	var shake := e.flinch * 0.05 * sin(time_s * 55.0 + e.flank * 9.0)
@@ -781,19 +821,20 @@ func _draw_camel(e: EnemySystem.Enemy, time_s: float) -> void:
 	var lunge := 0.16 if e.mon_state == CAMEL_RECOVER else 0.0
 	var mount := SimMath.sim_transform(
 		e.x,
-		slope.x + absf(sin(e.mon_phase)) * 0.14 * stride,
+		slope.x + absf(sin(e.mon_phase)) * 0.14 * stride * size,
 		e.z,
 		e.heading + sin(e.sway_phase) * 0.12 * loose,
 		slope.y - 0.2 * rear + lunge + sin(e.mon_phase * 2.0) * 0.02 * stride,
 		slope.z + sin(e.mon_phase) * 0.05 * stride + shake,
 		1.0 + shake, 1.0 - shake, 1.0 + shake,
 	)
-	_camel_bodies.push_transform(mount)
+	(skin["body"] as SimMath.InstanceBatch).push_transform(mount)
+	var legs: SimMath.InstanceBatch = skin["leg"]
 	# A camel paces: both legs of a side swing together.
 	for i in 4:
-		var hip: Vector3 = CAMEL_HIPS[i]
+		var hip: Vector3 = CAMEL_HIPS[i] * size
 		var phase := e.mon_phase + (0.0 if hip.x > 0.0 else PI) + (0.0 if hip.z > 0.0 else 0.45)
-		_camel_legs.push_under(mount, hip.x, hip.y, hip.z, 0.0, sin(phase) * 0.5 * stride + 0.2 * rear, 0.0, 1.0, 1.0, 1.0)
+		legs.push_under(mount, hip.x, hip.y, hip.z, 0.0, sin(phase) * 0.5 * stride + 0.2 * rear, 0.0, 1.0, 1.0, 1.0)
 
 
 func _draw_scarab(e: EnemySystem.Enemy, time_s: float) -> void:
@@ -801,7 +842,7 @@ func _draw_scarab(e: EnemySystem.Enemy, time_s: float) -> void:
 	var slope := DesertTerrain.sample_slope(e.x, e.z, e.heading, spec.half_length, spec.half_width)
 	var shake := e.flinch * 0.07 * sin(time_s * 55.0 + e.flank * 9.0)
 	var scuttle := sin(e.mon_phase)
-	_scarabs.push(
+	(_skin_of(e.spec as EnemySystem.EnemySpec)["body"] as SimMath.InstanceBatch).push(
 		e.x, slope.x + 0.05 + absf(scuttle) * 0.07, e.z,
 		e.heading + scuttle * 0.07, slope.y, slope.z + scuttle * 0.13 + shake,
 		1.0 + shake, 1.0 - shake, 1.0 + shake,
@@ -811,7 +852,9 @@ func _draw_scarab(e: EnemySystem.Enemy, time_s: float) -> void:
 # A surfaced worm: a tower of segments that leans over at the car, with the
 # maw on top. `mon_anim` is how much of it is out of the ground.
 func _draw_worm(e: EnemySystem.Enemy, time_s: float) -> void:
-	var spec := e.spec
+	var spec := e.spec as EnemySystem.EnemySpec
+	var skin := _skin_of(spec)
+	var segments: SimMath.InstanceBatch = skin["body"]
 	var height := spec.height
 	var count := int(round(height / WORM_SEGMENT_LENGTH))
 	var seg_len := height / float(count)
@@ -837,7 +880,7 @@ func _draw_worm(e: EnemySystem.Enemy, time_s: float) -> void:
 		var girth := spec.radius * (1.0 - 0.2 * along) * (1.0 + shake)
 		var mid_out := out + sin(lean) * seg_len * 0.5
 		var mid_up := up + cos(lean) * seg_len * 0.5
-		_worm_segments.push(
+		segments.push(
 			e.x + fx * mid_out, ground + mid_up, e.z + fz * mid_out,
 			e.heading, lean, sin(e.mon_phase * 0.9 + float(i) * 0.8) * 0.05 * along,
 			girth, seg_len * 1.12, girth,
@@ -849,7 +892,7 @@ func _draw_worm(e: EnemySystem.Enemy, time_s: float) -> void:
 	var maw := spec.radius * 0.8 * (1.0 + shake)
 	# The maw gapes wider as it comes up, and when it is hurt.
 	var gape := 1.0 + 0.1 * sin(e.mon_phase * 3.0) + 0.2 * e.flinch
-	_worm_maws.push(
+	(skin["maw"] as SimMath.InstanceBatch).push(
 		e.x + fx * out, ground + up, e.z + fz * out,
 		e.heading, lean + 0.2, 0.0,
 		maw * gape, maw, maw * gape,

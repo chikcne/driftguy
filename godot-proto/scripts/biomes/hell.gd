@@ -4,6 +4,22 @@ extends Biome
 # The Hell. Brief: design/biomes/hell.md.
 
 
+# --- Raiders, hazards and the nemesis ---
+
+
+func raiders() -> void:
+	# The boss at the end of Hell's path. Killing it wins the run. A
+	# placeholder until Hell has its own: an Elder Worm twice the size.
+	final_boss = {
+		"name": "The Last Thing",
+		"of": "elderworm",
+		"scale": 2.0,
+		"hp": 40.0,
+		"damage": 3.0,
+		"tint": Color(1.0, 0.45, 0.35),
+	}
+
+
 func _init() -> void:
 	id = "hell"
 	title = "Hell"

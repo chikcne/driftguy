@@ -35,7 +35,22 @@ static func _hexagon(ci: CanvasItem, c: Vector2, r: float, color: Color) -> void
 	ci.draw_colored_polygon(pts, color)
 
 
+# Emblems a biome has added: name -> Callable(ci, centre, radius, colour).
+static var custom := {}
+
+
+# Adds an emblem, or replaces a stock one. `draw` is called as
+# draw(ci: CanvasItem, centre: Vector2, radius: float, colour: Color) and
+# paints with ci.draw_circle(), draw_colored_polygon() and the rest: keep to
+# the circle of `radius` round `centre`. Call it from Biome.raiders().
+static func register(name: String, draw: Callable) -> void:
+	custom[name] = draw
+
+
 static func emblem(ci: CanvasItem, kind: String, c: Vector2, r: float, color: Color) -> void:
+	if custom.has(kind):
+		custom[kind].call(ci, c, r, color)
+		return
 	var ink := Palette.INK
 	var paper := Palette.PAPER
 	match kind:
@@ -206,6 +221,30 @@ static func emblem(ci: CanvasItem, kind: String, c: Vector2, r: float, color: Co
 			ci.draw_circle(c + Vector2(0.0, -0.46) * r, r * 0.28, color)
 			ci.draw_line(c + Vector2(0.0, -0.18) * r, c + Vector2(0.0, 0.78) * r, ink, r * 0.10, true)
 			ci.draw_line(c + Vector2(-0.46, -0.18) * r, c + Vector2(0.46, -0.18) * r, ink, r * 0.10, true)
+		"nemesis", "final":
+			# The nemesis: a horned skull under a crown of three spikes. The
+			# final boss wears the same mark.
+			_poly(ci, c, r, [
+				Vector2(-0.62, -0.50), Vector2(-0.94, -0.98), Vector2(-0.30, -0.66),
+			], color)
+			_poly(ci, c, r, [
+				Vector2(0.62, -0.50), Vector2(0.94, -0.98), Vector2(0.30, -0.66),
+			], color)
+			_poly(ci, c, r, [Vector2(-0.16, -0.70), Vector2(0.0, -1.0), Vector2(0.16, -0.70)], color)
+			ci.draw_circle(c + Vector2(0.0, -0.12) * r, r * 0.64, color)
+			_poly(ci, c, r, [
+				Vector2(-0.46, 0.10), Vector2(0.46, 0.10),
+				Vector2(0.34, 0.86), Vector2(-0.34, 0.86),
+			], color)
+			_poly(ci, c, r, [Vector2(-0.46, -0.24), Vector2(-0.10, -0.10), Vector2(-0.30, 0.10)], ink)
+			_poly(ci, c, r, [Vector2(0.46, -0.24), Vector2(0.10, -0.10), Vector2(0.30, 0.10)], ink)
+			for x: float in [-0.18, 0.0, 0.18]:
+				ci.draw_line(c + Vector2(x, 0.52) * r, c + Vector2(x, 0.88) * r, ink, r * 0.10, true)
+		"hazard":
+			# Something in the world, not a raider: a warning triangle.
+			_poly(ci, c, r, [Vector2(0.0, -0.92), Vector2(0.92, 0.72), Vector2(-0.92, 0.72)], color)
+			ci.draw_line(c + Vector2(0.0, -0.42) * r, c + Vector2(0.0, 0.18) * r, ink, r * 0.20, true)
+			ci.draw_circle(c + Vector2(0.0, 0.46) * r, r * 0.12, ink)
 		_:
 			# Fallback warning diamond.
 			_poly(ci, c, r, [Vector2(0.0, -0.85), Vector2(0.85, 0.0), Vector2(0.0, 0.85), Vector2(-0.85, 0.0)], color)

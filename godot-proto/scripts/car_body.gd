@@ -596,6 +596,22 @@ func _update_tyre_heat(dt: float, hb_amount: float) -> void:
 	rear_tyre_heat = minf(max_heat, rear_tyre_temp + _rear_soak)
 
 
+# Heat put into the rear tyres from outside (hot ground), in the units of
+# rear_tyre_heat. It soaks in as heat from sliding does, and cools the same way.
+func add_tyre_heat(amount: float) -> void:
+	_rear_soak = maxf(0.0, _rear_soak + amount)
+	rear_tyre_heat = clampf(rear_tyre_heat + amount, 0.0, DevTuning.tyre_max_heat * tyre_heat_capacity)
+
+
+# Takes `share` (0 to 1) of the heat out of the rear tyres: water, rain.
+func cool_tyres(share: float) -> void:
+	var keep := 1.0 - clampf(share, 0.0, 1.0)
+	_rear_soak *= keep
+	_rear_bulk *= keep
+	rear_tyre_temp *= keep
+	rear_tyre_heat *= keep
+
+
 # Returns (bulk, surface) temps after dt given normalised heat input.
 func _heat_layers(dt: float, heat: float, bulk: float, surface: float) -> Vector2:
 	var flash_share := DevTuning.tyre_flash_share

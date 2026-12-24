@@ -43,6 +43,20 @@ var _glow_material := ShaderMaterial.new()
 var _beam_buffer := PackedFloat32Array()
 var _glow_buffer := PackedFloat32Array()
 var _unlit_kinds := {}
+var _glow_kinds := {} # enemy id -> [[Vector3(right, up, forward), Color, metres], ...]
+
+
+# An enemy kind that carries no lamps, beyond KINDS_WITHOUT_LAMPS.
+func set_unlit(kind: String) -> void:
+	_unlit_kinds[kind] = true
+
+
+# Gives an enemy kind (by its id) glows of its own in place of the headlamp
+# and tail lamp: eyes, a furnace mouth, horn fires. Each is
+# [Vector3(right, up, forward) from its middle in metres, Color, metres across].
+# It throws no beam. Like every lamp they show from dusk on.
+func set_glows(id: String, glows: Array) -> void:
+	_glow_kinds[id] = glows
 
 
 func setup(player_car: Node3D) -> void:
@@ -111,6 +125,9 @@ func show_lamps(lamps_on: float, car: CarBody, raiders: Array) -> void:
 		if raider.life != EnemySystem.LIFE_ACTIVE:
 			continue
 		var spec: FastEnemySpec = raider.spec
+		if _glow_kinds.has(spec.id):
+			glow_count = _write_own_glows(glow_count, raider, _glow_kinds[spec.id])
+			continue
 		if _unlit_kinds.has(spec.kind):
 			continue
 		_write_beam(beam_count, raider.x, raider.z, raider.heading, spec.half_length, spec.half_width)
@@ -163,6 +180,21 @@ func _write_glow_pair(index: int, sim_x: float, sim_z: float, heading: float, ha
 	_write_glow(index, sim_x + ahead_x, y, sim_z + ahead_z, half_width * 2.0 + HEAD_GLOW_METRES, HEAD_GLOW_METRES, HEADLAMP_COLOR)
 	_write_glow(index + 1, sim_x - ahead_x, y, sim_z - ahead_z, half_width * 2.0 + TAIL_GLOW_METRES, TAIL_GLOW_METRES, TAIL_LAMP_COLOR)
 	return index + GLOWS_PER_VEHICLE
+
+
+func _write_own_glows(index: int, raider: FastEnemy, glows: Array) -> int:
+	var fx := sin(raider.heading)
+	var fz := cos(raider.heading)
+	var ground := DesertTerrain.ground_height(raider.x, raider.z)
+	var most := (MAX_RAIDERS + 1) * GLOWS_PER_VEHICLE
+	for glow: Array in glows:
+		if index >= most:
+			break
+		var at: Vector3 = glow[0]
+		var metres := float(glow[2])
+		_write_glow(index, raider.x + fx * at.z + fz * at.x, ground + at.y, raider.z + fz * at.z - fx * at.x, metres, metres, glow[1])
+		index += 1
+	return index
 
 
 func _write_glow(index: int, sim_x: float, y: float, sim_z: float, width: float, height: float, color: Color) -> void:
