@@ -2,10 +2,15 @@ extends SceneTree
 
 # Deterministic stress benchmark for the game loop.
 #
-#   godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds] [shot_dir] [enemies=N] [blasts=N] [gpuprobe=WxH] [loadout=max] [biome=<id>]
+#   godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds] [shot_dir] [enemies=N] [blasts=N] [gpuprobe=WxH] [loadout=max] [biome=<id>] [stage=<name>]
 #
 # biome=<id> (any position) plays a round of that biome in place of the
 # Desert: its wave sheet, variants, creatures and hazards, on its baseline.
+#
+# stage=<name> (any position) has the biome keep something of its own on screen
+# for the run: once a second the bench calls the biome's
+# `bench_stage(name, ctx)` if it has one (the Plains keep a stampede beside
+# the car for stage=herd).
 #
 # loadout=max (any position) swaps the mid-game loadout for every weapon, mod
 # and evolution at its top level, so every weapon and combo runs at once.
@@ -75,6 +80,7 @@ var _hold_enemies := 0
 var _blast_count := 0
 var _max_loadout := false
 var _biome := "desert"
+var _biome_stage := ""
 var _blast_frames := PackedFloat64Array() # frame ms in the BLAST_WINDOW after each burst
 var _blast_peak := 0.0
 var _blasts_fired := 0
@@ -112,6 +118,8 @@ func _initialize() -> void:
 			_max_loadout = arg.get_slice("=", 1) == "max"
 		elif arg.begins_with("biome="):
 			_biome = arg.get_slice("=", 1)
+		elif arg.begins_with("stage="):
+			_biome_stage = arg.get_slice("=", 1)
 		else:
 			args.append(arg)
 	if args.size() > 0:
@@ -226,6 +234,10 @@ func _process(_delta: float) -> bool:
 		_main._set_phase(GamePhase.PLAYING)
 	if _hold_enemies > 0:
 		_top_up_enemies()
+	if _biome_stage != "" and _frame % 60 == 0:
+		var ctx: BiomeContext = _main._biomes.ctx
+		if ctx.biome != null and ctx.biome.has_method("bench_stage"):
+			ctx.biome.call("bench_stage", _biome_stage, ctx)
 
 	# 7 s cycle: run straight with a weave, then a long handbrake drift.
 	var t := fmod(float(_frame) / 60.0, 7.0)

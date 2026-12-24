@@ -571,6 +571,18 @@ func night_herd() -> PlainsHerds.Herd:
 # --- for tools/verify_biome.gd -------------------------------------------------
 
 # Failures, if any.
+# For tools/bench.gd (stage=herd): keeps a stampede of 60 coming at the car, so
+# the frame is timed with a herd on screen. Called once a second.
+func bench_stage(stage: String, ctx: BiomeContext) -> void:
+	if stage != "herd":
+		return
+	var near := herds.nearest_herd(ctx.car.x, ctx.car.z, 110.0, false)
+	if near != null and near.alive >= 20:
+		return
+	var p := ctx.point_ahead(80.0, 0.0)
+	herds.add_herd(ctx, p.x, p.y, 60, atan2(ctx.car.x - p.x, ctx.car.z - p.y), PlainsHerds.STAMPEDE, {"bulls": 4, "tag": "bench"})
+
+
 func verify_report() -> PackedStringArray:
 	var failures: PackedStringArray = []
 	if _sites.size() < 12:
