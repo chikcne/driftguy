@@ -1,14 +1,15 @@
 extends SceneTree
 
 # Films the looping picture on each upgrade card: the real game, played by a
-# script, on a quiet warm-paper studio floor. Raiders are matte grey models so
-# only the car and the upgrade's effect carry colour. The tail of each loop
-# cross-dissolves directly into its head (zero blank flash frames).
+# script, in the game's own look on bare painted desert at midday. Raiders are
+# cel-shaded grey models so only the car and the upgrade's effect carry
+# colour. The tail of each loop cross-dissolves directly into its head (zero
+# blank flash frames).
 #
 #   ... -s res://tools/record_upgrades.gd -- [draft] <frame folder> [id ...]
 #
-# Needs a real renderer (Forward+, for soft shadows), so not --headless, and
-# --fixed-fps 24. `draft`, as the first argument, films 6 small stills per clip.
+# Needs a real renderer, so not --headless, and --fixed-fps 24. `draft`, as the
+# first argument, films 6 small stills per clip.
 
 const SIZE := Vector2i(960, 640)
 const FPS := 24
@@ -16,7 +17,10 @@ const SECONDS := 3.5
 const BLEND_FRAMES := 8 # seamless direct cross-dissolve across the loop wrap
 const STEP := 1.0 / 90.0
 const LENS := 20.0 # long lens keeps perspective calm and graphic
-const PAPER := Color(0.925, 0.908, 0.878)
+const FIRE_PUFF := Color(1.0, 0.55, 0.14)
+const STUDIO_SAND := Color(0.93, 0.64, 0.47)
+const SHIELD := Color(0.5, 0.88, 1.0)
+const NO_FOG_METRES := Vector2(9000.0, 10000.0)
 const KEYS := {"W": KEY_W, "A": KEY_A, "S": KEY_S, "D": KEY_D, "_": KEY_SPACE, "E": KEY_E, "X": KEY_X}
 
 const CIRCLE := [[0.0, 99.0, "WD"]]
@@ -362,12 +366,6 @@ const WEAPON_TIER_OVERRIDES := {
 # A desert with nothing standing on it.
 class BareWorld:
 	extends World
-	var ground: ShaderMaterial
-
-	func _create_ground(cx: int, cz: int) -> MeshInstance3D:
-		var node := super(cx, cz)
-		node.material_override = ground
-		return node
 
 	func _place_depot(_chunk: ChunkData, _x: float, _z: float) -> void:
 		pass
@@ -428,7 +426,6 @@ var _main: Node
 var _studio_smoke: StudioSmoke
 var _out := ""
 var _draft := false
-var _floor := ShaderMaterial.new()
 var _clay := ShaderMaterial.new()
 var _fade := ShaderMaterial.new()
 var _now := 0.0
@@ -529,7 +526,6 @@ func _run() -> void:
 func _build_set() -> void:
 	_main = preload("res://scenes/main.tscn").instantiate()
 	root.add_child(_main)
-	_floor.shader = preload("res://tools/recording/floor.gdshader")
 	_clay.shader = preload("res://tools/recording/clay.gdshader")
 	_fade.shader = preload("res://tools/recording/fade.gdshader")
 
@@ -542,7 +538,6 @@ func _build_set() -> void:
 			layer.custom_viewport = elsewhere
 
 	var bare := BareWorld.new()
-	bare.ground = _floor
 	var old_world: World = _main._world
 	_main.add_child(bare)
 	bare.setup(old_world._material, old_world._ground_material)
@@ -553,7 +548,7 @@ func _build_set() -> void:
 	_studio_smoke = StudioSmoke.new()
 	var old_smoke: SmokeSystem = _main._smoke
 	_main.add_child(_studio_smoke)
-	_studio_smoke.setup(PAPER, 9000.0, 10000.0, -_main._sun.global_transform.basis.z)
+	_studio_smoke.setup(Palette.HAZE, NO_FOG_METRES.x, NO_FOG_METRES.y, -_main._sun.global_transform.basis.z)
 	_main._smoke = _studio_smoke
 	old_smoke.queue_free()
 
@@ -566,38 +561,16 @@ func _build_set() -> void:
 	for kind: String in _main._enemies.specs:
 		_main._enemies.specs[kind].scrap = 0.0
 
-	var env: Environment = _main._env
-	env.background_color = PAPER
-	env.fog_enabled = false
-	env.glow_enabled = false
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	env.ambient_light_color = Color(0.95, 0.94, 0.92)
-	env.ambient_light_energy = 0.72
-	var sun: DirectionalLight3D = _main._sun
-	sun.light_color = Color(1.0, 0.98, 0.94)
-	sun.light_energy = 0.80
-	sun.light_angular_distance = 2.2
-	sun.directional_shadow_max_distance = 260.0
+	_main._env.fog_enabled = false
+	for tone: String in ["low_ground", "mid_ground", "high_ground"]:
+		_main._look.ground_material.set_shader_parameter(tone, STUDIO_SAND)
+	_main._sun.directional_shadow_max_distance = 260.0
 	RenderingServer.directional_shadow_atlas_set_size(4096, true)
-	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
-
-	# Rich sculpted white smoke against the warm-paper floor.
-	_studio_smoke._look_colors[SmokeSystem.PUFF_WHITE] = Color(1.0, 1.0, 1.0)
-	_studio_smoke._look_colors[SmokeSystem.PUFF_SOOT] = Color(0.76, 0.76, 0.79)
-	_studio_smoke._look_colors[SmokeSystem.PUFF_DUST] = Color(0.88, 0.86, 0.82)
-	for mmi: MultiMeshInstance3D in [_studio_smoke._dense_mmi, _studio_smoke._dust_mmi]:
-		mmi.material_override.set_shader_parameter("fog_range", Vector2(9000.0, 10000.0))
-	_studio_smoke._dust_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_studio_smoke._dense_mat.set_shader_parameter("rim_color", Color.WHITE)
-	_studio_smoke._dense_mat.set_shader_parameter("shade_tint", Vector3(0.70, 0.71, 0.77))
 
 	var bolts: BaseMaterial3D = _main._combat._bolt_batch.node.material_override.duplicate()
 	bolts.no_depth_test = true
 	bolts.render_priority = 10
 	_main._combat._bolt_batch.node.material_override = bolts
-	_main._car_model._material.next_pass.set_shader_parameter("veil_color", Color(0.93, 0.45, 0.32, 0.45))
-	_main._tracks._mat.set_shader_parameter("mark_color", Color(0.45, 0.44, 0.46, 0.48))
-	_main._enemy_tracks._mat.set_shader_parameter("mark_color", Color(0.55, 0.54, 0.56, 0.22))
 
 	# Acid Web green net material override (for evo_net only).
 	_default_net_mat = _main._combat._net_cord_batch.node.material_override
@@ -633,7 +606,7 @@ func _build_set() -> void:
 	_accent_ring_mat = StandardMaterial3D.new()
 	_accent_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_accent_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_accent_ring_mat.albedo_color = Color(0.35, 0.36, 0.40, 0.42)
+	_accent_ring_mat.albedo_color = Color(Palette.INK, 0.5)
 	_accent_ring_mat.render_priority = 15
 	_accent_ring = MeshInstance3D.new()
 	_accent_ring.mesh = ref_torus
@@ -652,7 +625,7 @@ func _build_set() -> void:
 	_shield_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_shield_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_shield_mat.cull_mode = BaseMaterial3D.CULL_BACK
-	_shield_mat.albedo_color = Color(0.95, 0.68, 0.24, 0.22)
+	_shield_mat.albedo_color = Color(SHIELD, 0.26)
 	_shield_mat.render_priority = 18
 	_shield_dome = MeshInstance3D.new()
 	_shield_dome.mesh = dome
@@ -785,7 +758,7 @@ func _start(id: String) -> void:
 		_main._levels[k] = levels[k]
 	var fire := bool(clip.get("fire", false))
 	_studio_smoke.keep_fire_puffs = fire
-	_studio_smoke._look_colors[SmokeSystem.PUFF_FIRE] = Color(1.0, 0.55, 0.14) if fire else Color(0.76, 0.76, 0.79)
+	_studio_smoke._look_colors[SmokeSystem.PUFF_FIRE] = FIRE_PUFF if fire else _studio_smoke._look_colors[SmokeSystem.PUFF_DUST]
 	var show_blasts := fire or bool(clip.get("shatter_ring", false))
 	_main._effects._blast_batch.node.layers = 1 if fire else 0
 	_main._effects._ring_batch.node.layers = 1 if show_blasts else 0
@@ -939,20 +912,20 @@ func _update_studio_props(clip: Dictionary, dt: float) -> void:
 	if bool(clip.get("armor_shield", false)):
 		if _main._hp < _prev_hp - 0.1:
 			_shield_flash = 1.0
-			_spawn_studio_ring(car.x, car.z, 2.2, 5.2, Color(0.95, 0.66, 0.18, 0.90), 0.45)
+			_spawn_studio_ring(car.x, car.z, 2.2, 5.2, Color(SHIELD, 0.9), 0.45)
 			_main._hp = _main._stats.max_hp
 		_prev_hp = _main._hp
 		_shield_flash = maxf(0.0, _shield_flash - dt * 2.8)
 		_shield_dome.visible = true
 		_shield_dome.position = Vector3(car.x, cy + 0.9, -car.z)
 		_shield_dome.rotation.y = -car.heading
-		_shield_mat.albedo_color = Color(0.96, 0.68, 0.22, 0.20 + 0.38 * _shield_flash)
+		_shield_mat.albedo_color = Color(SHIELD, 0.24 + 0.4 * _shield_flash)
 
 	# Sifter golden starburst on every scrap pickup.
 	if bool(clip.get("sifter_burst", false)):
 		if _main._scrap > _prev_scrap + 0.01:
 			_spawn_sifter_sparks(car.x, car.z)
-			_spawn_studio_ring(car.x, car.z, 1.4, 4.2, Color(1.0, 0.80, 0.18, 0.85), 0.40)
+			_spawn_studio_ring(car.x, car.z, 1.4, 4.2, Color(Palette.SCRAP_CORE, 0.9), 0.40)
 		_prev_scrap = _main._scrap
 
 	# Patch green repair ring on crate pickup.
@@ -967,13 +940,13 @@ func _update_studio_props(clip: Dictionary, dt: float) -> void:
 		_accent_ring.position = Vector3(car.x, cy + 0.55, -car.z)
 		var base_r: float = float(Upgrades.SAW_ORBIT[4])
 		_accent_ring.scale = Vector3(base_r, 1.0, base_r)
-		_accent_ring_mat.albedo_color = Color(0.32, 0.34, 0.38, 0.42)
+		_accent_ring_mat.albedo_color = Color(Palette.INK, 0.5)
 	elif bool(clip.get("magnet_ring", false)):
 		_accent_ring.visible = true
 		_accent_ring.position = Vector3(car.x, cy + 0.35, -car.z)
 		var r: float = float(_main._stats.magnet_radius) * 0.55
 		_accent_ring.scale = Vector3(r, 1.0, r)
-		_accent_ring_mat.albedo_color = Color(0.95, 0.76, 0.18, 0.30)
+		_accent_ring_mat.albedo_color = Color(Palette.SCRAP_CORE, 0.7)
 
 	# Acid Web: visibly coat netted raiders with toxic green clumps & fizz ring.
 	if bool(clip.get("acid_net", false)):

@@ -2,11 +2,12 @@ class_name UpgradeClip
 extends Control
 
 # The moving picture of one upgrade: a loop recorded from the game itself by
-# tools/record_upgrades.sh, on white. The file opens in the middle of the action
+# tools/record_upgrades.sh, on painted sand. The file opens in the middle of the action
 # (the fade that hides the cut comes later in it), so the picture is there on the
 # frame the card is.
 
 const FOLDER := "res://art/upgrades/"
+const RECORDED_SAND := Color(0.957, 0.769, 0.604)
 
 var _player := VideoStreamPlayer.new()
 
@@ -47,7 +48,8 @@ func _ready() -> void:
 
 
 func _draw() -> void:
-	var paper := StyleBoxFlat.new()
-	paper.bg_color = Color(0.925, 0.908, 0.878)
-	paper.set_corner_radius_all(6)
-	draw_style_box(paper, Rect2(Vector2.ZERO, size))
+	var sand := StyleBoxFlat.new()
+	sand.bg_color = RECORDED_SAND
+	sand.set_corner_radius_all(6)
+	HudLook.ink_outline(sand)
+	draw_style_box(sand, Rect2(Vector2.ZERO, size))

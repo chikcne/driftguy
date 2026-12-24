@@ -8,7 +8,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-frames=$(mktemp -d)
+# A full run is about 3.5 GB of frames, so they go on disk beside the import
+# cache rather than in /tmp, which is often held in memory.
+mkdir -p .godot
+frames=$(mktemp -d "$PWD/.godot/upgrade_frames.XXXXXX")
 trap 'rm -rf "$frames"' EXIT
 
 extra_args=()

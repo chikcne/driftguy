@@ -3425,6 +3425,7 @@ func _build_pause_screen() -> void:
 		st.border_width_top = 3
 		st.border_color = Palette.SCRAP
 		st.set_corner_radius_all(8)
+		HudLook.cast_shadow(st)
 		_pause_strip_btn.add_theme_stylebox_override(state, st)
 	_pause_strip_btn.pressed.connect(func() -> void: open_build_screen(_debug_levels))
 	center.add_child(_pause_strip_btn)
@@ -4717,6 +4718,7 @@ func _add_threat_marker() -> ThreatMarker:
 	st.content_margin_right = 7
 	st.content_margin_top = 3
 	st.content_margin_bottom = 3
+	HudLook.cast_shadow(st)
 	tag.add_theme_stylebox_override("panel", st)
 	root.add_child(tag)
 
@@ -4751,9 +4753,8 @@ static func _format_time(seconds: float) -> String:
 
 
 static func _make_screen_backdrop() -> Control:
-	var bg := ColorRect.new()
+	var bg := HudLook.brushed_wash(Color(0.168, 0.114, 0.102, 0.80))
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.168, 0.114, 0.102, 0.80)
 	return bg
 
 
@@ -4761,9 +4762,8 @@ static func _make_caption(txt: String) -> Label:
 	var l := Label.new()
 	l.text = txt
 	l.add_theme_font_size_override("font_size", 10)
-	l.add_theme_color_override("font_color", Color(0.98, 0.94, 0.87, 0.84))
-	l.add_theme_color_override("font_shadow_color", Color(0.17, 0.11, 0.1, 0.55))
-	l.add_theme_constant_override("shadow_offset_y", 1)
+	l.add_theme_color_override("font_color", Palette.PAPER)
+	HudLook.ink_text(l, HudLook.CAPTION_INK_PX)
 	return l
 
 
@@ -4772,8 +4772,7 @@ static func _make_big_stat(txt: String, sz: int) -> Label:
 	l.text = txt
 	l.add_theme_font_size_override("font_size", sz)
 	l.add_theme_color_override("font_color", Palette.PAPER)
-	l.add_theme_color_override("font_shadow_color", Color(0.17, 0.11, 0.1, 0.6))
-	l.add_theme_constant_override("shadow_offset_y", 2)
+	HudLook.ink_text(l)
 	return l
 
 
@@ -4815,6 +4814,7 @@ static func _make_control_card(heading: String, rows: Array) -> PanelContainer:
 	st.content_margin_right = 18
 	st.content_margin_top = 12
 	st.content_margin_bottom = 12
+	HudLook.cast_shadow(st)
 	panel.add_theme_stylebox_override("panel", st)
 
 	var vbox := VBoxContainer.new()
@@ -4890,6 +4890,8 @@ static func _make_cta_button(label: String) -> Button:
 	st.content_margin_right = 34
 	st.content_margin_top = 15
 	st.content_margin_bottom = 15
+	HudLook.ink_outline(st)
+	HudLook.cast_shadow(st)
 	btn.add_theme_stylebox_override("normal", st)
 	var hov: StyleBoxFlat = st.duplicate()
 	hov.bg_color = Palette.PAPER
@@ -4914,6 +4916,8 @@ static func _make_pill_button(label: String, bg: Color, fg: Color) -> Button:
 	style.content_margin_right = 9
 	style.content_margin_top = 6
 	style.content_margin_bottom = 6
+	HudLook.ink_outline(style)
+	HudLook.cast_shadow(style)
 	btn.add_theme_stylebox_override("normal", style)
 	var pressed: StyleBoxFlat = style.duplicate()
 	pressed.bg_color = bg.lightened(0.18)
@@ -4940,6 +4944,8 @@ static func _make_pause_button(label: String, bg: Color, fg: Color) -> Button:
 	style.content_margin_right = 14
 	style.content_margin_top = 12
 	style.content_margin_bottom = 12
+	HudLook.ink_outline(style)
+	HudLook.cast_shadow(style)
 	btn.add_theme_stylebox_override("normal", style)
 	var pressed: StyleBoxFlat = style.duplicate()
 	pressed.bg_color = bg.lightened(0.18)

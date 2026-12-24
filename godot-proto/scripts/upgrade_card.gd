@@ -56,6 +56,7 @@ static func make_tile(u: Upgrades.UpgradeDef, levels: Dictionary) -> PanelContai
 	st.border_width_top = 3
 	st.border_color = accent_of(shown)
 	st.set_content_margin_all(8)
+	HudLook.cast_shadow(st)
 	panel.add_theme_stylebox_override("panel", st)
 	panel.add_child(_make_face(shown, levels, false))
 	return panel
@@ -74,6 +75,7 @@ func set_selected(selected: bool) -> void:
 	st.set_border_width_all(3 if selected else 1)
 	st.border_width_top = 4
 	st.border_color = accent if selected else Color(accent, 0.45)
+	HudLook.cast_shadow(st)
 	for state: String in ["normal", "hover", "pressed"]:
 		add_theme_stylebox_override(state, st)
 

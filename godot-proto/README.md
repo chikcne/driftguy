@@ -31,7 +31,7 @@ Full Godot 4.8 (Metal / `Mobile` renderer) port of **Driftguy**, complete with g
   - **Evolutions** (`EVOLUTIONS`): a weapon at tier 6 with its partner fitted is offered its evolved form as a guaranteed card — Lead Storm, Juggernaut, Seeker Mines, Cluster Bombs, Acid Web, Napalm Trail, Hellmouth, Whirlwind, Thunderhead, Tankbuster.
   - **Reactions** have no names and no list; they are what fire, lightning and ice do in the world. Fire, blasts and arcs light oil; fire flashes frost smoke into scalding steam; coil arcs run on through shock smoke and always strike netted raiders.
   - **Cards** (`scripts/upgrade_card.gd`): a looping recording of the upgrade at work, its name, concise numbers-first stat lines (`describe()` on offers, `describe_fitted()` on build tiles, with numbers and deltas color-highlighted), tier pips, gauges for what a weapon tier raises, and the emblem of an evolution's partner. The text leaves out what the video and marks already show. The row of sockets under the cards and on the pause screen is `scripts/loadout_strip.gd`. `tools/verify_upgrades.gd` checks that nothing is missing a recording or concise text.
-  - **Recordings** (`art/upgrades/*.ogv`, played by `scripts/upgrade_clip.gd`) are the game itself, played by a script on a warm-paper studio floor and looped with a direct cross-dissolve. Base weapons have per-tier clips (`<id>.ogv` for Tier 1 and `<id>_t2.ogv`..`<id>_t6.ogv` for Tiers 2–6), so both level-up offer cards and build tiles show the exact tier's visuals. After changing how an upgrade looks or works, film it again with `tools/record_upgrades.sh <id>` (or `weapon_tiers` / `<weapon>_tiers`); `CLIPS` and `WEAPON_TIER_OVERRIDES` in `tools/record_upgrades.gd` say what happens in each.
+  - **Recordings** (`art/upgrades/*.ogv`, played by `scripts/upgrade_clip.gd`) are the game itself in its own look, played by a script on bare painted desert at midday and looped with a direct cross-dissolve. Raiders are cel-shaded grey models there, so only the car and what the upgrade does carry colour. Base weapons have per-tier clips (`<id>.ogv` for Tier 1 and `<id>_t2.ogv`..`<id>_t6.ogv` for Tiers 2–6), so both level-up offer cards and build tiles show the exact tier's visuals. After changing how an upgrade looks or works, film it again with `tools/record_upgrades.sh <id>` (or `weapon_tiers` / `<weapon>_tiers`); `CLIPS` and `WEAPON_TIER_OVERRIDES` in `tools/record_upgrades.gd` say what happens in each.
   - **Roll**: 3 cards, weighted by rarity, ×2.5 for what is already fitted and ×1.5 for the partner a fitted weapon is waiting on; an unarmed car is always offered a weapon; every 5th level promises a rare. When nothing is left, Overtune (+3% damage, stacks without limit) and Field Repair fill in.
 - `scripts/game_audio.gd` — Procedural synthesized audio (4-gear engine, tyre skid, nitrous roar, explosions, wrecks, screeches, crunches, gunshots, pickups, chimes, warnings) using pre-generated PCM buffers and native `AudioServer` DSP buses.
 - `scripts/game_audio.gd`, `scripts/hud.gd` — Godot 4.8 GUI theme sound items play HUD feedback through the dedicated `UI` audio bus.
@@ -183,6 +183,14 @@ The world is painted and what moves through it is cel-shaded, so the two never r
 - **Movers**: the car, raiders, monsters, the train and pickups keep their flat model colours, lit in two hard tones, with an ink line on every silhouette and fold. `shaders/look/mover_outline.gdshader` draws the line from the depth buffer and is masked by the stencil bit those materials already write for the through-smoke silhouettes, so it costs nothing elsewhere on screen.
 
 `scripts/world_look.gd` builds the three materials and hands them out in `main.gd`.
+
+### HUD
+
+`scripts/hud_look.gd` is what the HUD takes from the world's look, so the two read as one picture:
+
+- **Ink line**: the top readouts are paper-white with an ink outline, and buttons and the recording on an upgrade card are edged in the same ink as the movers.
+- **Violet shadow**: buttons, cards, threat tags and panels cast a short hard shadow in the shadow pigment instead of black.
+- **Brushed wash**: the dim layer behind the title, level-up, pause and game-over screens is painted on in the ground's brush strokes and leans violet (`shaders/look/hud_backdrop.gdshader`).
 
 ### Day, dusk and midnight
 

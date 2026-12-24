@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode specular_disabled, cull_disabled;
+render_mode diffuse_toon, specular_disabled, cull_disabled;
 stencil_mode write, compare_always, 1;
 
 // Raiders and their wreckage as plain grey models, so that the only colour in
