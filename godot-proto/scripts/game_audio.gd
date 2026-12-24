@@ -32,6 +32,9 @@ var _engine_filter: AudioEffectLowPassFilter
 var _skid_filter: AudioEffectBandPassFilter
 var _nitro_filter: AudioEffectBandPassFilter
 var _flame_filter: AudioEffectBandPassFilter
+var _hooves_player: AudioStreamPlayer
+var _hooves_filter: AudioEffectBandPassFilter
+var _hooves_gain := 0.0
 
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_cursor := 0
@@ -128,6 +131,26 @@ func flame(dt: float, intensity: float, active: bool) -> void:
 	_flame_cutoff = SimMath.damp(_flame_cutoff, target_cut, 12.0, dt)
 	_flame_player.volume_db = _gain_to_db(_flame_gain)
 	_flame_filter.cutoff_hz = _flame_cutoff
+
+
+# A herd running: a low drumming that swells with `level`, 0 to 1. Call it
+# every frame while there is one to hear, and with 0 when there is not.
+func hooves(dt: float, level: float) -> void:
+	if _hooves_player == null:
+		return
+	var loud := clampf(level, 0.0, 1.0)
+	_hooves_gain = SimMath.damp(_hooves_gain, loud * 0.5, 6.0, dt)
+	# The drumming: the gain beats at a gallop, faster the nearer it is.
+	var beat := 0.72 + 0.28 * sin(_clock * lerpf(26.0, 38.0, loud)) * sin(_clock * 7.3)
+	_hooves_player.volume_db = _gain_to_db(_hooves_gain * beat)
+	_hooves_filter.cutoff_hz = lerpf(70.0, 130.0, loud)
+
+
+# A large animal's bellow.
+func bellow(loudness: float) -> void:
+	if loudness <= 0.03:
+		return
+	_play_sfx("bellow", 0.6 * loudness, randf_range(0.86, 1.12), "Impacts")
 
 
 func oil_ignite(loudness: float) -> void:
@@ -436,6 +459,12 @@ func _setup_buses() -> void:
 	_flame_filter.resonance = 0.75
 	AudioServer.add_bus_effect(flame_idx, _flame_filter)
 
+	var hooves_idx := _ensure_bus("Hooves")
+	_hooves_filter = AudioEffectBandPassFilter.new()
+	_hooves_filter.cutoff_hz = 90.0
+	_hooves_filter.resonance = 0.55
+	AudioServer.add_bus_effect(hooves_idx, _hooves_filter)
+
 	var imp_idx := _ensure_bus("Impacts")
 	var comp := AudioEffectCompressor.new()
 	comp.threshold = -16.0
@@ -533,6 +562,14 @@ func _setup_players() -> void:
 	_flame_player.volume_db = -80.0
 	add_child(_flame_player)
 	_flame_player.play(1.3)
+
+	_hooves_player = AudioStreamPlayer.new()
+	_hooves_player.name = "HoovesLoop"
+	_hooves_player.stream = _streams["noise_loop"]
+	_hooves_player.bus = "Hooves"
+	_hooves_player.volume_db = -80.0
+	add_child(_hooves_player)
+	_hooves_player.play(0.4)
 
 	for i in SFX_POOL_SIZE:
 		var p := AudioStreamPlayer.new()
@@ -834,6 +871,18 @@ func _generate_all_streams() -> void:
 		var roar := saw * 0.5 + sin(TAU * mb_phase * 0.5) * 0.45 + sin(TAU * mb_phase * 2.5) * 0.16
 		mb_buf[i] += roar * 0.7 * minf(1.0, u * 9.0) * (1.0 - u) * (1.0 - u)
 	_streams["monster_breach"] = _make_wav(mb_buf, false)
+
+	# A bellow: a reedy low note that rises, breaks and falls away
+	var bw_buf := _zero_buf(0.9)
+	var bw_phase := 0.0
+	for i in bw_buf.size():
+		var u := float(i) / float(bw_buf.size())
+		var note := lerpf(96.0, 150.0, minf(1.0, u * 3.0)) * (1.0 - 0.35 * maxf(0.0, u - 0.45))
+		bw_phase += note * (1.0 + 0.03 * sin(u * 70.0)) / float(SAMPLE_RATE)
+		var saw := fmod(bw_phase, 1.0) * 2.0 - 1.0
+		var voice := saw * 0.45 + sin(TAU * bw_phase) * 0.5 + sin(TAU * bw_phase * 3.0) * 0.2
+		bw_buf[i] = tanh(voice * 1.6) * 0.6 * minf(1.0, u * 14.0) * minf(1.0, (1.0 - u) * 3.0)
+	_streams["bellow"] = _make_wav(bw_buf, false)
 
 	# 32. Dromedary spit: a wet, hollow pop
 	var ms_buf := _zero_buf(0.2)

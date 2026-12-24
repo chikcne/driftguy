@@ -64,6 +64,7 @@ const SCATTER_WINDOW := 10.0
 const STAMPEDE_SECONDS := Vector2(14.0, 20.0)
 const STAMPEDE_METRES := 400.0
 const RIVER_RUN := 900.0
+const WALK_METRES := 240.0
 
 const WALK_SPEED := 6.0
 const RUN_SPEED := 14.0
@@ -190,6 +191,8 @@ class Herd:
 	var threat: EnemySystem.Threat
 	var dust := 0.0
 	var age := 0.0
+	var abreast := 0 # how many run side by side; 0 for as its size has it
+	var crescent := 0.0 # how far its wings run ahead of its middle, metres per metre across squared
 
 	func moving() -> bool:
 		return state == STAMPEDE or state == RIVER or state == WALK or state == SPENT or state == SCATTER
@@ -252,6 +255,8 @@ var _candidates: Array = []
 #   "committed"  a Crossing: it never spooks, turns, bunches or scatters
 #   "tag"        a name for whoever made it
 #   "no_scrap"   its animals drop nothing
+#   "abreast"    how many run side by side in a stampede
+#   "crescent"   how far a stampede's wings run ahead of its middle
 func add_herd(ctx: BiomeContext, x: float, z: float, count: int, heading: float, state: int = GRAZE, options: Dictionary = {}) -> Herd:
 	var h := Herd.new()
 	h.x = x
@@ -261,6 +266,8 @@ func add_herd(ctx: BiomeContext, x: float, z: float, count: int, heading: float,
 	h.committed = options.get("committed", false)
 	h.tag = options.get("tag", "")
 	h.no_scrap = options.get("no_scrap", false)
+	h.abreast = options.get("abreast", 0)
+	h.crescent = options.get("crescent", 0.0)
 	h.ax.resize(count)
 	h.al.resize(count)
 	h.pax.resize(count)
@@ -401,6 +408,8 @@ func _form(h: Herd, state: int) -> void:
 				abreast = RIVER_ABREAST
 				breaks = 3
 				h.stagger = gap.x * 0.5
+			elif h.abreast > 0:
+				abreast = h.abreast
 			abreast = mini(abreast, maxi(1, count))
 			@warning_ignore("integer_division")
 			var rows := (count + abreast - 1) / abreast
@@ -425,7 +434,8 @@ func _form(h: Herd, state: int) -> void:
 				var row := k / abreast
 				var col := k % abreast
 				var shift := h.stagger if row % 2 == 1 else 0.0
-				places.append(Vector2((float(col) - float(abreast - 1) * 0.5) * gap.x + shift, h.row_al[row]))
+				var across := (float(col) - float(abreast - 1) * 0.5) * gap.x + shift
+				places.append(Vector2(across, h.row_al[row] + h.crescent * across * across))
 			h.half_w = float(abreast) * gap.x * 0.5 + 1.0
 			h.front = length * 0.5 + 2.0
 			h.back = -length * 0.5 - 2.0
@@ -466,6 +476,7 @@ func _set_state(h: Herd, state: int) -> void:
 		WALK:
 			h.top_speed = WALK_SPEED + 3.0
 			h.morph_rate = 0.3
+			h.ran = 0.0
 		ALERT:
 			h.top_speed = 0.0
 			h.timer = ALERT_SECONDS
@@ -534,6 +545,24 @@ func spook_near(x: float, z: float, reach: float, ctx: BiomeContext) -> int:
 		if d < reach * reach_scale and spook(h, x, z, ctx):
 			count += 1
 	return count
+
+
+# A standing herd lies down (BED) or gets up (GRAZE).
+func settle(h: Herd, state: int) -> void:
+	if h.removed or h.committed or h.state == state or (h.state != GRAZE and h.state != BED):
+		return
+	_form(h, state)
+	_set_state(h, state)
+
+
+# Puts a herd somewhere else, as it stands. Its real animals go back to the
+# ranks first, so do it out of sight.
+func move_herd(h: Herd, x: float, z: float, ctx: BiomeContext) -> void:
+	for i in h.n:
+		if h.real[i] != null:
+			_demote(h, i, ctx)
+	h.x = x
+	h.z = z
 
 
 # Turns a running herd by up to `most` radians towards a point: a drover's goad.
@@ -683,6 +712,10 @@ func _update_herd(h: Herd, dt: float, ctx: BiomeContext) -> void:
 	match h.state:
 		WALK:
 			want = WALK_SPEED
+			h.ran += h.speed * dt
+			if h.ran > WALK_METRES:
+				_form(h, GRAZE)
+				_set_state(h, GRAZE)
 		ALERT, RISE:
 			h.timer -= dt
 			if h.timer <= 0.0:

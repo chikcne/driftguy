@@ -141,6 +141,10 @@ func _advance() -> bool:
 			_check(enemies.variants.problems.is_empty(), "The biomes' declarations have no mistakes. Found: %s" % [enemies.variants.problems])
 			_check(Route.biome_id_at(_main._car.x, _main._car.z) == _biome_id, "The round starts in %s" % biome.title)
 			var bad_rows: PackedStringArray = []
+			# The field is read off the sheet in play, which is still the last
+			# round's until the spawner's first frame in this one.
+			if EnemySystem.Spawner.current != biome:
+				_main._spawner._enter_biome(biome, float(_main._time), enemies)
 			for minute in 34:
 				var row: Array = biome.wave_row(minute)
 				for entry: Array in row[1]:
