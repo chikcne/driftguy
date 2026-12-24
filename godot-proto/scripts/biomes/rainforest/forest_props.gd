@@ -10,14 +10,15 @@ const BARK_DARK := Color(0.24, 0.17, 0.13)
 const CUT_WOOD := Color(0.78, 0.62, 0.4)
 const LEAF := Color(0.2, 0.46, 0.2)
 const LEAF_LIGHT := Color(0.36, 0.62, 0.24)
-const LEAF_DEEP := Color(0.1, 0.3, 0.17)
-const BUSH := Color(0.13, 0.36, 0.15)
-const BUSH_LIGHT := Color(0.24, 0.5, 0.17)
+const LEAF_DEEP := Color(0.05, 0.19, 0.13)
+const BUSH := Color(0.07, 0.25, 0.13)
+const BUSH_LIGHT := Color(0.15, 0.4, 0.15)
 const RUST_LEAF := Color(0.52, 0.27, 0.14)
 const FOXFIRE := Color(0.45, 1.0, 0.72)
 const MARKER_PAINT := Color(0.95, 0.5, 0.12)
 
-const BUSH_RADIUS := 0.85 # of the bush mesh at scale 1, and of what the car meets
+const BUSH_RADIUS := 1.25 # of the bush mesh at scale 1
+const BUSH_HIT_RADIUS := 1.0 # and of what the car meets: brushing a leaf is free
 const LOG_PILE_RADIUS := 1.6
 const LOG_LENGTH := 7.0
 
@@ -38,9 +39,9 @@ static func defs() -> Dictionary:
 
 static func bush() -> ArrayMesh:
 	return ModelKit.new() \
-		.blob(BUSH_RADIUS, Vector3(0.0, 0.45, 0.0), BUSH, Vector3(1.0, 0.8, 1.0), 0.3, 5, 0) \
-		.blob(0.5, Vector3(0.42, 0.85, 0.2), BUSH_LIGHT, Vector3(1.1, 0.75, 1.0), 0.3, 9, 0) \
-		.blob(0.46, Vector3(-0.4, 0.7, -0.3), LEAF_DEEP, Vector3(1.0, 0.8, 1.1), 0.3, 13, 0) \
+		.blob(BUSH_RADIUS, Vector3(0.0, 0.5, 0.0), BUSH, Vector3(1.0, 0.85, 1.0), 0.32, 5, 0) \
+		.blob(BUSH_RADIUS * 0.62, Vector3(0.3, 1.05, 0.15), BUSH_LIGHT, Vector3(1.1, 0.6, 1.0), 0.3, 9, 0) \
+		.blob(BUSH_RADIUS * 0.55, Vector3(-0.55, 0.6, -0.5), LEAF_DEEP, Vector3(1.0, 0.8, 1.1), 0.3, 13, 0) \
 		.build()
 
 
