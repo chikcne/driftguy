@@ -54,7 +54,8 @@ The design is in `design/PLAN.md`. A **run** is a series of **rounds**, one biom
 | `scripts/main.gd` | The lifecycle: `_begin_run`, `_continue_run`, `_drive_on`, `_start_run` (starts a round), `_park`, `_finish_run`, `_return_to_title`. `nemesis_killed(biome_id, tier)` and `win_run()` are called by the biome framework. `_run` and `_profile` are read by other areas under those names. |
 | `scripts/run_menus.gd` (`RunMenus`) | Puts the screens below on the HUD and keeps keyboard and gamepad focus on whichever is in front. |
 | `scripts/title_menu.gd`, `scripts/outpost_picker.gd`, `scripts/knowledge_screen.gd`, `scripts/stat_shop.gd` | The title's Continue / New Run / Knowledge, the choice of starting outpost, and the Knowledge shop. |
-| `scripts/outpost_fallback.gd` | A plain stand-in for the outpost screen: the payout, the chassis stats to buy, Drive On. It shows only while `OutpostScreen` has put nothing of its own on screen. |
+| `scripts/outpost_screen.gd` (`OutpostScreen`) | The screen shown while parked at an outpost. See The outpost screen below. |
+| `scripts/outpost_fallback.gd` | A plain stand-in for the outpost screen: the payout, the chassis stats to buy, Drive On. It shows only while `OutpostScreen` has put nothing of its own on screen, which it now always has. |
 | `scripts/run_end_panel.gd`, `scripts/nav_hud.gd` | The game-over screen's payout card, and the HUD's navigation. |
 
 ### Chassis and Knowledge
@@ -92,6 +93,36 @@ Costs are worked out from the assumptions at the top of `scripts/chassis.gd`, so
 - **HUD**: under the round clock, the distance along the path to the next outpost. While the dirt path is off screen, a needle under that points to it and says how far off it is.
 - **Debug Menu**: a Run row starts a run at any of the 15 outposts, ending the saved one as New Run does, and Park Now ends the round at the next path outpost as driving into it would (in Hell, which has none, it wins the run).
 - **Keyboard and gamepad**: arrows or the d-pad move between buttons, Enter, Space or A press one, Escape or B go back. Nothing is focused until a key or pad is used.
+
+### The outpost screen
+
+One full-screen view: the outpost's garage in 3D with the car parked in it, the keeper as a talking head, the payout, and the chassis shop. `RunMenus.open_outpost()` opens it with the run, the profile and a visit; it emits `drive_on_pressed` when the car has rolled out.
+
+What happens on arrival, in order: the car rolls in wearing the round's weapons, the keeper speaks, the weapons come off one by one while the payout is counted, and the shop opens. When a run starts at an outpost nothing is paid or stripped. Continuing a saved run goes straight to the shop.
+
+- **The garage** is drawn in a world of its own at the screen's resolution, with painted surroundings and the cel-shaded car with its ink line. The camera orbits the car: drag, right stick, or A/D and the arrow keys; pinch, the triggers or Z/X zoom; R/F tilt. The wall between the camera and the car dissolves.
+- **Each outpost has its own garage**, one script in `scripts/garages/<outpost_id>.gd`; an outpost without one gets `default.gd`. `desert_path.gd` (Last Pump) is the finished reference. `design/GARAGE_GUIDE.md` is how to build one.
+- **Each outpost has its own keeper**, one file in `data/keepers/<outpost_id>.json`, and a portrait in `art/portraits/<outpost_id>.png` (640 by 800). A keeper has a queue of conversations that moves on one per visit and is remembered in the profile, one-off lines for what just happened and for how the last run ended (each once per run), and generic lines for after the queue. Tap or press to move on; Skip passes the lot. `desert_path.json` (Tally) is the reference. `design/KEEPER_GUIDE.md` is how to write one, with the portrait's size and framing.
+- **The shop** lists the eight chassis stats with tier, cost and what the next tier does, and buys through `RunState.buy_chassis()`. Up/down or the d-pad pick a row, Enter or A buys, Tab or Y jumps to Drive On.
+- **Chassis parts show on the car.** Each stat has a part that grows with its tier 0 to 5: a rear wing (top speed), exhaust stacks (acceleration), coilovers (handling), armour plating (max health), wider tyres (tyre heat), nitro bottles (nitro tanks), afterburners (nitro burn) and a scrap magnet (scrap pull). Buying a tier changes the car in front of the player, and the same parts are on the car while driving: `CarModel.set_chassis(tiers)` is the one call, and `main.gd` makes it as each round starts.
+
+| File | What it holds |
+| --- | --- |
+| `scripts/outpost_screen.gd` (`OutpostScreen`) | The stages (arriving, talking, paying, shopping, leaving), the layout and all input. |
+| `scripts/garage_view.gd` (`GarageView`) | The 3D view: the garage's own world, the orbit camera, the car rolling in and out, the weapons coming off. |
+| `scripts/garages/garage.gd` (`Garage`), `garage_wall.gd`, `garage_props.gd` (`GarageProps`) | What a garage is built from: the shell, walls that dissolve, lamps, signs, the land outside, and the prop meshes. |
+| `scripts/garages/<outpost_id>.gd`, `default.gd` | The garages. |
+| `scripts/keepers.gd` (`Keepers`) | Reads the keeper files and decides what a keeper says on a visit. |
+| `scripts/keeper_portrait.gd`, `scripts/chassis_shop.gd`, `scripts/outpost_ui.gd` | The portrait and its stand-in, the shop, and the look they share. |
+| `scripts/chassis_parts.gd` (`ChassisParts`) | The mesh of each chassis part at each tier. |
+| `shaders/look/garage_painted.gdshader`, `garage_sky.gdshader` | The painted look indoors, with the dissolve, and the sky through the door. |
+
+`tools/outpost_shots.gd` opens the screen for one outpost or all 15 with a sample visit and saves a screenshot of each stage, and `tools/verify_keepers.gd` checks every keeper file and the dialogue rules:
+
+```
+godot --path . --display-driver x11 --disable-vsync --fixed-fps 60 -s res://tools/outpost_shots.gd -- <out_dir> outposts=desert_path shots=flow,orbit,start,parts
+godot --headless --path . -s res://tools/verify_keepers.gd
+```
 
 `tools/verify_run.gd` plays all of this headless and checks it, and `tools/run_shots.gd` saves a screenshot of each screen:
 
@@ -262,6 +293,7 @@ godot --headless --path godot-proto --quit
 godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_upgrades.gd
 godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_run.gd
 godot --headless --path godot-proto -s res://tools/verify_route.gd
+godot --headless --path godot-proto -s res://tools/verify_keepers.gd
 ```
 
 Leave out `--headless` to render on the GPU, which needs a desktop session. If the session is locked or its screen is off, vsync blocks forever: add `--display-driver x11 --disable-vsync`. Exporting to iOS still needs the Mac.

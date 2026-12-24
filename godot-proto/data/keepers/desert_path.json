@@ -1,0 +1,115 @@
+{
+	"name": "Tally",
+	"role": "Keeper of Last Pump",
+	"place": "Last Pump",
+	"accent": "#d9792b",
+	"conversations": [
+		[
+			"Road goes east. The smoke off your tyres does the killing, so drive it sideways.",
+			"That's the lesson. Go and get the rest.",
+			"The poles mark the road. After dark they have amber eyes on them. Keep an eye either side of you."
+		],
+		[
+			"Two rocks with a line strung between them. That's a gap.",
+			"Go through straight and it pays. Go through sideways and it pays more.",
+			"I don't know who strings them. I don't ask people who pay."
+		],
+		[
+			"Next gate is twenty-six kilometres on. Roll in slow and they open up.",
+			"Be inside before full dark. I mean that more than the other things I say."
+		],
+		[
+			"About five kilometres out, the rails start. That's the other way east.",
+			"It pays better and it is worse. The road forgives you. The rails keep a timetable."
+		],
+		[
+			"Every outpost takes what you bolted on. That's the fee, all of it.",
+			"Then they send you on bare, the way I'm sending you now.",
+			"Don't take it personally. They don't."
+		],
+		[
+			"You'll see dust devils. Don't steer round them.",
+			"Feed one your smoke and it carries it for you.",
+			"It's the only help out there that doesn't want paying."
+		],
+		[
+			"Some days there is a gold one. It runs east, fast.",
+			"Chase it. It's worth more than whatever you were doing."
+		],
+		[
+			"Rings on the sand mean something is coming up under them.",
+			"The rings tell you where. They don't tell you when.",
+			"Don't be the middle of it."
+		],
+		[
+			"You keep looking at the wall. Everyone does.",
+			"One mark, one driver. In fives, because I can count fives without looking.",
+			"I don't cross any out. I only stop adding to them."
+		],
+		[
+			"The patch says 00. That was before I started counting.",
+			"Somebody had to be the one who stayed and held the chalk."
+		],
+		[
+			"If your shadow gets out in front of you at night, that isn't morning.",
+			"I looked at it once. Once is the number."
+		],
+		[
+			"I've sent {drivers} east since I wiped the slate. Not one has sent word back.",
+			"If the road has an end, I'd like to hear it from one of my numbers.",
+			"That's all of it. It isn't an order. Go on, {n}."
+		]
+	],
+	"events": {
+		"new_driver": [
+			"Morning, Driver. You're number {n}.",
+			"Number {n}. Same car. It remembers the road better than you will.",
+			"You're {n}. Sit up. The seat isn't broken, the last one just sat like that.",
+			"Morning, {n}. Tank's full. That's the whole welcome."
+		],
+		"nemesis_killed": [
+			"You put down a False Dawn. I'd chalk that up twice, if I did that sort of thing."
+		],
+		"near_dead": [
+			"You're holding that car together with your hands. Let go of it. I've got it now."
+		],
+		"after_midnight": [
+			"It's past midnight. I said full dark. Sit down. You're inside now, that's the part that counts."
+		],
+		"skipped_outpost": [
+			"You drove past a gate that would have opened for you. I'd ask why, but you're here."
+		],
+		"first_run": [
+			"I wiped the slate this morning and started the count again. Don't read anything into it."
+		],
+		"last_won": [
+			["The last one didn't come back. First time that has meant something good.", "So the road has an end. Now I want word from it."]
+		],
+		"last_reached_urban": [
+			"The last one made the city. That's a long way on those tyres. Do it again, then do the next bit."
+		],
+		"last_died_after_midnight": [
+			"The last one was still out after midnight. Now there's a mark and no driver. Be inside."
+		],
+		"last_died_first_round": [
+			"The last one didn't reach a gate. You're allowed to beat that.",
+			"The last one is still in sight of the pump, more or less. Drive past. Don't slow down."
+		],
+		"last_died": [
+			"The last one got out past the sand. I chalked it the same as the rest."
+		],
+		"last_abandoned": [
+			"The last one parked up and walked. I kept the mark. A driver is a driver."
+		]
+	},
+	"generic": [
+		"Road's the same as it was. East.",
+		"Number {n}. I've told you what I know. The rest is out there.",
+		"Tyres are warm. That's the best I do.",
+		"You know the lesson. Sideways.",
+		"I'd tell you to be careful. It doesn't seem to take."
+	],
+	"payout": [
+		"Level {level}. That's {points} to spend. The rest stays on my bench."
+	]
+}

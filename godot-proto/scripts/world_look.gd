@@ -484,6 +484,18 @@ static func biome_named(id: String) -> Dictionary:
 	return BIOMES[0]
 
 
+# The light of a biome at a run time, for a scene that is not the game world
+# (an outpost garage): the keys of MOODS_BY_RUN_SECONDS, plus "dust_tint".
+static func biome_mood(id: String, run_seconds: float) -> Dictionary:
+	return _mood_in_biome(biome_named(id), mood_at(run_seconds))
+
+
+# Every parameter of the ground shader for a biome.
+static func biome_ground(id: String) -> Dictionary:
+	var ground: Dictionary = biome_named(id)["ground"]
+	return _ground_between(ground, ground, 1.0)
+
+
 static func _between(from: Dictionary, to: Dictionary, progress: float) -> Dictionary:
 	var mixed := {}
 	for key: String in from:
@@ -540,11 +552,9 @@ func setup(camera: Camera3D, sun: DirectionalLight3D, environment: Environment, 
 	ground_material = _shader_material(GROUND_SHADER)
 	scenery_material = _shader_material(SCENERY_SHADER)
 
-	mover_material = classic_material.duplicate()
-	mover_material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-	mover_material.roughness = MOVER_TOON_EDGE_SOFTNESS
+	mover_material = cel_shaded(classic_material)
 
-	camera.add_child(_mover_outline_quad())
+	camera.add_child(mover_outline_quad())
 	_repaint()
 
 
@@ -650,13 +660,22 @@ func _as_multiplier(color: Color) -> Vector3:
 	return Vector3(color.r, color.g, color.b)
 
 
-func _shader_material(shader_path: String) -> ShaderMaterial:
+static func _shader_material(shader_path: String) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = load(shader_path)
 	return material
 
 
-func _mover_outline_quad() -> MeshInstance3D:
+# The two-tone material movers wear, from the game's flat vertex-colour one.
+static func cel_shaded(classic_material: StandardMaterial3D) -> StandardMaterial3D:
+	var material: StandardMaterial3D = classic_material.duplicate()
+	material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	material.roughness = MOVER_TOON_EDGE_SOFTNESS
+	return material
+
+
+# The ink line around movers: a quad to hang on a camera.
+static func mover_outline_quad() -> MeshInstance3D:
 	var mesh := QuadMesh.new()
 	mesh.size = Vector2(2.0, 2.0)
 	mesh.flip_faces = true

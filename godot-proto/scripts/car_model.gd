@@ -3,6 +3,7 @@ extends Node3D
 
 # Procedural player car matching src/models.ts, including roof spiral gun,
 # rear turbine fan, front ram plow, turning/rolling wheels, body lean, and nitrous flames.
+# set_chassis() adds the visible chassis parts (ChassisParts).
 
 const WHEEL_RADIUS := 0.37
 const WHEEL_X := CarBody.HALF_TRACK + 0.08
@@ -10,6 +11,8 @@ const HALF_PI := PI * 0.5
 const EXHAUST_HALF_SPAN := 0.98
 const EXHAUST_HEIGHT := 0.5
 const EXHAUST_REAR := 2.3
+const PART_POP_SECONDS := 0.42
+const PART_POP_FROM := 0.55
 
 var lean: Node3D
 var gun: MeshInstance3D
@@ -32,9 +35,15 @@ var _exhaust_fade_timer := 0.0
 var _flame_jet: Node3D
 var _prewarm_flames := false
 var _material: StandardMaterial3D
+var _chassis := {} # Chassis stat id -> the tier on show
+var _chassis_parts := {} # Chassis stat id -> MeshInstance3D
+var _stock_wheel_mesh: ArrayMesh
+var _wheel_sides: Array[float] = []
 
 
-func build(shared_material: StandardMaterial3D) -> void:
+# `veil_when_hidden` is off in the garage, where props may stand in front of
+# the car.
+func build(shared_material: StandardMaterial3D, veil_when_hidden: bool = true) -> void:
 	# Write stencil=1 on visible player car fragments, and render a flat golden
 	# silhouette when the player car is occluded behind smoke or scenery.
 	_material = shared_material.duplicate()
@@ -42,12 +51,13 @@ func build(shared_material: StandardMaterial3D) -> void:
 	_material.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
 	_material.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_ALWAYS
 	_material.stencil_reference = 1
-	var sil_shader: Shader = load("res://shaders/enemy_silhouette.gdshader")
-	var sil_mat := ShaderMaterial.new()
-	sil_mat.shader = sil_shader
-	sil_mat.set_shader_parameter("veil_color", Color(0.86, 0.56, 0.12, 0.80))
-	sil_mat.render_priority = 0
-	_material.next_pass = sil_mat
+	if veil_when_hidden:
+		var sil_shader: Shader = load("res://shaders/enemy_silhouette.gdshader")
+		var sil_mat := ShaderMaterial.new()
+		sil_mat.shader = sil_shader
+		sil_mat.set_shader_parameter("veil_color", Color(0.86, 0.56, 0.12, 0.80))
+		sil_mat.render_priority = 0
+		_material.next_pass = sil_mat
 
 	lean = Node3D.new()
 	lean.name = "CarLean"
@@ -60,6 +70,7 @@ func build(shared_material: StandardMaterial3D) -> void:
 	lean.add_child(body_instance)
 
 	var wheel_mesh := _build_wheel_mesh()
+	_stock_wheel_mesh = wheel_mesh
 	var wheel_spots := [
 		Vector2(-WHEEL_X, CarBody.AXLE_FRONT),
 		Vector2(WHEEL_X, CarBody.AXLE_FRONT),
@@ -81,6 +92,7 @@ func build(shared_material: StandardMaterial3D) -> void:
 
 		steer_pivots.append(pivot)
 		wheels.append(wheel)
+		_wheel_sides.append(signf(spot.x))
 
 	# Upgrade attachments: Spiral Gun, Turbine Fan, Ram Plow
 	gun = MeshInstance3D.new()
@@ -169,6 +181,71 @@ func build(shared_material: StandardMaterial3D) -> void:
 
 	_build_flamethrower_jet()
 	_build_exhaust_flames()
+
+	for stat_id in Chassis.stat_ids():
+		if stat_id == Chassis.TYRE_HEAT:
+			continue
+		var part := MeshInstance3D.new()
+		part.name = "Chassis_%s" % stat_id
+		part.material_override = _material
+		part.visible = false
+		lean.add_child(part)
+		_chassis_parts[stat_id] = part
+
+
+# The weapon mounts by upgrade id, for the outpost to take off one by one.
+func attachments() -> Dictionary:
+	return {
+		"gun": gun, "fan": fan, "ram": plow, "mines": mine_chute, "grenades": grenade_rack,
+		"net": net_launcher, "flamethrower": flamethrower, "oil": oil_tank, "coil": coil_mast, "rockets": rocket_pod,
+	}
+
+
+# Shows the mounts of the upgrades in `levels` (Upgrades.empty_levels() shape).
+func wear(levels: Dictionary) -> void:
+	var mounts := attachments()
+	for id: String in mounts:
+		mounts[id].visible = int(levels.get(id, 0)) > 0
+
+
+# Shows the chassis on the car: {Chassis stat id: tier 0..Chassis.MAX_TIER}.
+# Stats left out are tier 0.
+func set_chassis(tiers: Dictionary) -> void:
+	for stat_id in Chassis.stat_ids():
+		var tier := clampi(int(tiers.get(stat_id, 0)), 0, Chassis.MAX_TIER)
+		if int(_chassis.get(stat_id, 0)) == tier:
+			continue
+		_chassis[stat_id] = tier
+		if stat_id == Chassis.TYRE_HEAT:
+			for i in wheels.size():
+				wheels[i].mesh = _stock_wheel_mesh if tier == 0 else ChassisParts.wheel_mesh(tier)
+				wheels[i].position.x = _wheel_sides[i] * ChassisParts.wheel_outset(tier)
+			continue
+		var part: MeshInstance3D = _chassis_parts[stat_id]
+		part.mesh = ChassisParts.mesh(stat_id, tier)
+		part.visible = part.mesh != null
+
+
+# The same from a RunState, or from nothing before a run exists.
+func set_chassis_of(run: Variant) -> void:
+	set_chassis(run.chassis if run is RunState else {})
+
+
+# Swells a chassis part into place, for the moment it is bought.
+func pop_part(stat_id: String) -> void:
+	var targets: Array[Node3D] = []
+	var anchor: Vector3 = ChassisParts.PARTS[stat_id]["anchor"]
+	if stat_id == Chassis.TYRE_HEAT:
+		targets.assign(wheels)
+	else:
+		targets.append(_chassis_parts[stat_id])
+	for target in targets:
+		var rest := target.position if stat_id == Chassis.TYRE_HEAT else Vector3.ZERO
+		var pivot := Vector3.ZERO if stat_id == Chassis.TYRE_HEAT else Vector3(anchor.x, anchor.y, -anchor.z)
+		var swell := func(size: float) -> void:
+			target.transform = Transform3D(Basis.from_euler(target.rotation).scaled(Vector3.ONE * size), rest + pivot * (1.0 - size))
+		var tween := target.create_tween()
+		tween.tween_method(swell, PART_POP_FROM, 1.0, PART_POP_SECONDS).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func sync_attachments(

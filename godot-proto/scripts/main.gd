@@ -1159,6 +1159,7 @@ func _reset_run() -> void:
 
 	_car_model.visible = true
 	_car_model.sync_attachments(false, false, false, false, false, false, false, false)
+	_car_model.set_chassis_of(get("_run"))
 	_hud.set_loadout(_levels)
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, 0.0, false)
 	_hud.set_reverse_dash(GameHud.DASH_SHOW_READY, 0.0, DevTuning.reverse_dash_cooldown)

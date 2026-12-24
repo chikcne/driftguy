@@ -124,7 +124,7 @@ func _check_first_round() -> void:
 	_check(_main._phase == GamePhase.OUTPOST and _main._run.outpost_id == "desert_path", "A new run opens in its starting outpost")
 	_check(not visit["arriving"] and int(visit["payout"]) == 0 and (visit["events"] as Array).has(OutpostScreen.EVENT_NEW_DRIVER), "Nothing is paid there, and the keeper is told it is a new driver")
 	_check(RunState.has_save(), "The run is saved as it begins")
-	_check(_main._run_menus._fallback.visible, "The stand-in outpost screen shows while OutpostScreen draws nothing")
+	_check(_main._run_menus._outpost.visible and not _main._run_menus._fallback.visible, "The outpost screen is up, and its stand-in stays out of the way")
 
 	_main._drive_on()
 	_check(_main._phase == GamePhase.PLAYING and Route.round_biome == 0, "Drive On starts the round in the Desert")
@@ -454,8 +454,18 @@ func _check_keyboard_and_gamepad() -> void:
 	await _key(KEY_ENTER)
 	await _key(KEY_ENTER)
 	_check(_main._phase == GamePhase.OUTPOST and _main._run.outpost_id == "desert_path", "Enter twice more starts a run from the Desert")
+	# The outpost screen: B passes the keeper's talk, Y jumps to Drive On, A
+	# presses it, and the car takes a moment to roll out.
+	await _play(30)
+	await _pad(JOY_BUTTON_B)
+	_check(menus._outpost.stage == OutpostScreen.Stage.SHOPPING, "B passes the keeper's talk and the shop opens")
+	await _pad(JOY_BUTTON_DPAD_DOWN)
 	await _pad(JOY_BUTTON_A)
-	_check(_main._phase == GamePhase.PLAYING, "A drives on from the outpost")
+	_check(_main._run.chassis_tier(Chassis.stat_ids()[1]) == 0 and _main._phase == GamePhase.OUTPOST, "A on a stat the run cannot afford buys nothing")
+	await _pad(JOY_BUTTON_Y)
+	await _pad(JOY_BUTTON_A)
+	await _play(150)
+	_check(_main._phase == GamePhase.PLAYING, "Y then A drive on from the outpost")
 	_check(root.gui_get_focus_owner() == null, "Nothing keeps focus during play")
 
 	await _key(KEY_ESCAPE)
