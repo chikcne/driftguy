@@ -1,0 +1,154 @@
+{
+	"name": "Efraim Rook",
+	"role": "Gatekeeper of the Stilt House",
+	"place": "The Stilt House",
+	"accent": "#c9a45c",
+	"conversations": [
+		[
+			"Have we met? No. Forgive me. You all come in the same car, and I never had the eye for people.",
+			"Trees I know one by one. Number, species, which way they lean. A face I have lost by supper.",
+			"Come in under the house, my friend. The rain is only pretending to have stopped."
+		],
+		[
+			"Keep to the dirt until the light goes gold. After that, keep to it harder.",
+			"Nothing grows on the verge. I cleared it myself, forty years ago, and it has stayed cleared out of habit.",
+			"If something is standing there, I didn't count it this morning."
+		],
+		[
+			"If one comes close enough, read me its tag. Brass, about so big, nailed at chest height.",
+			"Chest height on me. On it, somewhat higher now.",
+			"Four figures. You needn't stop to read them. I would not stop.",
+			"Did you read me one last time, or was that one of the others? No matter. I ask everybody."
+		],
+		[
+			"This is the ledger. Eleven thousand stems and some, every one I thought worth a company's money.",
+			"A line through the number means felled. A circle means it got up, which was not a column the company printed.",
+			"When every number has the one or the other I may close it, and I had thought that when I did, I would...",
+			"Listen. No. Where was I.",
+			"The ledger. I should like it closed. I do not say I should like the evening after."
+		],
+		[
+			"You count a forest by walking it in lines, a chain apart, with a tape and a boy to hold the other end.",
+			"Girth, species, lean, and whether the heart is sound. For the heart you knock, and you listen.",
+			"The boy went to the city and did well, or did not, he wrote once and I forget which.",
+			"It took nine years. It is the only thing I ever finished, my friend, and it has not stayed finished."
+		],
+		[
+			"You are looking at the rounds. One from each block I cruised, cut at the stump, with the tag left in.",
+			"The company wanted them for a boardroom. Then there was no boardroom, so they are mine.",
+			"Count the rings, if you are kept waiting. The pale one by the desk was four hundred and six when I marked it.",
+			"I was thirty. I did not think four hundred and six was very many."
+		],
+		[
+			"It will rain properly before long. It comes at the same hour every day and it comes down like a debt.",
+			"In the open it knocks your smoke flat into the mud. Under the trees the smoke stays, hanging, quite still.",
+			"They do not care for smoke. They shiver in it, the way a horse does with flies.",
+			"So I am told. I have not, myself, been driving round them in circles. I am seventy-eight."
+		],
+		[
+			"You will hear saws. There is a crew in there still cutting, on whose contract I could not tell you.",
+			"They drop a stack of logs across the road when they hear an engine, and their trucks do not give way.",
+			"I marked those trees for them, in a sense. I find I take the roadblocks personally.",
+			"Go round, my friend. Or through, if yours is that kind of car. I never learned to tell the kinds."
+		],
+		[
+			"The first one I saw was number 2,214, a red meranti, forty metres, with a lean to the south-west.",
+			"It was on the verge at dusk, where nothing grows, and the lean was to the north. Toward the house.",
+			"I said good evening. One does. It had fireflies going round it, quite slowly, the way that...",
+			"Where was I. Yes. In the morning it was back in its block, forty paces from where I had tagged it."
+		],
+		[
+			"The railway came the year after I finished. One strip, twenty-eight metres wide and as straight as a rule.",
+			"Nine hundred of my numbers, felled without a line in the ledger. I had to rule them through by guess.",
+			"A young woman keeps the engine shed on the cut. She has never once set foot under the trees.",
+			"I am told she finds me gloomy. She is welcome to walk over and say so. It is not far. It is all trees."
+		],
+		[
+			"Number one in the ledger is a strangler fig, on a host I never did identify. The fig had it by then.",
+			"She was the first I ever tagged, and I was a young man and very pleased with myself.",
+			"She is five trunks now, with red figs on her and a light in the middle, and she gets up at midnight.",
+			"If someone puts her down I shall write it in, and thank them. No, I don't believe I shall be glad."
+		],
+		[
+			"You will have wondered why an old man keeps a gate that nobody pays at. No? Well. I have wondered.",
+			"I nailed a number to every one of them. Brass, on a three-inch nail. It did not occur to me to ask.",
+			"I think that when they walk, they are looking for the man who did it.",
+			"So I keep the lamp lit and I live at the edge. They will not have far to come.",
+			"Mind the step off the deck, my friend. It is slippery where the barrel drips."
+		]
+	],
+	"events": {
+		"new_driver": [
+			[
+				"Have we met? You have the look of someone who has only this minute sat down in that car.",
+				"Come in under the house, my friend. It is no drier, but there is a roof to it."
+			],
+			"No dust on you, and no grass in the grille. You have not come from anywhere yet. Well. Nor had the others."
+		],
+		"nemesis_killed": [
+			[
+				"Something very large has died against this car. I shall not ask what. I never had the eye for animals either.",
+				"If it comes to that with number one, read me her tag first, my friend."
+			]
+		],
+		"near_dead": [
+			[
+				"Your car has a lean on it. Fifteen degrees, to the north-east. In a tree I should put that down to wind.",
+				"I should not have tagged it, either. Sit down, my friend. Sit."
+			]
+		],
+		"after_midnight": [
+			[
+				"It is past midnight. You came up my road in the dark with them standing on it, and I heard none of them move.",
+				"I cannot say whether that should comfort you. Come in under the lamp."
+			]
+		],
+		"skipped_outpost": [
+			"You passed a lit gate to reach mine. I should be flattered, but I think you were only going too fast to stop."
+		],
+		"first_run": [
+			"The lamp was lit before you came. It is always lit. I mention it so that you do not think it was for you."
+		],
+		"last_won": [
+			[
+				"I am told one of you reached the end of the road. I asked which one. Nobody could tell me, either.",
+				"If it was you, forgive me. If it was not, the forest is where it was. Most of it."
+			]
+		],
+		"last_reached_suburban": [
+			"One of you came out the far side of the forest, I hear, and sent me back not a single number. I do not complain."
+		],
+		"last_died_in_rainforest": [
+			[
+				"A car stopped in among the trees not long ago, and did not start again. I heard it. I hear most things in there.",
+				"It may have been you. Forgive me, I cannot tell. If it was, keep to the dirt this time."
+			]
+		],
+		"last_died_after_midnight": [
+			"The last car was still out when she got up. I heard that too. Be under a roof by midnight, my friend. Anyone's roof."
+		],
+		"last_died_first_round": [
+			"The last of you did not reach a gate. I kept the lamp up late. It is no trouble. I keep it up in any case."
+		],
+		"last_died": [
+			"I am told the last car is stopped for good, somewhere east. I asked where. They said only 'east'."
+		],
+		"last_abandoned": [
+			"The last of you left the car on the road and walked away. I thought it sensible. Then it drove up again. Was that you?"
+		]
+	},
+	"generic": [
+		"The road goes on east under the trees. Keep to the dirt, my friend.",
+		"I have told you what I know. The rest is numbered, and in there.",
+		[
+			"Listen.",
+			"No. It has stopped. Go on, while it has."
+		],
+		"If you pass a tag, read it to me. Four figures. I ask everybody, or I ask you every time. I cannot tell which.",
+		"The rain is holding off. It does that when it is planning something."
+	],
+	"payout": [
+		"Level {level}. I make that {points} to spend, though I am better with girths. The rest stays under the house.",
+		"That is level {level}, and {points} for you. I have put it in the margin, not the ledger."
+	]
+}

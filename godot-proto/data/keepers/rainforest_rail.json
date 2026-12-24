@@ -1,0 +1,119 @@
+{
+	"name": "Sema",
+	"role": "Signal keeper of the Cutting Shed",
+	"place": "The Cutting Shed",
+	"accent": "#d9482f",
+	"conversations": [
+		[
+			"Morning, Hotshot! You're eleven minutes ahead of the Train. That's not a compliment, that's a timetable.",
+			"She comes through armoured, guns on the third car, and she doesn't slow for my shed. I log every pass.",
+			"Best gap a driver ever left me was nineteen minutes. Worst was minus four. Some of that one's still on the ballast.",
+			"I'd have cut inside at the junction, myself. Never driven anything. Still."
+		],
+		[
+			"Two ways through. The cut's twenty-eight metres wide and dead straight, and she can see you the length of it.",
+			"Stay in the cut and she shells you. Go in the trees and she can't see you, but then you're in the trees.",
+			"I'd take the shelling. I've never been in the trees.",
+			"They won't come on the ballast, mind. Six metres off the rail they stop dead, like it's a platform edge."
+		],
+		[
+			"That's her on the wall. Whitewash, to scale, near enough. Took me two winters and a ladder.",
+			"Three on the gun car. First fires on the count. Second's lazy: four shots, then he has a look.",
+			"Third's the left-hander. One in three goes wide and the other two don't. I did his arm in red.",
+			"Bottle lads ride the flatbed. Forty metres, and they miss long. So brake late, Hotshot. I would."
+		],
+		[
+			"See the red ring, top of the boiler? That's her whistle. Three chimes, brass. You hear it a clear minute before her.",
+			"It's going on my shed. I've the bracket forged and everything.",
+			"I'd like a driver to bring it me. I do understand why none has. It's on the front of a train.",
+			"Still. You're six minutes up and you've got a car. I'm only saying there's a bracket."
+		],
+		[
+			"That's the boiler off a tank engine. I ran a copper worm off the dome, so now it's a still.",
+			"Shed spirit. Runs the lamps, strips paint. Marsh down the pit takes a crate a month and calls it medicine.",
+			"Don't drink it inside ten minutes of driving. Or do. I'd be quicker on it, I reckon."
+		],
+		[
+			"Thirty-three years in this shed and I've not been under those trees. Not once. Not for a minute.",
+			"I watch them from the door. Some aren't where they were at breakfast. I check them off against the rail joints.",
+			"Train doesn't bother me. A train's on rails. You know where a train's going to be.",
+			"Don't pass that down the line, Hotshot. I've a reputation. It took years."
+		],
+		[
+			"Hear the sounder going? That's Pip, the lad at Longwire Halt. He wires every wheel that moves. Trains, cars, birds.",
+			"Ask him who's at the far end of the wire and he goes quiet for a minute. I timed it.",
+			"Jube takes bets by wire, down at the Tapping Floor. I back the Train every time. Stands to reason.",
+			"I'm eleven down on the season. Drivers keep turning out quicker than they look. Not you, probably."
+		],
+		[
+			"There's an old boy keeps the gate on the dirt road. Rook. Counted every tree in there, on paper, before the line came.",
+			"The cut took a strip of his numbers and he's not forgiven it. Forty years. I wasn't born and he's not forgiven me.",
+			"He sent me a tree tag once. Brass, no note. I keep it with the stopwatch. I think it's meant as a curse.",
+			"Never met him. He'd have to cross the cut, and I'd have to go under the trees. So that's that."
+		]
+	],
+	"events": {
+		"new_driver": [
+			"Starting from my shed, Hotshot? Clock runs when you clear the door. She's rolling already, so you're behind before you move.",
+			"Cold tyres, clean car. I'll give you two minutes on the Train as a courtesy. I'd not need them."
+		],
+		"nemesis_killed": [
+			[
+				"You stopped to kill a thing that size and you're still nine minutes up on the Train?",
+				"I'd have been ten up. But that's a time, Hotshot. That goes on the board."
+			]
+		],
+		"near_dead": [
+			[
+				"That's the third gunner, the left-hander. I can tell by where it landed. He's good.",
+				"I've got him on the wall, go and look, I did his arm specially."
+			]
+		],
+		"after_midnight": [
+			[
+				"Past midnight! You're forty minutes behind the Train, Hotshot. That's not late, that's tomorrow.",
+				"Get in. I held the door for you. I don't hold it for her."
+			]
+		],
+		"skipped_outpost": [
+			"Word on the wire is you ran a gate without stopping. Saves four minutes. I'd have done the same, and waved."
+		],
+		"first_run": [
+			"Nobody's set a time this week. The board's yours if you want it, Hotshot."
+		],
+		"last_won": [
+			[
+				"Wire says the last driver ran the whole line out. End to end. Fastest thing that ever cleared my door.",
+				"Didn't bring me a whistle, though. So there's still something left to do."
+			]
+		],
+		"last_reached_suburban": [
+			"Last driver got through the forest and out the far side. Fourteen minutes up at my door, mind. Beat that first."
+		],
+		"last_died_in_rainforest": [
+			"Last driver didn't clear the forest. Cut or trees, nobody's said. If it was the trees, I did tell them."
+		],
+		"last_died_after_midnight": [
+			"Last driver was still out at midnight. Nobody's a minute ahead of anything by then. Be in by dark. I would."
+		],
+		"last_died_first_round": [
+			"Last one never made a gate. No time recorded. I can't even be rude about it."
+		],
+		"last_died": [
+			"Last driver said the rails were the easy way and left me their goggles in case that was wrong. They're good goggles."
+		],
+		"last_abandoned": [
+			"Last driver parked up and walked. Walked! Do you know what walking does to a time?"
+		]
+	},
+	"generic": [
+		"You're up on the Train, Hotshot. Don't ask by how much, you'll only slow down.",
+		"Nothing new on the wire. Line's clear east, which only means she's not there yet.",
+		"I'd have come in faster. Said that already? Still true.",
+		"Go on, the clock's running. I'm not. I live here."
+	],
+	"payout": [
+		"Level {level}. That's {points} to spend, Hotshot. The kit stays in my shed, where the Train can't have it.",
+		"Level {level}, {points} points. I've seen quicker. Not often."
+	]
+}
