@@ -267,7 +267,7 @@ static func _turns_at(a: int) -> bool:
 
 # --- the path ---------------------------------------------------------------
 
-# bz of the path's centre line at bx: Biome.path_shift().
+# bz of the path's centre line at bx: Biome.path_offset_at().
 static func path_bz(bx: float) -> float:
 	ensure()
 	if bx <= WAVE_FROM:

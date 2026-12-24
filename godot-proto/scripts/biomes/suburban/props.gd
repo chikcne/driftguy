@@ -72,7 +72,8 @@ static func defs() -> Dictionary:
 		"skip": plain.call("skip", skip()),
 		"pump": plain.call("pump", pump()),
 		"gantry": plain.call("gantry", gantry()),
-		"chevrons": plain.call("chevrons", chevrons()),
+		"chevrons": plain.call("chevrons", chevrons(1.0)),
+		"chevronsL": plain.call("chevronsL", chevrons(-1.0)),
 		"watchSign": plain.call("watchSign", watch_sign()),
 		"turnArrow": plain.call("turnArrow", turn_arrow(1.0), false),
 		"turnArrowL": plain.call("turnArrowL", turn_arrow(-1.0), false),
@@ -393,17 +394,23 @@ static func gantry() -> ArrayMesh:
 
 
 # A board of black and yellow chevrons on two posts, 5 m across, for the
-# outside of a corner. The arrows point along +X.
-static func chevrons() -> ArrayMesh:
-	var kit := ModelKit.new()
-	kit.box(Vector3(0.16, 1.5, 0.16), Vector3(-2.2, 0.75, 0.0), STEEL)
-	kit.box(Vector3(0.16, 1.5, 0.16), Vector3(2.2, 0.75, 0.0), STEEL)
-	kit.box(Vector3(5.0, 1.1, 0.1), Vector3(0.0, 1.75, 0.0), Color(1.0, 0.82, 0.1, 0.55))
+# outside of a corner. The arrows point along +X, or -X for `side` -1. The
+# board leans back (its top toward +Z) so that it reads from overhead.
+static func chevrons(side: float) -> ArrayMesh:
+	var board := ModelKit.new()
+	board.box(Vector3(5.0, 1.5, 0.1), Vector3.ZERO, Color(1.0, 0.82, 0.1, 0.55))
 	for n in 4:
 		var x := -1.8 + 1.2 * float(n)
-		kit.box(Vector3(0.75, 0.22, 0.14), Vector3(x, 1.98, 0.0), Palette.INK, Vector3(0.0, 0.0, -0.75))
-		kit.box(Vector3(0.75, 0.22, 0.14), Vector3(x, 1.52, 0.0), Palette.INK, Vector3(0.0, 0.0, 0.75))
-	return kit.build()
+		board.box(Vector3(0.85, 0.26, 0.16), Vector3(x, 0.26, 0.0), Palette.INK, Vector3(0.0, 0.0, -0.75 * side))
+		board.box(Vector3(0.85, 0.26, 0.16), Vector3(x, -0.26, 0.0), Palette.INK, Vector3(0.0, 0.0, 0.75 * side))
+	var posts := ModelKit.new()
+	posts.box(Vector3(0.16, 1.5, 0.16), Vector3(-2.2, 0.75, 0.3), STEEL)
+	posts.box(Vector3(0.16, 1.5, 0.16), Vector3(2.2, 0.75, 0.3), STEEL)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.append_from(posts.build(), 0, Transform3D.IDENTITY)
+	st.append_from(board.build(), 0, Transform3D(Basis(Vector3.RIGHT, -0.75), Vector3(0.0, 1.55, 0.0)))
+	return st.commit()
 
 
 static func watch_sign() -> ArrayMesh:

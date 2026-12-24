@@ -35,6 +35,8 @@ extends RefCounted
 #             many times the size.
 #   "parts"   func(kit: ModelKit) adding boxes, cylinders and blobs in the
 #             model's own space (metres, +Z forward), after the scale.
+#   "model"   func(kit: ModelKit) building the whole body, in place of the
+#             stock one: tint, colours, scale and parts then apply to it.
 #
 #   "think"   func(enemy, dt, ctx: BiomeContext), called every frame for each
 #             one alive: the place for one changed habit.
@@ -84,7 +86,7 @@ const MULT_KEYS: Array[String] = [
 	"hp", "damage", "speed", "accel", "turn", "scrap", "front_armor", "ram_scale",
 	"grip", "mass", "sway", "side_armor", "rear_armor", "hit_scale",
 ]
-const LOOK_KEYS: Array[String] = ["tint", "colors", "scale", "parts"]
+const LOOK_KEYS: Array[String] = ["tint", "colors", "scale", "parts", "model"]
 const KNOWN_KEYS: Array[String] = [
 	"id", "of", "kind", "name", "set", "traits", "think", "glows",
 	"tier_hp", "tier_damage", "tier_speed", "jackpot",
@@ -318,6 +320,10 @@ func look_mesh(spec: EnemySystem.EnemySpec, part: String, scaled: bool = true) -
 # is false for the parts of a model that "parts" does not belong on.
 static func derive_mesh(source: Mesh, decl: Dictionary, with_parts: bool = true) -> ArrayMesh:
 	var out := ArrayMesh.new()
+	if with_parts and decl.has("model"):
+		var whole := ModelKit.new()
+		(decl["model"] as Callable).call(whole)
+		source = whole.build()
 	var tint: Color = decl.get("tint", Color.WHITE)
 	var swaps: Dictionary = decl.get("colors", {})
 	var scale := float(decl.get("scale", 1.0))

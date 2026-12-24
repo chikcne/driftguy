@@ -548,12 +548,13 @@ static func _corner_signs(site: Site, jog: Vector3i) -> void:
 	var dir := float(signi(jog.z - jog.y))
 	var from_bz := float(jog.y) * SuburbPlan.BLOCK_Z
 	var to_bz := float(jog.z) * SuburbPlan.BLOCK_Z
-	# Turning off the street: the board faces west, across the junction.
-	site.mesh("chevrons", bx + SuburbPlan.PARKWAY_EDGE + 9.0, from_bz - dir * 3.0, 0.0 if dir > 0.0 else PI, 1.0, Vector3(1.5, 1.5, 1.5), 0.0)
-	site.mesh("chevrons", bx + SuburbPlan.PARKWAY_EDGE + 9.0, from_bz + dir * 3.0 - dir * 12.0, 0.0 if dir > 0.0 else PI, 1.0, Vector3(1.5, 1.5, 1.5), 0.0)
+	# Turning off the street: boards across the junction, in the car's face.
+	for off: float in [-3.4, 3.4]:
+		site.mesh("chevronsL" if dir > 0.0 else "chevrons", bx + SuburbPlan.PARKWAY_EDGE + 3.0, from_bz + off * 1.2, PI * 0.5, 1.0, Vector3(1.5, 1.5, 1.5), 0.0)
 	for back: float in [34.0, 74.0]:
 		site.mesh("turnArrowL" if dir > 0.0 else "turnArrow", bx - back, from_bz - 3.6, PI * 0.5, 1.0, Vector3(1.5, 1.0, 1.5), -0.06)
-	# Turning back east: the board stands beyond the next street, facing the leg.
-	site.mesh("chevrons", bx - 2.0, to_bz + dir * (SuburbPlan.PARKWAY_EDGE + 9.0), PI * 0.5, 1.0, Vector3(1.5, 1.5, 1.5), 0.0)
-	site.mesh("chevrons", bx + 9.0, to_bz + dir * (SuburbPlan.PARKWAY_EDGE + 9.0), PI * 0.5, 1.0, Vector3(1.5, 1.5, 1.5), 0.0)
+	# Turning back east: boards beyond the next street, always leaning toward
+	# the camera, which looks north whichever way the car comes.
+	for off: float in [-3.4, 3.4]:
+		site.mesh("chevrons", bx + off * 1.2, to_bz + dir * (SuburbPlan.PARKWAY_EDGE + 3.0), 0.0, 1.0, Vector3(1.5, 1.5, 1.5), 0.0)
 	site.mesh("turnArrow" if dir > 0.0 else "turnArrowL", bx + dir * 2.4, to_bz - dir * 34.0, 0.0 if dir > 0.0 else PI, 1.0, Vector3(1.5, 1.0, 1.5), -0.06)
