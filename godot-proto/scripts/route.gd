@@ -69,6 +69,7 @@ const DEPOT_FIRST_MAX := 3600.0
 const DEPOT_JITTER := 0.19 # of the biome's depot_spacing, either way
 const DEPOT_BORDER_GAP := 900.0
 const DEPOT_PATH_GAP := 90.0 # and none this close to the path
+const DEPOT_SLIDE := 120.0 # the step a site is moved east by where Biome.depots_certain
 
 # An outpost is a walled yard with its gate in the west wall. Its "spot" is
 # where a round that starts there puts the car: just outside the east door.
@@ -727,10 +728,16 @@ static func _list_depots() -> void:
 		var sites: Array[Vector3] = [Vector3(_junction[b].x, 0.0, 1.0)]
 		var end := float(b + 1) * BIOME_SPAN - DEPOT_BORDER_GAP
 		var gx := _junction[b].x + lerpf(DEPOT_FIRST_MIN, DEPOT_FIRST_MAX, rng.next())
+		var sheet := Biomes.at_index(b)
 		while gx < end:
-			if absf(_path_z(gx) - _rail_z(gx)) > DEPOT_PATH_GAP * 2.0:
-				sites.append(Vector3(gx, 0.0, 0.0))
-			gx += Biomes.at_index(b).depot_spacing * (1.0 + (rng.next() * 2.0 - 1.0) * DEPOT_JITTER)
+			# A site too near the path is dropped, or, where the biome wants
+			# every hoard (Biome.depots_certain), moved east to open ground.
+			var at := gx
+			while sheet.depots_certain and at < end and absf(_path_z(at) - _rail_z(at)) <= DEPOT_PATH_GAP * 2.0:
+				at += DEPOT_SLIDE
+			if at < end and absf(_path_z(at) - _rail_z(at)) > DEPOT_PATH_GAP * 2.0:
+				sites.append(Vector3(at, 0.0, 0.0))
+			gx = at + sheet.depot_spacing * (1.0 + (rng.next() * 2.0 - 1.0) * DEPOT_JITTER)
 		if b < _first_biome or b > _last_biome:
 			continue
 		for site in sites:
@@ -799,9 +806,11 @@ static func _path_z(gx: float) -> float:
 	var gain := Biomes.at_index(b).path_wander
 	var sweep := Biomes.at_index(b).path_sweep
 	var beside := Vector2(_junction[b].x, _junction[b].y + _junction_side[b] * JUNCTION_PATH_OFFSET)
+	# The biome's own bends, on top of the wander (Biome.path_offset_at).
+	var own := Biomes.at_index(b).path_offset_at(clampf(gx - x0, 0.0, BIOME_SPAN))
 	if gx < beside.x:
-		return _wandering(maxf(gx, x0), Vector2(x0, _path_border_z[b]), beside, PATH_WAVES, _path_phase, gain, sweep)
-	return _wandering(minf(gx, x0 + BIOME_SPAN), beside, Vector2(x0 + BIOME_SPAN, _path_border_z[b + 1]), PATH_WAVES, _path_phase, gain, sweep)
+		return own + _wandering(maxf(gx, x0), Vector2(x0, _path_border_z[b]), beside, PATH_WAVES, _path_phase, gain, sweep)
+	return own + _wandering(minf(gx, x0 + BIOME_SPAN), beside, Vector2(x0 + BIOME_SPAN, _path_border_z[b + 1]), PATH_WAVES, _path_phase, gain, sweep)
 
 
 # The track's corridor z at corridor x. The Desert has none west of its first

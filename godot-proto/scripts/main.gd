@@ -2779,7 +2779,9 @@ func _on_enemy_akira(enemy: EnemySystem.Enemy) -> void:
 func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 	_kills += 1
 	var spec := enemy.spec as EnemySystem.EnemySpec
-	var scrap := 0.0 if enemy.no_scrap else spec.scrap * DevTuning.enemy_scrap_scale * EnemySystem.Spawner.base_scrap
+	var sheet := EnemySystem.Spawner.current
+	var pace := 1.0 if sheet != null and spec.kind in sheet.full_scrap_kinds else EnemySystem.Spawner.base_scrap
+	var scrap := 0.0 if enemy.no_scrap else spec.scrap * DevTuning.enemy_scrap_scale * pace
 	var pieces := mini(10, int(ceil(scrap / 3.0)))
 	_drop_scrap(enemy.x, enemy.z, pieces, scrap)
 	if randf() < DevTuning.repair_drop_chance / 100.0 * (1.0 + spec.mass * 2.0):
@@ -2947,7 +2949,7 @@ func _whole_copies(rate: float) -> int:
 # hoard. The HUD does not point at it; depots are found by following the line.
 func _on_spawn_depot(depot: Vector3) -> void:
 	var rows: Array = Rails.HOARD_ROWS if _depots_met == 0 else Rails.HOARD_ROWS + [Rails.HOARD_EXTRA_ROW]
-	var levels := DEPOT_HOARD_LEVELS + DEPOT_HOARD_LEVELS_STEP * float(_depots_met)
+	var levels := Biomes.at(depot.x, depot.y).depot_hoard_levels(_depots_met)
 	_depots_met += 1
 	var spots := PackedVector2Array()
 	for n: float in rows:

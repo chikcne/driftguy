@@ -84,10 +84,8 @@ const DMG_SHOCK := 4
 const DMG_FIRE := 5
 
 # Scheduling
-const FIRST_TRAIN_MIN := 15.0
-const FIRST_TRAIN_MAX := 30.0
-const NEXT_TRAIN_MIN := 60.0
-const NEXT_TRAIN_MAX := 95.0
+# How long the first train and the next take is the biome's: Biome.train_first_seconds, train_every.
+const HOARD_REACH := -20.0 # the car is at a depot's hoard this far inside its grounds
 const EXTRA_TRAIN_MIN := 120.0 # wait after a train spawns before another can spawn concurrently
 const EXTRA_TRAIN_MAX := 180.0
 const TRACK_COUNTDOWN_MARGIN := 5.0 # a seen track's timer counts down while on screen or within this many metres of it
@@ -392,6 +390,8 @@ var threats: Array[EnemySystem.Threat] = []
 var health_bars: Array[EnemySystem.Enemy] = []
 
 var _line_seen: Array[bool] = []
+var _hoard_reached := false # the car has been to a depot's hoard this round (Biome.train_waits_for_hoard)
+var _hoard_look := 0.0
 var _line_timers := PackedFloat32Array()
 var _concurrent_timer := 0.0 # delays spawning another train while one is already active
 var _trains_sent := 0
@@ -565,6 +565,8 @@ func clear() -> void:
 	_force_train = false
 	_concurrent_timer = 0.0
 	_trains_sent = 0
+	_hoard_reached = false
+	_hoard_look = 0.0
 	_line_seen.clear()
 	_line_timers.resize(Rails.LINE_COUNT)
 	for k in Rails.LINE_COUNT:
@@ -624,11 +626,12 @@ func update(
 	for k in line_count:
 		if _line_seen[k]:
 			unseen_skip |= 1 << k
-	var on_screen := Rails.visible_lines(0.0, unseen_skip)
+	var sheet := Biomes.at(car.x, car.z)
+	var on_screen := 0 if _waits_for_hoard(sheet, dt, car) else Rails.visible_lines(0.0, unseen_skip)
 	for k in line_count:
 		if not _line_seen[k] and (on_screen & (1 << k)) != 0:
 			_line_seen[k] = true
-			_line_timers[k] = randf_range(FIRST_TRAIN_MIN, FIRST_TRAIN_MAX)
+			_line_timers[k] = randf_range(sheet.train_first_seconds.x, sheet.train_first_seconds.y)
 
 	if not trains.is_empty():
 		_concurrent_timer = maxf(0.0, _concurrent_timer - dt * DevTuning.train_spawn_rate)
@@ -702,6 +705,21 @@ func update(
 		_collide_trains()
 
 
+# True while the biome keeps its trains back for a car that has not yet been
+# to a hoard: taking their scrap is what brings the first one.
+func _waits_for_hoard(sheet: Biome, dt: float, car: CarBody) -> bool:
+	if _hoard_reached or not sheet.train_waits_for_hoard:
+		return false
+	_hoard_look -= dt
+	if _hoard_look > 0.0:
+		return true
+	_hoard_look = 0.5
+	var depot: Variant = Rails.depot_near(car.x, car.z, HOARD_REACH)
+	if depot != null and not Rails.depot_is_empty(depot):
+		_hoard_reached = true
+	return not _hoard_reached
+
+
 func _spawn_train_on_line(line: int, car: CarBody, known_s: float = NAN) -> void:
 	var track_s := known_s
 	if is_nan(track_s):
@@ -722,7 +740,8 @@ func _spawn_train_on_line(line: int, car: CarBody, known_s: float = NAN) -> void
 	t.head_s = track_s - t.dir * SPAWN_DISTANCE
 	t.speed = DevTuning.train_chase_speed
 	t.artillery_wait = ARTILLERY_FIRST_DELAY
-	_line_timers[line] = randf_range(NEXT_TRAIN_MIN, NEXT_TRAIN_MAX)
+	var every := Biomes.at(car.x, car.z).train_every
+	_line_timers[line] = randf_range(every.x, every.y)
 	_concurrent_timer = randf_range(EXTRA_TRAIN_MIN, EXTRA_TRAIN_MAX)
 
 	var consist: Array = CONSISTS[mini(_trains_sent, CONSISTS.size() - 1)]

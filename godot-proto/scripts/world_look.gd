@@ -464,6 +464,8 @@ var _debug_dressed := false # show_biome() has had the world's props re-dressed
 var _followed := {} # the blend follow() last showed
 var _light_is_stale := true
 var _ground_is_stale := true
+var _relight := {}
+var _relight_weight := 0.0
 
 
 static func mood_at(run_seconds: float) -> Dictionary:
@@ -591,6 +593,22 @@ func show_run_time(run_seconds: float) -> void:
 	_repaint()
 
 
+# Relights the world for as long as it is called with a weight above zero: a
+# false dawn, an eruption, a flare. `mood` holds any of a mood's keys (as in
+# MOODS_BY_RUN_SECONDS), and the light is the time of day's blended that far
+# toward them. "sun_heading" may be added: a Vector2 pointing at the light
+# in sim (x, z), which the sun and every shadow then turn to. Weight 0 gives
+# the sky back.
+func relight(mood: Dictionary, weight: float) -> void:
+	weight = clampf(weight, 0.0, 1.0)
+	if weight <= 0.0 and _relight_weight <= 0.0:
+		return
+	_relight = mood
+	_relight_weight = weight
+	_light_is_stale = true
+	_repaint()
+
+
 func show_biome(id: String, fade_seconds: float = BIOME_CROSS_FADE_SECONDS) -> void:
 	var biome := biome_named(id)
 	if biome["id"] == biome_id:
@@ -655,14 +673,26 @@ func _repaint() -> void:
 		var mood := _mood_in_biome(_biome_to, sky_mood)
 		if fade < 1.0:
 			mood = _between(_mood_in_biome(_biome_from, sky_mood), mood, fade)
-		_light_with(mood)
+		var heading := _sun_heading
+		if _relight_weight > 0.0:
+			var toward := mood.duplicate()
+			for key: String in _relight:
+				if toward.has(key):
+					toward[key] = _relight[key]
+			mood = _between(mood, toward, _relight_weight)
+			if _relight.has("sun_heading"):
+				# Sim +z is Godot -z.
+				var asked: Vector2 = _relight["sun_heading"]
+				var turned := Vector2(asked.x, -asked.y).normalized()
+				heading = Vector2.from_angle(lerp_angle(heading.angle(), turned.angle(), _relight_weight))
+		_light_with(mood, heading)
 
 
-func _light_with(mood: Dictionary) -> void:
+func _light_with(mood: Dictionary, heading: Vector2 = _sun_heading) -> void:
 	lamps_on = mood["lamps_on"]
 
 	var elevation := deg_to_rad(float(mood["sun_elevation_deg"]))
-	var to_sun := Vector3(_sun_heading.x * cos(elevation), sin(elevation), _sun_heading.y * cos(elevation))
+	var to_sun := Vector3(heading.x * cos(elevation), sin(elevation), heading.y * cos(elevation))
 	_sun.look_at_from_position(to_sun * SUN_DISTANCE, Vector3.ZERO, Vector3.UP)
 	_sun.light_color = mood["sun_color"]
 	_sun.light_energy = mood["sun_energy"]

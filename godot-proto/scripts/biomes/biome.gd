@@ -51,6 +51,9 @@ var events: Array = []
 # which is how a biome sets its levelling pace. A key left out takes
 # default_baseline()'s.
 var baseline := {}
+# Kinds whose kill pays its whole scrap whatever baseline["scrap"] says: a
+# jackpot is a reward of its own, not part of the levelling pace.
+var full_scrap_kinds: Array[String] = []
 
 # Enemies that are an existing kind with a new name, look and numbers.
 # EnemyVariants documents the keys: {"id", "of", "name", "hp": 1.5, ...}
@@ -108,6 +111,14 @@ var field_scale := 1.0
 
 # Set this to have smoke_cover() asked where tyre smoke is laid.
 var covers_smoke := false
+
+# The most Drop Pods alive at once here, under Dev Mode's own cap.
+var pod_cap := 12
+
+# A spooked Scrap Hauler runs within this many radians of the way the path
+# goes, so that chasing it is progress. PI lets it run anywhere, away from
+# the car, as it always did.
+var hauler_flee_cone := PI
 
 
 # Fill the fields above in here. Called once, by Biomes.named().
@@ -245,6 +256,12 @@ func baseline_of(stat: String) -> float:
 	return float(baseline.get(stat, 1.0))
 
 
+# What a kill pays at `time_s` of the round, as a share of baseline["scrap"]:
+# a biome whose raiders are worth more as they toughen overrides this.
+func scrap_pace(_time_s: float) -> float:
+	return 1.0
+
+
 # The row of the sheet for a minute of the round.
 func wave_row(minute: int) -> Array:
 	if minute < waves.size():
@@ -352,6 +369,17 @@ var junction_metres := 0.0
 var junction_path_share := 0.35
 # Metres of track between hoard depots, after the junction.
 var depot_spacing := 4200.0
+# A hoard depot is not built where the track is close to the path. True
+# moves such a site east to open ground instead, so none goes missing.
+var depots_certain := false
+# The War Train. With train_waits_for_hoard none comes until the car has
+# reached a depot's hoard this round, and the first follows
+# train_first_seconds after that; otherwise the first comes that long after
+# the track is first seen. train_every is the wait between trains. Both are
+# (least, most) seconds.
+var train_waits_for_hoard := false
+var train_first_seconds := Vector2(15.0, 30.0)
+var train_every := Vector2(60.0, 95.0)
 
 # Things set down along the path or the track. Each row is a Dictionary:
 #   "prop": String       what to set down, or
@@ -412,6 +440,29 @@ var builds_own_walls := false
 # The cave's half width `into` metres east of the biome's west border.
 func open_half_width_at(_into: float) -> float:
 	return open_half_width
+
+
+# Metres added to the path's z at `into_x` metres east of the biome's west
+# border, on top of its wander: a biome's own bends, tighter in one stretch
+# than another. It must be smooth, and zero at both borders and for 200 m
+# either side of the junction depot, which the path has to pass. More bend
+# is a longer drive: rerun tools/drive_route.gd.
+func path_offset_at(_into_x: float) -> float:
+	return 0.0
+
+
+# What the nth hoard depot met in a run (0 for the first) is worth here, in
+# levels at the level the car finds it at.
+func depot_hoard_levels(nth: int) -> float:
+	return 2.0 + float(nth)
+
+
+# Meshes of this biome's own, by name, to draw with ChunkLayout.add_mesh():
+# signs, lamps, set dressing. They have no collider (ChunkLayout.add_collider
+# gives one) and cast shadows. Names are global: start them with the biome's
+# id. Vertex colours with alpha below 1 are self-lit (BiomeProps._self_lit).
+func decor_meshes() -> Dictionary:
+	return {}
 
 
 # Whether the ground at a point is solid, when solid_mask is set. It must be

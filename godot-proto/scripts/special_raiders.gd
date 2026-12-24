@@ -452,6 +452,14 @@ func _steer_hoarder(
 
 	var out_x := rel_x / dist
 	var out_z := rel_z / dist
+	# Where the biome asks (Biome.hauler_flee_cone), it runs the way the path
+	# goes and not merely away from the car, so the chase is never a detour.
+	var cone := EnemySystem.Spawner.sheet().hauler_flee_cone
+	if cone < PI:
+		var along := Route.travel_heading_at(e.x, e.z)
+		var run := along + clampf(SimMath.wrap_angle(atan2(out_x, out_z) - along), -cone, cone)
+		out_x = sin(run)
+		out_z = cos(run)
 	var side_x := out_z * e.ai_side
 	var side_z := -out_x * e.ai_side
 
@@ -649,7 +657,7 @@ func _steer_carrier(
 	var far_r := maxf(near_r + 4.0, DevTuning.carrier_orbit_far)
 	var deploy_max := maxf(CARRIER_DEPLOY_MIN + 4.0, DevTuning.carrier_deploy_range)
 	var deploy_s := maxf(0.2, DevTuning.carrier_deploy_seconds)
-	var max_pods := clampi(int(round(DevTuning.carrier_max_pods)), 1, MAX_PODS_BUFFER)
+	var max_pods := clampi(mini(int(round(DevTuning.carrier_max_pods)), EnemySystem.Spawner.sheet().pod_cap), 1, MAX_PODS_BUFFER)
 
 	if e.mon_state == CARRIER_PROWL:
 		e.mon_cooldown = minf(e.mon_cooldown, DevTuning.carrier_deploy_cooldown * 1.15)
@@ -698,7 +706,7 @@ func _steer_carrier(
 
 
 func _drop_pods(carrier: EnemySystem.Enemy, smoke: SmokeSystem) -> void:
-	var max_pods := clampi(int(round(DevTuning.carrier_max_pods)), 1, MAX_PODS_BUFFER)
+	var max_pods := clampi(mini(int(round(DevTuning.carrier_max_pods)), EnemySystem.Spawner.sheet().pod_cap), 1, MAX_PODS_BUFFER)
 	var room := max_pods - _enemies.count_kind("pod")
 	if room <= 0:
 		return

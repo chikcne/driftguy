@@ -665,6 +665,7 @@ class Spawner:
 			var here := Biomes.at(car.x, car.z)
 			if here != biome:
 				_enter_biome(here, time_s, enemies)
+		base_scrap = biome.baseline_of("scrap") * biome.scrap_pace(time_s)
 		var hp_scale := hp_scale_at(time_s)
 		var desired := field_at(time_s)
 

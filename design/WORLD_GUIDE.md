@@ -46,7 +46,12 @@ To shape the lines in your biome, set these in your `_init()`:
 | `junction_metres` | 0 | Where the junction depot stands, in metres east of the border. 0 picks 2.8 to 4.9 km by seed |
 | `junction_path_share` | 0.35 | How much of the gap between the two outposts the path covers to reach the junction. 0: the track comes all the way over and the path does not bend for it |
 | `depot_spacing` | 4200 | Metres between hoard depots after the junction |
+| `depots_certain` | false | A hoard depot is not built where the track runs within 180 m of the path. True moves such a site east to open ground instead of dropping it (the Desert: its first hoard must be there, because no War Train comes before it) |
+| `train_waits_for_hoard` | false | No War Train until the car has been to a depot's hoard this round |
+| `train_first_seconds`, `train_every` | (15, 30), (60, 95) | Least and most seconds before the first train (after the track is first seen, or the hoard is reached) and between trains |
 | `path_half_width`, `path_paved`, `path_wrecks_per_km` | 3.4, 0, 0 | The path itself |
+
+For bends of your own in one stretch, override `path_offset_at(into_x)`: metres added to the path's z at `into_x` metres east of your west border, on top of the wander. The Desert weaves the path through its Boneyard and Spires with it and leaves the rest alone. Keep it zero and flat at both borders and near the junction, and keep the sum inside what `tools/verify_route.gd` allows: no bend tighter than 90 m.
 
 Changing the wander changes the path's length, so rerun `tools/drive_route.gd` and keep the drive near 13 minutes. Run `tools/verify_route.gd` after any change to these.
 
@@ -152,6 +157,10 @@ For raiders, keep the walls a raider meets within any 35 m under `World.AVOID_MA
 **Streets.** `Biome.streets()` reads the grid your look paints, and `StreetGrid` answers questions about it as static functions: `from_roads`, `in_block`, `road_at`, `to_road`, `heading_along`. `lot_buildings` stands a building on a share of the plots between the streets, which is Suburban's first pass. Override `street_origin()` to move the grid: the ground is painted to match in a round that starts in your biome. Urban's first pass shows the mask and the grid together.
 
 **Depots.** Override `depot_meshes(empty)` to redress a depot's buildings by name (`shed`, `fuel_tower`, `tank`, `mast`); the colliders and the hoard stay where they are. Dress the line itself with `"line": "rail"` features, and put level crossings at `Route.crossings()`.
+
+**Hoards.** Override `depot_hoard_levels(nth)` to say how many levels the `nth` hoard depot of the run (0 first) is worth at the car's level: 2, 3, 4 and so on by default, and 1.5 to 3 in the Desert.
+
+**Meshes of your own.** Override `decor_meshes()` to return `{name: ArrayMesh}`, built with `ModelKit`: each is registered at start-up as a prop with no colliders, and `layout.add_mesh(name, transform)` draws it. Give it a collider yourself with `layout.add_collider()`. Names are global, so start them with your biome's id. `scripts/biomes/desert/desert_ground.gd` has the Desert's path pole, buffer stop, handcar, sand drift and signboard.
 
 **The path's paint.** The path is painted on the ground from its real centre line, `path_half_width` wide: a dirt track in your look's `path_dirt` colour, or asphalt with lane lines as `path_paved` goes to 1. It is painted over cracks and lava, so those never show through it (`path_seals_cracks` in the look, 1 by default).
 

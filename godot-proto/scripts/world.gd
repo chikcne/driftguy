@@ -300,6 +300,12 @@ func setup(scenery_material: Material, ground_material: Material) -> void:
 	for prop_name: String in _props.keys():
 		_base_props.append(prop_name)
 		_add_prop_batches(prop_name)
+	# Each biome's own set dressing (Biome.decor_meshes): drawn, never hit.
+	for biome in Biomes.all():
+		var decor := biome.decor_meshes()
+		for decor_name: String in decor:
+			_props[decor_name] = Props.PropDef.new(decor_name, decor[decor_name], Props._no_colliders(), 1.0, 1.0, true, 0.0)
+			_add_prop_batches(decor_name)
 
 
 func _add_prop_batches(key: String) -> void:

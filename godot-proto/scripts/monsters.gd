@@ -69,6 +69,7 @@ const SPIT_ARC := 3.0 # apex above the straight line, plus SPIT_ARC_PER_METRE of
 const SPIT_ARC_PER_METRE := 0.1
 const MAX_SPITS := 12
 const POOL_SECONDS := 2.2
+const POOL_DAMAGE_SHARE := 0.9 # of the spit's damage, each second the car sits in its pool
 const MAX_POOLS := 12
 
 # Sandworm
@@ -158,6 +159,11 @@ class Pool:
 	var z: float
 	var age := 0.0
 	var radius := SPIT_RADIUS
+	var damage := 0.0 # to a car in it, a second; a dead monster's pool is harmless
+
+	# How far it reaches now: it spreads fast, then soaks away.
+	func reach() -> float:
+		return radius * SimMath.smoothstep_f(0.0, 0.18, age) * (1.0 - SimMath.smoothstep_f(POOL_SECONDS * 0.55, POOL_SECONDS, age))
 
 
 # Callbacks set by main.
@@ -357,9 +363,19 @@ func update(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float) ->
 		_update_burrowed(burrowed[i], i, dt, car, smoke, damage_scale)
 	_update_spits(dt, car, smoke)
 	for i in range(_pools.size() - 1, -1, -1):
-		_pools[i].age += dt
-		if _pools[i].age >= POOL_SECONDS:
+		var pool := _pools[i]
+		pool.age += dt
+		if pool.age >= POOL_SECONDS:
 			_pools.remove_at(i)
+			continue
+		# Bile hurts to sit in: steady damage for as long as the car is in the
+		# pool, apart from the splash that made it.
+		if pool.damage > 0.0 and _enemies.director != null:
+			var reach := pool.reach() + SPIT_CAR_PAD * 0.5
+			var dx := car.x - pool.x
+			var dz := car.z - pool.z
+			if dx * dx + dz * dz < reach * reach:
+				_enemies.director.ctx.burn_car(pool.damage * dt, "bile", true)
 
 
 func _steer_camel(
@@ -486,6 +502,7 @@ func _update_spits(dt: float, car: CarBody, smoke: SmokeSystem) -> void:
 		pool.x = s.tx
 		pool.z = s.tz
 		pool.radius = s.radius
+		pool.damage = s.damage * POOL_DAMAGE_SHARE
 		_pools.append(pool)
 		if SimMath.in_view(s.tx, s.tz, 6.0):
 			_puff_dust(smoke, s.tx, s.tz, s.radius * 0.6, 5, 3.0)
@@ -779,8 +796,7 @@ func finish_render(time_s: float) -> void:
 		)
 		_mark(s.tx, s.tz, s.radius, 1.0 - u, SPIT_RING, time_s)
 	for pool in _pools:
-		# Spreads fast, then soaks away.
-		var size := pool.radius * SimMath.smoothstep_f(0.0, 0.18, pool.age) * (1.0 - SimMath.smoothstep_f(POOL_SECONDS * 0.55, POOL_SECONDS, pool.age))
+		var size := pool.reach()
 		_pool_batch.push(pool.x, DesertTerrain.ground_height(pool.x, pool.z) + 0.12, pool.z, pool.x * 1.7, 0.0, 0.0, size, 1.0, size)
 
 	for batch in _skin_batches:

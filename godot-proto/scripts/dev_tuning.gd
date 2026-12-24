@@ -192,10 +192,10 @@ static var enemy_health_growth_seconds := 190.0
 static var enemy_damage_growth_seconds := 540.0
 static var enemy_field_scale := 1.0
 static var enemy_wave_rate := 1.0
-static var war_party_interval := 65.0
-static var boss_interval := 165.0
+static var war_party_interval := 70.0
+static var boss_interval := 180.0
 static var hoarder_interval := 105.0
-static var swarm_interval := 70.0
+static var swarm_interval := 80.0
 
 static var bomber_fuse_seconds := 1.35
 static var bomber_blast_radius := 7.5
@@ -499,10 +499,10 @@ static func _register_enemies() -> void:
 	_reg("enemy_damage_growth_seconds", SECTION_ENEMIES, "ALL ENEMIES", "Damage Growth Time", "Run time that adds another +100% enemy damage; lower ramps faster", 540.0, 60.0, 1800.0, 10.0, "s")
 	_reg("enemy_field_scale", SECTION_ENEMIES, "ALL ENEMIES", "Enemy Count", "How many enemies the waves work to keep alive", 1.0, 0.1, 4.0, 0.05, "x")
 	_reg("enemy_wave_rate", SECTION_ENEMIES, "ALL ENEMIES", "Wave Rate", "How often waves arrive while the field is short", 1.0, 0.25, 4.0, 0.05, "x")
-	_reg("war_party_interval", SECTION_ENEMIES, "ALL ENEMIES", "War Party Every", "Time between war parties, from the next one on", 65.0, 15.0, 300.0, 5.0, "s")
-	_reg("boss_interval", SECTION_ENEMIES, "ALL ENEMIES", "Boss Every", "Time between bosses after the first at 3:00", 165.0, 30.0, 600.0, 5.0, "s")
-	_reg("hoarder_interval", SECTION_ENEMIES, "ALL ENEMIES", "Scrap Hauler Every", "Time between Scrap Hauler chases after the first at 1:45", 105.0, 30.0, 300.0, 5.0, "s")
-	_reg("swarm_interval", SECTION_ENEMIES, "ALL ENEMIES", "Scarab Swarm Every", "Time between scarab swarms, once they start", 70.0, 15.0, 300.0, 5.0, "s")
+	_reg("war_party_interval", SECTION_ENEMIES, "ALL ENEMIES", "War Party Every", "Time between war parties, from the next one on", 70.0, 15.0, 300.0, 5.0, "s")
+	_reg("boss_interval", SECTION_ENEMIES, "ALL ENEMIES", "Boss Every", "Time between bosses after the first at 5:00", 180.0, 30.0, 600.0, 5.0, "s")
+	_reg("hoarder_interval", SECTION_ENEMIES, "ALL ENEMIES", "Scrap Hauler Every", "Time between Scrap Hauler chases after the first at 1:30", 105.0, 30.0, 300.0, 5.0, "s")
+	_reg("swarm_interval", SECTION_ENEMIES, "ALL ENEMIES", "Scarab Swarm Every", "Time between scarab swarms, once they start", 80.0, 15.0, 300.0, 5.0, "s")
 
 	var specs := EnemySystem.build_specs()
 	for kind: String in ENEMY_TITLES:

@@ -30,6 +30,10 @@ Declaration mistakes (an unknown key, a kind that does not exist, a sheet with f
 | An enemy that moves in its own way | a `BiomeCreature` |
 | Something that is not an enemy: weather, rockfalls, lava | a `BiomeHazard`, or `update()` |
 | A boss at midnight | `nemesis`, or `spawn_nemesis()` |
+| Fewer drop pods, or a hauler that runs up the path | `pod_cap`, `hauler_flee_cone` |
+| A kind that pays its whole scrap on a low `scrap` baseline | `full_scrap_kinds` |
+| Kill pay that changes over the round | `scrap_pace(time_s)` |
+| The world relit for a while: a false dawn, an eruption | `ctx.main._look.relight(mood, weight)` |
 | The clock shown underground | `show_clock()` |
 
 ## The wave sheet
@@ -64,7 +68,11 @@ The clock runs on across a border: a car that drives into your biome at 12:40 en
 
 ### The baseline
 
-`baseline = {"hp": 1.3, "damage": 1.5, "speed": 1.08, "count": 1.1, "scrap": 1.2}` multiplies every enemy's health, damage and top speed, the head-counts, and what a kill pays, on top of the clock's own growth. Leave a key out for the default, which rises with the biome's place in `Route.BIOME_ORDER` (`Biome.default_baseline()`). The Desert is 1.0 throughout. `scrap` is the levelling pace: the car starts every round at level 1, so a biome whose enemies take longer to kill should pay more for them.
+`baseline = {"hp": 1.3, "damage": 1.5, "speed": 1.08, "count": 1.1, "scrap": 1.2}` multiplies every enemy's health, damage and top speed, the head-counts, and what a kill pays, on top of the clock's own growth. Leave a key out for the default, which rises with the biome's place in `Route.BIOME_ORDER` (`Biome.default_baseline()`). The Desert is 1.0 in everything but `scrap`, which it sets to 0.32 and scales over the round with `scrap_pace(time_s)` (0.12 at the gate, 0.21 at 10:00, 0.32 from 15:00): the census bot kills a small field as fast as it is refilled, so what a kill pays is what brings it to the Desert's levelling targets, and no flat rate fitted both minute 5 and minute 20. Check a pace on several seeds: the bot's random upgrades (the Sifter above all) move one seed's level at 20:00 by four either way. Override `scrap_pace()` (the base answers 1) for a biome whose kills should be worth more or less as its round goes on. `full_scrap_kinds` names kinds whose kill pays in full whatever `scrap` says (the Desert's `["hoarder"]`: a Scrap Hauler's jackpot is a reward of its own, and `tools/verify_special_raiders.gd` checks it). `scrap` is the levelling pace: the car starts every round at level 1, so a biome whose enemies take longer to kill should pay more for them.
+
+### Specials
+
+`pod_cap` (12) is the most drop pods the Bike Carriers keep alive at once; Dev Mode's own maximum still applies under it. `hauler_flee_cone` (PI, any way) is how far off the path's travel heading a Scrap Hauler may run: the Desert's 35 degrees keeps it on the road ahead, where a car that is going that way anyway can chase it.
 
 ### The cap
 
@@ -220,6 +228,8 @@ Small things need no class: `Biome.enter(ctx)`, `update(dt, ctx)` and `exit(ctx)
 
 `scale_grip(f)`, `scale_top_speed(f)`, `scale_engine(f)`, `add_drag(share_per_second)`, `push(ax, az)` (a force, as m/s²), `kick_yaw(rate)`, `hold(strength)`, `heat_tyres(per_second)`, `scale_heat_ceiling(f)`, `cool_tyres(share_per_second)`, `block_smoke()`.
 
+`scale_rear_grip(f)` loosens the rear tyres only, which sends the car into a slide where `scale_grip` would make it plough on.
+
 `ctx.nitro` is how hard the car is burning nitrous, 0 to 1.
 
 ### Notices
@@ -242,6 +252,10 @@ Declared, it is a variant or a creature:
 `tier_hp`, `tier_damage` and `tier_speed` are what each copy past the first adds. Override `nemesis_point(tier, ctx)` to say where it arrives.
 
 A nemesis that is not one enemy (a helicopter, a boss of several parts, a serpent in lava) is yours to spawn. Override `spawn_nemesis(tier, ctx)`, do your own warning, and return the `Enemy` that must die for it to count: a creature whose enemy is the one part that can be hurt. Draw the rest from that creature's `draw()`, move it from `steer()`, shield it with `ctx.shield()` while it is closed, and show a second gauge with `ctx.boss_bar()`. Weapons, smoke, nets and blasts reach it because it is an enemy; the framework marks it, pays the jackpot and tells `main.gd` when it dies. Give the kind `"recycles": false` in its `stats` if it must stay where you put it.
+
+A nemesis whose armour opens and closes cannot ask the native code for it: every source of damage, smoke included, is applied natively at the kind's one rate. Read the enemy's health in `steer()` and give back the share the armour would have stopped (`DesertDawn._armour` in `scripts/biomes/desert/desert_dawn.gd`), leaving a blow that takes it to zero alone.
+
+To relight the world while yours is about, call `ctx.main._look.relight(mood, weight)` every frame from the creature's `update()`: `mood` holds any keys of a `WorldLook` mood, plus `"sun_heading"`, a `Vector2` pointing at the light in sim (x, z), and `weight` 0 to 1 is how far the time of day's own light is turned toward it. Weight 0 gives the sky back. The painted ground is lit by `"ground_light"` and not by the sun, so give both. A second `DirectionalLight3D` would double the ground's brightness.
 
 Flat damage covers rams. A nemesis built on a worm, camel or bomber still breaches, spits or blasts for damage that follows the clock.
 

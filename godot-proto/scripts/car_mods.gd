@@ -16,6 +16,7 @@ extends RefCounted
 # wins.
 
 var grip := 1.0
+var rear_grip := 1.0
 var top_speed := 1.0
 var engine := 1.0
 var drag := 0.0
@@ -43,6 +44,12 @@ var _heat_capacity := 0.0
 # Tyre grip, front and rear: ice 0.4, mud 0.7.
 func scale_grip(factor: float) -> void:
 	grip *= factor
+	_set = true
+
+
+# Grip at the rear tyres only: the tail steps out and the front still steers.
+func scale_rear_grip(factor: float) -> void:
+	rear_grip *= factor
 	_set = true
 
 
@@ -125,7 +132,7 @@ func before_step(car: CarBody) -> void:
 	car.engine_accel *= engine
 	car.top_speed *= top_speed
 	car.grip_front *= grip
-	car.grip_rear *= grip
+	car.grip_rear *= grip * rear_grip
 	car.tyre_heat_capacity *= heat_ceiling
 
 
@@ -154,6 +161,7 @@ func after_step(car: CarBody, dt: float) -> void:
 
 func clear() -> void:
 	grip = 1.0
+	rear_grip = 1.0
 	top_speed = 1.0
 	engine = 1.0
 	drag = 0.0
