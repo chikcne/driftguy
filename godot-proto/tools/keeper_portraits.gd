@@ -21,6 +21,7 @@ extends SceneTree
 const USAGE := "godot --path . -s res://tools/keeper_portraits.gd -- [keepers=all|id,id] [out=<dir>] [turns=deg,deg]"
 const DRAWN_AT := 2 # times the portrait's size, then reduced: a smoother ink line
 const SETTLE_FRAMES := 6
+const SHADOW_MAP_SIZE := 4096 # the game's own is smaller; an edge of shadow on a face shows every texel
 
 var _keepers: Array[String] = []
 var _out_dir := ""
@@ -51,6 +52,7 @@ func _initialize() -> void:
 	if _out_dir == "":
 		_out_dir = ProjectSettings.globalize_path(Keepers.PORTRAIT_DIR)
 	DirAccess.make_dir_recursive_absolute(_out_dir)
+	RenderingServer.directional_shadow_atlas_set_size(SHADOW_MAP_SIZE, true)
 	_studio = KeeperStudio.new()
 	_studio.size = Keepers.PORTRAIT_SIZE * DRAWN_AT
 	root.add_child(_studio)

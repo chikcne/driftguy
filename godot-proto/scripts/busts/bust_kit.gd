@@ -1,75 +1,89 @@
 class_name BustKit
 extends RefCounted
 
-# Builds the meshes of a keeper's bust (KeeperBust): flat-shaded and
-# vertex-coloured like everything ModelKit makes, but out of the shapes a head
-# needs: skins stretched over rings, tubes along a path, and marks laid on a
-# surface already built. Positions are in metres in Godot's own axes: +Y up,
-# +Z toward the viewer, +X to the viewer's right, which is the keeper's left.
+# Builds the meshes of a keeper's bust (KeeperBust): vertex-coloured like
+# everything ModelKit makes, but out of the shapes a head needs: skins
+# stretched over rings, tubes along a path, and marks laid on a surface
+# already built. Positions are in metres in Godot's own axes: +Y up, +Z toward
+# the viewer, +X to the viewer's right, which is the keeper's left.
 #
-# Each facet's colour wanders a little from the one asked for (`dabs`), so a
-# skin of one colour reads as planes of paint and not as plastic.
+# The shading is rounded over the facets (`smooth`), so the light falls across
+# a cheek in one clean edge and not facet by facet.
 
-const DAB_VALUE := 0.07
-const DAB_WARMTH := 0.035
-const RAY_REACH := 4.0
+const RAY_REACH := 1000.0 # long, or the engine takes a ray past a facet this small for one that runs along it
+const WELD_PER_METRE := 50000.0 # corners closer than a fiftieth of a millimetre are one
+const BUCKET_METRES := 0.012
 
-var dabs := 1.0
+var smooth := true
 
-var _st := SurfaceTool.new()
-var _corners := PackedVector3Array() # every triangle so far, for hit()
-var _has_parts := false
-
-
-func _init() -> void:
-	_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+var _points := PackedVector3Array() # three corners to a facet
+var _colors := PackedColorArray()
+var _buckets := {} # which facets lie where, seen from the front and from the side
+var _bucketed := -1
 
 
 func is_empty() -> bool:
-	return not _has_parts
+	return _points.is_empty()
 
 
 func build() -> ArrayMesh:
-	assert(_has_parts, "BustKit.build() called with no parts")
-	return _st.commit()
+	assert(not _points.is_empty(), "BustKit.build() called with no parts")
+	var normals := PackedVector3Array()
+	normals.resize(_points.size())
+	var shared := {}
+	for t in _points.size() / 3:
+		# As long as twice the facet's area, so large facets count for more.
+		var facing := (_points[t * 3 + 2] - _points[t * 3]).cross(_points[t * 3 + 1] - _points[t * 3])
+		for corner in 3:
+			if smooth:
+				var key := _weld(_points[t * 3 + corner])
+				shared[key] = shared.get(key, Vector3.ZERO) + facing
+			else:
+				normals[t * 3 + corner] = facing.normalized()
+	if smooth:
+		for i in _points.size():
+			normals[i] = (shared[_weld(_points[i])] as Vector3).normalized()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = _colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
-# One facet. `out` is any direction that leaves the solid through it; the
-# corners are put in the order that makes the facet face that way.
-func tri(a: Vector3, b: Vector3, c: Vector3, color: Color, out := Vector3.ZERO) -> void:
+# One facet. `color` is a Color, or three of them in an Array, one for each
+# corner. `out` is any direction that leaves the solid through the facet; the
+# corners are put in the order that makes it face that way.
+func tri(a: Vector3, b: Vector3, c: Vector3, color: Variant, out := Vector3.ZERO) -> void:
 	var normal := (c - a).cross(b - a)
-	if normal.length_squared() < 1e-16:
+	if normal.length_squared() < 1e-20:
 		return
-	normal = normal.normalized()
+	var colors: Array = color if color is Array else [color, color, color]
 	if out != Vector3.ZERO and normal.dot(out) < 0.0:
-		var swap := b
-		b = c
-		c = swap
-		normal = -normal
-	_st.set_normal(normal)
-	_st.set_color(_dabbed(color, (a + b + c) / 3.0))
-	_st.add_vertex(a)
-	_st.add_vertex(b)
-	_st.add_vertex(c)
-	_corners.append(a)
-	_corners.append(b)
-	_corners.append(c)
-	_has_parts = true
+		_points.append_array(PackedVector3Array([a, c, b]))
+		_colors.append_array(PackedColorArray([colors[0], colors[2], colors[1]]))
+	else:
+		_points.append_array(PackedVector3Array([a, b, c]))
+		_colors.append_array(PackedColorArray([colors[0], colors[1], colors[2]]))
 
 
 # Four corners in order round the facet, split along the shorter diagonal.
-func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color, out := Vector3.ZERO) -> void:
+# `color` is a Color, or four of them in an Array.
+func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Variant, out := Vector3.ZERO) -> void:
+	var colors: Array = color if color is Array else [color, color, color, color]
 	if a.distance_squared_to(c) <= b.distance_squared_to(d):
-		tri(a, b, c, color, out)
-		tri(a, c, d, color, out)
+		tri(a, b, c, [colors[0], colors[1], colors[2]], out)
+		tri(a, c, d, [colors[0], colors[2], colors[3]], out)
 	else:
-		tri(a, b, d, color, out)
-		tri(b, c, d, color, out)
+		tri(a, b, d, [colors[0], colors[1], colors[3]], out)
+		tri(b, c, d, [colors[1], colors[2], colors[3]], out)
 
 
 # A skin over a stack of rings, each with the same number of points in the
-# same order. `color` is a Color, or a Callable that takes the middle of a
-# facet and returns one. `closed` joins each ring's last point to its first.
+# same order. `color` is a Color, or a Callable that takes a point and returns
+# one. `closed` joins each ring's last point to its first.
 func loft(rings: Array[PackedVector3Array], color: Variant, closed: bool = true) -> void:
 	for i in rings.size() - 1:
 		var lower := rings[i]
@@ -79,7 +93,10 @@ func loft(rings: Array[PackedVector3Array], color: Variant, closed: bool = true)
 		for j in (count if closed else count - 1):
 			var k := (j + 1) % count
 			var centre := (lower[j] + lower[k] + upper[j] + upper[k]) * 0.25
-			quad(lower[j], lower[k], upper[k], upper[j], _color_at(color, centre), centre - inside)
+			var colors: Variant = color
+			if color is Callable:
+				colors = [color.call(lower[j]), color.call(lower[k]), color.call(upper[k]), color.call(upper[j])]
+			quad(lower[j], lower[k], upper[k], upper[j], colors, centre - inside)
 
 
 # Closes a ring with a fan of facets to `apex`.
@@ -88,7 +105,10 @@ func cap(ring: PackedVector3Array, apex: Vector3, color: Variant) -> void:
 	for j in ring.size():
 		var k := (j + 1) % ring.size()
 		var centre := (ring[j] + ring[k] + apex) / 3.0
-		tri(ring[j], ring[k], apex, _color_at(color, centre), (centre - inside) + (apex - inside) * 2.0)
+		var colors: Variant = color
+		if color is Callable:
+			colors = [color.call(ring[j]), color.call(ring[k]), color.call(apex)]
+		tri(ring[j], ring[k], apex, colors, (centre - inside) + (apex - inside) * 2.0)
 
 
 # A tube along `path`. `radii` is one Vector2 for the whole tube or one for
@@ -113,30 +133,14 @@ func tube(path: PackedVector3Array, radii: Variant, sides: int, color: Variant, 
 		cap(rings[rings.size() - 1], path[path.size() - 1], color)
 
 
-# A lump: a ball of facets, shaped and placed by `xform`, its corners pushed in
-# and out by up to `roughness` of its radius.
-func blob(xform: Transform3D, color: Color, roughness: float = 0.0, seed_val: int = 1, detail: int = 1) -> void:
+# A ball, shaped and placed by `xform`. `detail` is how finely it is faceted.
+func blob(xform: Transform3D, color: Color, detail: int = 2) -> void:
 	var corners := ModelKit.icosphere(1.0, detail)
-	for i in corners.size():
-		var v := corners[i]
-		var key := (int(round(v.x * 1000.0)) * 73856093) ^ (int(round(v.y * 1000.0)) * 19349663) ^ (int(round(v.z * 1000.0)) * 83492791)
-		corners[i] = xform * (v * (1.0 + (SimMath.hash2(key & 0xFFFFFFFF, seed_val) * 2.0 - 1.0) * roughness))
 	for t in corners.size() / 3:
-		var centre := (corners[t * 3] + corners[t * 3 + 1] + corners[t * 3 + 2]) / 3.0
-		tri(corners[t * 3], corners[t * 3 + 1], corners[t * 3 + 2], color, centre - xform.origin)
-
-
-# A flat shape with its corners in order, facing `out`. It need not be convex.
-func patch(outline: PackedVector3Array, color: Color, out: Vector3) -> void:
-	var across := out.cross(Vector3.UP)
-	across = across.normalized() if across.length_squared() > 1e-8 else Vector3.RIGHT
-	var rise := across.cross(out).normalized()
-	var flat := PackedVector2Array()
-	for point in outline:
-		flat.append(Vector2(point.dot(across), point.dot(rise)))
-	var corners := Geometry2D.triangulate_polygon(flat)
-	for t in corners.size() / 3:
-		tri(outline[corners[t * 3]], outline[corners[t * 3 + 1]], outline[corners[t * 3 + 2]], color, out)
+		var a := xform * corners[t * 3]
+		var b := xform * corners[t * 3 + 1]
+		var c := xform * corners[t * 3 + 2]
+		tri(a, b, c, color, (a + b + c) / 3.0 - xform.origin)
 
 
 # A flat strip along `path`, lying on a surface whose normals at the path's
@@ -157,13 +161,13 @@ func strip(path: PackedVector3Array, normals: PackedVector3Array, width: Variant
 # Where a ray first meets what has been built so far: {"point", "normal"}, or
 # an empty dictionary when it misses.
 func hit(from: Vector3, toward: Vector3) -> Dictionary:
+	toward = toward.normalized()
 	var nearest := INF
 	var found := {}
-	toward = toward.normalized()
-	for t in _corners.size() / 3:
-		var a := _corners[t * 3]
-		var b := _corners[t * 3 + 1]
-		var c := _corners[t * 3 + 2]
+	for t in _facets_along(from, toward):
+		var a := _points[t * 3]
+		var b := _points[t * 3 + 1]
+		var c := _points[t * 3 + 2]
 		var met: Variant = Geometry3D.ray_intersects_triangle(from, toward * RAY_REACH, a, b, c)
 		if met == null:
 			continue
@@ -177,20 +181,16 @@ func hit(from: Vector3, toward: Vector3) -> Dictionary:
 
 # A smooth curve through `points`, with `steps` pieces between each pair.
 static func curve(points: PackedVector3Array, steps: int = 4) -> PackedVector3Array:
-	var smooth := PackedVector3Array()
+	var smoothed := PackedVector3Array()
 	var last := points.size() - 1
 	for i in last:
 		var before := points[maxi(i - 1, 0)]
 		var after := points[mini(i + 2, last)]
 		for s in steps:
 			var t := float(s) / float(steps)
-			smooth.append(points[i].cubic_interpolate(points[i + 1], before, after, t))
-	smooth.append(points[last])
-	return smooth
-
-
-func _color_at(color: Variant, centre: Vector3) -> Color:
-	return color.call(centre) if color is Callable else color
+			smoothed.append(points[i].cubic_interpolate(points[i + 1], before, after, t))
+	smoothed.append(points[last])
+	return smoothed
 
 
 func _middle(ring: PackedVector3Array) -> Vector3:
@@ -200,15 +200,38 @@ func _middle(ring: PackedVector3Array) -> Vector3:
 	return sum / float(ring.size())
 
 
-func _dabbed(color: Color, at: Vector3) -> Color:
-	if dabs <= 0.0:
-		return color
-	var cell := Vector3i((at * 1500.0).round())
-	var key := ((cell.x * 73856093) ^ (cell.y * 19349663) ^ (cell.z * 83492791)) & 0xFFFFFFFF
-	var value := 1.0 + (SimMath.hash2(key, 5) - 0.5) * 2.0 * DAB_VALUE * dabs
-	var warmth := (SimMath.hash2(key, 11) - 0.5) * 2.0 * DAB_WARMTH * dabs
-	return Color(
-		clampf(color.r * value * (1.0 + warmth), 0.0, 1.0),
-		clampf(color.g * value, 0.0, 1.0),
-		clampf(color.b * value * (1.0 - warmth * 1.6), 0.0, 1.0),
-		color.a)
+func _weld(point: Vector3) -> Vector3i:
+	return Vector3i((point * WELD_PER_METRE).round())
+
+
+# The facets a ray could meet. A ray straight along Z or X, which is how marks
+# are laid on a face, only looks at the facets filed under where it passes.
+func _facets_along(from: Vector3, toward: Vector3) -> Variant:
+	var view := 0 if absf(toward.z) > 0.9999 else (1 if absf(toward.x) > 0.9999 else -1)
+	if view < 0:
+		return _points.size() / 3
+	if _bucketed != _points.size():
+		_file_facets()
+	var across := from.x if view == 0 else from.z
+	var cell := Vector3i(view, floori(across / BUCKET_METRES), floori(from.y / BUCKET_METRES))
+	return _buckets.get(cell, [])
+
+
+func _file_facets() -> void:
+	_buckets.clear()
+	_bucketed = _points.size()
+	for t in _points.size() / 3:
+		var a := _points[t * 3]
+		var b := _points[t * 3 + 1]
+		var c := _points[t * 3 + 2]
+		var low := a.min(b).min(c)
+		var high := a.max(b).max(c)
+		for view in 2:
+			var from := floori((low.x if view == 0 else low.z) / BUCKET_METRES)
+			var to := floori((high.x if view == 0 else high.z) / BUCKET_METRES)
+			for across in range(from, to + 1):
+				for up in range(floori(low.y / BUCKET_METRES), floori(high.y / BUCKET_METRES) + 1):
+					var cell := Vector3i(view, across, up)
+					if not _buckets.has(cell):
+						_buckets[cell] = []
+					(_buckets[cell] as Array).append(t)

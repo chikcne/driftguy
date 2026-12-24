@@ -11,10 +11,10 @@ uniform vec3 behind_lit_side : source_color = vec3(0.12, 0.2, 0.22);
 uniform vec3 behind_shadow_side : source_color = vec3(0.22, 0.34, 0.35);
 uniform vec2 size_metres = vec2(1.0, 1.0);
 uniform float lit_side = -1.0; // -1 when the light falls on the viewer's left of the head
-uniform float stroke_contrast = 0.34;
-uniform float bristle_contrast = 0.1;
-uniform float hue_wander = 0.16;
-uniform float corner_darkening = 0.55;
+uniform float stroke_contrast = 0.16;
+uniform float bristle_contrast = 0.04;
+uniform float hue_wander = 0.07;
+uniform float corner_darkening = 0.3;
 
 void fragment() {
 	vec2 at = (UV - 0.5) * size_metres * vec2(1.0, -1.0);
