@@ -1,0 +1,116 @@
+{
+	"name": "Davy Marsh",
+	"role": "Onsetter and lampman",
+	"place": "The Sump Yard",
+	"accent": "#e6b23a",
+	"conversations": [
+		[
+			"Kettle's on, butty. That's tram grease on your sills, so you came by the rails, so you've seen the lad at the Carbarn.",
+			"Still polishing that tram? Course he is. They say every lamp on his board's red and he's waiting on the one green.",
+			"You needn't tell me a thing. Nobody that comes down this hoist ever does. A car talks enough for two."
+		],
+		[
+			"There's nobody at the top of this shaft now. I work the hoist from the bottom, by bell and brake. You rang, butty, whether you meant to or not.",
+			"When the door goes up you're in the main drift. Rails by the left-hand wall, road on your right. The long pillars will hide you from a gun.",
+			"First hall east is the Landing, where the path comes across the track. Nobody there. They say there never was, even when there was.",
+			"The loading stations have a steel roof and an engine of their own for the lights. When rock's coming down, that's where it isn't."
+		],
+		[
+			"Hear that? Three knocks. He does it before a fall, always has. The Doctor calls it a signal. He's not signalling her.",
+			"My grandfather left him a crust by the wall every shift. So do I. There's never been a fall in this yard. You work that out.",
+			"Old saying: one knock, mind the roof. Two, mind the road. Three, mind yourself. He's knocked nothing but threes all year."
+		],
+		[
+			"One loco still works the drift. Black, with one great lamp on the front. We call it the Night Shift, for it's never off.",
+			"You'll see the light before you see the engine. Its gun fires into the roof, so mind the white rings the same as any other rock.",
+			"And when the rails sing, butty, get off them. That's tubs running loose from the east, and there's no hand on any brake."
+		],
+		[
+			"That's the lamp room. One lamp for every man on the last full shift. He took it off its hook going in and hung it up coming out.",
+			"A bare hook at the end of the shift was the lampman's business. It's all the business I ever had, and I never got used to it.",
+			"They're all hung up now, bar the ones the Clans walked off with. Those are their grandfathers' lamps on their caps. I knew some of them.",
+			"I keep a few on charge. Habit. You never know who'll come up the drift wanting a light."
+		],
+		[
+			"All that's sent down the line ends on that dresser. The jar's from the lass at the Cutting Shed. Out of her boiler, that is. Don't.",
+			"The thermos and the little bucket are from the lady at Vine End. Lost property, each with a label. Lovely hand she has.",
+			"The ingot's from the Tapping Floor. I've a bit on you making the Landing. Don't tell the Doctor, she thinks I only bet on the bird.",
+			"The boy at Longwire sends nothing but dots. I can't read code. I know his hand, though. Always hurrying, that one. Always frightened."
+		],
+		[
+			"The Doctor's at the top of the other shaft with her drums. Rings me on that telephone every morning to give me the interval.",
+			"Clever woman. Never been below ground in her life. She's got him timed to the second and she'll not say his name.",
+			"She wants to know how long he is. I can tell her that for nothing: long enough. The day he comes through a wall, I want that telephone in my hand.",
+			"I'll not say 'told you'. I'll hold it up and let her listen."
+		],
+		[
+			"This is Deputy. Third of the name. A deputy's the man who goes in first and says if it's fit to work, and that's her job exactly.",
+			"When the air's bad she goes quiet. When he's knocking she won't stop. When you came down she had one look and went back to her seed.",
+			"That's as good as you'll get from her, butty. I'd take it.",
+			"Forty years since I saw a bird that wasn't in a cage. That bit of grey down the shaft is all my sky. What's it doing up there? No. The car says dry."
+		]
+	],
+	"events": {
+		"new_driver": [
+			[
+				"Down she comes. Mind your head, butty. There's nothing to hit, but it's manners to say.",
+				"Kettle's on. Let's see where you've been."
+			],
+			"New hands on the wheel. Same car; I know that dent. Come by the stove, butty, and let the car do the talking.",
+			[
+				"Starting from the yard, are you? Then you came down clean, with nothing on you to read. That's no use to me at all.",
+				"Tea, anyway."
+			]
+		],
+		"nemesis_killed": [
+			[
+				"That's soot on your roof from no chimney, and there's a bit of rotor in your grille. You never.",
+				"They say that machine's been up since the night the city went. Wait till I ring the Doctor. She'll want its dimensions."
+			]
+		],
+		"near_dead": [
+			"Dear God, butty, there's more daylight in that car than comes down my shaft. Sit by the stove. I've seen worse drive out of here. Not often."
+		],
+		"after_midnight": [
+			[
+				"Past midnight by the up-top clock. I know, the bird had her head under her wing, and you woke her.",
+				"They say nothing good comes down a shaft after twelve. They say a lot. Tea."
+			]
+		],
+		"skipped_outpost": [
+			"No tram grease. No brick dust. Hedge clippings under city muck. You never stopped at the Carbarn. The lad'll be heartbroken. I'll not tell him."
+		],
+		"last_won": [
+			[
+				"They say somebody went right through. Out the bottom of everything. The sounder rattled an hour and I couldn't read a word.",
+				"I knew, though. The bird sang. She never sings."
+			]
+		],
+		"last_reached_magma": [
+			"They say the last one got out the far end, into the hot country. The lass at the Tapping Floor weighed what was left and sent me the ticket."
+		],
+		"last_died_in_subterranean": [
+			"The last one never made the Landing. I heard the roof go from here. I put two crusts out that night. It's all I know to do."
+		],
+		"last_died_after_midnight": [
+			"The last one was still out past twelve when it took them. The pit's a different pit after midnight, butty. Be in somewhere by then."
+		],
+		"last_died": [
+			"Same car, new butty. I'll not ask. The car's told me already: it didn't end down here, and it didn't end well."
+		],
+		"last_abandoned": [
+			"They say the last one got out and walked. Left the car on the road like a dropped lamp. Well. A walking man's a living man."
+		]
+	},
+	"generic": [
+		"Kettle's on, butty. Door's half up. The road's where it was: east, and mind the roof.",
+		"He's been knocking this morning. Threes. I've put his crust out early.",
+		"They say the Night Shift's about. When the rails sing, get off them.",
+		"The Doctor rang. Seventy-five seconds, she says. I said I know, I can hear him. She put the telephone down.",
+		"Deputy's eating. That's a good sign. Go on with you."
+	],
+	"payout": [
+		"Level {level}. All that iron comes off here, butty; the drift won't thank you for the weight. {points} for it, and that's fair.",
+		"Level {level}, they say. {points}. I'll keep the best of the bolt-ons for the dresser."
+	]
+}

@@ -72,6 +72,9 @@ var car_spot := Vector3.ZERO
 var car_yaw_deg := 0.0
 var car_entry := Vector3(0.0, 0.0, -17.0) # where the car rolls in from
 var car_exit := Vector3(0.0, 0.0, 19.0) # and where it leaves to
+# Either may be straight above or below the spot instead: the car is then
+# lowered or raised where it stands, and car_moved() tells the garage how high
+# it is, to move a cage or a hoist deck with it.
 # A car parked above or below the ground climbs to its spot over this many
 # metres at the end of its way in, and comes down over them on its way out.
 var car_ramp := 3.0

@@ -227,18 +227,22 @@ func roll_out() -> float:
 
 
 # Along the ground in a straight line. The spot may be above or below the
-# ground outside; the car climbs to it over the garage's car_ramp metres.
+# ground outside; the car climbs to it over the garage's car_ramp metres. A
+# way in or out that is straight above or below the spot lowers or raises the
+# car there instead, as a cage or a hoist does.
 func _drive(from: Vector3, to: Vector3, seconds: float, easing: Tween.EaseType) -> void:
 	_stop_car()
 	car.rotation.y = -deg_to_rad(garage.car_yaw_deg)
 	_set_car_at(from)
 	var spot := garage.car_spot
 	var ramp := maxf(garage.car_ramp, 0.01)
+	var hoisted := Vector2(from.x - to.x, from.z - to.z).length() < 0.01
 	var move := func(progress: float) -> void:
 		var at := from.lerp(to, progress)
-		var away := Vector2(at.x - spot.x, at.z - spot.z).length()
-		var outside := from.y if from != spot else to.y
-		at.y = lerpf(spot.y, outside, smoothstep(0.0, 1.0, away / ramp))
+		if not hoisted:
+			var away := Vector2(at.x - spot.x, at.z - spot.z).length()
+			var outside := from.y if from != spot else to.y
+			at.y = lerpf(spot.y, outside, smoothstep(0.0, 1.0, away / ramp))
 		_set_car_at(at)
 	_car_tween = create_tween()
 	_car_tween.tween_method(move, 0.0, 1.0, seconds).set_trans(Tween.TRANS_CUBIC).set_ease(easing)

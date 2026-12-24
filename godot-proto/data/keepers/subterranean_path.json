@@ -1,0 +1,136 @@
+{
+	"name": "Dr. Odile Quist",
+	"role": "Seismologist, the Deep Survey",
+	"place": "Station Nine",
+	"accent": "#8fd6a6",
+	"conversations": [
+		[
+			"This goes under the car. Four bolts. It weighs three hundred and ten grams and it hears everything within sixty metres of you.",
+			"It sends up the cable for as long as it is in one piece. I file each trace by the depth it reached.",
+			"I am told the smoke off your tyres does the work down there. Drive sideways, then. It gives a lovely clean trace."
+		],
+		[
+			"Four hundred and ten metres to the bottom. The cage takes fifty seconds. The last volunteer said it felt longer; I timed it and it did not.",
+			"You come out on Level 4, facing east. The lit gallery is the path. The dark ones either side join it again. None of them is a dead end.",
+			"The green arrows on the floor point east and glow by themselves. Somebody was very thorough, once."
+		],
+		[
+			"The signal comes every seventy-five seconds this morning. By tonight it will be every twenty.",
+			"I would not be down there by tonight. I say this to everyone, and then I listen to them being down there tonight.",
+			"Twenty-five years, and the interval has never once been late. You will feel it before you hear it. I hear it first."
+		],
+		[
+			"The lamps along the path are on the mains. They burn warm until the fans stop. Then they go amber, and then they begin to drop.",
+			"About the middle of the day the mains fail altogether. Three seconds of dark. I have timed it: three.",
+			"Then one lamp in three comes back blue, for a while. After those you have the seam at the foot of the walls, which never goes out."
+		],
+		[
+			"Rock gives notice. A crack overhead, then dust, then a round shadow on the floor that grows, with a white ring closing on it.",
+			"When the ring meets the shadow, be somewhere else. A small fall is three metres across. A large one is seven, and leaves a boulder.",
+			"It lands on the Clans exactly as it lands on you. The patient has no favourites. I find that restful."
+		],
+		[
+			"Where the roof is bad the old men stood timber props under it, on black and yellow paint. Dust trickles. The props creak. That is the notice.",
+			"Knock one out at speed and you have one and a half seconds. Nine metres of roof comes down where it stood, and any prop nearby goes with it.",
+			"A volunteer once took out three in a row with a file of bikes behind. The trace has a flat top. I keep it on the wall."
+		],
+		[
+			"The people who ran the mine stayed in it. Four generations, I should say. White machines, and a lamp on every cap.",
+			"They come along a gallery nose to tail. The air is still down there, so your smoke stands eight seconds, not five. One slide stops the file.",
+			"The floodlight lorry goes out if you smoke it, and then its friends are in the dark. They like the dark no more than anyone. Interesting."
+		],
+		[
+			"From about midday there are animals in the walls. Pale, blind, as long as your car, with ore growing along their backs.",
+			"A patch of rock cracks and glows for about a second, and one drops out. Falling rock does nothing to them. They eat the rubble.",
+			"On the drums they are a chewing at nine hertz. I had it down as a pump for six years. One does not like to be wrong for six years."
+		],
+		[
+			"Mr. Marsh at the freight shaft says something is knocking. Mr. Marsh also feeds a canary at the table.",
+			"He rings on the shaft telephone to tell me what 'they say'. I ask who says. In twenty-five years he has not produced one of them.",
+			"He calls the interval before a fall to the second, mind, and he has no instruments at all. I have not told him so."
+		],
+		[
+			"I was a student the night the city emptied. The Institute's alarm rang at eleven minutes to midnight. I was on the drums. I stayed on them.",
+			"A fire engine came. Number 31; I saw it from that window. It went in at the main gate. I did not see it come out, but I was not watching the gate.",
+			"The lights at the Institute are on, if anyone on the ring road wonders. They are mine. I ran a cable across in the first winter."
+		],
+		[
+			"The patient is four hundred metres of slate, and by every rule it should be perfectly quiet. It is not.",
+			"A fault would wander. Water would follow the rain. This keeps time, and since the spring it has come nearer by about a metre a day.",
+			"Something is in there that is not rock. I am a seismologist. I do not get to say that very often, and I enjoy it every time."
+		],
+		[
+			"You will have seen the drawing. Everything above the ring, I measured. The question mark is the only thing on it I drew freehand.",
+			"I do not need you to come back. I should like to be plain about that. I need you close to it with the geophone still on.",
+			"How long, how wide, and how fast it goes through rock. Three numbers. Then I rub out the mark and write them in. That will be a good day.",
+			"Off you go, then. Somewhere interesting, please."
+		]
+	],
+	"events": {
+		"new_driver": [
+			[
+				"Ah, the volunteer! Hold still, this goes under the car. It weighs nothing and it hears everything.",
+				"Do try to take it somewhere interesting."
+			],
+			"A new volunteer in the old car. Lovely. The mounting holes are already drilled, so this will take no time at all.",
+			[
+				"You are starting from my door, so the city has not shaken you about first. I shall get a cleaner zero from you.",
+				"Hold still. Four bolts."
+			]
+		],
+		"nemesis_killed": [
+			[
+				"The helicopter is down? It has crossed my roof at midnight for twenty-five years. Eleven hertz, on every drum I own.",
+				"I shall have a clean night trace for the first time since I was a student. Lovely. Thank you. I mean that as a measurement."
+			]
+		],
+		"near_dead": [
+			"Dear me. About three quarters of the car is missing. Sit still, it all goes back on here. The geophone needs a sound floor to bolt to.",
+			"That is the worst condition I have logged at this door for a thing still moving. We mend it before the cage goes. I insist."
+		],
+		"after_midnight": [
+			[
+				"You came through the city after midnight. I know: I had the rotor on drum three for an hour, and under it a small engine going very fast.",
+				"That was you. Lovely trace. Dreadful idea."
+			]
+		],
+		"skipped_outpost": [
+			"You did not stop on the ring road. So the clock was never set back and the car has a whole city bolted to it. A long baseline. Lovely."
+		],
+		"last_won": [
+			[
+				"The last trace ran off the bottom of my paper. Through the patient, through the hot rock, and on. Then it stopped, quite gently.",
+				"I have nothing to file it under. I have put it in a drawer by itself."
+			]
+		],
+		"last_reached_hell": [
+			"The last trace went deeper than my cable is long. I listened to the end of the cable for some time afterwards. One does."
+		],
+		"last_reached_magma": [
+			"The last volunteer went clean through the patient and out into the hot rock. The geophone melted at 1,100 metres. A good depth to be filed under."
+		],
+		"last_died_in_subterranean": [
+			"The last trace ends on Level 4 with a roof on it. It is a very clear record of a roof. I am sorry, and it is also very clear."
+		],
+		"last_died_after_midnight": [
+			"The last volunteer was still out after the lamps. I had an engine and something much larger on the same drum. For a while it was a duet."
+		],
+		"last_died": [
+			"No trace from the last volunteer. They did not reach my door. A blank roll is still a result, so I have filed it."
+		],
+		"last_abandoned": [
+			"The last volunteer switched off and walked away, I gather. The geophone records that as silence. I have a great deal of silence on file."
+		]
+	},
+	"generic": [
+		"The geophone is on. Four bolts, all tight. Somewhere interesting, please.",
+		"The signal is keeping time this morning. Every seventy-five seconds. It will not stay so polite.",
+		"White ring on the floor: be elsewhere. Timber on yellow paint: yours to knock down. That is the whole of my advice.",
+		"Mr. Marsh rang. 'They say' it will be a bad night. They say so every night, and they are usually right, which is annoying.",
+		"Fifty seconds down in the cage. I shall be listening to all of them."
+	],
+	"payout": [
+		"Level {level}. The fittings come off before the cage goes; they rattle on the trace. {points} for them. Lovely.",
+		"Level {level}, so {points}. Everything loose comes off here. The geophone wants a quiet car."
+	]
+}
