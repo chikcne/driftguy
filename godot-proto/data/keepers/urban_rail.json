@@ -1,0 +1,112 @@
+{
+	"name": "Notch",
+	"role": "Motorman in waiting",
+	"place": "The Carbarn",
+	"accent": "#3f9a6c",
+	"conversations": [
+		[
+			"You know what a motorman is? It's the one who makes it go. That's you. I've got the cap and the key and I've never made anything go.",
+			"See the handle in the cab? Eight notches. Off, one, two, three, four, then the fast ones. I can run them in my sleep. They said I did.",
+			"That's where the name's from. Notch. Is it a good name? Don't say. You go, and I'll stop here and practise. Somebody has to be ready."
+		],
+		[
+			"That's the board. The white line is the whole Tramway, Carbarn to Terminus, with a lamp for every crossing. See what colour they are?",
+			"Red. All of them, all my life. Red means don't. You can't take a car out on a red. It isn't done. They were very clear about it.",
+			"One green at the Terminus. That's all. One. I've never seen one lit. I've got the bulbs.",
+			"If somebody got all the way down the line it would clear. Wouldn't it? It might be you. It might! Don't tell me if it isn't."
+		],
+		[
+			"You'll meet the twelve-oh-five. Don't call it the other thing. Not in here. I think it hears. Do you think it hears?",
+			"It's the only thing in the city that still keeps its time. I respect that. I hate it and I respect it. Is that allowed?",
+			"There's no standing off on the Tramway, the walls are too close. Duck down a side street and its crew lose you. Then the big gun looks.",
+			"It only comes out when you're on its road. As if it's the last service and you're in the way. You are, though. Aren't you."
+		],
+		[
+			"Every cross street is a level crossing. Two posts, two red lamps and a bell. Left, right, left. I can see the first pair from the door.",
+			"When the bells start at a crossing you've got Carbarn, Market, Exchange. Said quick. Then it's there.",
+			"Whatever's on the crossing when it comes isn't, after. That goes for them too. Did you know you can use that? I worked it out. From here."
+		],
+		[
+			"Every few stops there's a station. A square on the north side, a shed, a little canopy. You'll be glad of them. There's room.",
+			"On the Tramway it's a wall each side and the wrecks. In a station you can turn. Round and round, with the smoke. Is it fun? It looks fun.",
+			"There are things piled between the shed and the track. Hoards. They're guarded. Everything good is guarded. Have you noticed that?"
+		],
+		[
+			"There were five of them when I was small. Depot staff. They didn't go when the city went. Somebody had to mind the cars.",
+			"They taught me on that one. Number Forty. She doesn't go, there's no current, but everything on her works. I do the brass on Sundays.",
+			"They went one at a time, the way old people do. Mrs. Ruta was last, the traffic clerk. She said keep the glass clean. So you'll be seen.",
+			"I live in Forty now. Stove, curtains. Is that odd? She's a good car. She faces the door. She's been ready longer than I have."
+		],
+		[
+			"Did you hear a bell on your way in? If it was noon you did. That's the Chief, up at Engine House Thirty-One. Two kilometres round.",
+			"She rings it every noon. It's how I know it's noon. Then I wind the cab clock and check the board. Without her it's just light and dark.",
+			"I've never been up there. She's never said come. Does she know I'm here? She must. You'd ring a bell for somebody. Wouldn't you?"
+		],
+		[
+			"Want to see something? Wait. Here. A box of signal bulbs. Green ones. It came down the line on a wagon by itself, years back.",
+			"There's a label. Lost Property, unclaimed, forwarded with compliments. Lovely handwriting. A lady, back up the line. I never met her.",
+			"Who loses a box of green bulbs? Nobody. She found them and thought of somebody who'd want them. That's what I think.",
+			"So I'm ready. Bulbs, key, cap. All I need is the one lamp, Motorman. Terminus. You're going that way anyway. Aren't you?"
+		]
+	],
+	"events": {
+		"new_driver": [
+			[
+				"Motorman! Sorry. Is that all right? It's the best word I've got.",
+				"What's it like when it goes? No, don't. I'll find out. I'll find out."
+			],
+			"A new Motorman! Same car, though. Hello, car. Can it tell it's different hands on the wheel? I bet it can tell.",
+			[
+				"You're starting from here? From my road? Nobody starts from here.",
+				"That's an honour, Motorman. Is it an honour? It is for me."
+			]
+		],
+		"nemesis_killed": [
+			[
+				"It's down? The big mower, the one as wide as the road? It's down.",
+				"Oh. Oh, that changes the whole timetable. Do you know what that means? No, nor do I. But it's down!"
+			]
+		],
+		"near_dead": [
+			"Over the pit. Now. Don't talk. You don't, do you. Good. I can see daylight through her. That isn't right. I'll get the lamp."
+		],
+		"after_midnight": [
+			[
+				"It's gone midnight! I said every stop to the Terminus and back, twice over, and you still weren't in.",
+				"Nothing good runs after midnight. Only the twelve-oh-five, and that's not until five past. Come in. Come in."
+			]
+		],
+		"skipped_outpost": [
+			"You ran a stop! Straight through, didn't even slow? You can do that? Of course you can, you're a Motorman. Don't do it to me, though."
+		],
+		"last_won": [
+			[
+				"The board flickered. In the night. One lamp, the far end, just the once. I sat up till morning and it didn't do it again.",
+				"Was that the last Motorman? Was that it starting? I've checked every bulb. Go and make it do it again."
+			]
+		],
+		"last_reached_subterranean": [
+			"The last Motorman got clear through the city. To the gate! And the lamp stayed red. Why would it stay red? Could it be the bulb?"
+		],
+		"last_died_in_urban": [
+			"The last Motorman went out that door and the lamps never changed. I listened for the bells all day. You'll go further. You look like further."
+		],
+		"last_died": [
+			"The car's back and it's somebody new. I don't ask. Mrs. Ruta said you never ask a crew where the last crew went. You make the tea."
+		],
+		"last_abandoned": [
+			"The last Motorman got down and walked away from the car. From this car. I'd never. Would you? Say you wouldn't. Well. Don't."
+		]
+	},
+	"generic": [
+		"Board's red. All of it. Still. Go and change one, Motorman. Just the one.",
+		"Carbarn, Market, Exchange, and on. I'd say the rest but you'll see them. I've only ever said them.",
+		"No bells yet today. That's either good or it's early. Is it early?",
+		"I did the brass. I always do the brass. You never know which day it'll be.",
+		"The rails are clear as far as the first crossing. After that it's yours. It always was, really."
+	],
+	"payout": [
+		"Level {level}! Is that good? It sounds good. That's {points} for you. The fittings come off over the pit. Mind your head.",
+		"It all comes off, Motorman, that's the rule. {points} points for level {level}. I keep the bits in Forty. Under the seats."
+	]
+}

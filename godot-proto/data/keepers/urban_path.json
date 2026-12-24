@@ -1,0 +1,130 @@
+{
+	"name": "Chief Brandt",
+	"role": "Station chief, Engine House 31",
+	"place": "Engine House 31",
+	"accent": "#c7de4f",
+	"conversations": [
+		[
+			"That locker by the door is yours. The tape says PROBIE. It said PROBIE for the last one. Tape's cheap.",
+			"The others have names on them. Leave those alone. They're out on a call.",
+			"You report here, you get briefed, you go in. That's the watch. Copy? You don't say much. I can work with that."
+		],
+		[
+			"Eyes on the run board. White lines are streets. Blue is buildings. You drive on the white.",
+			"Streets only. The buildings are shut and the gaps belong to somebody. If a lane looks clear, ask who cleared it.",
+			"A brass peg means I know that block is shut. No peg means I don't know. It does not mean open."
+		],
+		[
+			"Everybody left at once and nobody got far. The cars are where they stopped. Drill: look, pick a lane, commit.",
+			"There is always one lane through. Sand has blown down it, so follow the sand. Or take the pavement and pay in lamp posts.",
+			"A burnt one will not move. A rusty one moves if you hit it right, and drops something. Find out which is which slowly. Once."
+		],
+		[
+			"Smoke sits in there. Nothing to blow it away. First useful thing that city's done in years.",
+			"Lay it wall to wall and they have nowhere else to drive. Weave the wrecks and you're making it anyway.",
+			"In my trade you get low and get out of the smoke. In yours you make it and leave it behind. I've stopped arguing."
+		],
+		[
+			"Tollmen. Black and yellow, a number on every roof. They charge by the block, and a block that doesn't pay gets shut.",
+			"Every brass peg on that board is a street they closed. I started with a tin of two hundred. I'm well into the second tin.",
+			"They have never come to this door for a toll. I'd like them to. I have one hose that still makes pressure."
+		],
+		[
+			"Roller doors in the street walls. If one rattles and shows light under it, it is about to open on you. You get four seconds.",
+			"Drill. One: ram it before it's up, and it jams. Two: leave smoke lying against it. Three: be somewhere else.",
+			"My own doors are wood and go up by hand. Nothing has come out of them at speed since the engine did."
+		],
+		[
+			"A red line down the middle of the street, end to end. That's a Longshot. A gun on a pickup, parked at the far end.",
+			"The line follows you. Then it goes wide and stops. When it stops, be off it. Sideways will do. You're good at sideways.",
+			"It can't shoot through a bus. You'll have cursed the wrecks all day. Put one between you and the far end and say thank you."
+		],
+		[
+			"They will close a street while you are looking at it. Bus on its side, barriers, wall to wall. Red flares at the corner before.",
+			"There's a gap with a yellow X on it. Two wrecks, nose to nose. Hit it straight and fast and it opens. Slow, and you're part of it.",
+			"Or turn off at the flares. It costs you a block. Nobody on my watch was ever written up for going round."
+		],
+		[
+			"Down the ring road is the Tramway. When the bells go at a crossing, something long is about to be across it. Don't race a bell.",
+			"There's a lad down at the Carbarn. Two kilometres. Lives in a tram. I ring the house bell at noon and he sets his day by it.",
+			"I've never told him to come in. He's never asked. He is keeping a watch of his own down there. I know what that looks like."
+		],
+		[
+			"The night it emptied, a curfew was called and an alarm came in from the Institute. Far end of the city. Thirty-One turned out.",
+			"Six on the engine. One stays to mind the house. That's procedure, and it was my turn.",
+			"I logged them out before midnight. I have not logged them back. The page is still open. You don't turn a page on an open call."
+		],
+		[
+			"The set's dead. The dial hasn't lit since. I key it every night all the same. Engine House to Engine Thirty-One, report.",
+			"Then I say stand by, and I stand by. Then I say out.",
+			"You key a dead set for one reason. So that if it's ever not dead, you were on it.",
+			"If you get as far as the Institute, look for a light. Any light. That's not an order. Say again: it is. Look."
+		],
+		[
+			"Nobody's stood me down, Probie. That's all it is. You don't walk off a watch because it got long.",
+			"A watch ends when somebody walks in and says: I have it. I look at every one of you that rolls in through the back.",
+			"Then you roll out the front. Copy. That's the job I gave you, so I can't complain about it.",
+			"One day one of you stays, or six of mine come home. Either way I get to sit down. Go on. Out."
+		]
+	],
+	"events": {
+		"new_driver": [
+			[
+				"Engine House Thirty-One. New face, same car. Copy.",
+				"That locker's yours, Probie. Don't put anything in it you want back."
+			],
+			"New probationer. Stand there. You're on my watch as far as that door, and under my orders after it.",
+			"Fresh hands on the same wheel. Copy. Locker by the door, briefing off the board, then you go in. In that order."
+		],
+		"nemesis_killed": [
+			[
+				"Say again? The mower. The one as wide as the road. You stopped it.",
+				"Copy. That goes in the log in ink. Don't let it go to your head, Probie. The city doesn't read my log."
+			]
+		],
+		"near_dead": [
+			"Say again? No. Don't say again. I can see it. Engine off. Out of the seat. That's an order, and it's the easy one."
+		],
+		"after_midnight": [
+			[
+				"It's past midnight. In my city that's curfew. Stand by. Sit down. Drink that.",
+				"You were out in the lawns after dark with that thing mowing. I don't want to hear how. Good. You're not telling me."
+			]
+		],
+		"skipped_outpost": [
+			"You ran past a house that had its doors open for you. Noted. On my watch you check in. You're checked in now."
+		],
+		"last_won": [
+			[
+				"The last probie finished the job. Don't ask how I know. A chief knows when a call has been closed.",
+				"Yours is still open. Board. Briefing. Go."
+			]
+		],
+		"last_reached_subterranean": [
+			"The last one cleared my city and went down the shaft at the Institute. So the gate still opens. That's not nothing."
+		],
+		"last_died_in_urban": [
+			"The last one I briefed didn't clear the city. Same board, same briefing. So listen harder than they did."
+		],
+		"last_died_after_midnight": [
+			"The last one was still out after midnight. Curfew is not a suggestion. Be under a roof by then. Mine, or the next one."
+		],
+		"last_died": [
+			"The last one is off the board. I don't mourn on shift. You get the same orders. Carry them out better."
+		],
+		"last_abandoned": [
+			"The last one left the car and walked off the job. No relief, no handover. I have words for that. None are for a probie's ears."
+		]
+	},
+	"generic": [
+		"Board's the same as yesterday. Streets only. Go.",
+		"Nothing new to brief. That isn't good news, it's no news. Out.",
+		"Stand by. No. Nothing. Thought I heard the set. Carry on, Probie.",
+		"Locker's still yours. Still empty. Good. You're learning.",
+		"Noon bell's rung, the engine's still out, you're still passing through. The watch continues."
+	],
+	"payout": [
+		"Level {level}. Everything you bolted on stays in my bay. House rules. That's {points} points. Spend them before you roll.",
+		"Kit off. All of it. Level {level} gets you {points}. Sign for it. You can't? Copy. I'll sign."
+	]
+}
