@@ -10,6 +10,9 @@ extends Biome
 # scripts/biomes/suburban/.
 
 
+const GARAGES_FROM := 420.0
+const SIRENS_FROM := 540.0
+const THREE_COME_OUT := 720.0
 const SMOKE_LIFE := 0.8
 const SMOKE_GROWTH := 0.3
 const SMOKE_LAUNCH := 0.5
@@ -22,6 +25,8 @@ const SCRAP_PACE := [[0.0, 0.14], [600.0, 0.2], [900.0, 0.3]]
 
 var _hoppers := SuburbHopper.new()
 var _clubhouse := SuburbClubhouse.new()
+var _checkpoints := RoadCheckpoint.new()
+var _garages := AmbushDoor.new("garage_door")
 
 
 func _init() -> void:
@@ -86,7 +91,12 @@ func enter(ctx: BiomeContext) -> void:
 
 func raiders() -> void:
 	variants = SuburbWatch.variants()
-	creatures = [SuburbBins.new(), SuburbMortar.new(), _clubhouse, _hoppers]
+	creatures = [SuburbBins.new(), SuburbMortar.new(), _clubhouse, _hoppers, _checkpoints.wardens("warden"), _garages]
+	hazards = [_checkpoints]
+	_checkpoints.sites_near = _checkpoint_sites
+	_garages.doors_near = _garage_doors
+	_garages.from_time = GARAGES_FROM
+	RoadCheckpoint.register_icon()
 	waves = SuburbWatch.waves()
 	waves_loop = 4
 	quotas = SuburbWatch.quotas()
@@ -149,6 +159,10 @@ func update(_dt: float, ctx: BiomeContext) -> void:
 			SuburbStreets.hold_ambush(threat, ctx, 62.0, 85.0)
 		elif threat.size > 1 and threat.kind != "nemesis":
 			SuburbStreets.hold_ambush(threat, ctx)
+	_checkpoints.extra_bottles = 1 if ctx.time >= SuburbWatch.NIGHT_WATCH else 0
+	if ctx.time >= SuburbWatch.NIGHT_WATCH and ctx.time < SuburbWatch.NIGHT_WATCH + 5.0 and ctx.once("night_watch"):
+		ctx.banner("THE NIGHT WATCH IS ON")
+		ctx.audio.train_horn()
 	# A yard behind a house is the one place a roof can come between the
 	# camera and the car: thin whatever stands over it there.
 	var car := ctx.car
@@ -171,3 +185,43 @@ func smoke_cover(x: float, z: float, out: SmokeCover) -> void:
 	out.life = 1.0 + SMOKE_LIFE * held
 	out.growth = 1.0 - SMOKE_GROWTH * held
 	out.launch = 1.0 - SMOKE_LAUNCH * held
+
+
+# --- checkpoints and garages ---
+
+# The plan's checkpoints near the car, as RoadCheckpoint wants them.
+func _checkpoint_sites(ctx: BiomeContext) -> Array:
+	var at := SuburbPlan.local(ctx.car.x, ctx.car.z)
+	var out := []
+	for site in SuburbPlan.checkpoints_near(at.x, at.y, RoadCheckpoint.RAISE_AT):
+		var spot := SuburbPlan.world(site["bx"], site["bz"])
+		if Rails.near_track(spot.x, spot.y, 22.0) or Rails.near_depot(spot.x, spot.y, 22.0):
+			continue
+		var first: bool = site["first"]
+		out.append({
+			"key": site["key"], "x": spot.x, "z": spot.y, "heading": PI * 0.5,
+			"half_road": site["half_road"], "front": site["front"], "gate_side": site["gate_side"],
+			"bottles": 1 if first else 2, "siren": ctx.time >= SIRENS_FROM and not first, "cache": 5,
+		})
+	return out
+
+
+func _garage_doors(ctx: BiomeContext) -> Array:
+	var at := SuburbPlan.local(ctx.car.x, ctx.car.z)
+	var out := []
+	if not SuburbPlan.in_grid(at.x):
+		return out
+	for door in SuburbPlan.garages_near(at.x, at.y, 90.0):
+		var spot := SuburbPlan.world(door.x, door.y)
+		if Rails.near_track(spot.x, spot.y, 20.0) or Route.near_outpost(spot.x, spot.y, 14.0):
+			continue
+		out.append({
+			"key": "%d:%d" % [int(door.x), int(door.y)], "x": spot.x, "z": spot.y,
+			"heading": 0.0 if door.z > 0.0 else PI,
+			"kinds": ["wagon", "paperboy", "wagon"], "count": 3 if ctx.time >= THREE_COME_OUT else 2,
+		})
+	return out
+
+
+func way_round(from: Vector2, target: Vector2) -> Vector2:
+	return _checkpoints.way_through(from, target)

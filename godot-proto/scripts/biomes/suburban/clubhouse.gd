@@ -22,6 +22,7 @@ const HOLD := 2
 const CHASE := 3
 
 var _bodies: SimMath.InstanceBatch
+var _arrivals: Array[Array] = [] # [kind, x, z, heading], for update(): nothing may be spawned from steer()
 
 
 func _init() -> void:
@@ -44,13 +45,23 @@ func build(_ctx: BiomeContext) -> void:
 	_bodies = add_batch(_model(), 4)
 
 
+func enter(_ctx: BiomeContext) -> void:
+	_arrivals.clear()
+
+
+func update(_dt: float, ctx: BiomeContext) -> void:
+	for a in _arrivals:
+		ctx.spawn(a[0], a[1], a[2], a[3])
+	_arrivals.clear()
+
+
 func on_spawn(e: EnemySystem.Enemy, ctx: BiomeContext) -> void:
 	e.mon_state = COME
 	e.data = {"riders": 0, "next": 0.0, "slew": 1.0 if randf() < 0.5 else -1.0, "across": 0.0}
 	if ctx.time >= JINGLE_FROM:
 		var fx := sin(e.heading)
 		var fz := cos(e.heading)
-		ctx.spawn("jingle", e.x - fx * 13.0, e.z - fz * 13.0, e.heading)
+		_arrivals.append(["jingle", e.x - fx * 13.0, e.z - fz * 13.0, e.heading])
 
 
 func steer(e: EnemySystem.Enemy, dt: float, ctx: BiomeContext) -> void:
@@ -108,7 +119,7 @@ func steer(e: EnemySystem.Enemy, dt: float, ctx: BiomeContext) -> void:
 					var side := 1.0 if dx * cos(e.heading) - dz * sin(e.heading) > 0.0 else -1.0
 					var px := e.x + cos(e.heading) * side * 3.6
 					var pz := e.z - sin(e.heading) * side * 3.6
-					ctx.spawn("paperboy", px, pz, atan2(dx, dz))
+					_arrivals.append(["paperboy", px, pz, atan2(dx, dz)])
 			var passed := dist > PASSED and (car.vx * dx + car.vz * dz) > 0.0 and e.mon_timer < BLOCK_SECONDS - 1.5
 			if e.mon_timer <= 0.0 or passed:
 				e.mon_state = CHASE

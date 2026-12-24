@@ -86,6 +86,7 @@ const MIX := {
 const CHECKPOINT_BLOCKS := Vector2i(6, 8) # blocks of Parkway between checkpoints
 const CHECKPOINT_LOT := 3 # the lot a checkpoint stands in front of
 const STRIP_CHECKPOINT := 6300.0
+const GARAGE_DOOR := Vector2(3.1, 4.3) # the doorway of SuburbProps.house_garage(), to the right of and out from its middle
 
 static var _seed := -1
 static var _built := false
@@ -316,6 +317,50 @@ static func checkpoints() -> Array[Dictionary]:
 	return _checkpoints
 
 
+# The checkpoints within `reach` of a point: the Parkway's own, and those on
+# other streets, one stretch between avenues in 8 in the Outer Estates, one
+# in 5 in the Tract and one in 3 in the Inner Ring.
+static func checkpoints_near(bx: float, bz: float, reach: float) -> Array[Dictionary]:
+	ensure()
+	var out: Array[Dictionary] = []
+	for site in _checkpoints:
+		if absf(float(site["bx"]) - bx) < reach and absf(float(site["bz"]) - bz) < reach:
+			out.append(site)
+	for i in range(int(floor((bx - reach - GRID_FROM) / BLOCK_X)), int(floor((bx + reach - GRID_FROM) / BLOCK_X)) + 1):
+		if i < 2 or i > AVENUES - 2:
+			continue
+		var at := avenue_bx(i) + EDGE + (float(CHECKPOINT_LOT) + 0.5) * LOT
+		var district := district_at(at)
+		var chance := 1.0 / 8.0 if district == OUTER else (0.2 if district == TRACT else 1.0 / 3.0)
+		for s in range(int(ceil((bz - reach) / BLOCK_Z)), int(floor((bz + reach) / BLOCK_Z)) + 1):
+			if s == parkway_street(i) or _dice(i, s, 0, 0, 51) >= chance:
+				continue
+			out.append({
+				"key": "side%d:%d" % [i, s], "bx": at, "bz": float(s) * BLOCK_Z,
+				"gate_side": 1.0 if _dice(i, s, 0, 0, 52) < 0.5 else -1.0,
+				"half_road": ROAD_HALF, "front": EDGE + LAWN, "first": false, "district": district,
+			})
+	return out
+
+
+# The garages the Watch use within `reach` of a point: (bx, bz) of the middle
+# of the doorway and the way out, +1 north or -1 south.
+static func garages_near(bx: float, bz: float, reach: float) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for i in range(int(floor((bx - reach - GRID_FROM) / BLOCK_X)), int(floor((bx + reach - GRID_FROM) / BLOCK_X)) + 1):
+		if not has_block(i):
+			continue
+		for j in range(int(floor((bz - reach) / BLOCK_Z)), int(floor((bz + reach) / BLOCK_Z)) + 1):
+			for row in 2:
+				var plan := row_of(i, j, row)
+				if plan.garage < 0:
+					continue
+				var at := Vector3(plan.lot_bx(plan.garage) + plan.facing * GARAGE_DOOR.x, plan.house_bz + plan.facing * GARAGE_DOOR.y, plan.facing)
+				if absf(at.x - bx) < reach and absf(at.y - bz) < reach:
+					out.append(at)
+	return out
+
+
 static func district_at(bx: float) -> int:
 	if bx < STRIP_TO:
 		return HIGHWAY
@@ -469,7 +514,7 @@ static func on_parkway(bx: float, bz: float, pad: float = PARKWAY_EDGE) -> bool:
 # pocket (an alley, a gap between two houses, a garage drive, a checkpoint).
 static func shelter(bx: float, bz: float) -> float:
 	ensure()
-	for site in _checkpoints:
+	for site in checkpoints_near(bx, bz, 14.0):
 		if absf(bx - float(site["bx"])) < 12.0 and absf(bz - float(site["bz"])) < float(site["front"]):
 			return 1.0
 	if not in_grid(bx):

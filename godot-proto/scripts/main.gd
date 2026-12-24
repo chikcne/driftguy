@@ -2916,22 +2916,32 @@ func _update_crates(dt: float) -> void:
 func _check_drift_gates(_dt: float, prev_x: float, prev_z: float) -> void:
 	if _car.forward_speed <= 0.0 or _car.has_dash_momentum():
 		return
+	if _car.rear_tyre_heat <= GATE_HEAT_MIN or _car.speed <= GATE_SPEED_MIN:
+		return
+	var gate := _world.find_gate_crossing(prev_x, prev_z, _car.x, _car.z)
+	if gate != null and pay_drift_gate(gate.width) > 0:
+		_world.clear_gate(gate)
+
+
+# Pays for a gap `width` metres wide taken sliding now, and returns the XP: 0
+# when the car is too slow or its tyres too cool for it to count. A biome with
+# a gate of its own (RoadCheckpoint) calls this as the car goes through.
+func pay_drift_gate(width: float) -> int:
+	if _car.forward_speed <= 0.0 or _car.has_dash_momentum():
+		return 0
 	var heat_f := SimMath.saturate((_car.rear_tyre_heat - GATE_HEAT_MIN) / maxf(0.1, DevTuning.tyre_max_heat - GATE_HEAT_MIN))
 	var speed_f := SimMath.saturate((_car.speed - GATE_SPEED_MIN) / (GATE_SPEED_FULL - GATE_SPEED_MIN))
 	if heat_f <= 0.0 or speed_f <= 0.0:
-		return
-	var gate := _world.find_gate_crossing(prev_x, prev_z, _car.x, _car.z)
-	if gate == null:
-		return
-	var gap_f := SimMath.saturate((GATE_GAP_ZERO - gate.width) / (GATE_GAP_ZERO - World.GATE_GAP_MIN))
+		return 0
+	var gap_f := SimMath.saturate((GATE_GAP_ZERO - width) / (GATE_GAP_ZERO - World.GATE_GAP_MIN))
 	var max_xp := maxf(GATE_XP_MAX_MIN, Upgrades.scrap_needed(_level)) * DevTuning.gate_xp_reward
 	var xp := maxf(1.0, roundf(max_xp * heat_f * gap_f * speed_f))
-	_world.clear_gate(gate)
 	_scrap += xp
 	_hud.show_xp_popup(int(xp))
 	var quality := heat_f * gap_f * speed_f
 	_audio.pickup(6.0 + quality * 4.0)
 	_haptic(40)
+	return int(xp)
 
 
 func _on_spawn_cache(positions: PackedVector2Array) -> void:

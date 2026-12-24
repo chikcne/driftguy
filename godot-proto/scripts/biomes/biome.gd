@@ -491,6 +491,13 @@ func path_offset_at(_into_x: float) -> float:
 	return 0.0
 
 
+# Where a test driver at `from` should aim to reach `target` past anything
+# this biome has put across the path: a barricade's gate, say. Only the tools
+# that drive by themselves (tools/drive_route.gd, tools/census.gd) ask.
+func way_round(_from: Vector2, target: Vector2) -> Vector2:
+	return target
+
+
 # What the nth hoard depot met in a run (0 for the first) is worth here, in
 # levels at the level the car finds it at.
 func depot_hoard_levels(nth: int) -> float:

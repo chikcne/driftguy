@@ -176,8 +176,11 @@ func _pilot(_dt: float) -> Vector3:
 		target = gate if car.x < gate.x - 4.0 else yard
 		want_speed = maxf(4.0, Vector2(car.x, car.z).distance_to(yard) * PARK_SPEED_PER_METRE)
 
-	var desired := atan2(target.x - car.x, target.y - car.z)
-	var heading := _dodge(car, desired, look)
+	var way := Biomes.at(car.x, car.z).way_round(Vector2(car.x, car.z), target)
+	var desired := atan2(way.x - car.x, way.y - car.z)
+	# A gate is tighter than _dodge() likes: once lined up on one, go for it.
+	var through := way != target and way.distance_to(Vector2(car.x, car.z)) < 30.0
+	var heading := desired if through else _dodge(car, desired, look)
 	var steer := clampf(SimMath.wrap_angle(heading - car.heading) * STEER_GAIN - car.yaw_rate * YAW_DAMPING, -1.0, 1.0)
 	if car.speed > want_speed + 1.5:
 		return Vector3(steer, 0.0, 1.0)

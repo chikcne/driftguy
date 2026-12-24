@@ -334,6 +334,7 @@ func _drive_path(car: CarBody) -> void:
 	var t := float(_frame) / 60.0
 	var along := Route.travel_heading_at(car.x, car.z)
 	var aim := Route.nearest_path_point(car.x + sin(along) * LOOK_AHEAD, car.z + cos(along) * LOOK_AHEAD)
+	aim = Biomes.at(car.x, car.z).way_round(Vector2(car.x, car.z), aim)
 	var want := along
 	if absf(aim.x - car.x) + absf(aim.y - car.z) > 1.0:
 		want = atan2(aim.x - car.x, aim.y - car.z)
