@@ -49,7 +49,7 @@ const EMPTY_CHUNKS := 0.4 # of the chunks the scatter would fill, this share are
 
 const SLIDE_SECONDS := 3.0 # a drift held this long is a Long Slide
 const SLIDE_MOST := 10.0 # and it pays for every second more, up to this
-const SLIDE_SHARE := 0.25 # of the most a drift gate pays
+const SLIDE_SHARE := 0.08 # of the most a drift gate pays: about what a wide one does
 const SLIDE_SLIP := 5.0 # m/s sideways
 const SLIDE_SPEED := 12.0
 
@@ -59,6 +59,7 @@ var _towns := {} # n -> PackedVector3Array of (x, z, scale)
 var _laid_for := Vector3.ZERO # the seed and round the caches above belong to
 var _mound_hit := {}
 var _slide := 0.0
+var slide_paid_total := 0.0 # what the Long Slide has paid this round, for the tools
 var _slide_paid := 0.0
 var _slide_gap := 0.0
 
@@ -335,5 +336,6 @@ func _update_slide(dt: float, ctx: BiomeContext) -> void:
 	var most: float = maxf(main.GATE_XP_MAX_MIN, Upgrades.scrap_needed(main._level)) * DevTuning.gate_xp_reward
 	var xp := maxf(1.0, roundf(most * SLIDE_SHARE))
 	main._scrap += xp
+	slide_paid_total += xp
 	main._hud.show_xp_popup(int(xp))
 	ctx.audio.thud(0.3)

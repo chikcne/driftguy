@@ -115,7 +115,7 @@ func _build_scenes() -> void:
 	_add("herdbull", 760.0, func() -> void:
 		var p := _ctx().point_ahead(60.0, 14.0)
 		_subject = _ctx().spawn("plains_herdbull", p.x, p.y),
-		func(f: int) -> Array: return [KEY_W] if f < 50 else [], [150, 200, 240, 290])
+		func(f: int) -> Array: return [KEY_W] if f < 50 else [], [150, 240, 330, 400, 460, 520])
 	_add("stockade", 400.0, func() -> void:
 		var p := _ctx().point_ahead(40.0, 10.0)
 		_subject = _ctx().spawn("plains_stockade", p.x, p.y, PI * 0.5),

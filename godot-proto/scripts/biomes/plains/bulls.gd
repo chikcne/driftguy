@@ -33,6 +33,12 @@ class HerdBull:
 	const SIZE := 1.65
 	const TROT := 14.0
 	const HOLD := 45.0 # metres from the car it squares up at
+	const HOLD_AHEAD := 60.0 # of a moving car: this far ahead of it
+	const AIM_LEAD_MOST := 1.5
+	const HOLD_ASIDE := 20.0 # and this far to the side
+	const CATCH_UP := 12.0 # m/s faster than the car while it gets there
+	const GALLOP := 46.0
+	const GIVE_UP := 8.0 # seconds of chasing before it charges from wherever it is
 	const PAW_SECONDS := 1.8
 	const AIM_FIXED := 0.6
 	const LANE := Vector2(6.0, 90.0)
@@ -50,7 +56,7 @@ class HerdBull:
 		like = "camel"
 		gibs = "camel"
 		stats = {
-			"hp": 1100.0, "speed": CHARGE_SPEED, "accel": 12.0, "damage": 0.0, "scrap": 40.0,
+			"hp": 1100.0, "speed": GALLOP, "accel": 18.0, "damage": 0.0, "scrap": 40.0,
 			"radius": 2.5, "half_length": 2.8, "half_width": 1.3, "height": 3.8, "mass": 6.0,
 			"hit_scale": 0.3, "ram_scale": 1.0, "recycles": false,
 		}
@@ -74,14 +80,28 @@ class HerdBull:
 		var stuck := e.seize_timer > 0.0 or e.net_timer > 0.0
 		match e.mon_state:
 			APPROACH:
-				# To a point HOLD from the car, on the side it is already on.
-				var tx := car.x - dx / away * HOLD + car.vx * 0.5
-				var tz := car.z - dz / away * HOLD + car.vz * 0.5
+				# To a point HOLD from the car on the side it is already on. A
+				# moving car would leave that point behind, so then it gallops
+				# for a place ahead of the car and to its own side of it, and
+				# squares up there with the car coming on.
+				var pace := sqrt(car.vx * car.vx + car.vz * car.vz)
+				var tx := car.x - dx / away * HOLD
+				var tz := car.z - dz / away * HOLD
+				var ahead := true
+				if pace > 12.0:
+					var fx := car.vx / pace
+					var fz := car.vz / pace
+					var side := 1.0 if -dx * fz + dz * fx >= 0.0 else -1.0
+					tx = car.x + fx * HOLD_AHEAD + fz * side * HOLD_ASIDE
+					tz = car.z + fz * HOLD_AHEAD - fx * side * HOLD_ASIDE
+					ahead = -dx * fx - dz * fz > 10.0
 				var gap := sqrt((tx - e.x) * (tx - e.x) + (tz - e.z) * (tz - e.z))
 				var heading := atan2(tx - e.x, tz - e.z)
-				PlainsBulls.run(e, heading, 0.0 if stuck else minf(TROT + maxf(0.0, away - 90.0) * 0.3, gap * 1.5), 14.0, dt)
+				var want := minf(minf(maxf(TROT, pace + CATCH_UP), GALLOP), gap * 1.5)
+				PlainsBulls.run(e, heading, 0.0 if stuck else want, 18.0, dt)
 				PlainsBulls.face(e, heading if gap > 6.0 else atan2(dx, dz), 3.0, dt)
-				if e.mon_timer <= 0.0 and away < HOLD + 25.0 and away > 18.0 and not stuck:
+				var set := ahead or e.mon_timer < -GIVE_UP
+				if e.mon_timer <= 0.0 and set and away < HOLD + 25.0 and away > 18.0 and not stuck:
 					e.mon_state = PAW
 					e.mon_timer = PAW_SECONDS
 					e.mon_x = atan2(dx, dz)
@@ -90,7 +110,9 @@ class HerdBull:
 			PAW:
 				PlainsBulls.run(e, e.heading, 0.0, 30.0, dt)
 				if e.mon_timer > AIM_FIXED:
-					e.mon_x = atan2(dx + car.vx * 0.5, dz + car.vz * 0.5)
+					# At where the car will be when the charge gets there.
+					var lead := minf(AIM_LEAD_MOST, e.mon_timer + away / CHARGE_SPEED)
+					e.mon_x = atan2(dx + car.vx * lead, dz + car.vz * lead)
 				PlainsBulls.face(e, e.mon_x, 5.0, dt)
 				if e.mon_timer <= 0.0:
 					e.mon_state = CHARGE
