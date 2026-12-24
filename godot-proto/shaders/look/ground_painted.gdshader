@@ -11,6 +11,8 @@ const float PALEST_FULLY_PIGMENTED_LUMA = 0.3;
 const float HUE_KEEPING_SHADOW_DEPTH = 0.34;
 const float MOLTEN_CRACK_WIDENING = 2.5;
 const float ZEBRA_LENGTH_METRES = 2.6;
+const float PATH_PAINT_REACH_METRES = 24.0;
+const float PATH_FADE_IN_METRES = 14.0;
 
 uniform vec3 low_ground : source_color = vec3(0.89, 0.55, 0.50);
 uniform vec3 mid_ground : source_color = vec3(0.97, 0.74, 0.44);
@@ -39,6 +41,8 @@ uniform float canopy_shadow_strength = 1.0;
 group_uniforms paving;
 uniform float paving = 0.0;
 uniform vec2 block_metres = vec2(100000.0, 100000.0);
+// A point two streets cross at. World sets it each round (Biome.street_origin).
+uniform vec2 grid_origin_metres = vec2(0.0, 0.0);
 uniform float cross_streets = 0.0;
 uniform float road_half_width_metres = 8.4;
 uniform float road_wander_metres = 0.0;
@@ -54,6 +58,11 @@ uniform float crosswalks = 0.0;
 uniform float lots_paved = 0.0;
 uniform vec3 lot_color : source_color = vec3(0.48, 0.48, 0.5);
 
+group_uniforms path;
+uniform vec3 path_dirt : source_color = vec3(0.72, 0.47, 0.36);
+uniform float path_dirt_cover = 0.6;
+uniform float path_seals_cracks : hint_range(0.0, 1.0) = 1.0;
+
 group_uniforms fissures;
 uniform float cracks = 0.0;
 uniform float crack_cell_metres = 8.0;
@@ -67,6 +76,8 @@ uniform float fleck_density = 0.0;
 uniform vec3 fleck_glow = vec3(0.0);
 
 varying vec3 world_position;
+varying vec2 path_at;
+varying vec2 path_style;
 varying vec3 painted;
 varying float shadow_edge_offset;
 varying float canopy_shade;
@@ -78,6 +89,8 @@ struct Fissures {
 
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	path_at = UV;
+	path_style = UV2;
 }
 
 float painted_line(float distance_from_line, float half_width) {
@@ -139,20 +152,20 @@ float fleck_at(vec2 surface) {
 	return present * twinkle * (1.0 - smoothstep(0.05, 0.16, length(fract(grid) - centre)));
 }
 
-vec2 lane_lines(float across, float along) {
+vec2 lane_lines(float across, float along, float half_width) {
 	float off_centre = abs(across);
-	float edge = painted_line(off_centre - (road_half_width_metres - 0.55), 0.1);
+	float edge = painted_line(off_centre - (half_width - 0.55), 0.1);
 	float lane = round(off_centre / lane_metres);
 	float dashes = step(0.5, fract(along / DASH_CYCLE_METRES));
-	bool divides_lanes = lane >= 1.0 && lane * lane_metres < road_half_width_metres - 1.6;
+	bool divides_lanes = lane >= 1.0 && lane * lane_metres < half_width - 1.6;
 	float divider = divides_lanes ? painted_line(off_centre - lane * lane_metres, 0.09) * dashes : 0.0;
-	float is_wide_road = step(lane_metres * 1.5, road_half_width_metres);
+	float is_wide_road = step(lane_metres * 1.5, half_width);
 	float centre = mix(painted_line(across, 0.1) * dashes, painted_line(off_centre - 0.24, 0.09), is_wide_road);
 	return vec2(max(edge, divider), centre);
 }
 
 vec3 paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
-	vec2 plan = surface;
+	vec2 plan = surface - vec2(grid_origin_metres.x, -grid_origin_metres.y);
 	plan.x += sin(surface.y * 0.011) * road_wander_metres;
 	vec2 from_road = (fract(plan / block_metres + 0.5) - 0.5) * block_metres;
 	float to_avenue = abs(from_road.x);
@@ -171,7 +184,7 @@ vec3 paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float junction_reach = road_half_width_metres + verge_metres;
 	float clear_of_junction = step(junction_reach + 1.6 + ZEBRA_LENGTH_METRES, to_crossing);
 	float paint_kept = smoothstep(0.22, 0.42, value_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
-	vec2 lines = lane_lines(across, along) * clear_of_junction * paint_kept;
+	vec2 lines = lane_lines(across, along, road_half_width_metres) * clear_of_junction * paint_kept;
 	float in_zebra = crosswalks * step(junction_reach + 0.8, to_crossing) * step(to_crossing, junction_reach + 0.8 + ZEBRA_LENGTH_METRES)
 		* step(abs(across), road_half_width_metres - 0.7);
 	float zebra = in_zebra * step(0.5, fract(across / ZEBRA_STRIPE_METRES)) * paint_kept;
@@ -198,6 +211,40 @@ vec3 paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	return mix(natural, paved, paving);
 }
 
+vec3 path_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
+	float half_width = path_style.x;
+	float paved = path_style.y;
+	float off_centre = abs(path_at.x);
+	float ragged = (value_noise(surface * 0.45 + 70.0) - 0.5) * 2.0;
+
+	// The path fades in where it starts.
+	float begun = smoothstep(0.0, PATH_FADE_IN_METRES, path_at.y);
+	float worn_dirt = off_centre + ragged * 0.9;
+	float on_track = (1.0 - smoothstep(-0.7, 0.7, worn_dirt - half_width)) * begun;
+	vec3 dirt = mix(natural * 0.82, path_dirt, path_dirt_cover)
+		* (1.0 + broad.value_shift * 0.16 + fine.value_shift * 0.1 + fine.bristles * 0.12);
+	float rut_wear = 0.45 + 0.55 * value_noise(vec2(path_at.y * 0.11, path_at.x * 0.6 + 3.0));
+	float ruts = (1.0 - smoothstep(0.25, 0.7, abs(off_centre - half_width * 0.44))) * rut_wear;
+	dirt *= 1.0 - 0.2 * ruts;
+	vec3 tracked = mix(natural, dirt, on_track * 0.9);
+	if (paved <= 0.0) {
+		return tracked;
+	}
+
+	float worn_edge = off_centre + ragged * road_edge_wear;
+	float on_road = 1.0 - smoothstep(-0.12, 0.12, worn_edge - half_width);
+	float on_verge = 1.0 - smoothstep(-0.15, 0.15, worn_edge - half_width - verge_metres);
+	vec3 road = asphalt * (1.0 + broad.value_shift * 0.24 + fine.value_shift * 0.1 + fine.bristles * 0.1);
+	float paint_kept = smoothstep(0.22, 0.42, value_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
+	vec2 lines = lane_lines(path_at.x, path_at.y, half_width) * paint_kept;
+	road = mix(road, lane_paint, lines.x * 0.9);
+	road = mix(road, centre_paint, lines.y * 0.9);
+	vec3 verge = verge_color * (1.0 + fine.value_shift * 0.14 + broad.value_shift * 0.08 + fine.bristles * 0.06);
+	verge *= 1.0 - 0.3 * painted_line(worn_edge - half_width - 0.12, 0.1);
+	vec3 surfaced = mix(mix(natural, verge, on_verge), road, on_road);
+	return mix(tracked, surfaced, paved * begun);
+}
+
 void fragment() {
 	vec2 surface = world_position.xz;
 	float height = clamp(world_position.y / height_range_metres + 0.5 + (value_noise(surface * 0.12) - 0.5) * 0.3, 0.0, 1.0);
@@ -221,6 +268,12 @@ void fragment() {
 	if (paving > 0.0) {
 		ground = paved_over(ground, surface, broad, fine);
 	}
+	if (abs(path_at.x) < PATH_PAINT_REACH_METRES) {
+		ground = path_over(ground, surface, broad, fine);
+		// The path is laid over cracks and lava: neither shows through it.
+		float sealed = (1.0 - smoothstep(-0.7, 0.7, abs(path_at.x) - path_style.x)) * smoothstep(0.0, PATH_FADE_IN_METRES, path_at.y);
+		bare *= 1.0 - sealed * path_seals_cracks;
+	}
 
 	vec3 glow = vec3(0.0);
 	if (cracks > 0.0) {
@@ -237,7 +290,7 @@ void fragment() {
 			lit = max(smoothstep(unlit_below - 0.1, unlit_below + 0.1, veins), molten);
 		}
 		ground = mix(ground, mix(ground * 0.3, crack_color, lit), crack);
-		glow += crack_glow * (crack + warmth * 0.3 + molten * 0.05) * pulse * lit;
+		glow += crack_glow * (crack + warmth * 0.3 + molten * 0.05 * bare) * pulse * lit;
 	}
 	if (fleck_density > 0.0) {
 		glow += fleck_glow * fleck_at(surface);

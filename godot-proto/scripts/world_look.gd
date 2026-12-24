@@ -57,6 +57,9 @@ const DESERT_GROUND := {
 	"molten_level": 0.0,
 	"fleck_density": 0.0,
 	"fleck_glow": Vector3.ZERO,
+	"path_dirt": Color(0.72, 0.47, 0.36),
+	"path_dirt_cover": 0.6,
+	"path_seals_cracks": 1.0,
 }
 const GROUND_LAYERS_THAT_DISSOLVE: Array[String] = ["grass_cover", "paving", "cracks", "fleck_density", "canopy_dapple"]
 const GROUND_LAYOUT_THAT_SNAPS: Array[String] = [
@@ -95,6 +98,7 @@ const BIOMES: Array[Dictionary] = [
 			"crack_cell_metres": 2.6,
 			"crack_width": 0.045,
 			"crack_color": Color(0.36, 0.26, 0.2),
+			"path_dirt": Color(0.56, 0.4, 0.28),
 		},
 		"light": {"haze_tint": Color(0.97, 1.0, 0.98), "dust_tint": Color(0.95, 0.92, 0.82)},
 	},
@@ -114,6 +118,8 @@ const BIOMES: Array[Dictionary] = [
 			"grass_blade_contrast": 0.8,
 			"canopy_dapple": 0.6,
 			"shadow_keeps_hue": 0.75,
+			"path_dirt": Color(0.36, 0.25, 0.16),
+			"path_dirt_cover": 0.8,
 		},
 		"light": {"haze_tint": Color(0.72, 0.95, 0.8), "dust_tint": Color(0.5, 0.47, 0.36)},
 	},
@@ -129,9 +135,6 @@ const BIOMES: Array[Dictionary] = [
 			"grass_dark": Color(0.33, 0.42, 0.22),
 			"grass_patch_metres": 12.0,
 			"shadow_keeps_hue": 0.4,
-			"paving": 1.0,
-			"road_half_width_metres": 8.4,
-			"road_wander_metres": 10.0,
 			"road_edge_wear": 0.7,
 			"verge_metres": 2.4,
 			"verge_color": Color(0.56, 0.52, 0.45),
@@ -206,6 +209,7 @@ const BIOMES: Array[Dictionary] = [
 			"crack_color": Color(0.05, 0.04, 0.06),
 			"fleck_density": 0.05,
 			"fleck_glow": Vector3(0.5, 1.6, 1.5),
+			"path_dirt": Color(0.5, 0.43, 0.36),
 		},
 		"light": {
 			"dust_tint": Color(0.5, 0.48, 0.5),
@@ -244,6 +248,7 @@ const BIOMES: Array[Dictionary] = [
 			"molten_level": 0.05,
 			"fleck_density": 0.012,
 			"fleck_glow": Vector3(2.0, 0.8, 0.2),
+			"path_dirt": Color(0.36, 0.3, 0.28),
 		},
 		"light": {
 			"dust_tint": Color(0.4, 0.3, 0.28),
@@ -287,6 +292,7 @@ const BIOMES: Array[Dictionary] = [
 			"molten_level": 0.04,
 			"fleck_density": 0.03,
 			"fleck_glow": Vector3(2.4, 1.0, 0.25),
+			"path_dirt": Color(0.5, 0.36, 0.3),
 		},
 		"light": {
 			"dust_tint": Color(0.55, 0.3, 0.28),
@@ -453,6 +459,9 @@ var _biome_to: Dictionary = BIOMES[0]
 var _biome_fade := 1.0
 var _biome_fade_seconds := BIOME_CROSS_FADE_SECONDS
 var _dressed_biome_id := STARTING_BIOME
+var _fade_runs := false # true while show_biome()'s cross-fade plays out in time
+var _debug_dressed := false # show_biome() has had the world's props re-dressed
+var _followed := {} # the blend follow() last showed
 var _light_is_stale := true
 var _ground_is_stale := true
 
@@ -555,13 +564,38 @@ func show_biome(id: String, fade_seconds: float = BIOME_CROSS_FADE_SECONDS) -> v
 	_biome_to = biome
 	_biome_fade_seconds = fade_seconds
 	_biome_fade = 0.0 if fade_seconds > 0.0 else 1.0
+	_fade_runs = true
+	_debug_dressed = true
+	_light_is_stale = true
+	_ground_is_stale = true
+	_repaint()
+
+
+# Shows the look of where the car is: one biome's, or two mixed part way
+# through a border's blend band. `blend` is what Route.look_blend_at() gives.
+# A look picked by hand with show_biome() stays until the blend next changes.
+func follow(blend: Dictionary) -> void:
+	if blend == _followed:
+		return
+	_followed = blend
+	_fade_runs = false
+	_biome_from = biome_named(blend["from"])
+	_biome_to = biome_named(blend["to"])
+	_biome_fade = float(blend["t"]) if _biome_from != _biome_to else 1.0
+	biome_id = _biome_to["id"] if _biome_fade >= 0.5 else _biome_from["id"]
+	# Chunks are dressed by biome as they are made; only a look picked by hand
+	# re-dresses the world, and that is undone here.
+	_dressed_biome_id = biome_id
+	if _debug_dressed:
+		_debug_dressed = false
+		biome_dressed.emit(STARTING_BIOME)
 	_light_is_stale = true
 	_ground_is_stale = true
 	_repaint()
 
 
 func _process(delta: float) -> void:
-	if _biome_fade >= 1.0:
+	if not _fade_runs or _biome_fade >= 1.0:
 		return
 	_biome_fade = minf(1.0, _biome_fade + delta / _biome_fade_seconds)
 	_light_is_stale = true
@@ -570,7 +604,7 @@ func _process(delta: float) -> void:
 
 
 func _repaint() -> void:
-	var fade := smoothstep(0.0, 1.0, _biome_fade)
+	var fade := smoothstep(0.0, 1.0, _biome_fade) if _fade_runs else _biome_fade
 	if _ground_is_stale:
 		_ground_is_stale = false
 		var ground := _ground_between(_biome_from["ground"], _biome_to["ground"], fade)

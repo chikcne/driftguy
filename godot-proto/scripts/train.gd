@@ -686,7 +686,7 @@ func update(
 				_exhaust(t, dt, car, smoke)
 			ST_DYING:
 				t.speed = move_toward(t.speed, 0.0, DevTuning.train_brake * dt)
-				t.head_s += t.dir * t.speed * dt
+				t.head_s = Rails.keep_on_line(t.line, t.head_s + t.dir * t.speed * dt, t.dir, t.length)
 				_place_cars(t)
 				_update_car_reactions(t, dt, smoke, gibs)
 				_exhaust(t, dt, car, smoke)
@@ -772,6 +772,7 @@ func _spawn_train_on_line(line: int, car: CarBody, known_s: float = NAN) -> void
 	t.bar.hp = t.hp
 	t.bar.max_hp = t.max_hp
 	t.state = ST_HUNTING
+	t.head_s = Rails.keep_on_line(t.line, t.head_s, t.dir, t.length)
 	_place_cars(t)
 
 	t.threat = EnemySystem.Threat.new()
@@ -840,6 +841,12 @@ func _drive(t: Train, dt: float, car: CarBody) -> void:
 	# Keep the track laid ahead of a train that has roamed far from the player.
 	if t.head_s > Rails.s_max(t.line) - 200.0 or t.head_s < Rails.s_min(t.line) + 200.0:
 		Rails.ensure_around(t.cars[0].x, t.cars[0].z)
+	# Where the line ends, so does the chase.
+	var on_line := Rails.keep_on_line(t.line, t.head_s, t.dir, t.length)
+	if on_line != t.head_s:
+		t.head_s = on_line
+		t.speed = 0.0
+		t.accel = 0.0
 
 	t.rev_wait -= dt
 	t.brake_wait -= dt

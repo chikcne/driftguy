@@ -1,14 +1,18 @@
 class_name World
 extends Node3D
 
-# Direct port of src/world.ts: infinite chunked desert terrain, deterministic
-# outposts & wasteland props via MultiMeshInstance3D, breakable barrels,
+# Grown from a port of src/world.ts: infinite chunked terrain, deterministic
+# ruins & wasteland props via MultiMeshInstance3D, breakable barrels,
 # rooted swaying/uprootable cacti & trees, and loose rigid-body physics.
+#
+# Each 64 m chunk is laid out and dressed as the Biome that Route says lies
+# there (ChunkData.zone): its scatter, its buildings on the lots between its
+# streets, its solid ground, and the wrecks on its stretch of the path. The
+# path, the railway, depots and outposts are kept clear by _fits().
 
 const VIEW_RADIUS_CHUNKS := 2
 const COLLIDER_CELL := 16.0
 const SPAWN_CLEARING := 28.0
-const OUTPOST_CHANCE := 0.08
 const PLACEMENT_ATTEMPTS := 5
 const ROOTED_ID_STRIDE := 256
 const LOOSE_CAPACITY := 64
@@ -23,11 +27,11 @@ const STACK_SPACING := 1.5
 
 # Scrap grouping distribution: keeps the original ~0.275 groupings/chunk rate,
 # splitting 70% into open plainfields (3 scraps, clear of obstacles) and 30%
-# strewn about wasteland features like abandoned outposts (5-6 scraps).
+# strewn about wasteland features like ruins (5-6 scraps).
 const PLAINFIELD_SCRAP_PIECES := 3
 const FEATURE_SCRAP_MIN := 5
 const FEATURE_SCRAP_MAX := 6
-const OUTPOST_SCRAP_CHANCE := 0.65
+const RUINS_SCRAP_CHANCE := 0.65
 const PLAINFIELD_SCRAP_CHANCE := 0.2092
 const SCATTER_FEATURE_SCRAP_CHANCE := 0.0332
 const PLAINFIELD_EDGE_MARGIN := 8.0
@@ -36,33 +40,31 @@ const PLAINFIELD_CLUSTER_RADIUS := 2.4
 const PLAINFIELD_ATTEMPTS := 24
 const FEATURE_SCRAP_CLEARANCE := 3.0
 const FEATURE_SCRAP_NEAR_DIST := 7.0
-const OUTPOST_SCRAP_MIN_DIST := 7.2
-const OUTPOST_SCRAP_MAX_DIST := 11.6
-const OUTPOST_SCRAP_SPACING := 3.8
+const RUINS_SCRAP_MIN_DIST := 7.2
+const RUINS_SCRAP_MAX_DIST := 11.6
+const RUINS_SCRAP_SPACING := 3.8
 const FEATURE_SCRAP_SPACING := 3.0
-const OUTPOST_CLEAR_RADIUS := 18.5
+const RUINS_CLEAR_RADIUS := 18.5
 
-const SCATTER_TABLE := [
-	["rockA", 5.0],
-	["rockB", 4.0],
-	["spire", 1.4],
-	["wreck", 1.6],
-	["tireStack", 1.0],
-	["cactus", 3.0],
-	["deadTree", 2.0],
-	["pylon", 0.8],
-	["wall", 0.7],
-]
-const SCATTER_TOTAL := 19.5
-# Wasteland props per chunk; kept sparse so obstacles (and the drift gaps
-# between them) stand out instead of cluttering the desert.
-const SCATTER_MIN := 0
-const SCATTER_MAX := 2
+# Obstacles keep this far beyond the edge of the path.
+const PATH_SHOULDER := 2.5
+# Ground further than this from the path is not given path coordinates.
+const PATH_PAINT_REACH := 30.0
+# Solid ground is filled one wall prop to a cell this size, each behind a
+# collider wide enough that neighbours leave no gap.
+const WALL_ROUND_RADIUS := 0.72 # of a cell: a round collider that seals its square
+const WALL_FLAT_RADIUS := 0.575 # of a cell: the round raiders steer by where the car meets a flat side
+const FLAT_CELL := 8.0 # flat-sided walls are kept on a grid of these
+const FLAT_SPAN := GRID_SPAN * 2
+const BRUSH_ID_STRIDE := 1024
+const BRUSH_CELLS := 4 # brush is sorted into this many cells per chunk side
+const BRUSH_MAX_RADIUS := 4.0
+const EXTRA_REBUILD_SECONDS := 0.25 # run-time colliders reach the grid at most this late
+const WRECK_SCALE := 1.15
 
 # Drift gates: paired obstacles with a car-sized gap that pay out EXP when the
 # player drifts through. Rolled on their own RNG stream so the rest of the
 # chunk layout is unaffected, and placed before scatter so props avoid them.
-const GATE_CHANCE := 0.15
 const GATE_ATTEMPTS := 4
 const GATE_MARGIN := 12.0
 const GATE_APPROACH_DIST := 9.0
@@ -124,13 +126,17 @@ class Collider:
 	var r: float
 	var hard: bool
 	var owner: int # placed prop instance; a prop's own colliders never gate each other
+	var gates: bool # false for buildings and walls, which never make a drift gate
+	var flat := false # a wall cell the car meets as a flat-sided square instead
+	var id := 0 # of a collider added at run time
 
-	func _init(px: float, pz: float, pr: float, p_hard: bool = true, p_owner: int = 0) -> void:
+	func _init(px: float, pz: float, pr: float, p_hard: bool = true, p_owner: int = 0, p_gates: bool = true) -> void:
 		x = px
 		z = pz
 		r = pr
 		hard = p_hard
 		owner = p_owner
+		gates = p_gates
 
 
 # A cactus or dead tree standing in the ground (Rooted.state).
@@ -181,6 +187,17 @@ class ChunkData:
 	extends RefCounted
 	var cx: int
 	var cz: int
+	var zone: Biome # what the chunk is laid out and dressed as
+	var path_clear := 0.0 # obstacles keep this far from the path's centre line here
+	var solid_cells := 0 # bit (z * solid_side + x) set for each cell of solid ground
+	var solid_side := 4 # cells per chunk side: 4 of 16 m, or 8 of 8 m
+	var solid_flat := false # the car meets them as flat-sided squares
+	var brush := PackedVector3Array() # (x, z, radius) of each plant of brush; radius < 0 once shredded
+	var brush_slot := PackedInt32Array() # where each is drawn from in placements[brush_key]
+	var brush_xform: Array[Transform3D] = []
+	var brush_cells: Array[PackedInt32Array] = [] # brush indices by cell, row by row
+	var brush_key := ""
+	var brush_base := 0 # the chunk's first brush instance in the MultiMesh, as last rebuilt
 	var ground: MeshInstance3D
 	var placements: Dictionary = {} # String -> Array[Transform3D]
 	var colliders: Array[Collider] = []
@@ -193,8 +210,13 @@ class ChunkData:
 var on_spawn_cache: Callable
 # Called once per run for each train depot as it streams in: (Vector3(x, z, heading)).
 var on_spawn_depot: Callable
+# Called with (x, z) for each plant of brush that is shredded.
+var on_brush_shredded: Callable
 
+# Props by key: a plain name ("rockA") is the desert's, "plains/rockA" the same
+# prop drawn with another biome's mesh (_dressed()).
 var _props: Dictionary = {} # String -> Props.PropDef
+var _base_props: Array[String] = [] # the plain names
 var _prop_meshes: Dictionary = {} # String -> MultiMeshInstance3D
 var _loose_batches: Dictionary = {} # String -> SimMath.InstanceBatch
 var _chunks: Dictionary = {} # Vector2i -> ChunkData
@@ -223,6 +245,15 @@ var _root_r := PackedFloat64Array()
 var _root_hold := PackedFloat64Array()
 var _root_obj: Array[Rooted] = []
 var _uprooted: Dictionary = {} # int -> bool
+var _shredded: Dictionary = {} # brush id -> bool
+var _extra: Dictionary = {} # id -> Collider added at run time
+var _next_extra_id := 1
+var _extra_stale := false
+var _extra_wait := 0.0
+var _col_flat := PackedByteArray()
+var _flat := PackedByteArray() # FLAT_SPAN x FLAT_SPAN: 1 where a flat-sided wall cell stands
+var _flat_any := false
+var _gate_piece := false # true while a drift gate's own pieces are being placed
 var _gates: Dictionary = {} # Vector2i key -> DriftGate
 var _cleared_gates: Dictionary = {} # Vector2i key -> bool
 var _fading_gates: Array[DriftGate] = []
@@ -264,34 +295,60 @@ func setup(scenery_material: Material, ground_material: Material) -> void:
 	_root_start.resize(GRID_SPAN * GRID_SPAN + 1)
 
 	for prop_name: String in _props.keys():
-		var prop: Props.PropDef = _props[prop_name]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = prop.mesh
-		mm.custom_aabb = SimMath.HUGE_AABB
-		var mmi := MultiMeshInstance3D.new()
-		mmi.name = "Prop_" + prop_name
-		mmi.multimesh = mm
-		mmi.material_override = _material
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if prop.casts_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi.visible = false
-		add_child(mmi)
-		_prop_meshes[prop_name] = mmi
-
-		if prop.loose != null:
-			_loose_batches[prop_name] = SimMath.InstanceBatch.new(
-				self,
-				prop.mesh,
-				_material,
-				LOOSE_CAPACITY,
-				false,
-				prop.casts_shadow,
-				"Loose_" + prop_name,
-			)
+		_base_props.append(prop_name)
+		_add_prop_batches(prop_name)
 
 
+func _add_prop_batches(key: String) -> void:
+	var prop: Props.PropDef = _props[key]
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = prop.mesh
+	mm.custom_aabb = SimMath.HUGE_AABB
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Prop_" + key.replace("/", "_")
+	mmi.multimesh = mm
+	mmi.material_override = _material
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if prop.casts_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visible = false
+	add_child(mmi)
+	_prop_meshes[key] = mmi
+
+	if prop.loose != null:
+		_loose_batches[key] = SimMath.InstanceBatch.new(
+			self,
+			prop.mesh,
+			_material,
+			LOOSE_CAPACITY,
+			false,
+			prop.casts_shadow,
+			"Loose_" + key.replace("/", "_"),
+		)
+
+
+# The key of a prop as a biome draws it: the prop itself in the Desert and for
+# props the biome has no mesh for, otherwise a copy with that biome's mesh,
+# made the first time it is asked for.
+func _dressed(zone: Biome, prop_name: String) -> String:
+	if zone == null or zone.id == WorldLook.STARTING_BIOME:
+		return prop_name
+	var key := zone.id + "/" + prop_name
+	if _props.has(key):
+		return key
+	var meshes := BiomeProps.meshes_for(zone.id)
+	if not meshes.has(prop_name):
+		return prop_name
+	var base: Props.PropDef = _props[prop_name]
+	_props[key] = Props.PropDef.new(key, meshes[prop_name], base.colliders, base.min_scale, base.max_scale, base.casts_shadow, base.sink, base.loose, base.roots, base.hard)
+	_add_prop_batches(key)
+	return key
+
+
+# Draws every desert-dressed prop with another set of meshes. Only the Debug
+# Menu's "Biome look" row uses this; chunks are dressed by biome as they are
+# made.
 func dress_props(meshes_by_prop: Dictionary) -> void:
-	for prop_name: String in _props:
+	for prop_name in _base_props:
 		var prop: Props.PropDef = _props[prop_name]
 		var mesh: Mesh = meshes_by_prop.get(prop_name, prop.mesh)
 		(_prop_meshes[prop_name] as MultiMeshInstance3D).multimesh.mesh = mesh
@@ -303,6 +360,11 @@ func reset_world() -> void:
 	_pending_ground.clear()
 	_loose.clear()
 	_uprooted.clear()
+	_shredded.clear()
+	_extra.clear()
+	_extra_stale = false
+	if _ground_material is ShaderMaterial:
+		(_ground_material as ShaderMaterial).set_shader_parameter("grid_origin_metres", Biomes.at_index(Route.round_biome).street_origin())
 	_fast.reset_uprooted()
 	_fast.clear_loose_bounds()
 	_cleared_gates.clear()
@@ -352,6 +414,9 @@ func step_world(dt: float, focus_x: float, focus_z: float) -> void:
 	for i in range(_fading_gates.size() - 1, -1, -1):
 		if not _fading_gates[i].animate(dt):
 			_fading_gates.remove_at(i)
+	_extra_wait -= dt
+	if _extra_stale and _extra_wait <= 0.0:
+		refresh_colliders()
 	_loose.step(dt, focus_x, focus_z, _resolve_callable, _fast)
 	_sync_loose_bounds()
 	for i in range(_swaying.size() - 1, -1, -1):
@@ -439,6 +504,20 @@ func shove(
 
 	_loose.shove(mover, radius, mass, out, plow_mass, plow_wedge, plow_lift, plow_extend, heading)
 	out.torn = torn
+	if mover is CarBody:
+		var home: ChunkData = _chunks.get(Vector2i(int(floor(mx / DesertTerrain.CHUNK_SIZE)), int(floor(mz / DesertTerrain.CHUNK_SIZE))))
+		var shredded := shred_brush(mx + fx * plow_extend * 0.5, mz + fz * plow_extend * 0.5, radius + plow_extend * 0.5)
+		if shredded > 0 and home != null:
+			# Each plant takes a little of the car's speed; a plow halves that.
+			var kept := pow(1.0 - home.zone.brush_drag * (0.5 if plow_extend > 0.0 else 1.0), float(shredded))
+			mover.vx *= kept
+			mover.vz *= kept
+			out.torn += shredded
+			if out.impulse <= 0.0:
+				out.impulse = 0.01
+				out.x = mx
+				out.z = mz
+				out.hit = true
 	if grip > 0.0:
 		var total := out.impulse + grip
 		out.x = (out.x * out.impulse + grip_x) / total
@@ -507,7 +586,7 @@ func resolve(body: Variant, radius: float, contact: Contact) -> Contact:
 				var dz := bz - _col_z[k]
 				var reach := radius + _col_r[k]
 				var dist_sq := dx * dx + dz * dz
-				if dist_sq >= reach * reach:
+				if dist_sq >= reach * reach or _col_flat[k] != 0:
 					continue
 				var dist := sqrt(dist_sq)
 				if dist < 0.001:
@@ -525,7 +604,29 @@ func resolve(body: Variant, radius: float, contact: Contact) -> Contact:
 		body.x = bx
 		body.z = bz
 		contact.hit = true
+	if _flat_any and _resolve_flat(body, radius, contact):
+		contact.hit = true
 	return contact
+
+
+# Everything standing within `radius` of a point that a car would hit, as
+# (x, z, radius): solid scenery, and the plants, wrecks and stacks that have
+# not been knocked over. A thing that spans two grid cells is listed twice.
+func obstacles_near(x: float, z: float, radius: float) -> PackedVector3Array:
+	var found := PackedVector3Array()
+	var min_x := maxi(int(floor((x - radius) / COLLIDER_CELL)) - _grid_ox, 0)
+	var max_x := mini(int(floor((x + radius) / COLLIDER_CELL)) - _grid_ox, GRID_SPAN - 1)
+	var min_z := maxi(int(floor((z - radius) / COLLIDER_CELL)) - _grid_oz, 0)
+	var max_z := mini(int(floor((z + radius) / COLLIDER_CELL)) - _grid_oz, GRID_SPAN - 1)
+	for gz in range(min_z, max_z + 1):
+		var row := gz * GRID_SPAN
+		for gx in range(min_x, max_x + 1):
+			for k in range(_col_start[row + gx], _col_start[row + gx + 1]):
+				found.append(Vector3(_col_x[k], _col_z[k], _col_r[k]))
+			for k in range(_root_start[row + gx], _root_start[row + gx + 1]):
+				if _root_obj[k].solid and _root_obj[k].state != PLANT_UPROOTED:
+					found.append(Vector3(_root_x[k], _root_z[k], _root_r[k]))
+	return found
 
 
 func _resolve_obstruction(body: LooseSystem.LooseBody, radius: float, out: LooseSystem.Obstruction) -> void:
@@ -687,13 +788,16 @@ func _ray_free_dist(ux: float, uz: float, max_dist: float, obs_count: int) -> fl
 	return best
 
 
-func _pick_scatter(rng: SimMath.SeededRng) -> String:
-	var roll := rng.next() * SCATTER_TOTAL
-	for entry in SCATTER_TABLE:
-		roll -= entry[1]
+func _pick_scatter(table: Array, rng: SimMath.SeededRng) -> String:
+	var total := 0.0
+	for entry: Array in table:
+		total += float(entry[1])
+	var roll := rng.next() * total
+	for entry: Array in table:
+		roll -= float(entry[1])
 		if roll <= 0.0:
 			return entry[0]
-	return "rockA"
+	return table[0][0]
 
 
 func _build_pending_ground() -> void:
@@ -720,27 +824,61 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 	var rng := SimMath.SeededRng.new(int(floor(SimMath.hash2(cx, cz) * 4294967296.0)))
 	var origin_x := float(cx) * DesertTerrain.CHUNK_SIZE
 	var origin_z := float(cz) * DesertTerrain.CHUNK_SIZE
+	var mid_x := origin_x + DesertTerrain.CHUNK_SIZE * 0.5
+	var zone := Route.zone_for_chunk(mid_x, origin_z + DesertTerrain.CHUNK_SIZE * 0.5, SimMath.hash2(cx * 7 + 3, cz * 13 + 1))
+	chunk.zone = zone
+	chunk.path_clear = Route.path_style_at(mid_x).x + PATH_SHOULDER
+
+	var layout := ChunkLayout.new()
+	layout.world = self
+	layout.chunk = chunk
+	layout.zone = zone
+	layout.biome_index = zone.index() if zone.index() >= 0 else Route.biome_index_at(mid_x, origin_z)
+	layout.rng = rng
+	layout.x0 = origin_x
+	layout.z0 = origin_z
+	layout.size = DesertTerrain.CHUNK_SIZE
+	var on_path := Route.path_locate(mid_x, origin_z + DesertTerrain.CHUNK_SIZE * 0.5)
+	layout.along = on_path.x
+	layout.across = on_path.y
+	layout.into = maxf(0.0, on_path.x - Route.biome_along(layout.biome_index))
+	layout.height = DesertTerrain.ground_height(mid_x, origin_z + DesertTerrain.CHUNK_SIZE * 0.5)
+	layout.scatter = zone.scatter
+	layout.scatter_min = zone.scatter_min
+	layout.scatter_max = zone.scatter_max
+	layout.pebbles = zone.pebbles
+	layout.shrubs = zone.shrubs
+	layout.brush = zone.brush
+	layout.ruins_chance = zone.ruins_chance
+	layout.gate_chance = zone.gate_chance
 
 	_place_depot(chunk, origin_x, origin_z)
+	_place_outposts(chunk, origin_x, origin_z)
+	_place_solid_ground(chunk, origin_x, origin_z)
+	_place_lot_buildings(chunk, origin_x, origin_z)
+	_place_path_wrecks(chunk, origin_x, origin_z)
+	_place_features(layout)
+	zone.lay_out_chunk(layout)
 
-	var has_outpost := false
-	var outpost_x := 0.0
-	var outpost_z := 0.0
-	var outpost_facing := 0.0
-	if rng.next() < OUTPOST_CHANCE:
-		outpost_x = origin_x + lerpf(18.0, 46.0, rng.next())
-		outpost_z = origin_z + lerpf(18.0, 46.0, rng.next())
-		outpost_facing = rng.next() * TAU
-		# An outpost is laid out as a ring; one cut by the railway is left out whole.
-		if not Rails.near_track(outpost_x, outpost_z, OUTPOST_CLEAR_RADIUS + Rails.TRACK_CLEARANCE) and not Rails.near_depot(outpost_x, outpost_z, OUTPOST_CLEAR_RADIUS):
-			has_outpost = _place_outpost(chunk, outpost_x, outpost_z, outpost_facing, rng)
-	if not has_outpost:
-		_place_drift_gate(chunk, origin_x, origin_z)
+	var has_ruins := false
+	var ruins_x := 0.0
+	var ruins_z := 0.0
+	var ruins_facing := 0.0
+	if rng.next() < layout.ruins_chance:
+		ruins_x = origin_x + lerpf(18.0, 46.0, rng.next())
+		ruins_z = origin_z + lerpf(18.0, 46.0, rng.next())
+		ruins_facing = rng.next() * TAU
+		# Ruins are laid out as a ring; one that the railway, the path or an
+		# outpost would cut is left out whole.
+		if _ring_fits(chunk, ruins_x, ruins_z, RUINS_CLEAR_RADIUS) and _fits(chunk, ruins_x, ruins_z, RUINS_CLEAR_RADIUS * 0.5):
+			has_ruins = _place_ruins(chunk, ruins_x, ruins_z, ruins_facing, rng)
+	if not has_ruins:
+		_place_drift_gate(chunk, origin_x, origin_z, layout.gate_chance)
 
 	var features: Array[Dictionary] = []
-	var scatter_count := SCATTER_MIN + int(floor(rng.next() * float(SCATTER_MAX - SCATTER_MIN + 1)))
-	for _i in scatter_count:
-		var scatter_name := _pick_scatter(rng)
+	var scatter_count := layout.scatter_min + int(floor(rng.next() * float(layout.scatter_max - layout.scatter_min + 1)))
+	for _i in scatter_count if not layout.scatter.is_empty() else 0:
+		var scatter_name := _pick_scatter(layout.scatter, rng)
 		for _attempt in PLACEMENT_ATTEMPTS:
 			var px := origin_x + rng.next() * DesertTerrain.CHUNK_SIZE
 			var pz := origin_z + rng.next() * DesertTerrain.CHUNK_SIZE
@@ -761,22 +899,490 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 				})
 				break
 
-	_place_chunk_scraps(chunk, origin_x, origin_z, has_outpost, outpost_x, outpost_z, outpost_facing, features, rng)
+	_place_chunk_scraps(chunk, origin_x, origin_z, has_ruins, ruins_x, ruins_z, ruins_facing, features, rng)
 
-	for _i in 16:
+	for _i in layout.pebbles:
 		_place_decor(chunk, "pebble", origin_x + rng.next() * DesertTerrain.CHUNK_SIZE, origin_z + rng.next() * DesertTerrain.CHUNK_SIZE, rng.next() * TAU, rng)
-	for _i in 9:
+	for _i in layout.shrubs:
 		_place_decor(chunk, "shrub", origin_x + rng.next() * DesertTerrain.CHUNK_SIZE, origin_z + rng.next() * DesertTerrain.CHUNK_SIZE, rng.next() * TAU, rng)
+	for _i in layout.brush:
+		_add_brush(
+			chunk, origin_x + rng.next() * DesertTerrain.CHUNK_SIZE, origin_z + rng.next() * DesertTerrain.CHUNK_SIZE,
+			lerpf(zone.brush_scale.x, zone.brush_scale.y, rng.next()), rng.next() * TAU,
+		)
+	_sort_brush(chunk)
 
 	return chunk
 
 
+# Sets down the biome's features (Biome.features) that fall in a chunk: props
+# at intervals or at chosen distances along the path or the track.
+func _place_features(layout: ChunkLayout) -> void:
+	var zone := layout.zone
+	if zone.features.is_empty():
+		return
+	var border_x := Route.biome_x(layout.biome_index)
+	for row: Dictionary in zone.features:
+		var on_rail: bool = row.get("line", "path") == "rail"
+		var base := Route.rail_along_at_x(border_x) if on_rail else Route.biome_along(layout.biome_index)
+		var across: float = row.get("across", 0.0)
+		var reach: float = row.get("reach", 0.0)
+		var pad := absf(across) + reach + 1.0
+		var low := (Route.rail_along_at_x(layout.x0 - pad) if on_rail else Route.path_along_at_x(layout.x0 - pad)) - base
+		var high := (Route.rail_along_at_x(layout.x0 + layout.size + pad) if on_rail else Route.path_along_at_x(layout.x0 + layout.size + pad)) - base
+		low = maxf(low, float(row.get("from", 0.0)))
+		high = minf(high, float(row.get("to", INF)))
+		if high < low:
+			continue
+		if row.has("at"):
+			var spots: Array = row["at"]
+			for n in spots.size():
+				if float(spots[n]) >= low and float(spots[n]) <= high:
+					_place_feature(layout, row, n, base + float(spots[n]), on_rail, across, reach)
+		elif float(row.get("every", 0.0)) > 0.0:
+			var every: float = row["every"]
+			var first: float = row.get("first", 0.0)
+			for n in range(maxi(0, int(ceil((low - first) / every))), int(floor((high - first) / every)) + 1):
+				_place_feature(layout, row, n, base + first + float(n) * every, on_rail, across, reach)
+
+
+func _place_feature(layout: ChunkLayout, row: Dictionary, count: int, along: float, on_rail: bool, across: float, reach: float) -> void:
+	var on_line := Route.rail_at(along) if on_rail else Route.path_at(along)
+	var heading := on_line.z
+	if row.get("alternate", false) and count % 2 == 1:
+		across = -across
+	var x := on_line.x + cos(heading) * across
+	var z := on_line.y - sin(heading) * across
+	if x + reach < layout.x0 or x - reach >= layout.x0 + layout.size or z + reach < layout.z0 or z - reach >= layout.z0 + layout.size:
+		return
+	if row.has("call"):
+		layout.zone.place_feature(layout, row, count, x, z, heading)
+		return
+	if x * x + z * z < SPAWN_CLEARING * SPAWN_CLEARING or Route.near_outpost(x, z, 2.0) or Rails.near_depot(x, z, 2.0):
+		return
+	layout.set_down(row["prop"], x, z, heading + float(row.get("turn", 0.0)), float(row.get("scale", 1.0)))
+
+
 # Pebbles and shrubs have no collider, so _fits() never sees them; this keeps
-# them off the railway and out of depot yards.
+# them off the railway and the path, and out of depot yards, outposts and
+# solid ground.
 func _place_decor(chunk: ChunkData, prop_name: String, x: float, z: float, yaw: float, rng: SimMath.SeededRng) -> void:
 	if Rails.near_track(x, z, Rails.TRACK_DECOR_CLEARANCE) or Rails.near_depot(x, z, -8.0):
 		return
+	if Route.near_path(x, z, chunk.path_clear - PATH_SHOULDER + 0.5) or Route.near_outpost(x, z, -20.0):
+		return
+	if chunk.solid_cells != 0 and _in_solid_cell(chunk, x, z):
+		return
 	_place(chunk, prop_name, x, z, yaw, rng)
+
+
+func _in_solid_cell(chunk: ChunkData, x: float, z: float) -> bool:
+	var cell := DesertTerrain.CHUNK_SIZE / float(chunk.solid_side)
+	var cell_x := clampi(int(floor((x - float(chunk.cx) * DesertTerrain.CHUNK_SIZE) / cell)), 0, chunk.solid_side - 1)
+	var cell_z := clampi(int(floor((z - float(chunk.cz) * DesertTerrain.CHUNK_SIZE) / cell)), 0, chunk.solid_side - 1)
+	return (chunk.solid_cells & (1 << (cell_z * chunk.solid_side + cell_x))) != 0
+
+
+# True when a ring of obstacles `radius` across is clear of the railway, the
+# path, depots and outposts.
+func _ring_fits(chunk: ChunkData, x: float, z: float, radius: float) -> bool:
+	if Rails.near_track(x, z, radius + Rails.TRACK_CLEARANCE) or Rails.near_depot(x, z, radius):
+		return false
+	return not Route.near_path(x, z, radius + chunk.path_clear) and not Route.near_outpost(x, z, radius)
+
+
+# Adds the colliders of any outpost that reaches into this chunk. Outposts
+# draws the buildings themselves.
+func _place_outposts(chunk: ChunkData, origin_x: float, origin_z: float) -> void:
+	var size := DesertTerrain.CHUNK_SIZE
+	var reach := Route.OUTPOST_HALF_LENGTH + Outposts.WALL_COLLIDER_RADIUS
+	for outpost in Route.outposts():
+		var centre := Route.outpost_centre(outpost)
+		if centre.x + reach < origin_x or centre.x - reach >= origin_x + size or centre.y + reach < origin_z or centre.y - reach >= origin_z + size:
+			continue
+		var owner := chunk.prop_count
+		chunk.prop_count += 1
+		for local in Outposts.colliders(outpost["open"]):
+			var x := centre.x + local.x
+			var z := centre.y + local.y
+			if x < origin_x or x >= origin_x + size or z < origin_z or z >= origin_z + size:
+				continue
+			chunk.colliders.append(Collider.new(x, z, local.z, true, owner, false))
+
+
+# Marks the chunk's cells of solid ground (cave rock, a biome's own mask, the
+# wall at the end of a world), gives each cell that borders open ground a
+# collider, and draws the biome's wall prop over it.
+func _place_solid_ground(chunk: ChunkData, origin_x: float, origin_z: float) -> void:
+	if not Route.solid_ground_near(origin_x, DesertTerrain.CHUNK_SIZE):
+		return
+	var zone := chunk.zone
+	var side := 8 if zone.wall_cell <= 8.0 else 4
+	var cell := DesertTerrain.CHUNK_SIZE / float(side)
+	var radius := cell * (WALL_FLAT_RADIUS if zone.walls_flat else WALL_ROUND_RADIUS)
+	chunk.solid_side = side
+	for cell_z in side:
+		for cell_x in side:
+			var x := origin_x + (float(cell_x) + 0.5) * cell
+			var z := origin_z + (float(cell_z) + 0.5) * cell
+			if Route.blocked_at(x, z) and _ring_fits(chunk, x, z, radius):
+				chunk.solid_cells |= 1 << (cell_z * side + cell_x)
+	if chunk.solid_cells == 0:
+		return
+	chunk.solid_flat = zone.walls_flat
+	# Nothing reaches a cell with solid ground on all four sides, so only the
+	# face of the rock is given colliders.
+	for cell_z in side:
+		for cell_x in side:
+			if (chunk.solid_cells & (1 << (cell_z * side + cell_x))) == 0:
+				continue
+			var x := origin_x + (float(cell_x) + 0.5) * cell
+			var z := origin_z + (float(cell_z) + 0.5) * cell
+			var buried := true
+			for step: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nx := cell_x + step.x
+				var nz := cell_z + step.y
+				if nx >= 0 and nx < side and nz >= 0 and nz < side:
+					if (chunk.solid_cells & (1 << (nz * side + nx))) == 0:
+						buried = false
+						break
+				elif not Route.blocked_at(x + float(step.x) * cell, z + float(step.y) * cell):
+					buried = false
+					break
+			if buried:
+				continue
+			var owner := chunk.prop_count
+			chunk.prop_count += 1
+			var wall := Collider.new(x, z, radius, true, owner, false)
+			wall.flat = zone.walls_flat
+			chunk.colliders.append(wall)
+	if zone.wall_prop == "":
+		return
+	var key := _dressed(zone, zone.wall_prop)
+	var prop: Props.PropDef = _props[key]
+	for cell_z in side:
+		for cell_x in side:
+			if (chunk.solid_cells & (1 << (cell_z * side + cell_x))) == 0:
+				continue
+			var x := origin_x + (float(cell_x) + 0.5) * cell
+			var z := origin_z + (float(cell_z) + 0.5) * cell
+			var ix := chunk.cx * side + cell_x
+			var iz := chunk.cz * side + cell_z
+			var grow := lerpf(0.9, 1.2, SimMath.hash2(ix * 3 + 1, iz * 5 + 2))
+			var jx := (SimMath.hash2(ix, iz * 7 + 5) - 0.5) * cell * 0.3
+			var jz := (SimMath.hash2(ix * 11 + 3, iz) - 0.5) * cell * 0.3
+			# Flat walls stand square on their cells; rock is tumbled.
+			if zone.walls_flat:
+				grow = 1.0
+				jx = 0.0
+				jz = 0.0
+			var y := DesertTerrain.ground_height(x + jx, z + jz) - prop.sink * zone.wall_scale.y
+			var yaw := float(int(floor(SimMath.hash2(ix * 13 + 7, iz * 17 + 1) * 4.0))) * PI * 0.5 if zone.walls_flat else SimMath.hash2(ix * 13 + 7, iz * 17 + 1) * TAU
+			_add_instance(chunk, key, SimMath.sim_transform(
+				x + jx, y, z + jz, yaw, 0.0, 0.0,
+				zone.wall_scale.x * grow, zone.wall_scale.y * grow, zone.wall_scale.x * grow,
+			))
+
+
+# Stands the biome's buildings on the lots between the streets its look
+# paints: each block is divided into plots, and the biome's share of them is
+# built on.
+func _place_lot_buildings(chunk: ChunkData, origin_x: float, origin_z: float) -> void:
+	var zone := chunk.zone
+	if zone.lot_buildings <= 0.0:
+		return
+	var grid := zone.streets()
+	if grid == Vector3.ZERO:
+		return
+	var size := DesertTerrain.CHUNK_SIZE
+	var lot := Vector2(grid.x - grid.z * 2.0, grid.y - grid.z * 2.0)
+	if lot.x <= 0.0 or lot.y <= 0.0:
+		return
+	var plots_x := maxi(1, int(round(lot.x / zone.lot_plot_metres)))
+	var plots_z := maxi(1, int(round(lot.y / zone.lot_plot_metres)))
+	var plot := Vector2(lot.x / float(plots_x), lot.y / float(plots_z))
+	var key := _dressed(zone, zone.lot_building_prop)
+	var radius := zone.lot_building_radius
+	# A plot with room to spare has its building set anywhere in it.
+	var slack := Vector2(maxf(0.0, plot.x * 0.5 - radius - 1.0), maxf(0.0, plot.y * 0.5 - radius - 1.0))
+	var corner := Biomes.at_index(Route.round_biome).street_origin()
+	for block_z in range(int(floor((origin_z - corner.y) / grid.y)), int(floor((origin_z - corner.y + size) / grid.y)) + 1):
+		for block_x in range(int(floor((origin_x - corner.x) / grid.x)), int(floor((origin_x - corner.x + size) / grid.x)) + 1):
+			for plot_z in plots_z:
+				for plot_x in plots_x:
+					var ix := block_x * plots_x + plot_x
+					var iz := block_z * plots_z + plot_z
+					var x := corner.x + float(block_x) * grid.x + grid.z + (float(plot_x) + 0.5) * plot.x + (SimMath.hash2(ix * 5 + 1, iz * 3 + 2) * 2.0 - 1.0) * slack.x
+					var z := corner.y + float(block_z) * grid.y + grid.z + (float(plot_z) + 0.5) * plot.y + (SimMath.hash2(ix * 7 + 4, iz * 11 + 6) * 2.0 - 1.0) * slack.y
+					if x < origin_x or x >= origin_x + size or z < origin_z or z >= origin_z + size:
+						continue
+					if SimMath.hash2(ix, iz) >= zone.lot_buildings:
+						continue
+					if x * x + z * z < (SPAWN_CLEARING + radius) * (SPAWN_CLEARING + radius) or not _ring_fits(chunk, x, z, radius):
+						continue
+					if chunk.solid_cells != 0 and _in_solid_cell(chunk, x, z):
+						continue
+					var quarter_turns := int(floor(SimMath.hash2(ix * 17 + 9, iz * 13 + 3) * 4.0))
+					var y := minf(
+						minf(DesertTerrain.ground_height(x - radius, z), DesertTerrain.ground_height(x + radius, z)),
+						minf(DesertTerrain.ground_height(x, z - radius), DesertTerrain.ground_height(x, z + radius)),
+					) - 0.3
+					_add_instance(chunk, key, SimMath.sim_transform(
+						x, y, z, float(quarter_turns) * PI * 0.5, 0.0, 0.0,
+						zone.lot_building_scale.x, zone.lot_building_scale.y, zone.lot_building_scale.x,
+					))
+					var owner := chunk.prop_count
+					chunk.prop_count += 1
+					chunk.colliders.append(Collider.new(x, z, radius, true, owner, false))
+
+
+# Leaves wrecks on the stretch of path that crosses this chunk: one about
+# every 1000 / wrecks-per-km metres of path, each to one side of the centre
+# line so there is always a way past.
+func _place_path_wrecks(chunk: ChunkData, origin_x: float, origin_z: float) -> void:
+	var size := DesertTerrain.CHUNK_SIZE
+	var per_km := Route.path_wrecks_per_km_at(origin_x + size * 0.5)
+	if per_km <= 0.0:
+		return
+	var spacing := 1000.0 / per_km
+	var from := Route.path_along_at_x(origin_x)
+	var to := Route.path_along_at_x(origin_x + size)
+	var half_width := chunk.path_clear - PATH_SHOULDER
+	for n in range(int(ceil(from / spacing)) - 1, int(floor(to / spacing)) + 2):
+		var length := (float(n) + (SimMath.hash2(n, 91) - 0.5) * 0.6) * spacing
+		var on_path := Route.path_at(length)
+		var heading := on_path.z
+		var side := 1.0 if SimMath.hash2(n, 37) < 0.5 else -1.0
+		var off := side * lerpf(0.3, 0.75, SimMath.hash2(n, 53)) * maxf(0.0, half_width - 1.4)
+		var x := on_path.x + cos(heading) * off
+		var z := on_path.y - sin(heading) * off
+		if x < origin_x or x >= origin_x + size or z < origin_z or z >= origin_z + size:
+			continue
+		if x * x + z * z < (SPAWN_CLEARING + 30.0) * (SPAWN_CLEARING + 30.0) or Route.near_outpost(x, z, 6.0):
+			continue
+		if Rails.near_track(x, z, 4.0 + Rails.TRACK_CLEARANCE) or Rails.near_depot(x, z, 4.0):
+			continue
+		var rng := SimMath.SeededRng.new(int(floor(SimMath.hash2(n, 77) * 4294967296.0)))
+		_place(chunk, "wreck", x, z, heading + (SimMath.hash2(n, 11) - 0.5) * 2.4, rng, false, 1.0, 0.0, [], WRECK_SCALE)
+
+
+# --- brush: plants only the car meets ------------------------------------------
+
+func _add_brush(chunk: ChunkData, x: float, z: float, scale: float, yaw: float) -> void:
+	var zone := chunk.zone
+	if Rails.near_track(x, z, Rails.TRACK_DECOR_CLEARANCE) or Rails.near_depot(x, z, -8.0):
+		return
+	if Route.near_path(x, z, chunk.path_clear - PATH_SHOULDER + 0.5) or Route.near_outpost(x, z, -20.0):
+		return
+	if x * x + z * z < SPAWN_CLEARING * SPAWN_CLEARING * 0.25 or (chunk.solid_cells != 0 and _in_solid_cell(chunk, x, z)):
+		return
+	if chunk.brush.size() >= BRUSH_ID_STRIDE:
+		return
+	if chunk.brush_key == "":
+		chunk.brush_key = _dressed(zone, zone.brush_prop)
+	var prop: Props.PropDef = _props[chunk.brush_key]
+	var xform := SimMath.sim_transform(x, DesertTerrain.ground_height(x, z) - prop.sink * scale, z, yaw, 0.0, 0.0, scale, scale, scale)
+	var radius := zone.brush_radius * scale
+	var slot := -1
+	if _shredded.has(_brush_id(chunk, chunk.brush.size())):
+		radius = -radius
+	else:
+		if not chunk.placements.has(chunk.brush_key):
+			chunk.placements[chunk.brush_key] = []
+		var list: Array = chunk.placements[chunk.brush_key]
+		slot = list.size()
+		list.append(xform)
+	chunk.brush.append(Vector3(x, z, radius))
+	chunk.brush_slot.append(slot)
+	chunk.brush_xform.append(xform)
+
+
+func _brush_id(chunk: ChunkData, index: int) -> int:
+	return ((chunk.cx + 32768) * 65536 + (chunk.cz + 32768)) * BRUSH_ID_STRIDE + index
+
+
+func _sort_brush(chunk: ChunkData) -> void:
+	if chunk.brush.is_empty():
+		return
+	chunk.brush_cells.resize(BRUSH_CELLS * BRUSH_CELLS)
+	for i in BRUSH_CELLS * BRUSH_CELLS:
+		chunk.brush_cells[i] = PackedInt32Array()
+	var cell := DesertTerrain.CHUNK_SIZE / float(BRUSH_CELLS)
+	for i in chunk.brush.size():
+		var at := chunk.brush[i]
+		var cell_x := clampi(int(floor((at.x - float(chunk.cx) * DesertTerrain.CHUNK_SIZE) / cell)), 0, BRUSH_CELLS - 1)
+		var cell_z := clampi(int(floor((at.y - float(chunk.cz) * DesertTerrain.CHUNK_SIZE) / cell)), 0, BRUSH_CELLS - 1)
+		chunk.brush_cells[cell_z * BRUSH_CELLS + cell_x].append(i)
+
+
+# Shreds the brush within `radius` of a point and returns how many plants
+# went. The car does this as it drives; blasts and anything else that should
+# clear undergrowth may call it too. `regrow` brings shredded brush back.
+func shred_brush(x: float, z: float, radius: float, regrow: bool = false) -> int:
+	var count := 0
+	var reach := radius + BRUSH_MAX_RADIUS
+	var size := DesertTerrain.CHUNK_SIZE
+	var cell := size / float(BRUSH_CELLS)
+	for cz in range(int(floor((z - reach) / size)), int(floor((z + reach) / size)) + 1):
+		for cx in range(int(floor((x - reach) / size)), int(floor((x + reach) / size)) + 1):
+			var chunk: ChunkData = _chunks.get(Vector2i(cx, cz))
+			if chunk == null or chunk.brush_cells.is_empty():
+				continue
+			var min_x := clampi(int(floor((x - reach - float(cx) * size) / cell)), 0, BRUSH_CELLS - 1)
+			var max_x := clampi(int(floor((x + reach - float(cx) * size) / cell)), 0, BRUSH_CELLS - 1)
+			var min_z := clampi(int(floor((z - reach - float(cz) * size) / cell)), 0, BRUSH_CELLS - 1)
+			var max_z := clampi(int(floor((z + reach - float(cz) * size) / cell)), 0, BRUSH_CELLS - 1)
+			for cell_z in range(min_z, max_z + 1):
+				for cell_x in range(min_x, max_x + 1):
+					for i in chunk.brush_cells[cell_z * BRUSH_CELLS + cell_x]:
+						var plant := chunk.brush[i]
+						if (plant.z < 0.0) != regrow:
+							continue
+						var dx := plant.x - x
+						var dz := plant.y - z
+						var touch := radius + absf(plant.z)
+						if dx * dx + dz * dz >= touch * touch:
+							continue
+						_set_brush(chunk, i, regrow)
+						count += 1
+	return count
+
+
+func _set_brush(chunk: ChunkData, index: int, alive: bool) -> void:
+	var plant := chunk.brush[index]
+	chunk.brush[index] = Vector3(plant.x, plant.y, absf(plant.z) if alive else -absf(plant.z))
+	var id := _brush_id(chunk, index)
+	if alive:
+		_shredded.erase(id)
+	else:
+		_shredded[id] = true
+		if on_brush_shredded.is_valid():
+			on_brush_shredded.call(plant.x, plant.y)
+	var list: Array = chunk.placements.get(chunk.brush_key, [])
+	var slot := chunk.brush_slot[index]
+	if slot < 0:
+		# It was shredded before the chunk streamed in, so it has no instance
+		# to bring back until the chunk is drawn again.
+		if alive:
+			if not chunk.placements.has(chunk.brush_key):
+				chunk.placements[chunk.brush_key] = list
+			chunk.brush_slot[index] = list.size()
+			list.append(chunk.brush_xform[index])
+			_rebuild_instances_of(chunk.brush_key)
+		return
+	var xform := chunk.brush_xform[index] if alive else Transform3D(Basis().scaled(Vector3.ZERO), chunk.brush_xform[index].origin)
+	list[slot] = xform
+	(_prop_meshes[chunk.brush_key] as MultiMeshInstance3D).multimesh.set_instance_transform(chunk.brush_base + slot, xform)
+
+
+# --- colliders added while playing ---------------------------------------------
+
+# A round collider for something that arrives during play: fallen rock,
+# rubble, a roadblock. Returns an id for remove_collider(). It reaches the
+# car, raiders and loose bodies within EXTRA_REBUILD_SECONDS; call
+# refresh_colliders() to have it at once. It makes no drift gates, and it
+# lasts until removed or the world is reset.
+func add_collider(x: float, z: float, radius: float, hard: bool = true) -> int:
+	var col := Collider.new(x, z, radius, hard, 0, false)
+	col.id = _next_extra_id
+	_next_extra_id += 1
+	_extra[col.id] = col
+	_extra_stale = true
+	return col.id
+
+
+func remove_collider(id: int) -> void:
+	if _extra.erase(id):
+		_extra_stale = true
+
+
+func refresh_colliders() -> void:
+	_extra_stale = false
+	_extra_wait = EXTRA_REBUILD_SECONDS
+	if _center_cx != NO_CENTER:
+		_rebuild_collider_grid()
+
+
+# --- flat-sided walls ----------------------------------------------------------
+
+# Pushes a body out of the flat-sided wall cells it overlaps. Cells that
+# touch are treated as one wall, so there is no seam to catch on.
+func _resolve_flat(body: Variant, radius: float, contact: Contact) -> bool:
+	var bx: float = body.x
+	var bz: float = body.z
+	var ox := _grid_ox * 2
+	var oz := _grid_oz * 2
+	var min_x := maxi(int(floor((bx - radius) / FLAT_CELL)) - ox, 0)
+	var max_x := mini(int(floor((bx + radius) / FLAT_CELL)) - ox, FLAT_SPAN - 1)
+	var min_z := maxi(int(floor((bz - radius) / FLAT_CELL)) - oz, 0)
+	var max_z := mini(int(floor((bz + radius) / FLAT_CELL)) - oz, FLAT_SPAN - 1)
+	var hit := false
+	for gz in range(min_z, max_z + 1):
+		for gx in range(min_x, max_x + 1):
+			var at := gz * FLAT_SPAN + gx
+			if _flat[at] == 0:
+				continue
+			var west := gx > 0 and _flat[at - 1] != 0
+			var east := gx < FLAT_SPAN - 1 and _flat[at + 1] != 0
+			var south := gz > 0 and _flat[at - FLAT_SPAN] != 0
+			var north := gz < FLAT_SPAN - 1 and _flat[at + FLAT_SPAN] != 0
+			var x_low := float(gx + ox) * FLAT_CELL
+			var z_low := float(gz + oz) * FLAT_CELL
+			var x_high := x_low + FLAT_CELL
+			var z_high := z_low + FLAT_CELL
+			# A side shared with more wall is no edge: the wall runs on past it.
+			var px := clampf(bx, x_low - (FLAT_CELL if west else 0.0), x_high + (FLAT_CELL if east else 0.0))
+			var pz := clampf(bz, z_low - (FLAT_CELL if south else 0.0), z_high + (FLAT_CELL if north else 0.0))
+			var dx := bx - px
+			var dz := bz - pz
+			var dist_sq := dx * dx + dz * dz
+			if dist_sq >= radius * radius:
+				continue
+			var nx := 0.0
+			var nz := 0.0
+			if dist_sq > 0.000001:
+				var dist := sqrt(dist_sq)
+				nx = dx / dist
+				nz = dz / dist
+				bx = px + nx * radius
+				bz = pz + nz * radius
+			else:
+				# The centre is inside the wall: out through the nearest open face.
+				var best := INF
+				if not west and bx - x_low < best:
+					best = bx - x_low
+					nx = -1.0
+					nz = 0.0
+				if not east and x_high - bx < best:
+					best = x_high - bx
+					nx = 1.0
+					nz = 0.0
+				if not south and bz - z_low < best:
+					best = bz - z_low
+					nx = 0.0
+					nz = -1.0
+				if not north and z_high - bz < best:
+					best = z_high - bz
+					nx = 0.0
+					nz = 1.0
+				if best == INF:
+					continue
+				bx += nx * (best + radius)
+				bz += nz * (best + radius)
+			hit = true
+			contact.nx = nx
+			contact.nz = nz
+			contact.hard = true
+	if hit:
+		body.x = bx
+		body.z = bz
+	return hit
+
+
+func _add_instance(chunk: ChunkData, key: String, xform: Transform3D) -> void:
+	if not chunk.placements.has(key):
+		chunk.placements[key] = []
+	(chunk.placements[key] as Array).append(xform)
 
 
 # Adds the colliders of any train depot that reaches into this chunk (the
@@ -801,7 +1407,8 @@ func _place_depot(chunk: ChunkData, origin_x: float, origin_z: float) -> void:
 	var depot_id := "depot:%d:%d" % [int(round(depot.x)), int(round(depot.y))]
 	if not _spawned_caches.has(depot_id):
 		_spawned_caches[depot_id] = true
-		if on_spawn_depot.is_valid():
+		# A junction depot, and the one the Desert's line begins at, hold nothing.
+		if on_spawn_depot.is_valid() and not Rails.depot_is_empty(depot):
 			on_spawn_depot.call(depot)
 
 
@@ -883,9 +1490,9 @@ func _prop_footprint(prop_name: String, scale: float) -> float:
 	return footprint * scale
 
 
-func _place_drift_gate(chunk: ChunkData, origin_x: float, origin_z: float) -> void:
+func _place_drift_gate(chunk: ChunkData, origin_x: float, origin_z: float, chance: float) -> void:
 	var rng := SimMath.SeededRng.new(int(floor(SimMath.hash2(chunk.cx * 31 + 7, chunk.cz * 17 - 3) * 4294967296.0)))
-	if rng.next() >= GATE_CHANCE:
+	if rng.next() >= chance:
 		return
 	var kind := _pick_gate_kind(rng)
 	var layout := _gate_pieces(kind, rng)
@@ -921,8 +1528,10 @@ func _place_drift_gate(chunk: ChunkData, origin_x: float, origin_z: float) -> vo
 			continue
 
 		# Yaw that turns the prop's gap-facing local angle onto the world axis.
+		_gate_piece = true
 		_place(chunk, near[0], nx, nz, theta - float(near[1]), rng, false, 1.0, 0.0, [], float(near[2]))
 		_place(chunk, far[0], fx, fz, theta + PI - float(far[1]), rng, false, 1.0, 0.0, [], float(far[2]))
+		_gate_piece = false
 		for side in [-1.0, 0.0, 1.0]:
 			chunk.reserved.append(Vector3(gx + px * GATE_APPROACH_DIST * side, gz + pz * GATE_APPROACH_DIST * side, GATE_APPROACH_RADIUS))
 		return
@@ -944,6 +1553,8 @@ func _refresh_gates() -> void:
 	for chunk: ChunkData in _chunks.values():
 		var chunk_key_num := (chunk.cx + 32768) * 65536 + (chunk.cz + 32768)
 		for col in chunk.colliders:
+			if not col.gates:
+				continue
 			var i := xs.size()
 			xs.append(col.x)
 			zs.append(col.z)
@@ -1098,7 +1709,7 @@ func _gate_is_open(
 	return true
 
 
-func _place_outpost(chunk: ChunkData, x: float, z: float, facing: float, rng: SimMath.SeededRng) -> bool:
+func _place_ruins(chunk: ChunkData, x: float, z: float, facing: float, rng: SimMath.SeededRng) -> bool:
 	# Space outer structures into a perimeter ring around the central shack with
 	# ~7-9.5m edge-to-edge drift lanes both around the shack and between perimeter
 	# props. Walls use yaw = angle so their length runs tangentially around the
@@ -1111,7 +1722,7 @@ func _place_outpost(chunk: ChunkData, x: float, z: float, facing: float, rng: Si
 	placed_any = _place_stack(chunk, Props.TIRE_STACK, Props.TIRE_STACK_FOOTPRINT, x + sin(facing + 1.25) * 13.0, z + cos(facing + 1.25) * 13.0, rng.next() * TAU, rng) or placed_any
 	placed_any = _place(chunk, "pylon", x + sin(facing + 5.45) * 13.5, z + cos(facing + 5.45) * 13.5, facing, rng) or placed_any
 	if placed_any:
-		chunk.reserved.append(Vector3(x, z, OUTPOST_CLEAR_RADIUS))
+		chunk.reserved.append(Vector3(x, z, RUINS_CLEAR_RADIUS))
 	return placed_any
 
 
@@ -1132,16 +1743,16 @@ func _place_chunk_scraps(
 	chunk: ChunkData,
 	origin_x: float,
 	origin_z: float,
-	has_outpost: bool,
-	outpost_x: float,
-	outpost_z: float,
-	outpost_facing: float,
+	has_ruins: bool,
+	ruins_x: float,
+	ruins_z: float,
+	ruins_facing: float,
 	features: Array[Dictionary],
 	rng: SimMath.SeededRng,
 ) -> void:
-	if has_outpost:
-		if rng.next() < OUTPOST_SCRAP_CHANCE:
-			_place_outpost_scraps(chunk, outpost_x, outpost_z, outpost_facing, rng)
+	if has_ruins:
+		if rng.next() < RUINS_SCRAP_CHANCE:
+			_place_ruins_scraps(chunk, ruins_x, ruins_z, ruins_facing, rng)
 		return
 
 	var roll := rng.next()
@@ -1190,25 +1801,25 @@ func _place_plainfield_scraps(
 		return
 
 
-func _place_outpost_scraps(
+func _place_ruins_scraps(
 	chunk: ChunkData,
-	outpost_x: float,
-	outpost_z: float,
-	outpost_facing: float,
+	ruins_x: float,
+	ruins_z: float,
+	ruins_facing: float,
 	rng: SimMath.SeededRng,
 ) -> void:
 	var count := FEATURE_SCRAP_MIN if rng.next() < 0.5 else FEATURE_SCRAP_MAX
 	var positions := PackedVector2Array()
-	var base_angle := outpost_facing + rng.next() * TAU
+	var base_angle := ruins_facing + rng.next() * TAU
 	for i in count:
 		var sector_angle := base_angle + (float(i) / float(count)) * TAU
 		var placed := false
 		for _attempt in 16:
 			var angle := sector_angle + lerpf(-0.48, 0.48, rng.next())
-			var dist := lerpf(OUTPOST_SCRAP_MIN_DIST, OUTPOST_SCRAP_MAX_DIST, rng.next())
-			var sx := outpost_x + sin(angle) * dist
-			var sz := outpost_z + cos(angle) * dist
-			if not _valid_feature_scrap_spot(chunk, sx, sz, positions, OUTPOST_SCRAP_SPACING, true):
+			var dist := lerpf(RUINS_SCRAP_MIN_DIST, RUINS_SCRAP_MAX_DIST, rng.next())
+			var sx := ruins_x + sin(angle) * dist
+			var sz := ruins_z + cos(angle) * dist
+			if not _valid_feature_scrap_spot(chunk, sx, sz, positions, RUINS_SCRAP_SPACING, true):
 				continue
 			positions.append(Vector2(sx, sz))
 			placed = true
@@ -1216,9 +1827,9 @@ func _place_outpost_scraps(
 		if not placed:
 			for _attempt in 12:
 				var angle := rng.next() * TAU
-				var dist := lerpf(OUTPOST_SCRAP_MIN_DIST, OUTPOST_SCRAP_MAX_DIST + 1.0, rng.next())
-				var sx := outpost_x + sin(angle) * dist
-				var sz := outpost_z + cos(angle) * dist
+				var dist := lerpf(RUINS_SCRAP_MIN_DIST, RUINS_SCRAP_MAX_DIST + 1.0, rng.next())
+				var sx := ruins_x + sin(angle) * dist
+				var sz := ruins_z + cos(angle) * dist
 				if not _valid_feature_scrap_spot(chunk, sx, sz, positions, FEATURE_SCRAP_SPACING, true):
 					continue
 				positions.append(Vector2(sx, sz))
@@ -1326,6 +1937,13 @@ func _fits(chunk: ChunkData, x: float, z: float, footprint: float) -> bool:
 		return false
 	if Rails.near_track(x, z, footprint + Rails.TRACK_CLEARANCE) or Rails.near_depot(x, z, footprint):
 		return false
+	if Route.near_path(x, z, footprint + chunk.path_clear) or Route.near_outpost(x, z, footprint):
+		return false
+	if chunk.solid_cells != 0 and (
+		_in_solid_cell(chunk, x - footprint, z) or _in_solid_cell(chunk, x + footprint, z)
+		or _in_solid_cell(chunk, x, z - footprint) or _in_solid_cell(chunk, x, z + footprint)
+	):
+		return false
 	for other in chunk.colliders:
 		var d := sqrt((other.x - x) * (other.x - x) + (other.z - z) * (other.z - z))
 		if d < other.r + footprint + STACK_SPACING:
@@ -1377,8 +1995,9 @@ func _place(
 	stack_group: Array = [],
 	fixed_scale: float = 0.0,
 ) -> bool:
+	prop_name = _dressed(chunk.zone, prop_name)
 	var prop: Props.PropDef = _props[prop_name]
-	var scale := stack_scale if is_stack else (fixed_scale if fixed_scale > 0.0 else lerpf(prop.min_scale, prop.max_scale, rng.next()))
+	var scale := stack_scale if is_stack else (fixed_scale if fixed_scale > 0.0 else lerpf(prop.min_scale, prop.max_scale, rng.next()) * _scatter_scale(chunk, prop))
 	var footprint := 0.0
 	if not is_stack and prop.colliders.size() > 0:
 		for c in prop.colliders:
@@ -1411,6 +2030,7 @@ func _place(
 				local.r * scale,
 				prop.hard,
 				owner,
+				_gate_piece or chunk.zone == null or chunk.zone.gates_between_obstacles,
 			))
 
 	var squash := 1.0 if is_stack else lerpf(0.85, 1.15, rng.next())
@@ -1453,6 +2073,14 @@ func _place(
 	var xform := SimMath.sim_transform(x, y, z, yaw, 0.0, 0.0, scale, scale * squash, scale)
 	list.append(xform)
 	return true
+
+
+# Solid scattered obstacles are sized by the biome; plants, tyres and wrecks
+# keep the size their physics is tuned for.
+func _scatter_scale(chunk: ChunkData, prop: Props.PropDef) -> float:
+	if chunk.zone == null or prop.loose != null or prop.colliders.is_empty():
+		return 1.0
+	return chunk.zone.scatter_scale
 
 
 func _hits_loose_points(
@@ -1589,6 +2217,8 @@ func _rebuild_instances_of(prop_name: String) -> void:
 		if not chunk.placements.has(prop_name):
 			continue
 		var list: Array = chunk.placements[prop_name]
+		if chunk.brush_key == prop_name:
+			chunk.brush_base = idx
 		for xform: Transform3D in list:
 			mm.set_instance_transform(idx, xform)
 			idx += 1
@@ -1603,6 +2233,8 @@ func _clear_collider_grid() -> void:
 	_col_z.clear()
 	_col_r.clear()
 	_col_hard.clear()
+	_col_flat.clear()
+	_flat_any = false
 	_root_x.clear()
 	_root_z.clear()
 	_root_r.clear()
@@ -1648,6 +2280,8 @@ func _rebuild_collider_grid() -> void:
 				_tally_cells(root_fill, plant.x, plant.z, plant.r)
 		for col in chunk.colliders:
 			_tally_cells(col_fill, col.x, col.z, col.r)
+	for col: Collider in _extra.values():
+		_tally_cells(col_fill, col.x, col.z, col.r)
 	var col_total := _tallies_to_starts(col_fill, _col_start)
 	var root_total := _tallies_to_starts(root_fill, _root_start)
 
@@ -1655,6 +2289,7 @@ func _rebuild_collider_grid() -> void:
 	_col_z.resize(col_total)
 	_col_r.resize(col_total)
 	_col_hard.resize(col_total)
+	_col_flat.resize(col_total)
 	_root_x.resize(root_total)
 	_root_z.resize(root_total)
 	_root_r.resize(root_total)
@@ -1680,19 +2315,30 @@ func _rebuild_collider_grid() -> void:
 					_root_hold[k] = plant.hold
 					_root_obj[k] = plant
 		for col in chunk.colliders:
-			var min_x := maxi(int(floor((col.x - col.r) / COLLIDER_CELL)) - _grid_ox, 0)
-			var max_x := mini(int(floor((col.x + col.r) / COLLIDER_CELL)) - _grid_ox, GRID_SPAN - 1)
-			var min_z := maxi(int(floor((col.z - col.r) / COLLIDER_CELL)) - _grid_oz, 0)
-			var max_z := mini(int(floor((col.z + col.r) / COLLIDER_CELL)) - _grid_oz, GRID_SPAN - 1)
-			for gz in range(min_z, max_z + 1):
-				for gx in range(min_x, max_x + 1):
-					var cell := gz * GRID_SPAN + gx
-					var k := col_fill[cell]
-					col_fill[cell] = k + 1
-					_col_x[k] = col.x
-					_col_z[k] = col.z
-					_col_r[k] = col.r
-					_col_hard[k] = 1 if col.hard else 0
+			_fill_collider(col, col_fill)
+	for col: Collider in _extra.values():
+		_fill_collider(col, col_fill)
+
+	# The squares the car meets flat-sided walls as.
+	_flat_any = false
+	for chunk: ChunkData in _chunks.values():
+		if not chunk.solid_flat or chunk.solid_cells == 0:
+			continue
+		if not _flat_any:
+			_flat_any = true
+			_flat.resize(FLAT_SPAN * FLAT_SPAN)
+			_flat.fill(0)
+		var per_cell := 8 / chunk.solid_side # flat cells to one wall cell, along a side
+		for cell_z in chunk.solid_side:
+			for cell_x in chunk.solid_side:
+				if (chunk.solid_cells & (1 << (cell_z * chunk.solid_side + cell_x))) == 0:
+					continue
+				for sub_z in per_cell:
+					for sub_x in per_cell:
+						var fx := chunk.cx * 8 + cell_x * per_cell + sub_x - _grid_ox * 2
+						var fz := chunk.cz * 8 + cell_z * per_cell + sub_z - _grid_oz * 2
+						if fx >= 0 and fx < FLAT_SPAN and fz >= 0 and fz < FLAT_SPAN:
+							_flat[fz * FLAT_SPAN + fx] = 1
 
 	var root_ids := PackedInt64Array()
 	root_ids.resize(root_total)
@@ -1713,6 +2359,23 @@ func _rebuild_collider_grid() -> void:
 		_root_hold,
 		root_ids,
 	)
+
+
+func _fill_collider(col: Collider, fill: PackedInt32Array) -> void:
+	var min_x := maxi(int(floor((col.x - col.r) / COLLIDER_CELL)) - _grid_ox, 0)
+	var max_x := mini(int(floor((col.x + col.r) / COLLIDER_CELL)) - _grid_ox, GRID_SPAN - 1)
+	var min_z := maxi(int(floor((col.z - col.r) / COLLIDER_CELL)) - _grid_oz, 0)
+	var max_z := mini(int(floor((col.z + col.r) / COLLIDER_CELL)) - _grid_oz, GRID_SPAN - 1)
+	for gz in range(min_z, max_z + 1):
+		for gx in range(min_x, max_x + 1):
+			var cell := gz * GRID_SPAN + gx
+			var k := fill[cell]
+			fill[cell] = k + 1
+			_col_x[k] = col.x
+			_col_z[k] = col.z
+			_col_r[k] = col.r
+			_col_hard[k] = 1 if col.hard else 0
+			_col_flat[k] = 1 if col.flat else 0
 
 
 func _tally_cells(tally: PackedInt32Array, x: float, z: float, r: float) -> void:
@@ -1759,6 +2422,24 @@ func _create_ground(cx: int, cz: int) -> MeshInstance3D:
 	verts.resize(vertex_count)
 	normals.resize(vertex_count)
 	colors.resize(vertex_count)
+
+	# Where the path crosses the chunk, each corner carries where it lies on
+	# it (UV: metres to the right of the centre line, metres along) and how
+	# the path is made there (UV2: half width, paved), for the ground shader.
+	var path_at := PackedVector2Array()
+	var path_style := PackedVector2Array()
+	path_at.resize(vertex_count)
+	path_style.resize(vertex_count)
+	var corners := Route.path_coords_grid(float(base_ix) * DesertTerrain.CELL_SIZE, float(base_iz) * DesertTerrain.CELL_SIZE, DesertTerrain.CELL_SIZE, side, PATH_PAINT_REACH)
+	var on_path := not corners.is_empty()
+	var styles := PackedVector2Array()
+	if on_path:
+		styles.resize(side)
+		for local_x in side:
+			styles[local_x] = Route.path_style_at(float(base_ix + local_x) * DesertTerrain.CELL_SIZE)
+	else:
+		path_at.fill(Vector2(Route.FAR_FROM_PATH, 0.0))
+		path_style.fill(Vector2(1.0, 0.0))
 
 	var v := 0
 	for local_z in cells:
@@ -1816,6 +2497,20 @@ func _create_ground(cx: int, cz: int) -> MeshInstance3D:
 			colors[v + 3] = c2
 			colors[v + 4] = c2
 			colors[v + 5] = c2
+			if on_path:
+				var corner := row + local_x
+				path_at[v] = corners[corner]
+				path_at[v + 1] = corners[corner + side + 1]
+				path_at[v + 2] = corners[corner + 1]
+				path_at[v + 3] = corners[corner]
+				path_at[v + 4] = corners[corner + side]
+				path_at[v + 5] = corners[corner + side + 1]
+				path_style[v] = styles[local_x]
+				path_style[v + 1] = styles[local_x + 1]
+				path_style[v + 2] = styles[local_x + 1]
+				path_style[v + 3] = styles[local_x]
+				path_style[v + 4] = styles[local_x]
+				path_style[v + 5] = styles[local_x + 1]
 			v += 6
 
 	var arrays := []
@@ -1823,6 +2518,8 @@ func _create_ground(cx: int, cz: int) -> MeshInstance3D:
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = path_at
+	arrays[Mesh.ARRAY_TEX_UV2] = path_style
 	var ground_mesh := ArrayMesh.new()
 	ground_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 

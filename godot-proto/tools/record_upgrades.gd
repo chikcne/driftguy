@@ -372,11 +372,14 @@ class BareWorld:
 	func _place_depot(_chunk: ChunkData, _x: float, _z: float) -> void:
 		pass
 
-	func _place_drift_gate(_chunk: ChunkData, _x: float, _z: float) -> void:
+	func _place_drift_gate(_chunk: ChunkData, _x: float, _z: float, _chance: float) -> void:
 		pass
 
-	func _place_outpost(_chunk: ChunkData, _x: float, _z: float, _facing: float, _rng: SimMath.SeededRng) -> bool:
+	func _place_ruins(_chunk: ChunkData, _x: float, _z: float, _facing: float, _rng: SimMath.SeededRng) -> bool:
 		return false
+
+	func _place_outposts(_chunk: ChunkData, _x: float, _z: float) -> void:
+		pass
 
 	func _place_chunk_scraps(_chunk: ChunkData, _ox: float, _oz: float, _has: bool, _x: float, _z: float, _facing: float, _features: Array[Dictionary], _rng: SimMath.SeededRng) -> void:
 		pass

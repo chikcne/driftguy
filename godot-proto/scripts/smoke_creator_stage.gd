@@ -81,6 +81,8 @@ var _pulse_timer := 0.0
 var _puff_acc := 0.0
 var _rear_wheels := PackedVector2Array([Vector2.ZERO, Vector2.ZERO])
 var _contact := World.Contact.new()
+var _route_seed := Route.DEFAULT_SEED # the corridor to lay back out on leaving
+var _route_outpost := "desert_path"
 var _handbrake := false
 var _nitro_down := false
 var _nitro_left := 0.0
@@ -156,6 +158,10 @@ func enter(levels: Dictionary, mix: SmokeMixtures.MixDef) -> void:
 	_clear_systems()
 	_car_model.visible = true
 	set_active_design(levels, mix)
+	# The stage is open desert: no path, outpost or railway near it.
+	_route_seed = Route.run_seed
+	_route_outpost = Route.outpost_id(Route.round_biome, Route.round_kind)
+	Route.generate_bare()
 	Rails.generate()
 	_world.reset_world()
 	_rails.reset()
@@ -171,6 +177,7 @@ func exit() -> void:
 	_tether_raiders = true
 	_time_scale = 1.0
 	_clear_systems()
+	Route.generate(_route_seed, _route_outpost)
 	_world.on_spawn_cache = _spawn_cache
 	_world.on_spawn_depot = _spawn_depot
 	_reset_car()

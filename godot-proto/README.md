@@ -6,7 +6,7 @@ Full Godot 4.8 (Metal / `Mobile` renderer) port of **Driftguy**, complete with g
 
 - `scripts/car_body.gd` — 1:1 port of `src/vehicle.ts` (240 Hz substeps, Pacejka tyre curves, handbrake lock, drift catch, nitrous).
 - `scripts/car_model.gd`, `scripts/model_kit.gd`, `scripts/models.gd` — Procedural player car + upgrade attachments (`Spiral Gun`, `Turbine Fan`, `Ram Plow`, mine chute, grenade rack, net launcher, oil tank, flamethrower, `Static Coil` mast, `Seeker Rockets` pod), all 5 enemy archetypes (`bike`, `buggy`, `truck`, `interceptor`, `rig`) plus the molotov bike variant (`firebike`), the late-run monsters (dromedary, sandworm, scarab), animated bike riders, pickups, bullets, and 7 gib piece shapes.
-- `scripts/world.gd`, `scripts/props.gd`, `scripts/roots.gd`, `scripts/loose.gd`, `scripts/terrain.gd` — Infinite chunked desert heightfield, deterministic outposts & 16 wasteland props via `MultiMeshInstance3D`, breakable scrap barrels, rooted cacti/dead trees that resist, bend, sway, and uproot, and 120 Hz loose rigid-body physics for plants and knocked-over tyre stacks.
+- `scripts/world.gd`, `scripts/props.gd`, `scripts/roots.gd`, `scripts/loose.gd`, `scripts/terrain.gd` — Chunked heightfield laid out biome by biome (see "The world" below), deterministic ruins (rings of walls round a tower) & 16 wasteland props via `MultiMeshInstance3D`, breakable scrap barrels, rooted cacti/dead trees that resist, bend, sway, and uproot, and 120 Hz loose rigid-body physics for plants and knocked-over tyre stacks.
 - `scripts/smoke.gd`, `shaders/smoke_lump.gdshader`, `shaders/smoke_dust.gdshader`, `shaders/enemy_silhouette.gdshader` — Full puff simulation (wind, billows, eddies, car wake, turbine fan push, shockwaves, spatial damage/stir grid) rendered as GPU cel-shaded clustered 3D smoke clouds, plus view-space depth occluded grey silhouettes for enemies inside smoke or behind scenery.
 - `scripts/enemies.gd` — All 5 raider classes, molotov bikes (bikers who hold off on the car's flank with a lit torch and lob molotovs from up to 24 m, leaving fire on the ground; smoke in the way makes them throw wide), smoke blindness/slow/ember/toxic reactions, bike rider face-covering animation, skidding out-of-control wrecks, enemy-enemy bumping, thrown bike riders, and the `Spawner`, which is laid out like a survivors-game wave sheet:
   - **`WAVES`**: one row per minute giving how many raiders the field is kept topped up to and which 1-4 kinds it is made of. The mix turns over every minute or two, and the head-count dips when a heavier kind arrives (trucks at 4:00, interceptors at 7:00) before surging again. The last four rows repeat for as long as the run goes on. Raider health grows ×4.8 by 12:00 while their damage only grows ×2.3.
@@ -22,7 +22,7 @@ Full Godot 4.8 (Metal / `Mobile` renderer) port of **Driftguy**, complete with g
   - **Sandworm**: tunnels under the sand as a moving mound that nothing can hit, locks a ring onto the spot ahead of the car (1.6 s, fixed for the last second), then breaches there, throwing the car and wrecking any raiders above it. It stays up for 4.5 s as a rooted tower, the only time it can be damaged, then dives and comes round again. The **Elder Worm** is the boss-sized one.
   - **Scarab Swarm**: 14-28 fast, frail beetles that cross the car's path in a column on a fixed heading and leave; they are harmless to touch but shove the car about, and are worth scrap to anything that mows through them.
 - `scripts/combat.gd`, `scripts/gibs.gd`, `scripts/effects.gd`, `scripts/skid_tracks.gd` — Spiral turret gun, mines, grenades, capture nets, flamethrower, orbiting Saw Blades, the chain-lightning Static Coil and homing Seeker Rockets, scrap & repair crate pickups with magnet pull, flying vehicle wreckage gibs with soot/fire trails and bouncing/rolling wheels, explosion spheres, shockwave rings, and ring-buffer tyre tracks. Godot 4.8's `Trail3D` draws ribbons behind exhausts, projectiles, and spinning saw blades.
-- `scripts/rails.gd`, `scripts/train.gd` — Railway lines, train depots on them, and the War Train boss. Three endless lines are laid out afresh each run (more track is laid ahead of you as you follow one). Each comes in from one cardinal direction and leaves toward another (straight through or round a long bend), wandering as it goes, and passes 260-420 m from the spawn point, so you come across one after driving out a little. Depots lie far along a line in both directions: the first about 2.6-3.6 km from the line's middle, then roughly every 4 km. A depot holds a scrap hoard plus a repair crate, and each depot you reach in a run holds more than the last: two levels' worth at the first, three at the second, and so on; nothing on the HUD points at one, so the only way to find a depot is to follow a line. While you are near a line a War Train turns up every minute or so, always from behind and running the way you are heading, so it stays with you on the way to a depot: a petrol-burning steam locomotive (it runs you down at 58 m/s, brakes hard on a loud engine brake to hold your pace alongside, roars when it speeds up, and reverses after you if you stop or double back) hauling wagons of turret gunners, molotov throwers and wrench throwers. While you are more than 66 m from it, out of the crew's reach, but no further than a screen and a half, its gun shells you instead: each shell shows a target on the ground, a ring the size of the blast with a second ring closing in on it, and lands when they meet (1.9 s). The pause screen's Debug Menu has a button that sends the next train at once. The crew aim by sight, so tyre smoke between them and the car makes them fire wide at where they last saw it, and throwers standing in smoke stop to cough. Smoke does not damage the train itself, but each crew member has their own health and smoke drains it fast; one that drops is thrown off, and a replacement climbs up to the same post 8 seconds later. Each car has one weak point, a glowing band around its hull: ramming it damages it and costs you nothing (ram plow and back dash hit harder; explosives and bullets that reach a band count too), while hitting the hull anywhere else hurts like a wall. A car whose band breaks loses its crew, and breaking the locomotive's band destroys the whole train.
+- `scripts/rails.gd`, `scripts/train.gd` — The railway, the train depots on it, and the War Train boss. There is one line, laid along the course `Route` holds (see "The world" below; more track is built ahead of you as you follow it). From the Desert's start it begins at an empty depot a few kilometres down the path. In every other round it comes in from the west, meets the path at an empty junction depot 3-6 km in, and runs on east to the railway outpost on the next border. Hoard depots follow the junction about every 4 km. A hoard depot holds a scrap hoard plus a repair crate, and each depot you reach in a run holds more than the last: two levels' worth at the first, three at the second, and so on; nothing on the HUD points at one, so the only way to find a depot is to follow the line. While you are near the line a War Train turns up every minute or so, always from behind and running the way you are heading, so it stays with you on the way to a depot: a petrol-burning steam locomotive (it runs you down at 58 m/s, brakes hard on a loud engine brake to hold your pace alongside, roars when it speeds up, and reverses after you if you stop or double back) hauling wagons of turret gunners, molotov throwers and wrench throwers. While you are more than 66 m from it, out of the crew's reach, but no further than a screen and a half, its gun shells you instead: each shell shows a target on the ground, a ring the size of the blast with a second ring closing in on it, and lands when they meet (1.9 s). The pause screen's Debug Menu has a button that sends the next train at once. The crew aim by sight, so tyre smoke between them and the car makes them fire wide at where they last saw it, and throwers standing in smoke stop to cough. Smoke does not damage the train itself, but each crew member has their own health and smoke drains it fast; one that drops is thrown off, and a replacement climbs up to the same post 8 seconds later. Each car has one weak point, a glowing band around its hull: ramming it damages it and costs you nothing (ram plow and back dash hit harder; explosives and bullets that reach a band count too), while hitting the hull anywhere else hurts like a wall. A car whose band breaks loses its crew, and breaking the locomotive's band destroys the whole train.
 - `scripts/upgrades.gd` — The upgrade catalogue, level-up roll and stat derivation:
   - **10 weapons, 6 tiers each** (Spiral Gun, Ram Plow, Road Mines, Frag Grenades, Capture Net, Oil Slick, Flamethrower, Saw Blades, Static Coil, Seeker Rockets). Each tier adds one different thing (a barrel, then rate, then damage...), shown as gauges on the card; the numbers live in the per-weapon tier tables (`GUN_BARRELS`, `MINE_RADIUS`, ...) and `TIER_GAUGES` says which of them a card shows.
   - **4 smokes** (`scripts/smoke_mixtures.gd`), each doing one thing you can see on the raider: Ember (raiders that die in it explode), Toxic (it clings, and they keep corroding after they leave), Shock (lightning that jumps to a neighbour), Frost (slower, then frozen solid; a hard hit shatters them). A car burns two at once: the cloud shows both colours and does both things, with nothing else to know. `scripts/raider_coats.gd` draws what a smoke has left on each raider.
@@ -102,6 +102,47 @@ godot --path . --display-driver x11 --disable-vsync --fixed-fps 60 -s res://tool
 
 Tool scripts (`godot -s ...`) start with a blank profile and write no save files, so a benchmark is the same on every machine and never touches the player's run. A tool that wants files sets `RunState.save_path`, `Profile.save_path` and `PlayerStats.save_path` to its own, as those two do. Calling `_start_run()` with no run under way, as the benchmark does, starts a throwaway round in the Desert that pays nothing.
 
+## The world
+
+`scripts/route.gd` (`Route`) lays the world out as a corridor. The biomes are bands along +X in `Route.BIOME_ORDER`, each `BIOME_SPAN` (22.2 km) wide, and one gives way to the next over `BORDER_BLEND` (400 m). The whole corridor comes from the run's seed; a round only chooses which outpost is the origin, so the same ground is found again in a later round. Desert to Urban are the surface, which ends in a wall east of Urban. Subterranean, Magma and Hell are a second world below it, reached by the shaft in Urban's outposts.
+
+- **The path** is a dirt track that wanders east from the round's start outpost to the path outpost on the next border, about 24.6 km of driving, and carries on into the biomes beyond. It is painted on the ground from its real centre line (`World._create_ground` bakes the distance from it into the ground mesh, and `shaders/look/ground_painted.gdshader` paints the track, or asphalt with lane lines on the Highway and in the towns). Obstacles keep off it.
+- **The railway** is one line. It meets the path at an empty junction depot 3-6 km into each biome, then drifts a few kilometres away and ends at the railway outpost on the next border, a few kilometres north or south of the path outpost. The Desert's line starts at its first depot.
+- **Outposts** (`scripts/outposts.gd`) are a walled yard with a garage. The ones east of the round's start are open: green lamps on the gate towers and the beacon, the gate bar up, lit bollards down the approach. The one the round left and any to the west are closed: red lamps, a striped bar across the gate. `Route.outpost_parked_in()` gives the id of the open outpost the car is inside at under 6 m/s.
+- **The Terminus** stands where Hell's outposts would be: the path ends in a round pit and the track at its rim. `Route.terminus()` gives it, and the distance on the HUD counts down to its gate.
+- **Biomes in space.** Each 64 m chunk is laid out and dressed as the biome it lies in (chunks in a border's blend band fall to one side or the other), and the look follows the car across the border (`WorldLook.follow`).
+- **Ruins** are the rings of walls round a tower that the scatter leaves here and there. They were called outposts before outposts were a place to park.
+
+What a biome's ground is strewn and blocked with is set in its `scripts/biomes/<id>.gd`, from the knobs and hooks in the "Scenery, obstacles and roads" half of `scripts/biomes/biome.gd`: the scatter table and its density, the path's width and surface, features set down at intervals along the path or the track, a street grid with buildings on its lots, cave walls and other solid ground (round colliders for raiders, optionally flat sides for the car), brush that only the car meets, and a `lay_out_chunk()` hook for everything else. `World.add_collider()` and `remove_collider()` add hard obstacles during play. `design/WORLD_GUIDE.md` is the guide to all of it, including what the world does not do.
+
+First-pass layouts, for the biome briefs to replace: the Plains are open with a straighter path; the Rainforest is thick with plants and brush; Suburban opens on 4 km of Highway strewn with wrecks, then has houses on about half its lots; Urban's blocks are solid with flat walls; the Subterranean and Magma are caves 220-300 m wide around the path and the track; Hell is an open basin that narrows to a throat before the Terminus.
+
+### Driving the route
+
+`tools/drive_route.gd` drives the path from an outpost to the next with an unkillable car on autopilot and no raiders, and prints the distance driven and left, the biome, the speed and the obstacles hit for each minute, then the time it took. It exits 1 if the car makes no headway for 25 s or runs out of time.
+
+```
+godot --headless --path . --fixed-fps 60 -s res://tools/drive_route.gd -- from=plains_path seed=7
+godot --path . --disable-vsync --fixed-fps 60 -s res://tools/drive_route.gd -- from=urban_path skip=6000 minutes=2 shots=/tmp/urban every=10
+```
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `from=ID` | `desert_path` | The outpost to start from: `<biome>_path` or `<biome>_rail` |
+| `seed=N` | `Route.DEFAULT_SEED` | The run's seed |
+| `skip=METRES` | 0 | Start that far down the path |
+| `minutes=N` | 30 | Give up after this long |
+| `raiders=on` | off | Leave the spawner and the War Train running |
+| `shots=DIR`, `every=SECONDS` | none, 20 | In a windowed run, save a screenshot to `DIR` this often, named by time, distance left and biome |
+
+With the default seed every drive takes about 13:00: 24.6 km at the car's top speed of 31.8 m/s. `BIOME_SPAN` and the path's wander (`PATH_WAVES`) set that.
+
+`tools/verify_route.gd` checks `Route`'s queries against each other for a round from each of the 15 outposts (the path and the track walk true, the junction and the outposts are where they should be, the Terminus is open) and exits 1 on any failure:
+
+```
+godot --headless --path . -s res://tools/verify_route.gd [-- seed=N]
+```
+
 ## Look
 
 The world is painted and what moves through it is cel-shaded, so the two never read as the same thing.
@@ -130,9 +171,9 @@ A mood sets the sun (colour, strength, height, shadow depth), the ambient light,
 
 ### Biomes
 
-`WorldLook.BIOMES` is the look of each biome: desert, plains, rainforest, highway, suburban, urban, subterranean, magma and hell. `WorldLook.show_biome(id)` cross-fades to one. The pause screen's Debug Menu has a "Biome look" row to pick one by hand; nothing in the game picks one yet.
+`WorldLook.BIOMES` is the look of each biome: desert, plains, rainforest, highway, suburban, urban, subterranean, magma and hell. `WorldLook.show_biome(id)` cross-fades to one. The game follows the car: `WorldLook.follow()` is given `Route.look_blend_at()` each frame, so the look is the biome the car is in and fades across a border with it. The pause screen's Debug Menu has a "Biome look" row to pick one by hand, which holds until the car next crosses into a blend.
 
-This is the look only. Enemies, obstacle placement, collisions and the terrain's shape stay the desert's in every biome, so roads are painted on the ground and nothing follows them, lava does not burn, and scenery stands wherever the desert put a rock or a cactus.
+This is the look only. What stands where is the world's (see "The world" above); the terrain's shape is the same in every biome, and lava does not burn until a biome makes it.
 
 A biome is three things:
 
@@ -148,11 +189,11 @@ The ground shader paints these layers, each skipped when its amount is zero:
 | --- | --- | --- |
 | Grass: fine strokes in patches, over the height palette | Plains (dry straw), rainforest, highway and suburban verges, hell (ash drifts) | `grass_cover`, `grass_light`, `grass_dark`, `grass_patch_metres`, `grass_blade_contrast` |
 | Canopy shade: drifting blotches of shadow | Rainforest | `canopy_dapple` |
-| Paving: roads with lane lines, a verge or pavement, crossings, and paved lots between the roads | Highway (one road through the origin), suburban and urban (a street grid) | `paving`, `block_metres`, `cross_streets`, `road_half_width_metres`, `lots_paved` and the rest of the `paving` group |
+| Paving: roads with lane lines, a verge or pavement, crossings, and paved lots between the roads | Suburban and urban (a street grid). The Highway's road is the path, painted by the path layer | `paving`, `block_metres`, `cross_streets`, `road_half_width_metres`, `lots_paved` and the rest of the `paving` group |
 | Cracks: a web of fissures, dark or glowing, that widens into molten pools in the lowest ground | Plains (dried mud), urban (broken concrete), subterranean, magma, hell | `cracks`, `crack_cell_metres`, `crack_glow`, `crack_lit_reach`, `molten_level` |
 | Flecks: small twinkling lights | Subterranean (ore), magma and hell (embers) | `fleck_density`, `fleck_glow` |
 
-Colours cross-fade between two biomes. Layers that carry a layout (a street grid, a crack size) fade out over the first half and back in with the new layout over the second, and the scenery is swapped at the halfway point; `WorldLook` emits `biome_dressed` then, and `World.dress_props` swaps the meshes. Only the drawn mesh changes, so a prop keeps its desert collider and scale.
+Colours cross-fade between two biomes. Layers that carry a layout (a street grid, a crack size) fade out over the first half and back in with the new layout over the second, and the scenery is swapped at the halfway point; `WorldLook` emits `biome_dressed` then. Chunks are dressed with their own biome's meshes as they stream in, so only the Debug Menu's row still swaps meshes at that point (`World.dress_props`). Only the drawn mesh differs between biomes: a prop keeps its desert collider.
 
 Vertex colours with alpha below 1 are self-lit in `shaders/look/scenery_painted.gdshader`: the lower the alpha, the more the surface glows. Street lamps, traffic lights, crystals, lava seams and mushrooms use it (`BiomeProps._self_lit`).
 
@@ -220,6 +261,7 @@ godot --headless --path godot-proto --import
 godot --headless --path godot-proto --quit
 godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_upgrades.gd
 godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_run.gd
+godot --headless --path godot-proto -s res://tools/verify_route.gd
 ```
 
 Leave out `--headless` to render on the GPU, which needs a desktop session. If the session is locked or its screen is off, vsync blocks forever: add `--display-driver x11 --disable-vsync`. Exporting to iOS still needs the Mac.

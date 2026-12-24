@@ -1,0 +1,280 @@
+extends SceneTree
+
+# Drives the path from an outpost to the next one, on autopilot, and reports
+# how it went.
+#
+#   godot --path . --headless --fixed-fps 60 -s res://tools/drive_route.gd -- [from=desert_path] [seed=N] [skip=METRES] [minutes=N] [raiders=on] [shots=DIR] [every=SECONDS]
+#
+#   from=ID       the outpost the round starts from (Route.all_outpost_ids()).
+#   seed=N        the run seed the corridor is laid out from.
+#   skip=METRES   start this far along the path instead of at the outpost, to
+#                 look at one stretch without driving to it.
+#   minutes=N     give up after this much game time (default 30).
+#   raiders=on    leave the spawner and the War Train running. They are off
+#                 by default, so the time is the empty-road time.
+#   shots=DIR     windowed runs only: save a screenshot into DIR every
+#   every=SECONDS `every` seconds of game time (default 20), named by the
+#                 time, the metres left and the biome.
+#
+# The car cannot die and takes no upgrades. It follows the path at full
+# throttle without nitro, steers round whatever stands in its way, and parks
+# in the next open path outpost. From a railway outpost it follows the track
+# to the junction first. One line is printed per minute of game time:
+#
+#   min    the minute just ended
+#   driven kilometres on the odometer
+#   left   kilometres of path still to drive (Route.distance_to_outpost)
+#   biome  the biome the car is in
+#   m/s    average speed over the minute
+#   hits   times the car struck something solid in the minute
+#
+# then the time it took. The run fails (exit code 1) if the car makes no
+# headway for STUCK_SECONDS or the time runs out.
+#
+# A windowed run needs `--display-driver x11 --disable-vsync` on a machine
+# whose desktop session is locked, and takes keyboard focus unless a
+# temporary override.cfg sets `[display] window/size/no_focus=true`.
+
+const CAR_RADIUS := 1.45
+const LOOK_AHEAD_SECONDS := 0.9
+const LOOK_AHEAD_MIN := 14.0
+const LOOK_AHEAD_MAX := 42.0
+const DODGE_MARGIN := 1.1 # room left beside an obstacle, on top of both radii
+const DODGE_ANGLES: Array[float] = [0.0, 0.1, -0.1, 0.2, -0.2, 0.32, -0.32, 0.46, -0.46, 0.64, -0.64, 0.9, -0.9, 1.25, -1.25]
+const STEER_GAIN := 2.4
+const YAW_DAMPING := 0.22
+const RAIL_FOLLOW_OFF_PATH := 60.0 # further than this from the path, follow the track instead
+const PARK_RANGE := 110.0 # metres of path left at which the car heads for the yard
+const PARK_SPEED_PER_METRE := 0.3
+const STUCK_SECONDS := 25.0
+const STUCK_HEADWAY := 15.0
+
+var _main: Node
+var _from := "desert_path"
+var _seed := Route.DEFAULT_SEED
+var _skip := 0.0
+var _minutes := 30.0
+var _raiders := false
+var _shot_dir := ""
+var _shot_every := 20.0
+var _next_shot := 0.5 # the first frames of a run are not drawn yet
+var _started := false
+var _done := false # failed: quit(1) has been asked for
+var _start_time := 0.0
+var _driven := 0.0
+var _last_at := Vector2.ZERO
+var _minute := 0
+var _minute_driven := 0.0
+var _minute_hits := 0
+var _hits := 0
+var _was_hit := false
+var _dodge_side := 0.0
+var _stuck_clock := 0.0
+var _stuck_left := INF
+var _contact := World.Contact.new()
+
+
+func _initialize() -> void:
+	for arg: String in OS.get_cmdline_user_args():
+		var value := arg.get_slice("=", 1)
+		match arg.get_slice("=", 0):
+			"from":
+				_from = value
+			"seed":
+				_seed = int(value)
+			"skip":
+				_skip = float(value)
+			"minutes":
+				_minutes = float(value)
+			"raiders":
+				_raiders = value == "on"
+			"shots":
+				_shot_dir = value
+			"every":
+				_shot_every = float(value)
+			_:
+				push_error("drive_route: unknown argument '%s'" % arg)
+	if not Route.all_outpost_ids().has(_from):
+		push_error("drive_route: no outpost '%s'. Outposts: %s" % [_from, ", ".join(Route.all_outpost_ids())])
+		quit(1)
+		return
+	Input.emulate_touch_from_mouse = false
+	root.gui_disable_input = true
+	_main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	root.add_child(_main)
+
+
+func _setup_run() -> void:
+	seed(_seed)
+	# A test drive from the chosen outpost: never saved, worth nothing.
+	var run := RunState.begin(_from)
+	run.run_seed = _seed
+	run.transient = true
+	_main._run = run
+	_main._start_run()
+	var at := Vector2.ZERO
+	if _skip > 0.0:
+		var skipped := Route.path_at(Route.path_along_at_x(0.0) + _skip)
+		at = Vector2(skipped.x, skipped.y)
+	var car: CarBody = _main._car
+	car.reset()
+	car.x = at.x
+	car.z = at.y
+	car.heading = Route.travel_heading_at(at.x, at.y) if _skip > 0.0 else Route.START_HEADING
+	_main._world.reset_world()
+	_main._world.update_around(car.x, car.z)
+	_main._rails.reset()
+	_main._rails.update_around(car.x, car.z)
+	_main._snap_camera()
+	if not _raiders:
+		DevTuning.train_spawn_rate = 0.0
+	_main.autopilot = Callable(self, "_pilot")
+	_start_time = _main._time
+	_last_at = at
+	_stuck_left = Route.distance_to_outpost(car.x, car.z)
+	if _shot_dir != "":
+		DirAccess.make_dir_recursive_absolute(_shot_dir)
+	print("drive_route: from %s, seed %d, %.1f km of path to %s" % [_from, _seed, _stuck_left / 1000.0, _goal_name(car)])
+	var start_length := Route.path_along_at_x(car.x)
+	for site in Route.depot_sites():
+		var down_path := Route.path_along_at_x(site.x) - start_length
+		if site.z > 0.5 and down_path > 0.0 and down_path < _stuck_left:
+			print("drive_route: junction depot %.1f km down the path" % (down_path / 1000.0))
+	print("%4s %8s %8s  %-13s %6s %5s" % ["min", "driven", "left", "biome", "m/s", "hits"])
+
+
+func _goal_name(car: CarBody) -> String:
+	var id := Route.next_outpost_id(car.x, car.z)
+	return id if id != "" else "the end of the path"
+
+
+# Steer, throttle and brake for this step.
+func _pilot(_dt: float) -> Vector3:
+	var car: CarBody = _main._car
+	var look := clampf(car.speed * LOOK_AHEAD_SECONDS, LOOK_AHEAD_MIN, LOOK_AHEAD_MAX)
+	var target := Route.path_point_ahead(car.x, car.z, look)
+	var want_speed := INF
+	var on_path := Route.nearest_path_point(car.x, car.z)
+	if on_path.distance_to(Vector2(car.x, car.z)) > RAIL_FOLLOW_OFF_PATH:
+		# Off the path (a round begun at a railway outpost): the track leads to
+		# the junction, where the path comes alongside.
+		var ahead_x := minf(car.x + look, Route.rail_x_max())
+		if ahead_x > Route.rail_x_min():
+			target = Vector2(ahead_x, Route.rail_z_at(ahead_x) + 9.0)
+	var goal := Route.outpost_named(Route.next_outpost_id(car.x, car.z))
+	if not goal.is_empty() and Route.distance_to_outpost(car.x, car.z) < PARK_RANGE:
+		var yard := Route.outpost_centre(goal)
+		var gate := Vector2(yard.x - Route.OUTPOST_HALF_LENGTH - 6.0, yard.y)
+		# Line up on the gate, then roll in.
+		target = gate if car.x < gate.x - 4.0 else yard
+		want_speed = maxf(4.0, Vector2(car.x, car.z).distance_to(yard) * PARK_SPEED_PER_METRE)
+
+	var desired := atan2(target.x - car.x, target.y - car.z)
+	var heading := _dodge(car, desired, look)
+	var steer := clampf(SimMath.wrap_angle(heading - car.heading) * STEER_GAIN - car.yaw_rate * YAW_DAMPING, -1.0, 1.0)
+	if car.speed > want_speed + 1.5:
+		return Vector3(steer, 0.0, 1.0)
+	return Vector3(steer, 1.0 if car.speed < want_speed else 0.0, 0.0)
+
+
+# The heading nearest `desired` with nothing standing in it for `look` metres.
+func _dodge(car: CarBody, desired: float, look: float) -> float:
+	var obstacles: PackedVector3Array = _main._world.obstacles_near(car.x, car.z, look + 8.0)
+	if obstacles.is_empty():
+		_dodge_side = 0.0
+		return desired
+	var best := desired
+	var best_score := -INF
+	for offset in DODGE_ANGLES:
+		var candidate := desired + offset
+		var ux := sin(candidate)
+		var uz := cos(candidate)
+		var free := look
+		for obstacle in obstacles:
+			var rx := obstacle.x - car.x
+			var rz := obstacle.y - car.z
+			var reach := obstacle.z + CAR_RADIUS + DODGE_MARGIN
+			var along := rx * ux + rz * uz
+			if along <= 0.0 or along - reach >= free:
+				continue
+			var across_sq := rx * rx + rz * rz - along * along
+			if across_sq < reach * reach:
+				free = minf(free, maxf(0.0, along - sqrt(reach * reach - across_sq)))
+		var score := free / look * 4.0 - absf(offset)
+		if offset * _dodge_side > 0.0:
+			score += 0.08
+		if score > best_score:
+			best_score = score
+			best = candidate
+			if free >= look and offset == 0.0:
+				break
+	var turned := SimMath.wrap_angle(best - desired)
+	_dodge_side = signf(turned) if absf(turned) > 0.01 else 0.0
+	return best
+
+
+func _process(_delta: float) -> bool:
+	if _main == null or _done:
+		return _main == null
+	if not _started:
+		_setup_run()
+		_started = true
+	var car: CarBody = _main._car
+	_main._hp = _main._stats.max_hp
+	_main._scrap = 0.0
+	if _main._phase != GamePhase.PLAYING:
+		_main._set_phase(GamePhase.PLAYING)
+	if not _raiders:
+		_main._spawner.reset()
+
+	var at := Vector2(car.x, car.z)
+	_driven += at.distance_to(_last_at)
+	_minute_driven += at.distance_to(_last_at)
+	_last_at = at
+	var hit: bool = _main._world.resolve(car, CAR_RADIUS + 0.05, _contact).hit
+	if hit and not _was_hit:
+		_hits += 1
+		_minute_hits += 1
+	_was_hit = hit
+
+	var elapsed: float = _main._time - _start_time
+	var left := Route.distance_to_outpost(car.x, car.z)
+	if _shot_dir != "" and elapsed >= _next_shot and DisplayServer.get_name() != "headless":
+		_next_shot = maxf(_next_shot, 0.0) + _shot_every if _next_shot > 0.5 else _shot_every
+		var path := "%s/t%04d_left%05d_%s.png" % [_shot_dir, int(elapsed), int(left), Route.biome_id_at(car.x, car.z)]
+		root.get_texture().get_image().save_png(path)
+
+	if int(elapsed / 60.0) > _minute:
+		_minute += 1
+		print("%4d %7.2fk %7.2fk  %-13s %6.1f %5d" % [_minute, _driven / 1000.0, left / 1000.0, Route.biome_id_at(car.x, car.z), _minute_driven / 60.0, _minute_hits])
+		_minute_driven = 0.0
+		_minute_hits = 0
+
+	var parked := Route.outpost_parked_in(car.x, car.z, car.speed)
+	if parked != "":
+		_report("reached %s" % parked, elapsed)
+		return true
+	if left <= 1.0:
+		_report("reached the end of the path", elapsed)
+		return true
+
+	if left < _stuck_left - STUCK_HEADWAY:
+		_stuck_left = left
+		_stuck_clock = elapsed
+	elif elapsed - _stuck_clock > STUCK_SECONDS:
+		_report("STUCK at (%.0f, %.0f) in %s with %.2f km left" % [car.x, car.z, Route.biome_id_at(car.x, car.z), left / 1000.0], elapsed)
+		_done = true
+		quit(1)
+		return false
+	if elapsed > _minutes * 60.0:
+		_report("OUT OF TIME with %.2f km left" % (left / 1000.0), elapsed)
+		_done = true
+		quit(1)
+		return false
+	return false
+
+
+func _report(what: String, elapsed: float) -> void:
+	print("drive_route: %s in %d:%02d (%.2f km driven, average %.1f m/s, %d hits)" % [
+		what, int(elapsed) / 60, int(elapsed) % 60, _driven / 1000.0, _driven / maxf(1.0, elapsed), _hits,
+	])

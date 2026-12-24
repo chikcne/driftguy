@@ -240,6 +240,9 @@ var _car := CarBody.new()
 var _spawner := EnemySystem.Spawner.new()
 var _world: World
 var _rails: Rails
+# Set by tools that drive the car themselves (tools/drive_route.gd): called
+# every simulated step for (steer -1..1, throttle 0..1, brake 0..1).
+var autopilot: Callable
 var _train: TrainSystem
 var _monsters: MonsterSystem
 var _specials: SpecialRaiders
@@ -821,6 +824,7 @@ func _process(delta: float) -> void:
 	)
 	_audio.flame(dt, _combat.flame_firing, driving)
 	_hud.set_rush(_nitro_view if driving else 0.0)
+	_look.follow(Route.look_blend_at(_car.x, _car.z))
 	_look.show_run_time(0.0 if _phase == GamePhase.TITLE else _time)
 	_vehicle_lights.show_lamps(_look.lamps_on, _car, _enemies.active)
 	if _prewarm_frames > 0:
@@ -1128,6 +1132,7 @@ func _reset_run() -> void:
 	_smoke_acc.fill(0.0)
 
 	_car.reset()
+	_car.heading = Route.START_HEADING
 	_car_model.clear_trails()
 	_enemies.clear()
 	_spawner.reset()
@@ -1255,6 +1260,11 @@ func _simulate(dt: float) -> void:
 	var gyro_in := _apply_gyro_steer(dt, steer, key_left, key_right)
 	steer = gyro_in.x
 	handbrake_amount = maxf(handbrake_amount, gyro_in.y)
+	if autopilot.is_valid():
+		var piloted: Vector3 = autopilot.call(dt)
+		steer = piloted.x
+		throttle = piloted.y
+		brake = piloted.z
 	_hud.set_drive_feedback(throttle, brake)
 
 	var drift_sign := -1.0 if _hud.is_drift_inverted() else 1.0
