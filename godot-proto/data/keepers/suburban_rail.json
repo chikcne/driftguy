@@ -1,0 +1,97 @@
+{
+	"name": "Tannoy",
+	"role": "Announcer, Vine End Motorail",
+	"place": "Vine End Motorail",
+	"accent": "#a8324a",
+	"conversations": [
+		[
+			"Vine End Motorail welcomes the passenger. Your vehicle will be loaded on the upper deck, nose first. Nose first.",
+			"The passenger will observe the board. One departure: The Coast. No time is shown, as the time is whenever the passenger is ready.",
+			"This service calls at Parkway Halt, and after that at wherever it can. At wherever it can. Mind the gap between the houses.",
+			"One child's bucket, with spade. Not yours? No. I'll keep it on the shelf, dear."
+		],
+		[
+			"The passenger's attention is drawn to the posters. The Sands. The Pier. The Light. Painted from life, the company said. From life.",
+			"The Sands was painted from a brochure. The beach under the pier was the real one. I stood on it once, dear, with my shoes in my hand.",
+			"Passengers are reminded that neither is served today. Neither is served.",
+			"One sun hat, straw. Not the passenger's? It would suit. No. Back on the shelf."
+		],
+		[
+			"This is a Lost Property announcement. Items left on the dock are kept on the shelf, with a tag, until called for. Until called for.",
+			"What is not called for is labelled and sent on down the line, by the next wagon that will take it. That is the rule book.",
+			"A thermos went east. A box of signal bulbs before that. Somebody will have been glad of them; I like to think glad.",
+			"One pair of sunglasses, gentleman's, left on the dock. Not yours? No. They never are. I'll keep them on the shelf, dear."
+		],
+		[
+			"Should the passenger hear bells at a level crossing, the passenger is reminded that the next train does not stop. Does not stop.",
+			"It is not one of ours. Ours stopped everywhere, and waited for prams.",
+			"Bells mean three hundred metres. Please stand behind somebody's fence.",
+			"One glove, driving, left hand. The passenger has both? Both. Then it isn't yours."
+		],
+		[
+			"Passengers are advised that beyond Parkway Halt the line runs between back fences. Chain link, and then gardens. Then gardens.",
+			"The crew of the other train cannot see over a fence. Fourteen metres from the rails, on the garden side, and the passenger is not noticed.",
+			"Their big gun does not need to see. Passengers are asked not to rely on a fence for that. Not for that.",
+			"It was put up to keep children off the line. It did, dear. Beautifully. One skipping rope. Not yours? No."
+		],
+		[
+			"This service passes four halts east of the junction. Passengers will find scrap stacked on each platform, and a repair crate. A repair crate.",
+			"Each is better stocked than the one before. Nobody is waiting on any of them, but somebody stacks them. I should like to thank whoever it is.",
+			"Parkway Halt itself is empty. The passenger is advised not to slow down for it.",
+			"One camera, with the film still in. Not yours? No. I shan't have it developed. That would be opening somebody's post."
+		],
+		[
+			"The last holiday service left this dock on a Friday. Twelve vehicles, two decks, every chock set by hand. By hand.",
+			"I announced it away on time. Nothing came back for the return, and nobody told the board.",
+			"I had the kettle on for the guard, dear. Passengers are advised that the return service is delayed. Delayed.",
+			"One bear, knitted, one eye. Not yours? No. He is very patient about it."
+		],
+		[
+			"I have an announcement ready for midnight. The passenger may as well hear it now, as the passenger will be elsewhere.",
+			"'The mower now approaching is as wide as the street, and takes in smoke at the front. Give it wrecks instead, and go round behind. Round behind.'",
+			"It is not the one I wanted. Forty years of departures over that loudspeaker, dear, and the arrivals were always somebody else's board.",
+			"Should a vehicle ever come back up this line, I have that one written out as well. It is quite short."
+		]
+	],
+	"events": {
+		"new_driver": [
+			"Vine End Motorail welcomes a new passenger. Your vehicle is the one on the dock. It is the only one. It is always the only one.",
+			"This is a passenger announcement. There is a passenger. A passenger. Do come up, dear; mind the ramp."
+		],
+		"nemesis_killed": [
+			"Vine End is pleased to announce that the Old Banyan will not be making her connection. Will not. Mind the leaves on my dock, dear."
+		],
+		"near_dead": [
+			"Would a member of staff attend the dock with the tool roll. That is me. Your vehicle will be made good before departure. Before departure."
+		],
+		"after_midnight": [
+			"The passenger is reminded that this dock closes at midnight. It has been held open. Held open. I don't mind in the least."
+		],
+		"skipped_outpost": [
+			"The passenger appears to have passed a station without calling. Without calling. They do keep the kettle on, you know."
+		],
+		"last_won": [
+			["Vine End is pleased to announce that the previous passenger has arrived. Has arrived.", "It wasn't my board to read, dear. I read it out anyway, to an empty dock.", "The passenger will forgive me. Now. Your vehicle."]
+		],
+		"last_died_in_suburban": [
+			"The previous passenger's vehicle has been returned to the dock. The passenger has not. A scarf was left on the seat; I have tagged it."
+		],
+		"last_died": [
+			"Vine End regrets that the previous passenger did not complete the journey. Their things are on the shelf, should anybody ask. Anybody."
+		],
+		"last_abandoned": [
+			"The previous passenger alighted between stations. Between stations. It is not advised, but then nor is most of it."
+		]
+	},
+	"generic": [
+		"One steering-wheel cover, sheepskin. Not yours? No. They never are. It stays on the shelf, dear.",
+		"The passenger is advised that this service is ready when the passenger is. One umbrella, black. No? No. Back it goes.",
+		"One glove, lady's, right hand. Found on the upper deck after the previous passenger. Not yours? Then I shall label it for the next wagon.",
+		"Your vehicle is chocked and the board says The Coast. The Coast. One pair of sunglasses, gentleman's? No. I do keep asking.",
+		"Mind the gap between the houses. One thermos, tartan. It isn't yours either, is it, dear. No."
+	],
+	"payout": [
+		"This is a customer announcement. Level {level}: {points} points to the passenger. All fittings are removed before loading. Before loading.",
+		"Level {level}. The passenger is credited {points}. Vehicles travel unarmed on this service. They always have; I do apologise."
+	]
+}

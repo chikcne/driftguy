@@ -1,0 +1,110 @@
+{
+	"name": "Suds",
+	"role": "Proprietor, Mile Zero Car Wash",
+	"place": "Mile Zero Car Wash",
+	"accent": "#ff5fa8",
+	"conversations": [
+		[
+			"Welcome to Mile Zero! That's forest on your sills, that's forest in your arches, and I don't know what that is. We'll call it the Works.",
+			"Basic, Deluxe, Supreme, the Works. It's all on the board. I painted the prices out myself; nobody was reading them.",
+			"What does the Works cost? Everything you bolted on. It comes off in the rinse. Mind the brushes."
+		],
+		[
+			"I'm doing your glass. Hold still. The car, I mean; you can do as you like.",
+			"Your card. One stamp. Ten and the tenth is free.",
+			"I've a very good feeling about you; I had one about the last one too."
+		],
+		[
+			"Tarmac from here. Six lanes, and people left their cars in all of them.",
+			"You'll want one out of your way. Tail, never nose. Clip the tail and it swings round behind you; hit the nose and you've stopped.",
+			"Either way it comes back here on your paint. I'm only saying which I'd rather buff out."
+		],
+		[
+			"Halfway down the highway there's a toll plaza. Don't brake for it. It pays you now.",
+			"Go through a gate sideways and it pays better. Take the arm with you; they've plenty.",
+			"I kept change for it in the till for years. That's the Basic of advice. No charge."
+		],
+		[
+			"After the highway it's Fairview. Lawns, mailboxes, and the Neighbourhood Watch in hi-vis.",
+			"My best customers. The whole street, every Saturday, Deluxe with wax. Never once tipped.",
+			"They come out of their garages at you now. Don't take it personally; they were like that in the queue."
+		],
+		[
+			"I'm rinsing your arches. There's smoke in them. I didn't know it got in there.",
+			"Out on the lanes the wind has your smoke before you've finished making it. In among the houses it sits.",
+			"A court, an alley, a dead end: it'll be there when you come back round. I'd remember where I left it, personally."
+		],
+		[
+			"That scrape is a fence post. I know a fence post. You've had company through the back gardens.",
+			"It keeps level with you behind the houses and comes out of the gap between two of them.",
+			"So leave your smoke in the gap, or shove a wreck across it. What is it? It's a thing that's never once used a driveway."
+		],
+		[
+			"Bells at a level crossing mean a train inside three hundred metres. It won't slow down for a clean car.",
+			"The line runs behind a fence, and the people on that train can't see over it. I'd keep the fence between you.",
+			"The lady at the dock down the line does the announcements. Lovely manners. Odd ideas about whose sunglasses are whose."
+		],
+		[
+			"I'm doing your lamps properly. You'll want them. At dusk a siren goes up over Fairview.",
+			"That's the Night Watch coming on. Same neighbours, faster cars, lights on the roof.",
+			"They used to do it with torches and a rota. I laminated the rota. Nobody thanks you for laminating."
+		],
+		[
+			"I'm the proprietor. There was an owner, before.",
+			"One morning he drove off up the highway. Left the sign on, left the float in the till, left the keys on the hook.",
+			"Did he say when he'd be back? He said 'mind the shop.' So it's minded."
+		],
+		[
+			"Nobody's asked what the tenth wash is. It's everything on the board, and I do the glass by hand.",
+			"And one thing that isn't on the board. I'd stand at that door and watch it go out, and it would come back in clean.",
+			"I've only ever stamped a card the once. I keep the pad inked all the same."
+		],
+		[
+			"At midnight an engine starts up over in Fairview. Big, even, looked after. I know a serviced engine when I hear one.",
+			"It's a mower as wide as the street and it eats smoke. Don't bother with the front of it.",
+			"Clip tails as you pass, like I told you. Three wrecks under the deck and it chokes. Then go round the back, to the engine cover.",
+			"I'll say this for it. The blades are spotless. Somebody out there still does a thing properly."
+		]
+	],
+	"events": {
+		"new_driver": [
+			"A new customer! Lovely. Wheels on the track, hands off the wheel. I'll take it from here.",
+			"New face, same car. I know every inch of it. In you come; mind the curtain."
+		],
+		"nemesis_killed": [
+			"Bark in the grille and sap to the roofline. That only comes off one tree. So she's down. I'll want the stiff brush, and I shan't charge."
+		],
+		"near_dead": [
+			"Don't touch anything. That door is on by its paint. Bay one, slowly; I'll wash round the holes."
+		],
+		"after_midnight": [
+			"We close at midnight. I've put the sign back on for you, which is the Deluxe, and I'd like that noticed."
+		],
+		"skipped_outpost": [
+			"There's a layer under the forest that should have come off a gate ago. You drove past one. I can always tell; I'm the one who gets it."
+		],
+		"last_won": [
+			["The last one went all the way to the end, I hear. Left here spotless.", "I'd like to think that helped. It helped."]
+		],
+		"last_died_in_suburban": [
+			"The last one got as far as the houses. I've still got the card. One stamp. It's a perfectly good card."
+		],
+		"last_died": [
+			"The last one won't be in for a second stamp. I've pinned the card up with the others. Now. Yours."
+		],
+		"last_abandoned": [
+			"The last one got out and walked, and left it filthy. I did it anyway. I'm not an animal."
+		]
+	},
+	"generic": [
+		"That's forest, that's road, and that's somebody else. All of it comes off. Mind the brushes.",
+		"Same car, same dirt. Card's on the counter. One stamp.",
+		"Basic, Deluxe, Supreme, the Works. You're having the Works. Everybody does.",
+		"Wheels on the track, hands off the wheel. The brushes have been turning for nobody all week.",
+		"Come back clean. I don't ask, actually; it's on the sign."
+	],
+	"payout": [
+		"Level {level}. That's {points} in credit. Everything you bolted on comes off in the rinse; that's the Works.",
+		"Level {level}, {points} to spend. The rest comes off with the dirt. I keep neither."
+	]
+}
