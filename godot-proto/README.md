@@ -259,6 +259,8 @@ godot --path . --display-driver x11 --disable-vsync --fixed-fps 60 -s res://tool
 
 `tools/bench.gd ... biome=plains stage=herd` keeps a stampede of 60 on screen for the benchmark.
 
+A 35-minute census from the Plains' path outpost with seed 1234 reaches level 21 at 5:00, 39 at 10:00, 49 at 15:00, 60 at 20:00 and 73 at 30:00, with 7 to 55 alive before midnight (herd animals near the car included) and 51% of arrivals ahead, 42% alongside, 7% behind. The bot's random cards swing its pace: seed 77 reaches level 11 at 5:00 where the Desert reaches 15. The bot is out of the Plains before 30:00, so that census meets the Rainforest's nemesis; `census.gd -- 10 1234 1500 biome=plains` starts at 25:00 and meets the Pale Bull and, four minutes later, its tier 2, with the raider field down to 0.6 between them. `drive_route.gd` reaches the Rainforest outpost from `plains_path` in 13:22 and from `plains_rail` in 13:30.
+
 #### Biome looks
 
 `WorldLook.BIOMES` is the look of each biome: desert, plains, rainforest, highway, suburban, urban, subterranean, magma and hell. `WorldLook.show_biome(id)` cross-fades to one. The game follows the car: `WorldLook.follow()` is given `Route.look_blend_at()` each frame, so the look is the biome the car is in and fades across a border with it. The pause screen's Debug Menu has a "Biome look" row to pick one by hand, which holds until the car next crosses into a blend.
