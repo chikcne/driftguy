@@ -188,7 +188,9 @@ func _place_camera(delta: float = 0.0) -> void:
 	_camera.h_offset = -_shift.x * view_height * aspect
 	_camera.v_offset = -_shift.y * view_height
 	if garage != null:
-		garage.show_from(_camera.global_position, delta)
+		# The offsets slide the eye itself, so a wall must go for where that is.
+		var eye := _camera.global_position + _camera.global_basis.x * _camera.h_offset + _camera.global_basis.y * _camera.v_offset
+		garage.show_from(eye, delta)
 
 
 func _fit_render_size() -> void:

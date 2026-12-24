@@ -1,0 +1,137 @@
+{
+	"name": "Marit Kessel",
+	"role": "Warden of the Main",
+	"place": "The Headworks",
+	"accent": "#8fc6dc",
+	"conversations": [
+		[
+			"Thirty minutes of cold in the main, then she comes up to the kerb. I have never known her late.",
+			"This is Pump One. There are twelve, and a road laid over the pipe between them. The road is cold. Nothing else out there is.",
+			"Your car is standing on the sump. It will be two degrees colder when it leaves. That is within tolerance."
+		],
+		[
+			"That is the tide board. Date on the left, level on the right, one line to a shift. Zero is the floor of this hall.",
+			"At the start of a shift she stands three metres under. At thirty minutes she stands half a metre over.",
+			"The brass float reads her through the wall. It rises and falls a hand's width every forty seconds. She has always done that."
+		],
+		[
+			"There is a gauge tower at each pump. Six lamps in a column. One is lit now.",
+			"One more lights each time she makes a stage. Two white, two amber, two red. The sixth is the kerb.",
+			"A lamp that flickers has a minute left before it holds. Drivers have told me they were not warned. The lamps were working."
+		],
+		[
+			"Your tyres came in at the temperature of the mine. Out there the ground will add to that whether they are turning or not.",
+			"Where the cracks light up, rubber cooks. It smokes, then the smoke burns, then it whistles.",
+			"One and a half seconds after the top of the whistle the tyre goes. The figure is consistent. I have it from the noise."
+		],
+		[
+			"The road is fourteen metres wide and frost to the edge. She has never crossed it. It is the only ground in the chamber I can say that of.",
+			"Drivers leave it inside the first kilometre. The smoke is better on the shore. I hear the engines go left.",
+			"I keep the one safe ground there is, and it is used chiefly to turn round on. That is an observation."
+		],
+		[
+			"A pump stands on a pad. Twenty metres of cold ground to each, first one side of the road and then the other.",
+			"Tyres cool twice as fast there. A car can turn on one. Late in a shift there is nowhere else a car can turn.",
+			"The blue drums are mine. They burst cold. I draw up the list again after every shift, and it is always shorter."
+		],
+		[
+			"The yard has men who ride on her, in flat iron pans with a fan behind. They throw a line from up to twenty-eight metres.",
+			"A car pulled sideways goes in. A car that straightens and runs from it holds its ground, more or less. A hard lurch back snaps the line.",
+			"They cannot come on the road. A pan that touches cold rock stops, and does not start again. I have eleven on the kerb."
+		],
+		[
+			"There is a yard down the hill, at the rail. The Tapping Floor. You may have seen the smoke. One could not avoid it.",
+			"My road carries a thing out whole. That yard melts it and is pleased. They have had two of my valve wheels. One came back as a bell.",
+			"The girl there says she is hungry. She is not hungry. She keeps a timetable, and she has not asked anyone for anything."
+		],
+		[
+			"The yellow hand on the board is my mother's. The white is mine. There is one line, near the middle, that is both.",
+			"She began a seven and I finished it. It was the change of shift. There was a reading due.",
+			"The level that day was within tolerance. I have never found a reason to rub it out."
+		],
+		[
+			"The main ran at nine bar when I took the book. It runs at six and a half. It has not lost more than a tenth in any year.",
+			"At five, the frost will not reach the kerb. At four, there is no road. I have done the sum in ink, so I need not do it again.",
+			"It does not fall in this shift. I check that the sum still says so, and then I check the pumps."
+		],
+		[
+			"Twelve gauges on that wall. All of them read a little low, and the last reads nothing. It has read nothing for eleven years.",
+			"Pump Twelve is not reporting. Not reporting is a reading. Stopped would be an opinion.",
+			"Drivers offer to look. A reading taken by a driver is not a reading. I have not been to the far end. There has always been a shift."
+		],
+		[
+			"At thirty minutes she draws right back, for six seconds. The shore goes bare. In my mother's book it says only: low, briefly.",
+			"Then she comes to the kerb and something comes with her. The bow wave goes round the road. I have logged it as weather.",
+			"Forty seconds, up and down, for thirty years. Pumps do that. Lungs do that. I would be sorry to learn which.",
+			"The road will be cold when it happens. That is my part of it. I have never known her late, and she has never known me late either."
+		]
+	],
+	"events": {
+		"new_driver": [
+			[
+				"The car I have had through here before. The hands are new. It makes no difference to the road.",
+				"Oil, warm. Tyres, cold. One lamp on the tower. You may go through when the door is up."
+			],
+			"Another load for the road. Noted at the foot of the page, where the others are.",
+			[
+				"You are standing where the frost comes up. People find it uncomfortable after four minutes.",
+				"The road begins at the door."
+			]
+		],
+		"nemesis_killed": [
+			[
+				"There was a knocking in the west wall. It has been in the book for nineteen years, under faults. This shift it is not there.",
+				"There is slate in your radiator with ore grown on it. I have ruled a line under the entry. It was never within tolerance."
+			],
+			"The knocking has stopped. The needle on Pump One used to jump with it. It is steady now. That will be an extra decimal place."
+		],
+		"near_dead": [
+			"Your car came in at a quarter of what it was built to bear. The grating holds four tonnes. It is in no danger from you.",
+			"One wheel is out of true and the block is cracked. Out of tolerance. The cold will close the crack a little. It will not mend it."
+		],
+		"after_midnight": [
+			"The mine's clock went past its hour before you came up my passage. Hers has not started. She begins when the door lifts, and not before.",
+			"You were late out of the mine. She is never late. I would not expect the two of you to agree."
+		],
+		"skipped_outpost": [
+			"You did not stop on your way down. There is a shift's more dust in the intake than there should be. It has been noted.",
+			"The last door was open and you went by it. Metal that is not rested fails sooner. I have a drawer of it."
+		],
+		"last_won": [
+			[
+				"The last one drove the whole length of my road, and out of the end of it. Every tower logged the car. Eleven of them.",
+				"No smoke along the shore. It is the only time the road has been used as it was drawn. I read that page twice."
+			]
+		],
+		"last_reached_hell": [
+			"The last one reached the end of the road. Eleven towers saw it pass. What is after that is not on my wall."
+		],
+		"last_died_in_magma": [
+			"The last one ran hot along the shore for the smoke. A fine plume. I found the wheels.",
+			"The last one was forty metres from the kerb. The road was cold at the time. I checked."
+		],
+		"last_died_after_midnight": [
+			"The last one was still out when the sixth lamp lit. The road held. Nobody was on it."
+		],
+		"last_died": [
+			"The last one did not come as far as this. The road was cold for them. It is cold in any case."
+		],
+		"last_abandoned": [
+			"The last one stopped the engine and got out. That is within tolerance. Most things are, if they stop."
+		]
+	},
+	"generic": [
+		"Stay on my road and you will live. You will make no smoke worth the name, but you will live.",
+		"One lamp on the tower. Six and a half bar. Pump Twelve is not reporting.",
+		"She is three metres under and rising. She is not to be praised for it. She is only punctual.",
+		"The door will lift when you are ready. The road is where it was. I have never had to move it.",
+		[
+			"The frost was four millimetres at the kerb this morning.",
+			"It was five last year. Within tolerance."
+		]
+	],
+	"payout": [
+		"Level {level}. The metal is coming off your car. It is {points} by weight, and I have written {points}.",
+		"Level {level}, entered. {points}, entered. A lighter car is easier on the deck."
+	]
+}

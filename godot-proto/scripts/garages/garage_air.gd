@@ -2,11 +2,12 @@ class_name GarageAir
 extends RefCounted
 
 # What hangs in the air of a garage: shafts of light, the dust turning in
-# them, and water dripping. None is a lamp, so none counts against
+# them, mist lying on the floor, and water dripping. None is a lamp, so none counts against
 # Garage.MAX_LAMPS, and none lights anything: stand a shaft where the sun or a lamp already
 # falls. Positions and directions are in garage space.
 
 const BEAM_SHADER := "res://shaders/look/garage_beam.gdshader"
+const MIST_SHADER := "res://shaders/look/garage_mist.gdshader"
 
 static var _mote_material: StandardMaterial3D
 
@@ -146,3 +147,37 @@ static func drips(garage: Garage, centre: Vector3, size: Vector2, count: int = 1
 	garage.add_child(rain)
 	rain.position = Garage.to_godot(centre)
 	return rain
+
+
+# Mist, steam or smoke lying level and drifting slowly: over cold water, a
+# grating, a quench trough. `centre` is the middle of its foot and `size` how
+# far it reaches across and up. It is thickest at the foot. Options: "color",
+# "strength" (0.12), "sheets" it is made of (5), "patch" in metres (1.7),
+# "drift" in patches a second (0.12), "edge" (0.22), the share of its breadth
+# that fades out at each side.
+# It is already placed: do not put() it.
+static func mist(garage: Garage, centre: Vector3, size: Vector3, opts: Dictionary = {}) -> MeshInstance3D:
+	var sheets: int = opts.get("sheets", 5)
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for sheet in sheets:
+		var rise := float(sheet) / float(maxi(1, sheets - 1))
+		tool.set_color(Color(float(sheet) * 0.1, 0.0, 0.0, 1.0 - 0.8 * rise))
+		for corner: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
+			tool.set_uv(corner)
+			tool.add_vertex(Vector3((corner.x - 0.5) * size.x, rise * size.y, (corner.y - 0.5) * size.z))
+	var material := ShaderMaterial.new()
+	material.shader = load(MIST_SHADER)
+	material.set_shader_parameter("mist_color", opts.get("color", Color(0.6, 0.85, 1.0)))
+	material.set_shader_parameter("strength", float(opts.get("strength", 0.12)))
+	material.set_shader_parameter("patch_metres", float(opts.get("patch", 1.7)))
+	material.set_shader_parameter("drift", float(opts.get("drift", 0.12)))
+	material.set_shader_parameter("edge_softness", float(opts.get("edge", 0.22)))
+	var node := MeshInstance3D.new()
+	node.name = "Mist"
+	node.mesh = tool.commit()
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	garage.add_child(node)
+	node.position = Garage.to_godot(centre)
+	return node
