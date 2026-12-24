@@ -69,6 +69,7 @@ class Felled:
 	var yaw := 0.0
 	var length := 0.0
 	var girth := 0.0
+	var left := INF # seconds until it is cleared away
 	var colliders := PackedInt32Array()
 
 
@@ -191,13 +192,20 @@ func add_pool(x: float, z: float, radius: float, seconds: float, per_second: flo
 # --- felled trunks ---
 
 # Lays a trunk down with its middle at (x, z), lying along `yaw`. It is a row
-# of hard colliders until it is the oldest of more than MAX_LOGS, and it
-# crushes any raider it lands on.
-func fell(x: float, z: float, yaw: float, length: float, girth: float, ctx: BiomeContext, crush: bool = true) -> void:
+# of hard colliders until it is the oldest of more than MAX_LOGS or its
+# `seconds` are up, and it crushes any raider it lands on.
+func fell(x: float, z: float, yaw: float, length: float, girth: float, ctx: BiomeContext, crush: bool = true, seconds: float = INF) -> void:
 	if _logs.size() >= MAX_LOGS:
-		_drop_colliders(_logs[0])
-		_logs.remove_at(0)
+		# The oldest goes, one that will not last first.
+		var oldest := 0
+		for i in _logs.size():
+			if _logs[i].left < INF:
+				oldest = i
+				break
+		_drop_colliders(_logs[oldest])
+		_logs.remove_at(oldest)
 	var felled := Felled.new()
+	felled.left = seconds
 	felled.x = x
 	felled.z = z
 	felled.yaw = yaw
@@ -273,7 +281,8 @@ func update(dt: float, ctx: BiomeContext) -> void:
 
 	# A trunk far behind the car is no use to anyone: free its colliders.
 	for i in range(_logs.size() - 1, -1, -1):
-		if ctx.distance_to_car(_logs[i].x, _logs[i].z) > 260.0:
+		_logs[i].left -= dt
+		if _logs[i].left <= 0.0 or ctx.distance_to_car(_logs[i].x, _logs[i].z) > 260.0:
 			_drop_colliders(_logs[i])
 			_logs.remove_at(i)
 
@@ -292,4 +301,5 @@ func draw(_time_s: float, ctx: BiomeContext) -> void:
 		color.a *= clampf(pool.left / 0.8, 0.0, 1.0)
 		ctx.mark_patch(pool.x, pool.z, pool.radius, color)
 	for felled in _logs:
-		_log_batch.push(felled.x, DesertTerrain.ground_height(felled.x, felled.z), felled.z, felled.yaw, 0.0, 0.0, felled.girth, felled.girth, felled.length)
+		var sunk := 1.0 - clampf(felled.left / 1.5, 0.0, 1.0)
+		_log_batch.push(felled.x, DesertTerrain.ground_height(felled.x, felled.z) - sunk * felled.girth, felled.z, felled.yaw, 0.0, 0.0, felled.girth, felled.girth, felled.length)

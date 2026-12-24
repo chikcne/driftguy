@@ -33,7 +33,7 @@ static func defs() -> Dictionary:
 		"stump": Props.PropDef.new("stump", stump(), Props._solid(0.55), 0.9, 1.5, true, 0.05, null, null, false),
 		"logPile": Props.PropDef.new("logPile", log_pile(), none, 1.0, 1.0, true, 0.0),
 		"marker": Props.PropDef.new("marker", marker(), none, 1.0, 1.0, false, 0.0),
-		"foxfire": Props.PropDef.new("foxfire", foxfire(), none, 0.8, 1.4, false, 0.0),
+		"foxfire": Props.PropDef.new("foxfire", foxfire(), none, 1.0, 1.0, false, 0.0),
 	}
 
 
@@ -90,8 +90,8 @@ static func log_pile() -> ArrayMesh:
 # A blazed post beside the path.
 static func marker() -> ArrayMesh:
 	return ModelKit.new() \
-		.box(Vector3(0.16, 1.7, 0.16), Vector3(0.0, 0.85, 0.0), CUT_WOOD.darkened(0.25), Vector3(0.0, 0.0, 0.05)) \
-		.box(Vector3(0.2, 0.34, 0.2), Vector3(0.05, 1.5, 0.0), BiomeProps._self_lit(MARKER_PAINT, 0.25)) \
+		.box(Vector3(0.22, 2.2, 0.22), Vector3(0.0, 1.1, 0.0), CUT_WOOD.darkened(0.25), Vector3(0.0, 0.0, 0.05)) \
+		.box(Vector3(0.3, 0.5, 0.3), Vector3(0.07, 1.9, 0.0), BiomeProps._self_lit(MARKER_PAINT, 0.4)) \
 		.build()
 
 
@@ -99,11 +99,11 @@ static func marker() -> ArrayMesh:
 static func foxfire() -> ArrayMesh:
 	var kit := ModelKit.new()
 	var glow := BiomeProps._self_lit(FOXFIRE, 0.85)
-	var spots := [Vector3(0.0, 0.0, 0.0), Vector3(0.34, 0.0, 0.16), Vector3(-0.22, 0.0, 0.3), Vector3(0.1, 0.0, -0.32)]
+	var spots := [Vector3(0.0, 0.0, 0.0), Vector3(0.7, 0.0, 0.3), Vector3(-0.45, 0.0, 0.6), Vector3(0.2, 0.0, -0.65), Vector3(-0.7, 0.0, -0.3)]
 	for i in spots.size():
-		var tall := 0.3 - 0.05 * float(i)
-		kit.box(Vector3(0.06, tall, 0.06), spots[i] + Vector3(0.0, tall * 0.5, 0.0), Color(0.8, 0.86, 0.74))
-		kit.cylinder(0.08, 0.3 - 0.03 * float(i), 0.1, 6, spots[i] + Vector3(0.0, tall + 0.05, 0.0), glow)
+		var tall := 0.55 - 0.07 * float(i)
+		kit.box(Vector3(0.1, tall, 0.1), spots[i] + Vector3(0.0, tall * 0.5, 0.0), Color(0.8, 0.86, 0.74))
+		kit.cylinder(0.16, 0.62 - 0.06 * float(i), 0.16, 6, spots[i] + Vector3(0.0, tall + 0.08, 0.0), glow)
 	return kit.build()
 
 

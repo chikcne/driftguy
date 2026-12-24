@@ -250,10 +250,25 @@ const LATEX_DAMAGE := 5.0
 const BURN_SECONDS := 3.0
 const FELLER_SWATHE := 4.0
 const LOG_TRUCK_SPILL := 3
+const LOG_SPILL_SECONDS := 25.0 # a spilled log is cleared off after this long
 const BRUSH_TUG := 0.32 # radians a second of yaw a bush gives the car, toward its side
 const CUTAWAY_RADIUS := 12.0
 
+const FIRST_WALKER := 660.0 # 11:00: one Rootwalker, alone on the verge
+const WALKERS_FROM := 720.0
+const GROVES_FROM := 840.0
+const GROVE_EVERY := 150.0
+const GROVE_EVERY_LATE := 110.0 # from 24:00
+const GROVE_AHEAD := 140.0
+const GROVE_IN_PATH_FROM := 1200.0
+const WALKERS_MOST := 12
+const AMBUSH_FROM := 300.0
+
 var floor := RainforestFloor.new()
+var walker := Rootwalker.walker(floor)
+var elder := Rootwalker.grandfather(floor)
+var banyan := RainforestBanyan.new()
+var _next_grove := GROVES_FROM
 var _frame := 0
 var _tug := 0.0
 var _last_roadblock := -1
@@ -261,6 +276,11 @@ var _last_roadblock := -1
 
 func raiders() -> void:
 	hazards = [floor]
+	banyan.floor = floor
+	banyan.cover = cover
+	creatures = [walker, elder, banyan]
+	# The Old Banyan at midnight, and a harder copy every four minutes after.
+	nemesis = {"kind": banyan.id, "tier_hp": 0.5}
 
 	variants = [
 		{
@@ -372,6 +392,9 @@ func raiders() -> void:
 		{"kind": "drummer", "from": 270.0, "count": [1, 2], "full_at": 840.0, "respawn": 20.0, "warn": "drummer"},
 		{"kind": "carrier", "from": 420.0, "count": [1, 1], "full_at": 420.0, "respawn": 26.0, "warn": "carrier"},
 		{"kind": "rainforest_toad", "from": 720.0, "count": [1, 3], "full_at": 1200.0, "respawn": 16.0, "warn": "herd"},
+		# Rootwalkers are seeded asleep on the verge ahead, with no warning:
+		# place_spawn() finds each one its place among the trees.
+		{"kind": "rainforest_rootwalker", "from": WALKERS_FROM, "count": [1, 8], "full_at": 1800.0, "respawn": 14.0},
 	]
 
 	events = [
@@ -384,9 +407,11 @@ func raiders() -> void:
 			{"icon": "party", "kind": "rainforest_trailbike", "size": [4, 14], "grow": 45.0, "spread": 0.22},
 			{"icon": "pursuit", "kind": "interceptor", "from": 840.0, "size": [3, 6], "grow": 180.0, "grow_from": 840.0, "spread": 0.12, "approach": "path"},
 		]},
-		# The Feller every 165 s from 3:00.
+		# A boss every 165 s from 3:00: the Feller, taking turns with
+		# Grandfather once the trees walk.
 		{"id": "boss", "first": 180.0, "every": 165.0, "warn": 6.0, "packs": [
-			{"icon": "boss", "kind": "rainforest_feller", "big": true, "approach": "path"},
+			{"icon": "elder", "kind": "rainforest_grandfather", "from": GROVES_FROM, "big": true, "approach": "ahead"},
+			{"icon": "boss", "kind": "rainforest_feller", "big": true},
 		]},
 		# A Scrap Hauler to chase down the path.
 		{"id": "hoarder", "first": 105.0, "every": 105.0, "warn": 3.5, "packs": [
@@ -404,7 +429,7 @@ func raiders() -> void:
 	# Authored here and not left to the framework's steps: half the Desert's
 	# head-count on tougher raiders, and each one worth more, so that the
 	# round still levels the car.
-	baseline = {"hp": 1.55, "damage": 1.3, "speed": 1.0, "count": 1.0, "scrap": 1.6}
+	baseline = {"hp": 1.55, "damage": 1.3, "speed": 1.0, "count": 1.0, "scrap": 1.45}
 
 	alive_cap = 100
 	spawn_distance = Vector2(95.0, 120.0)
@@ -413,7 +438,48 @@ func raiders() -> void:
 		"drummer": "path", "carrier": "path", "hoarder": "path", "rainforest_feller": "path",
 		"rainforest_trailbike": "side", "rainforest_swampbuggy": "side", "rainforest_tapper": "side", "rainforest_toad": "side",
 	}
+	spawn_roles[walker.id] = "path"
+	places_spawns = true
 	covers_smoke = true
+
+
+# A Rootwalker is put on the verge, where no real tree grows: that is the
+# rule a player learns to tell one by. Everything else goes where the
+# spawner meant it to.
+func place_spawn(x: float, z: float, _role: String, kind: String, _ctx: BiomeContext) -> Variant:
+	if kind != walker.id:
+		return Vector2(x, z)
+	return _walker_spot(x, z, (6.0 + randf() * 2.5) * (1.0 if randf() < 0.5 else -1.0))
+
+
+# Where a sleeping Rootwalker may stand: `across` metres to the right of the
+# path beside (x, z), or null when a camp, the cutting, a yard or the
+# logged-out east end is in the way.
+func _walker_spot(x: float, z: float, across: float) -> Variant:
+	var on_path := Route.path_at(Route.path_locate(x, z).x)
+	var px := on_path.x + cos(on_path.z) * across
+	var pz := on_path.y - sin(on_path.z) * across
+	if cover.logged_out(px) or Rails.near_track(px, pz, 20.0) or Rails.near_depot(px, pz, 10.0) or Route.near_outpost(px, pz, 30.0):
+		return null
+	var here := cover.at(px, pz)
+	if here != Cover.VERGE and here != Cover.PATH:
+		return null
+	return Vector3(px, pz, randf() * TAU)
+
+
+func _seed_walker(ctx: BiomeContext, ahead: float, across: float) -> void:
+	if ctx.enemies.count_kind(walker.id) >= WALKERS_MOST:
+		return
+	var along := Route.path_locate(ctx.car.x, ctx.car.z).x + ahead
+	var on_path := Route.path_at(along)
+	var spot: Variant = _walker_spot(on_path.x, on_path.y, across)
+	if spot != null and not ctx.in_view(spot.x, spot.y, 8.0):
+		ctx.spawn(walker.id, spot.x, spot.y, spot.z, {"keep": true})
+
+
+# She comes up out of the ground ahead of the car, on its heading.
+func nemesis_point(_tier: int, ctx: BiomeContext) -> Vector2:
+	return ctx.point_ahead(RainforestBanyan.RISE_AHEAD)
 
 
 func enter(ctx: BiomeContext) -> void:
@@ -421,6 +487,7 @@ func enter(ctx: BiomeContext) -> void:
 	ctx.world.on_brush_shredded = _on_brush_shredded.bind(ctx)
 	_tug = 0.0
 	_last_roadblock = -1
+	_next_grove = maxf(GROVES_FROM, ctx.time + 25.0)
 
 
 func exit(ctx: BiomeContext) -> void:
@@ -439,6 +506,10 @@ func update(dt: float, ctx: BiomeContext) -> void:
 		ctx.car_mods.kick_yaw(clampf(_tug, -1.2, 1.2))
 		_tug = 0.0
 
+	_update_trees(ctx)
+	if _frame % 30 == 0:
+		_update_roadblocks(ctx)
+
 	# Raiders are slowed by the cover they are in, each kind by its own share.
 	var enemies := ctx.enemies.active
 	var shed := COVER_EASE * dt * float(COVER_EVERY)
@@ -456,6 +527,35 @@ func update(dt: float, ctx: BiomeContext) -> void:
 			var keep := maxf(most / sqrt(speed_sq), 1.0 - shed)
 			e.vx *= keep
 			e.vz *= keep
+
+
+# The first Rootwalker, alone on the verge at 11:00, and the groves that
+# stand ahead on both verges from 14:00.
+func _update_trees(ctx: BiomeContext) -> void:
+	if ctx.time >= FIRST_WALKER and ctx.time < WALKERS_FROM and ctx.once("rainforest_first_walker"):
+		_seed_walker(ctx, 130.0, 6.0 if randf() < 0.5 else -6.0)
+	if ctx.time < _next_grove:
+		return
+	_next_grove = ctx.time + (GROVE_EVERY_LATE if ctx.time >= 1440.0 else GROVE_EVERY)
+	var count := mini(7, 4 + int((ctx.time - GROVES_FROM) / 150.0))
+	for i in count:
+		var side := 1.0 if i % 2 == 0 else -1.0
+		_seed_walker(ctx, GROVE_AHEAD + float(i / 2) * 9.0, (6.0 + randf() * 2.5) * side)
+	if ctx.time >= GROVE_IN_PATH_FROM:
+		_seed_walker(ctx, GROVE_AHEAD + 22.0, randf_range(-1.5, 1.5))
+
+
+# From 5:00 every other roadblock has a Log Truck waiting behind it.
+func _update_roadblocks(ctx: BiomeContext) -> void:
+	var into := Route.path_locate(ctx.car.x, ctx.car.z).x - Route.biome_along(index())
+	for i in ROADBLOCKS.size():
+		var gap: float = ROADBLOCKS[i] - into
+		if gap > 0.0 and gap < 125.0 and i != _last_roadblock:
+			_last_roadblock = i
+			if ctx.time >= AMBUSH_FROM and SimMath.hash2(i * 7 + 1, Route.run_seed % 9973) < 0.5:
+				var behind := Route.path_at(Route.biome_along(index()) + ROADBLOCKS[i] + 16.0)
+				if not ctx.in_view(behind.x, behind.y, 8.0):
+					ctx.spawn("rainforest_logtruck", behind.x, behind.y)
 
 
 func _on_brush_shredded(x: float, z: float, ctx: BiomeContext) -> void:
@@ -491,10 +591,14 @@ func on_blast(x: float, z: float, radius: float, _damage: float, ctx: BiomeConte
 
 func on_enemy_wrecked(e: EnemySystem.Enemy, ctx: BiomeContext) -> void:
 	if e.spec.id == "rainforest_logtruck":
-		# Its load comes off across the way it was going.
+		# Its load comes off across the way it was going: something for
+		# whoever is behind it to drive into. It never lands on the car.
 		for i in LOG_TRUCK_SPILL:
-			var back := 2.5 + float(i) * 2.6
-			floor.fell(e.x - sin(e.heading) * back, e.z - cos(e.heading) * back, e.heading + PI * 0.5 + SimMath.rand_signed(0.5), 5.5, 0.8, ctx, false)
+			var back := 1.5 + float(i) * 2.4
+			var lx := e.x - sin(e.heading) * back
+			var lz := e.z - cos(e.heading) * back
+			if ctx.distance_to_car(lx, lz) > 9.0:
+				floor.fell(lx, lz, e.heading + PI * 0.5 + SimMath.rand_signed(0.5), 4.6, 0.7, ctx, false, LOG_SPILL_SECONDS)
 
 
 func on_enemy_killed(e: EnemySystem.Enemy, ctx: BiomeContext) -> void:

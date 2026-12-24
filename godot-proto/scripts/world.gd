@@ -363,6 +363,11 @@ func _dressed(zone: Biome, prop_name: String) -> String:
 	return key
 
 
+# The material scenery is painted with, for a creature that must pass as it.
+func scenery_material() -> Material:
+	return _material
+
+
 # Thins the scenery that stands between the camera and a point on the ground,
 # so that tree crowns never hide the car: fragments more than `above` metres
 # over the point whose line of sight lands within `radius` of it are dithered
