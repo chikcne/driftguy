@@ -95,6 +95,8 @@ A car parked above or below the ground climbs to its spot over the last `car_ram
 
 For ground of the garage's own on the way in or out (a loading ramp, the deck of a wagon), override `car_moved(car, at)`. The view calls it each time it moves the car, with where the car is in garage space; set `car.position.y` and tip the car with `car.rotation.x`. Vine End Motorail (`suburban_rail.gd`) takes the height of the ground under each axle and drives the car up a ramp onto its dock, and up a let-down deck onto a wagon when it leaves.
 
+A car that comes or goes by a cage or a hoist: put `car_entry` or `car_exit` straight above or below `car_spot`. The view then lowers or raises the car where it stands instead of rolling it, and `car_moved()` tells the garage how high it is, to move the deck with it. At Station Nine (`subterranean_path.gd`) the cage drops down the shaft with the car when it leaves; at the Sump Yard (`subterranean_rail.gd`) the wagon hoist brings it down on arrival. `GarageAir.drips()` is water falling from a rectangle overhead, for under a shaft or a leaking roof.
+
 ### The camera
 
 Set these in `_build()` if the defaults do not suit the room:
@@ -166,7 +168,7 @@ Run it with `--headless` to check that a garage builds without errors; it draws 
 ## Limits to know about
 
 - Walls are straight. A curve is a run of short walls.
-- The car always arrives and leaves by rolling in a straight line. A garage where the car is lowered on a hoist can animate its own machinery in `stage_changed()`, but the car's own move is the roll. `car_moved()` can raise and tip it along that line, and no more.
+- The car always arrives and leaves in a straight line: a roll along the ground, or a lift straight up or down where it stands (a `car_entry` or `car_exit` above or below the spot). A garage animates its own machinery in `stage_changed()` and `car_moved()`; `car_moved()` can raise and tip the car along that line, and no more.
 - The weapons always come off the same way, flying off to the sides. A crane or a hoist can move at the same time but does not carry them.
 - There is no glass or other see-through material. A window is a hole.
 - Everything is flat-coloured boxes, cylinders and blobs under the painted shader. Detail comes from many small pieces and from colour.

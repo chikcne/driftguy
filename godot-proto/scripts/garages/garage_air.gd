@@ -2,8 +2,8 @@ class_name GarageAir
 extends RefCounted
 
 # What hangs in the air of a garage: shafts of light, the dust turning in
-# them, and water dripping. Neither is a lamp, so neither counts against Garage.MAX_LAMPS, and
-# neither lights anything: stand a shaft where the sun or a lamp already
+# them, and water dripping. None is a lamp, so none counts against
+# Garage.MAX_LAMPS, and none lights anything: stand a shaft where the sun or a lamp already
 # falls. Positions and directions are in garage space.
 
 const BEAM_SHADER := "res://shaders/look/garage_beam.gdshader"

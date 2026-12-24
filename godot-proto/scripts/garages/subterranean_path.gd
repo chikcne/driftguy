@@ -90,7 +90,7 @@ func _build() -> void:
 	# The station stands on the surface, in the last street of the city.
 	# Morning: the sun is in the south-east, on the windows of the south wall.
 	outside("urban", {"sun_yaw_deg": 62.0, "sun_elevation_deg": 31.0})
-	_open_the_ground()
+	dig(Rect2(-SHAFT.x - 0.3, -SHAFT.y - 0.3, SHAFT.x * 2.0 + 0.6, SHAFT.y * 2.0 + 0.6))
 	ambience(Color(0.29, 0.31, 0.34))
 
 	var half_width := WIDTH * 0.5
@@ -193,26 +193,6 @@ func _windows(along: Array[float]) -> Array:
 		window["at"] = at
 		openings.append(window)
 	return openings
-
-
-# The outdoor ground with the mouth of the shaft left out of it.
-func _open_the_ground() -> void:
-	get_node("Land").queue_free()
-	var reach := GROUND_METRES * 0.5
-	var hole := SHAFT + Vector2(0.3, 0.3)
-	var strips: Array[Rect2] = [
-		Rect2(-reach, -reach, reach - hole.x, reach * 2.0), Rect2(hole.x, -reach, reach - hole.x, reach * 2.0),
-		Rect2(-hole.x, -reach, hole.x * 2.0, reach - hole.y), Rect2(-hole.x, hole.y, hole.x * 2.0, reach - hole.y),
-	]
-	for strip in strips:
-		var plane := PlaneMesh.new()
-		plane.size = strip.size
-		var part := MeshInstance3D.new()
-		part.mesh = plane
-		part.material_override = ground
-		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(part)
-		part.position = to_godot(Vector3(strip.position.x + strip.size.x * 0.5, -GROUND_DROP, strip.position.y + strip.size.y * 0.5))
 
 
 # A wall of the hall in wall space (Garage.wall_from): brick in running bond,
