@@ -58,7 +58,7 @@ func place(prop: String, x: float, z: float, yaw: float, scale: float = 0.0) -> 
 	if not inside(x, z):
 		return false
 	if scale > 0.0:
-		if not world._fits(chunk, x, z, world._prop_footprint(prop, scale)):
+		if not world._fits(chunk, x, z, world._prop_footprint(world._dressed(zone, prop), scale)):
 			return false
 		return world._place(chunk, prop, x, z, yaw, rng, false, 1.0, 0.0, [], scale)
 	return world._place(chunk, prop, x, z, yaw, rng)

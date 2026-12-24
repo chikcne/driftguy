@@ -217,6 +217,7 @@ var on_brush_shredded: Callable
 # Props by key: a plain name ("rockA") is the desert's, "plains/rockA" the same
 # prop drawn with another biome's mesh (_dressed()).
 var _props: Dictionary = {} # String -> Props.PropDef
+var _own_props_listed: Dictionary = {} # biome id -> true once its own_props() are in _props
 var _base_props: Array[String] = [] # the plain names
 var _prop_meshes: Dictionary = {} # String -> MultiMeshInstance3D
 var _loose_batches: Dictionary = {} # String -> SimMath.InstanceBatch
@@ -336,6 +337,16 @@ func _dressed(zone: Biome, prop_name: String) -> String:
 	var key := zone.id + "/" + prop_name
 	if _props.has(key):
 		return key
+	if not _own_props_listed.has(zone.id):
+		# The biome's own props (Biome.own_props) are taken on the first time
+		# anything of it is dressed.
+		_own_props_listed[zone.id] = true
+		var own := zone.own_props()
+		for own_name: String in own:
+			_props[zone.id + "/" + own_name] = own[own_name]
+			_add_prop_batches(zone.id + "/" + own_name)
+		if _props.has(key):
+			return key
 	var meshes := BiomeProps.meshes_for(zone.id)
 	if not meshes.has(prop_name):
 		return prop_name
@@ -350,6 +361,19 @@ func _dressed(zone: Biome, prop_name: String) -> String:
 	_props[key] = Props.PropDef.new(key, meshes[prop_name], base.colliders, base.min_scale, base.max_scale, base.casts_shadow, base.sink, base.loose, base.roots, base.hard)
 	_add_prop_batches(key)
 	return key
+
+
+# Thins the scenery that stands between the camera and a point on the ground,
+# so that tree crowns never hide the car: fragments more than `above` metres
+# over the point whose line of sight lands within `radius` of it are dithered
+# down to `kept` of their coverage. `at` is in sim coordinates (x, ground
+# height, z). A radius of 0, the default, turns it off.
+func set_cutaway(at: Vector3, radius: float, above: float = 4.5, kept: float = 0.3) -> void:
+	var material := _material as ShaderMaterial
+	if material != null:
+		material.set_shader_parameter("cutaway", Vector4(at.x, at.y, -at.z, radius))
+		material.set_shader_parameter("cutaway_above", above)
+		material.set_shader_parameter("cutaway_kept", kept)
 
 
 # Draws every desert-dressed prop with another set of meshes. Only the Debug

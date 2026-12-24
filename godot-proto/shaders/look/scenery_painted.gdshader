@@ -10,6 +10,12 @@ uniform float hue_wander = 0.12;
 uniform float saturation = 1.2;
 uniform float terminator_softness = 0.3;
 uniform float self_lit_strength = 2.6;
+// World.set_cutaway(): xyz is a point on the ground and w a radius around it
+// (0: off). Scenery higher than cutaway_above over the point that the camera
+// sees it through is thinned to cutaway_kept of its coverage.
+uniform vec4 cutaway = vec4(0.0);
+uniform float cutaway_above = 4.5;
+uniform float cutaway_kept = 0.3;
 
 varying vec3 world_position;
 
@@ -19,6 +25,16 @@ void vertex() {
 }
 
 void fragment() {
+	if (cutaway.w > 0.0 && !IN_SHADOW_PASS && world_position.y - cutaway.y > cutaway_above) {
+		// Where the line of sight through this fragment meets the ground.
+		vec3 ray = world_position - CAMERA_POSITION_WORLD;
+		vec2 landing = world_position.xz + ray.xz * ((cutaway.y - world_position.y) / min(ray.y, -0.001));
+		float near = 1.0 - smoothstep(cutaway.w * 0.7, cutaway.w, distance(landing, cutaway.xz));
+		float threshold = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
+		if (threshold < near * (1.0 - cutaway_kept)) {
+			discard;
+		}
+	}
 	vec2 surface = world_position.xz + world_position.y * vec2(0.6, 0.35);
 	Stroke stroke = brush_stroke_at(surface, vec2(0.82, 0.57), 1.6, 0.45, 13.0);
 	vec3 base = mix(vec3(luma(COLOR.rgb)), COLOR.rgb, saturation);

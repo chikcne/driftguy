@@ -439,6 +439,14 @@ func place_feature(_layout: ChunkLayout, _row: Dictionary, _count: int, _x: floa
 	pass
 
 
+# Props only this biome has, beyond the stock ones BiomeProps redraws for it:
+# {name: Props.PropDef}. Name them in scatter, features, brush_prop and the
+# ChunkLayout calls like any other prop. Asked once, the first time a chunk
+# of the biome is laid out.
+func own_props() -> Dictionary:
+	return {}
+
+
 # Meshes to draw a depot's buildings with in this biome, by the names in
 # Rails.DEPOT_STRUCTURES ("shed", "fuel_tower", "tank", "mast"): only those
 # given are swapped, and null leaves one out. `empty` is true for a junction
