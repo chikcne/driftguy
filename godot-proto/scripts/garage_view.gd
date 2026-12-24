@@ -205,7 +205,7 @@ func _fit_render_size() -> void:
 
 func park_car() -> void:
 	_stop_car()
-	car.rotation.y = -deg_to_rad(garage.car_yaw_deg)
+	car.rotation = Vector3(0.0, -deg_to_rad(garage.car_yaw_deg), 0.0)
 	_set_car_at(garage.car_spot)
 	car.lean.rotation = Vector3.ZERO
 
@@ -251,6 +251,8 @@ func _set_car_at(spot: Vector3) -> void:
 	var rolled := (car.position - before).dot(-car.global_transform.basis.z) / CarModel.WHEEL_RADIUS
 	for wheel in car.wheels:
 		wheel.rotation.x -= rolled
+	if garage != null:
+		garage.car_moved(car, spot)
 
 
 func _stop_car() -> void:

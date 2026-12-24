@@ -21,6 +21,7 @@ extends Node3D
 #   wall(), floor_slab(), roof_slab()   the same, one at a time, for other shapes
 #   wall_from(), piece()   a wall or any part of the building from your own mesh
 #   open_side()   a side with no wall, to mount things on
+#   car_moved()   override, to carry the car over a ramp of the garage's own
 #   put()         stands a prop in the room; GarageWall.mount() fixes one to a wall
 #   scenery()     stands one of the biome's own scenery props outside
 #   hanging_lamp(), wall_lamp(), tube_light(), work_light(), fire_barrel(), lamp()
@@ -43,6 +44,7 @@ const WALL_STYLES := {
 	"corrugated": [0.42, 0.0, 0.07, 0.04, false],
 	"planks": [0.32, 0.0, 0.12, 0.015, false],
 	"blocks": [1.1, 0.5, 0.08, 0.02, true],
+	"tiles": [0.5, 0.5, 0.05, 0.012, false],
 	"panels": [2.2, 1.3, 0.06, 0.03, false],
 	"slabs": [2.4, 2.4, 0.06, 0.0, false],
 }
@@ -108,6 +110,14 @@ func show_from(camera_position: Vector3, delta: float = 0.0) -> void:
 # "talking", "paying" (the weapons come off), "shopping", "leaving" (it rolls
 # out). Override it to move something of the garage's own: a hoist, a gate.
 func stage_changed(_stage: String) -> void:
+	pass
+
+
+# Called each time the car is moved on its way in or out, after it has been
+# placed: `at` is where it is, in garage space. Override it to carry the car
+# over ground of the garage's own, by setting `car.position.y` and tipping it
+# with `car.rotation.x`: up a loading ramp, onto a wagon.
+func car_moved(_car: Node3D, _at: Vector3) -> void:
 	pass
 
 
