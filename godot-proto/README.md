@@ -45,10 +45,28 @@ The world is painted and what moves through it is cel-shaded, so the two never r
 - **Scenery** (`shaders/look/scenery_painted.gdshader`): rocks, plants, outposts, rails and depots keep their model colours under the same brush strokes, with a soft terminator and violet-filled shadows.
 - **Movers**: the car, raiders, monsters, the train and pickups keep their flat model colours, lit in two hard tones, with an ink line on every silhouette and fold. `shaders/look/mover_outline.gdshader` draws the line from the depth buffer and is masked by the stencil bit those materials already write for the through-smoke silhouettes, so it costs nothing elsewhere on screen.
 
-`scripts/world_look.gd` builds the three materials and hands them out in `main.gd`. `tools/look_shots.gd` plays the benchmark's scripted run and saves screenshots at the frames asked for:
+`scripts/world_look.gd` builds the three materials and hands them out in `main.gd`.
+
+### Day, dusk and midnight
+
+The run's clock is also the time of day. `WorldLook.MOODS_BY_RUN_SECONDS` is a list of moods, each pinned to a run time, and the look is blended between the two nearest:
+
+| Run time | Mood |
+| --- | --- |
+| 0:00 - 9:00 | Day, as above. |
+| 12:00 | Golden hour: a low orange sun and long violet shadows. |
+| 14:00 | Twilight: the sun is gone and the shadows with it; lamps come on. |
+| 17:00 - 27:00 | Dusk: blue moonlight that still shows everything. |
+| 30:00 on | Midnight: near black, lit by lamps, fire and smoke. |
+
+A mood sets the sun (colour, strength, height, shadow depth), the ambient light, the haze, the light and shadow pigment the ground is painted with, the fill in scenery shadows, the glow, and how far the lamps are on. Smoke, dust and tyre marks are unshaded, so their shaders multiply by the `look_unlit_tint` shader global instead. Advancing the clock from the pause screen's Debug Menu moves the time of day with it.
+
+`scripts/vehicle_lights.gd` is the lamps. The player's car carries a real spot light, which the painted ground answers with its daytime colours, and a small halo so the car itself stays readable. Raiders get a beam each from `shaders/look/lamp_beam.gdshader` (a box that reads the depth buffer and lights whatever lies inside its cone, so it falls correctly over dunes, scenery and other vehicles) and head and tail glows from `shaders/look/lamp_glow.gdshader`. Camels, worms, scarabs, pods and the train carry no lamps. None of it is drawn or updated while the lamps are off.
+
+`tools/look_shots.gd` plays the benchmark's scripted run and saves screenshots at the frames asked for. With `clocks=` it freezes each of those frames and shoots it once per run time listed:
 
 ```
-godot --path . --disable-vsync --fixed-fps 60 -s res://tools/look_shots.gd -- <out_dir> size=1792x828 frames=560,1300
+godot --path . --disable-vsync --fixed-fps 60 -s res://tools/look_shots.gd -- <out_dir> size=1792x828 frames=560,1300 clocks=0,720,1020,1800
 ```
 
 ## Controls

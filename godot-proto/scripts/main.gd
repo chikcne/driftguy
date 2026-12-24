@@ -261,6 +261,7 @@ var _camera: Camera3D
 var _sun: DirectionalLight3D
 var _env: Environment
 var _look: WorldLook
+var _vehicle_lights: VehicleLights
 var _hud: GameHud
 var _creator: Node = null
 var _creator_return_to_dev := false
@@ -394,7 +395,7 @@ func _ready() -> void:
 	_look = WorldLook.new()
 	_look.name = "WorldLook"
 	add_child(_look)
-	_look.setup(_camera, _sun, shared_mat)
+	_look.setup(_camera, _sun, _env, shared_mat)
 
 	_audio = GameAudio.new()
 	if Engine.has_singleton("Haptics"):
@@ -469,6 +470,10 @@ func _ready() -> void:
 	_car_model.name = "PlayerCar"
 	add_child(_car_model)
 	_car_model.build(_look.mover_material)
+	_vehicle_lights = VehicleLights.new()
+	_vehicle_lights.name = "VehicleLights"
+	add_child(_vehicle_lights)
+	_vehicle_lights.setup(_car_model)
 
 	_car.arcade_drift = true
 
@@ -801,6 +806,8 @@ func _process(delta: float) -> void:
 	)
 	_audio.flame(dt, _combat.flame_firing, driving)
 	_hud.set_rush(_nitro_view if driving else 0.0)
+	_look.show_run_time(0.0 if _phase == GamePhase.TITLE else _time)
+	_vehicle_lights.show_lamps(_look.lamps_on, _car, _enemies.active)
 	if _prewarm_frames > 0:
 		_prewarm_frames -= 1
 		if _prewarm_frames == 0:

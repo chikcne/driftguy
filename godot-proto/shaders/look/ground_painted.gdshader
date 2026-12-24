@@ -8,6 +8,8 @@ uniform vec3 mid_ground : source_color = vec3(0.97, 0.74, 0.44);
 uniform vec3 high_ground : source_color = vec3(1.0, 0.90, 0.66);
 uniform vec3 shadow_pigment : source_color = vec3(0.33, 0.27, 0.62);
 uniform float shadow_pigment_strength = 0.8;
+uniform vec3 daylight = vec3(1.0);
+uniform float lamp_light_catch = 0.3;
 uniform float height_range_metres = 6.5;
 uniform float broad_stroke_contrast = 0.2;
 uniform float fine_stroke_contrast = 0.12;
@@ -41,9 +43,10 @@ void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		float on_shadow_edge = 1.0 - abs(ATTENUATION * 2.0 - 1.0);
 		float sunlit = smoothstep(0.1, 0.9, ATTENUATION + shadow_edge_offset * on_shadow_edge);
-		vec3 shaded = mix(painted, shadow_pigment * (0.9 + luma(painted) * 0.2), shadow_pigment_strength);
-		DIFFUSE_LIGHT += mix(shaded, painted, sunlit);
+		vec3 in_daylight = painted * daylight;
+		vec3 shaded = mix(in_daylight, shadow_pigment * (0.9 + luma(painted) * 0.2), shadow_pigment_strength);
+		DIFFUSE_LIGHT += mix(shaded, in_daylight, sunlit);
 	} else {
-		DIFFUSE_LIGHT += painted * clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / PI_FOR_LAMBERT;
+		DIFFUSE_LIGHT += painted * lamp_light_catch * ATTENUATION * LIGHT_COLOR / PI_FOR_LAMBERT;
 	}
 }

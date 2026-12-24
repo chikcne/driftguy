@@ -7,6 +7,7 @@ uniform vec3 shade_tint = vec3(0.74, 0.69, 0.75);
 uniform vec3 rim_color = vec3(1.0, 0.93, 0.84);
 uniform vec3 fog_color : source_color = vec3(0.953, 0.788, 0.627);
 uniform vec2 fog_range = vec2(120.0, 320.0);
+global uniform vec3 look_unlit_tint;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_norm;
@@ -87,7 +88,7 @@ void fragment() {
 
 	vec3 smoke_col = mix(v_tint * shade_tint, mix(v_tint, vec3(1.0), 0.09) * 0.94, lit);
 	smoke_col *= (1.0 - crease);
-	smoke_col = mix(smoke_col, rim_color, rim * (1.0 - 0.5 * lit));
+	smoke_col = mix(smoke_col, rim_color, rim * (1.0 - 0.5 * lit)) * look_unlit_tint;
 
 	// Emissive heat glow for fire, ember, and toxic smoke
 	float heat = smoothstep(0.05, 0.11, v_glow) + smoothstep(0.47, 0.53, v_glow);
@@ -123,7 +124,7 @@ void fragment() {
 	// Linear distance fog matching desert haze
 	float dist = length(CAMERA_POSITION_WORLD - v_world_pos);
 	float fog = clamp((dist - fog_range.x) / (fog_range.y - fog_range.x), 0.0, 1.0);
-	col = mix(col, fog_color, fog);
+	col = mix(col, fog_color * look_unlit_tint, fog);
 
 	ALBEDO = col;
 }
