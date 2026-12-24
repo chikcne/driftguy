@@ -1,11 +1,11 @@
 # Writing a keeper
 
-Every outpost has a keeper: a talking head with a painted portrait who speaks when the car parks. This is how to add one. The reference is Tally of Last Pump, `godot-proto/data/keepers/desert_path.json`; read it beside this guide.
+Every outpost has a keeper: a talking head with a portrait who speaks when the car parks. This is how to add one. The reference is Tally of Last Pump, `godot-proto/data/keepers/desert_path.json`; read it beside this guide.
 
 ## The short version
 
 1. Write `godot-proto/data/keepers/<outpost_id>.json` with a name, a role, the outpost's name, a queue of conversations, one-off lines and generic lines.
-2. Paint `godot-proto/art/portraits/<outpost_id>.png`, 640 by 800 pixels.
+2. Build the keeper's bust, `godot-proto/scripts/busts/<outpost_id>.gd`, and take its portrait into `godot-proto/art/portraits/<outpost_id>.png` (`PORTRAIT_STYLE.md`).
 3. Run the check: `godot --headless --path godot-proto -s res://tools/verify_keepers.gd`. It lists what is wrong with any keeper file.
 4. Look at it: `tools/outpost_shots.gd` (see `GARAGE_GUIDE.md`).
 
@@ -130,15 +130,15 @@ The writing is placeholder: fluff that fits a dry wasteland, with no story to ke
 | --- | --- |
 | File | `godot-proto/art/portraits/<outpost_id>.png` |
 | Size | 640 by 800 pixels (4:5, upright) |
-| Format | PNG, sRGB, opaque: paint a background, no transparency |
-| Framing | Head and shoulders. Eye line 40% from the top (y = 320). The head about 46% of the width. Shoulders run off the bottom edge. |
+| Format | PNG, sRGB, opaque, no transparency |
+| Framing | Head and shoulders, as the keeper's brief poses them. The eye line near 40% from the top and the head about 46% of the width, unless the brief brings the keeper closer or puts their hands in the picture. Shoulders run off the bottom edge. |
 | Margin | Keep what matters 4% in from every edge: the frame zooms in a little and nods as the keeper speaks. |
 
-`design/portrait_template.png` shows these lines, and a red box to keep the face and anything else that matters inside; paint over it.
+The portrait is a picture of a model: each keeper is a bust built in code, lit and photographed by `tools/keeper_portraits.gd`. `PORTRAIT_STYLE.md` is how to build one and what the set looks like. `design/portrait_template.png` shows the framing lines, and a red box to keep the face and anything else that matters inside.
 
-The portrait is shown about 195 by 240 pixels beside the talk box on a phone, and 100 by 125 in the corner of the shop. Faces need to read at the small size: strong light and shadow shapes, one colour that carries (the keeper's `accent`), and no detail that matters smaller than a fingernail on the original. The style is painterly and expressive, in keeping with the painted terrain; each biome brief has a paragraph for the painter. `PORTRAIT_STYLE.md` is the recipe the portraits are painted by, worked through on Tally.
+The portrait is shown about 195 by 240 pixels beside the talk box on a phone, and 100 by 125 in the corner of the shop. Faces need to read at the small size: strong light and shadow shapes, one colour that carries (the keeper's `accent`), and no detail that matters smaller than a fingernail on the original. The style is a drawing in the round, cel-shaded and inked, in keeping with the rest of the game; each biome brief has a paragraph on the keeper's portrait, and the bust is built to it.
 
-A keeper may be painted facing either way. The portrait sits on the left of the screen, so one facing right looks into the room.
+A keeper may face either way. The portrait sits on the left of the screen, so one facing right looks into the room.
 
 ## Checking
 
