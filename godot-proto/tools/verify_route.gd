@@ -41,6 +41,9 @@ func _check_round(id: String) -> void:
 	var to := Route.biome_along(biome + 1) if biome + 1 < Route.BIOME_ORDER.size() else Route.path_locate(Route.terminus().x, Route.terminus().y).x
 	_check(to - from > 20000.0 and to - from < 30000.0, "%s: the biome's path is %.1f km" % [id, (to - from) / 1000.0])
 	var tightest := INF
+	# A biome that lays its own path out (Biome.shapes_path) may turn it
+	# through right angles: the checks that it is smooth do not apply.
+	var cornered := Biomes.at_index(biome).shapes_path
 	var before := Route.path_at(from)
 	var along := from + 50.0
 	while along < to:
@@ -48,19 +51,19 @@ func _check_round(id: String) -> void:
 		var back := Route.path_locate(at.x, at.y)
 		_check(absf(back.x - along) < 0.5 and absf(back.y) < 0.1, "%s: path_locate(path_at(%.0f)) = %s" % [id, along, back])
 		var step := Vector2(at.x - before.x, at.y - before.y).length()
-		_check(absf(step - 50.0) < 1.0, "%s: 50 m along the path is %.1f m on the ground at %.0f" % [id, step, along])
+		_check(cornered or absf(step - 50.0) < 1.0, "%s: 50 m along the path is %.1f m on the ground at %.0f" % [id, step, along])
 		_check(not Route.blocked_at(at.x, at.y), "%s: the path is open at %.0f" % [id, along])
 		var turn := absf(angle_difference(before.z, at.z))
 		if turn > 0.0001:
 			tightest = minf(tightest, 50.0 / turn)
 		var right := Vector2(at.x + cos(at.z) * 20.0, at.y - sin(at.z) * 20.0)
 		var beside := Route.path_locate(right.x, right.y)
-		_check(absf(beside.y - 20.0) < 1.5 and absf(beside.x - along) < 3.0, "%s: 20 m right of the path at %.0f locates as %s" % [id, along, beside])
+		_check(cornered or (absf(beside.y - 20.0) < 1.5 and absf(beside.x - along) < 3.0), "%s: 20 m right of the path at %.0f locates as %s" % [id, along, beside])
 		before = at
 		along += 50.0
 	if Route.round_kind == Route.KIND_PATH:
 		print("%-13s %.2f km of path, tightest bend %.0f m" % [Route.BIOME_ORDER[biome], (to - from) / 1000.0, tightest])
-	_check(tightest > 90.0, "%s: the path's tightest bend is %.0f m" % [id, tightest])
+	_check(cornered or tightest > 90.0, "%s: the path's tightest bend is %.0f m" % [id, tightest])
 
 	# The track.
 	_check(Route.rail_length() > 20000.0, "%s: the track is %.1f km" % [id, Route.rail_length() / 1000.0])

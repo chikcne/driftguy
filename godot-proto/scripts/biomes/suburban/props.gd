@@ -74,7 +74,9 @@ static func defs() -> Dictionary:
 		"gantry": plain.call("gantry", gantry()),
 		"chevrons": plain.call("chevrons", chevrons()),
 		"watchSign": plain.call("watchSign", watch_sign()),
-		"turnArrow": plain.call("turnArrow", turn_arrow(), false),
+		"turnArrow": plain.call("turnArrow", turn_arrow(1.0), false),
+		"turnArrowL": plain.call("turnArrowL", turn_arrow(-1.0), false),
+		"lamp": Props.PropDef.new("lamp", BiomeProps._street_lamp(ModelKit.new(), 0.0), Props._solid(0.3), 1.0, 1.0, true, 0.1, Props._stalk(0.15, 5.2, 0.22), Props.RootSpec.new(10.0, 5.0)),
 		"deck": plain.call("deck", deck()),
 		"waterTower": plain.call("waterTower", water_tower()),
 		"crossing": plain.call("crossing", crossing_post()),
@@ -416,12 +418,13 @@ static func watch_sign() -> ArrayMesh:
 
 
 # A white arrow painted on the road: a stem along +Z that bends to +X.
-static func turn_arrow() -> ArrayMesh:
+# `side` is -1 for one that bends to -X.
+static func turn_arrow(side: float) -> ArrayMesh:
 	return ModelKit.new() \
 		.box(Vector3(0.7, 0.04, 4.4), Vector3(0.0, 0.0, -1.0), WHITE) \
-		.box(Vector3(2.2, 0.04, 0.7), Vector3(0.75, 0.0, 1.55), WHITE) \
-		.box(Vector3(1.5, 0.04, 0.6), Vector3(2.0, 0.0, 1.9), WHITE, Vector3(0.0, 0.75, 0.0)) \
-		.box(Vector3(1.5, 0.04, 0.6), Vector3(2.0, 0.0, 1.2), WHITE, Vector3(0.0, -0.75, 0.0)) \
+		.box(Vector3(2.2, 0.04, 0.7), Vector3(side * 0.75, 0.0, 1.55), WHITE) \
+		.box(Vector3(1.5, 0.04, 0.6), Vector3(side * 2.0, 0.0, 1.9), WHITE, Vector3(0.0, side * 0.75, 0.0)) \
+		.box(Vector3(1.5, 0.04, 0.6), Vector3(side * 2.0, 0.0, 1.2), WHITE, Vector3(0.0, -side * 0.75, 0.0)) \
 		.build()
 
 
