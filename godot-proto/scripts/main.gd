@@ -260,6 +260,7 @@ var _car_model: CarModel
 var _camera: Camera3D
 var _sun: DirectionalLight3D
 var _env: Environment
+var _art_style: ArtStyle
 var _hud: GameHud
 var _creator: Node = null
 var _creator_return_to_dev := false
@@ -390,6 +391,10 @@ func _ready() -> void:
 
 	_setup_environment()
 	_setup_camera()
+	_art_style = ArtStyle.new()
+	_art_style.name = "ArtStyle"
+	add_child(_art_style)
+	_art_style.setup(_camera, _env, _sun, shared_mat)
 
 	_audio = GameAudio.new()
 	if Engine.has_singleton("Haptics"):
@@ -424,6 +429,9 @@ func _ready() -> void:
 	_smoke.name = "SmokeSystem"
 	add_child(_smoke)
 	_smoke.setup(Palette.HAZE, FOG_START_PORTRAIT, FOG_END_PORTRAIT, SUN_DIR_GODOT.normalized())
+	_art_style.adopt_shader_material("dust", _smoke.dust_material())
+	_art_style.adopt_shader_material("player_skid", _tracks.material_override)
+	_art_style.adopt_shader_material("enemy_skid", _enemy_tracks.material_override)
 
 	_enemies = EnemySystem.new()
 	_enemies.name = "EnemySystem"
@@ -491,6 +499,9 @@ func _ready() -> void:
 	_hud.dev_tuning_changed.connect(func() -> void: _on_dev_tuning_changed("*"))
 	_hud.resume_pressed.connect(func() -> void: _set_phase(GamePhase.PLAYING))
 	_hud.mute_pressed.connect(_toggle_mute)
+	_hud.art_style_pressed.connect(_art_style.cycle)
+	_art_style.style_changed.connect(_hud.set_art_style_name)
+	_hud.set_art_style_name(_art_style.style_name())
 	_hud.upgrade_picked.connect(_apply_upgrade)
 	_hud.debug_upgrade_changed.connect(_apply_debug_upgrade)
 	_hud.debug_upgrades_reset.connect(_reset_debug_upgrades)
@@ -730,6 +741,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if code == KEY_M:
 		_toggle_mute()
+		return
+	if code == KEY_BRACKETRIGHT or code == KEY_BRACKETLEFT:
+		_art_style.cycle(1 if code == KEY_BRACKETRIGHT else -1)
 		return
 	match _phase:
 		GamePhase.TITLE, GamePhase.GAMEOVER:

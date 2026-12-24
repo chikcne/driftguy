@@ -37,6 +37,24 @@ Full Godot 4.8 (Metal / `Mobile` renderer) port of **Driftguy**, complete with g
 - `scripts/game_audio.gd`, `scripts/hud.gd` — Godot 4.8 GUI theme sound items play HUD feedback through the dedicated `UI` audio bus.
 - `scripts/gyro_stabilizer.gd`, `scripts/hud.gd`, `shaders/vignette.gdshader`, `scripts/main.gd` — Complete game loop (`Title`, `Playing`, `Level Up`, `Paused`, `Dying`, `Game Over`), nitrous charging & ignition rush, horizon-aware off-screen threat indicators, fixed-to-glass touch controls, gamepad + keyboard support, and live Gyro Tuning drawer.
 
+## Art styles (mockups)
+
+Six alternative looks can be switched live, to compare against the current one (`Classic`): **Ligne Claire**, **Riso Print**, **Neon Night**, **Papercraft**, **Dust-Bit** and **Painted Desert**. Cycle them with **Art Style** on the pause screen, or with `[` / `]` on a keyboard. The choice is saved on the device. They are mockups: the HUD and the upgrade-card recordings keep the Classic look.
+
+No mesh or material is changed. `scripts/art_style.gd` holds the table of styles, and each style is up to three things:
+
+- **Lighting**: overrides of the sun, the environment and the shared material, put back when the style is left.
+- **Scene pass** (`shaders/styles/*_scene.gdshader`): a full-screen quad drawn before everything transparent. It reads the opaque scene and its depth buffer, from which `scene_common.gdshaderinc` finds outlines and folds, rebuilds each pixel's world position, and recomputes the terrain height and sand colour there to tell bare sand from what stands on it and sunlit sand from shadow. This is where the dunes are redrawn (contour lines, wireframe, paper layers) and objects get their ink lines.
+- **Screen pass** (`shaders/styles/*_screen.gdshader`): a canvas layer under the HUD that treats the finished frame (halftone inks, dithering, brush filter, paper grain).
+
+Dust puffs and tyre marks are transparent, so the scene pass cannot see them; a style recolours them through `adopted_shader_params` instead.
+
+`tools/art_style_shots.gd` plays the benchmark's scripted run, freezes it at the frames asked for and saves one screenshot per style of the same instant, optionally timing each style's frame:
+
+```
+godot --path . --disable-vsync --fixed-fps 60 -s res://tools/art_style_shots.gd -- <out_dir> size=1792x828 frames=560,1300 probe=120
+```
+
 ## Controls
 
 ### iPhone (Gyro + Touch)

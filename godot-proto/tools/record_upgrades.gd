@@ -524,6 +524,7 @@ func _run() -> void:
 
 
 func _build_set() -> void:
+	ArtStyle.ignore_saved_style = true
 	_main = preload("res://scenes/main.tscn").instantiate()
 	root.add_child(_main)
 	_floor.shader = preload("res://tools/recording/floor.gdshader")
