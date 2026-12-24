@@ -167,7 +167,8 @@ var dash_state := DASH_OFF
 
 var rear_tyre_slip := 0.0 # Rear contact-patch sliding speed (m/s), lateral + wheelspin
 var rear_tyre_temp := 0.0 # Normalised rear surface temperature (flash + bulk)
-var rear_tyre_heat := 0.0 # Total stored rear heat (surface + soak), 0..TYRE_MAX_HEAT
+var rear_tyre_heat := 0.0 # Total stored rear heat (surface + soak), 0..TYRE_MAX_HEAT * tyre_heat_capacity
+var tyre_heat_capacity := 1.0 # Scales the heat ceiling and the soak cap (the Tyre Heat chassis stat)
 var _rear_bulk := 0.0
 var _rear_soak := 0.0
 
@@ -584,14 +585,14 @@ func _update_tyre_heat(dt: float, hb_amount: float) -> void:
 	_rear_bulk = rear.x
 	rear_tyre_temp = rear.y
 	var soak_start := DevTuning.tyre_soak_start
-	var max_heat := DevTuning.tyre_max_heat
+	var max_heat := DevTuning.tyre_max_heat * tyre_heat_capacity
 	if heat_in > soak_start:
 		var drive := minf(DevTuning.tyre_soak_drive_max, (heat_in - soak_start) / maxf(0.05, 1.0 - soak_start))
 		_rear_soak += DevTuning.tyre_soak_rate * drive * dt
 	else:
 		var cool_f := 1.0 - heat_in / maxf(0.05, soak_start)
 		_rear_soak *= exp(-DevTuning.tyre_soak_cool_rate * cool_f * dt)
-	_rear_soak = clampf(_rear_soak, 0.0, minf(DevTuning.tyre_soak_cap, maxf(0.0, max_heat - rear_tyre_temp)))
+	_rear_soak = clampf(_rear_soak, 0.0, minf(DevTuning.tyre_soak_cap * tyre_heat_capacity, maxf(0.0, max_heat - rear_tyre_temp)))
 	rear_tyre_heat = minf(max_heat, rear_tyre_temp + _rear_soak)
 
 

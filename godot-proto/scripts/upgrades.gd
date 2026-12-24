@@ -181,6 +181,7 @@ const THUNDERHEAD_STRIKES := 5
 const TANKBUSTER_DIRECT := 3.0
 
 const BASE_NITROUS_MAX_TANKS := 6
+const BASE_NITROUS_START_TANKS := 2
 const PATCH_HEAL := 35.0
 const ARMOR_HP := 25.0
 
@@ -476,7 +477,7 @@ class Stats:
 	var yaw_response: float = 1.0
 
 	var max_hp: float = 100.0
-	var magnet_radius: float = 9.0
+	var magnet_radius: float = 15.0
 	var xp_scale: float = 1.0
 	var smoke_rate: float = 1.0
 	var smoke_spread: float = 1.0
@@ -494,6 +495,10 @@ class Stats:
 	var steam_damage: float = 0.0
 	var shatter_damage: float = 0.0
 	var nitro_max_tanks: int = BASE_NITROUS_MAX_TANKS
+	# Tanks a round starts with. The fraction is charge already in the next one.
+	var nitro_start_tanks: float = float(BASE_NITROUS_START_TANKS)
+	var nitro_seconds: float = 1.2 # how long one tank burns
+	var tyre_heat_capacity: float = 1.0 # scales how much heat the tyres hold (CarBody.tyre_heat_capacity)
 	var afterburner_dps: float = 0.0
 
 	# How much faster every weapon cycles at full slide (Drift Dynamo).
@@ -965,6 +970,7 @@ static func derive_stats(levels: Dictionary) -> Stats:
 	s.magnet_radius = DevTuning.pickup_radius * (1.0 + MAGNET_RANGE * float(mag))
 	s.xp_scale = 1.0 + SIFTER_XP * float(sifter)
 	s.nitro_max_tanks = BASE_NITROUS_MAX_TANKS + AFTERBURNER_TANKS[overdrive]
+	s.nitro_seconds = DevTuning.nitrous_seconds
 	s.afterburner_dps = AFTERBURNER_DPS * might if overdrive > 0 else 0.0
 
 	s.smoke_rate = 1.0 + RICH_VOLUME * float(rich)
@@ -1075,6 +1081,7 @@ static func apply_to_car(car: CarBody, stats: Stats) -> void:
 	car.steer_lock_high = stats.steer_lock_high
 	car.steer_speed = stats.steer_speed
 	car.yaw_response = stats.yaw_response
+	car.tyre_heat_capacity = stats.tyre_heat_capacity
 
 
 # The cards for one level-up.

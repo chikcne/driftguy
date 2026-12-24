@@ -283,7 +283,7 @@ static var scrap_cache_value := 1.0
 static var wreck_scrap_value := 1.0
 static var depot_hoard_reward := 3.0
 static var gate_xp_reward := 1.0
-static var pickup_radius := 9.0
+static var pickup_radius := 15.0
 
 
 class ParamDef:
@@ -646,7 +646,7 @@ static func _register_world() -> void:
 	_reg("wreck_scrap_value", SECTION_WORLD, "PICKUP BONUSES", "Wreck Scrap Value", "Scrap in each piece knocked out of a wreck in the desert", 1.0, 0.0, 10.0, 0.1)
 	_reg("depot_hoard_reward", SECTION_WORLD, "PICKUP BONUSES", "Depot Hoard", "Size of the scrap hoard at a train depot", 3.0, 0.25, 10.0, 0.25, "x")
 	_reg("gate_xp_reward", SECTION_WORLD, "PICKUP BONUSES", "Drift Gate XP", "Levels' worth of XP a perfect drift gate pays", 1.0, 0.0, 5.0, 0.05, "lvl")
-	_reg("pickup_radius", SECTION_WORLD, "PICKUP BONUSES", "Pickup Range", "Distance pickups fly to you from, before Scrap Magnet", 9.0, 2.0, 40.0, 0.5, "m")
+	_reg("pickup_radius", SECTION_WORLD, "PICKUP BONUSES", "Pickup Range", "Distance scrap and crates fly to you from, before Scrap Magnet and the Scrap Pull chassis stat", 15.0, 2.0, 40.0, 0.5, "m")
 
 
 static func _sync_static(id: String, val: float) -> void:

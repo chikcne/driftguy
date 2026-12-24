@@ -11,6 +11,10 @@ extends RefCounted
 
 const SAVE_PATH := "user://player_stats.cfg"
 
+# Set to keep the stats somewhere other than SAVE_PATH. As with the profile,
+# tool scripts start from nothing and write nothing unless they set it.
+static var save_path := ""
+
 const DRIFT_MIN_ANGLE := deg_to_rad(15.0)
 const DRIFT_MIN_SPEED := 25.0 / 3.6
 const DRIFT_HOLD_SECONDS := 0.5 # Manji hold timer: bridges crossovers / brief grip
@@ -46,6 +50,12 @@ const CAREER := [
 	["total_kills", "Raiders wrecked", "sum", "count"],
 	["best_kills", "Most wrecked in a run", "max", "count"],
 	["best_level", "Highest level", "max", "count"],
+	["rounds", "Rounds completed", "sum", "count"],
+	["best_rounds", "Most rounds in a run", "max", "count"],
+	["furthest_biome", "Furthest biome reached", "max", "biome"],
+	["runs_won", "Runs won", "sum", "count"],
+	["knowledge_earned", "Knowledge earned", "sum", "count"],
+	["best_knowledge", "Most Knowledge from a run", "max", "count"],
 ]
 
 var run := {}
@@ -132,8 +142,9 @@ static func _empty() -> Dictionary:
 
 
 func load_stats() -> void:
+	var path := Profile.resolve_path(save_path, SAVE_PATH)
 	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) != OK:
+	if path.is_empty() or cfg.load(path) != OK:
 		return
 	for def in _all_defs():
 		all_time[def[0]] = float(cfg.get_value("all_time", def[0], 0.0))
@@ -143,7 +154,7 @@ func save_stats() -> void:
 	var cfg := ConfigFile.new()
 	for def in _all_defs():
 		cfg.set_value("all_time", def[0], all_time[def[0]])
-	cfg.save(SAVE_PATH)
+	Profile.write_config(cfg, Profile.resolve_path(save_path, SAVE_PATH))
 
 
 func begin_run() -> void:
@@ -255,7 +266,24 @@ func _max(key: String, v: float) -> void:
 		run[key] = v
 
 
-# Close the run (death or restart), merge into all-time and save.
+# What the run came to, from RunState.finish(). Call it before end_run(), which
+# merges it into the all-time stats. "furthest_biome" counts from 1, so that 0
+# can mean no run has been driven yet.
+func note_run_result(result: Dictionary) -> void:
+	if not _active:
+		return
+	var rounds := float(int(result.get("rounds", 0)))
+	var knowledge := float(int(result.get("knowledge", 0)))
+	run["rounds"] = rounds
+	run["best_rounds"] = rounds
+	run["furthest_biome"] = float(int(result.get("furthest_biome", 0)) + 1)
+	run["runs_won"] = 1.0 if result.get("reason", "") == RunState.END_WON else 0.0
+	run["knowledge_earned"] = knowledge
+	run["best_knowledge"] = knowledge
+
+
+# Close the run (however it ended), merge into all-time and save. `seconds`,
+# `kills` and `level` are the run's totals over all its rounds.
 func end_run(seconds: float, kills: int, level: int) -> void:
 	if not _active:
 		return
@@ -299,5 +327,8 @@ static func format_value(v: float, fmt: String) -> String:
 			if whole >= 3600:
 				return "%d:%02d:%02d" % [whole / 3600, (whole / 60) % 60, whole % 60]
 			return "%02d:%02d" % [whole / 60, whole % 60]
+		"biome":
+			var index := int(round(v)) - 1
+			return "-" if index < 0 else Route.BIOME_ORDER[mini(index, Route.BIOME_ORDER.size() - 1)].capitalize()
 		_:
 			return str(int(round(v)))

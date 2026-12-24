@@ -35,7 +35,72 @@ Full Godot 4.8 (Metal / `Mobile` renderer) port of **Driftguy**, complete with g
   - **Roll**: 3 cards, weighted by rarity, ×2.5 for what is already fitted and ×1.5 for the partner a fitted weapon is waiting on; an unarmed car is always offered a weapon; every 5th level promises a rare. When nothing is left, Overtune (+3% damage, stacks without limit) and Field Repair fill in.
 - `scripts/game_audio.gd` — Procedural synthesized audio (4-gear engine, tyre skid, nitrous roar, explosions, wrecks, screeches, crunches, gunshots, pickups, chimes, warnings) using pre-generated PCM buffers and native `AudioServer` DSP buses.
 - `scripts/game_audio.gd`, `scripts/hud.gd` — Godot 4.8 GUI theme sound items play HUD feedback through the dedicated `UI` audio bus.
-- `scripts/gyro_stabilizer.gd`, `scripts/hud.gd`, `shaders/vignette.gdshader`, `scripts/main.gd` — Complete game loop (`Title`, `Playing`, `Level Up`, `Paused`, `Dying`, `Game Over`), nitrous charging & ignition rush, horizon-aware off-screen threat indicators, fixed-to-glass touch controls, gamepad + keyboard support, and live Gyro Tuning drawer.
+- `scripts/gyro_stabilizer.gd`, `scripts/hud.gd`, `shaders/vignette.gdshader`, `scripts/main.gd` — Complete game loop (`Title`, `Outpost`, `Playing`, `Level Up`, `Paused`, `Dying`, `Game Over`; see Runs and rounds below), nitrous charging & ignition rush, horizon-aware off-screen threat indicators, fixed-to-glass touch controls, gamepad + keyboard support, and live Gyro Tuning drawer.
+
+## Runs and rounds
+
+The design is in `design/PLAN.md`. A **run** is a series of **rounds**, one biome each, driven west to east. `scripts/game_phase.gd` lists the phases and what moves between them.
+
+- **A round** starts at an outpost with the clock at 0:00 and the car at level 1, nothing fitted, full health. It ends when `Route.outpost_parked_in()` says the car is inside an open outpost's gate and slow enough. The clock on the HUD is the round's, and it is also the time of day.
+- **Parking** pays 1 upgrade point per level the car reached, plus the bonus for any nemesis killed that round, saves the run, and opens the outpost's screen. Drive On starts the next round from that outpost, which is now the origin of the world.
+- **A run ends** when the car is destroyed, when it is abandoned from the pause screen, or when `win_run()` is called for the final boss. Every point its outposts paid, spent or not, becomes Knowledge at 10 to 1, rounded down. The round the car died in pays nothing, because it never reached an outpost. Winning pays the last round's levels and 10 Knowledge on top. The game-over screen lists what was earned.
+- **Quit to Title** on the pause screen leaves the run saved at its last outpost. Continue resumes there with that round started again.
+
+| File | What it holds |
+| --- | --- |
+| `scripts/run_state.gd` (`RunState`) | One run: where it is, its points, its chassis tiers. `arrive()` is parking, `finish()` is the end, `claim_nemesis()` is a nemesis kill. Saved to `user://run_save.cfg` at every outpost and on every chassis purchase; a finished run deletes it. |
+| `scripts/profile.gd` (`Profile`) | What outlasts a run: Knowledge, Knowledge tiers, unlocked starting outposts, the keepers' dialogue progress. Saved to `user://profile.cfg`. |
+| `scripts/chassis.gd` (`Chassis`) | The eight stats, what a tier does to the car, and what tiers cost. |
+| `scripts/main.gd` | The lifecycle: `_begin_run`, `_continue_run`, `_drive_on`, `_start_run` (starts a round), `_park`, `_finish_run`, `_return_to_title`. `nemesis_killed(biome_id, tier)` and `win_run()` are called by the biome framework. `_run` and `_profile` are read by other areas under those names. |
+| `scripts/run_menus.gd` (`RunMenus`) | Puts the screens below on the HUD and keeps keyboard and gamepad focus on whichever is in front. |
+| `scripts/title_menu.gd`, `scripts/outpost_picker.gd`, `scripts/knowledge_screen.gd`, `scripts/stat_shop.gd` | The title's Continue / New Run / Knowledge, the choice of starting outpost, and the Knowledge shop. |
+| `scripts/outpost_fallback.gd` | A plain stand-in for the outpost screen: the payout, the chassis stats to buy, Drive On. It shows only while `OutpostScreen` has put nothing of its own on screen. |
+| `scripts/run_end_panel.gd`, `scripts/nav_hud.gd` | The game-over screen's payout card, and the HUD's navigation. |
+
+### Chassis and Knowledge
+
+Eight stats, five tiers each. A chassis tier is bought with upgrade points at an outpost and lasts for the run. A Knowledge tier is bought on the title screen, is permanent, and is worth a fifth of a chassis tier. Both multiply the car's numbers after the round's mods have been applied (`Chassis.apply`, called from `main.gd`'s `_derive_stats`).
+
+| Stat | One chassis tier | At tier 5 |
+| --- | --- | --- |
+| Top Speed | +5% top speed | 33 to 41 m/s |
+| Acceleration | +6% engine pull | +30% |
+| Handling | +5% steering speed, yaw response and steering lock at speed; half of that as front grip | +25% |
+| Max Health | +12% hull | 100 to 160 |
+| Tyre Heat | +8% on how much heat the tyres hold, so a long drift smokes harder | +40% |
+| Nitro Tanks | +20% tanks carried and tanks started with. Tanks come whole; what is left over of the starting tanks is charge already in the next one | carries 12, starts with 4 |
+| Nitro Burn | +10% burn time per tank | 1.2 to 1.8 s |
+| Scrap Pull | +15% pickup range | 15 to 26 m |
+
+The base pickup range is 15 m (Dev Mode, World, Pickup Range).
+
+Costs are worked out from the assumptions at the top of `scripts/chassis.gd`, so retuning one of those rescales the costs:
+
+| Assumption | Value | Gives |
+| --- | --- | --- |
+| Level reached in a 20-minute round (`TYPICAL_LEVEL_PER_ROUND`) | 30 | 30 points an outpost |
+| Outposts parked in over a full run (`PAYING_ROUNDS_PER_FULL_RUN`) | 7 | 210 points a full run |
+| Share of the chassis tree a full run buys (`TREE_SHARE_PER_FULL_RUN`) | 0.5 | Tiers cost 4, 7, 10, 13, 18: 52 a stat, 416 for the tree |
+| Outposts an average run parks in (`TYPICAL_PAID_ROUNDS_PER_RUN`) and runs to max Knowledge (`RUNS_TO_MAX_KNOWLEDGE`) | 4 and 30 | 12 Knowledge a run; tiers cost 3, 6, 9, 12, 15: 45 a stat, 360 for the tree |
+| Grant for starting past the Desert (`START_GRANT_SHARE`) | 0.6 | 18 points per biome skipped: 18 in the Plains, 126 in Hell. It does not become Knowledge |
+| Nemesis kill (`NEMESIS_BONUS_POINTS`, `NEMESIS_BONUS_PER_TIER`) | 15, +5 per later copy | Paid at the next outpost. It also unlocks both outposts at the far end of that biome for good; Hell's pays 5 Knowledge at once instead |
+
+### Screens
+
+- **Title**: Continue (when a run is saved), New Run, Knowledge. New Run opens the outpost picker: the eight biomes west to east, each with its path and railway outposts, locked until the nemesis of the biome before is killed. Starting a new run over a saved one ends the saved one and pays its Knowledge.
+- **Pause**: Quit to Title, and Abandon Run, which asks twice.
+- **HUD**: under the round clock, the distance along the path to the next outpost. While the dirt path is off screen, a needle under that points to it and says how far off it is.
+- **Debug Menu**: a Run row starts a run at any of the 15 outposts, and Park Now ends the round at the next path outpost as driving into it would (in Hell, which has none, it wins the run).
+- **Keyboard and gamepad**: arrows or the d-pad move between buttons, Enter, Space or A press one, Escape or B go back. Nothing is focused until a key or pad is used.
+
+`tools/verify_run.gd` plays all of this headless and checks it, and `tools/run_shots.gd` saves a screenshot of each screen:
+
+```
+godot --headless --path . --fixed-fps 60 -s res://tools/verify_run.gd
+godot --path . --display-driver x11 --disable-vsync --fixed-fps 60 -s res://tools/run_shots.gd -- <out_dir> size=1792x828
+```
+
+Tool scripts (`godot -s ...`) start with a blank profile and write no save files, so a benchmark is the same on every machine and never touches the player's run. A tool that wants files sets `RunState.save_path`, `Profile.save_path` and `PlayerStats.save_path` to its own, as those two do. Calling `_start_run()` with no run under way, as the benchmark does, starts a throwaway round in the Desert that pays nothing.
 
 ## Look
 
@@ -116,6 +181,7 @@ godot --path . --disable-vsync --fixed-fps 60 -s res://tools/look_shots.gd -- <o
 - `X` / `C` (or `LB` / `Y`) — Back Dash (hold up to half-screen, release early to cut short; 2 s cooldown)
 - `E` / `N` / `F` (or `A`) — Nitrous
 - `Esc` / `P` (or `Start`) — Pause, `M` — Mute, `R` — Zero Tilt
+- Menus: arrows (or d-pad / left stick) move, `Enter` / `Space` (or `A`) press, `Esc` (or `B`) go back
 
 ## Benchmark
 
@@ -153,6 +219,7 @@ Put the official Godot 4.8 Linux x86_64 binary on `PATH` as `godot`. The Linux b
 godot --headless --path godot-proto --import
 godot --headless --path godot-proto --quit
 godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_upgrades.gd
+godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_run.gd
 ```
 
 Leave out `--headless` to render on the GPU, which needs a desktop session. If the session is locked or its screen is off, vsync blocks forever: add `--display-driver x11 --disable-vsync`. Exporting to iOS still needs the Mac.

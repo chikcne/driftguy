@@ -7,8 +7,9 @@ extends CanvasLayer
 # - Only 3 action buttons: NITRO, BACK DASH, and BRAKE — all moveable via Settings ("Move Buttons"),
 #   persisted separately for Portrait and Landscape orientations.
 
-signal start_pressed
-signal retry_pressed
+signal retry_pressed # the game-over screen's button: back to the title
+signal quit_to_title_pressed
+signal abandon_pressed
 signal pause_pressed
 signal resume_pressed
 signal smoke_creator_pressed
@@ -24,6 +25,8 @@ signal debug_time_advanced(delta_seconds: float)
 signal debug_train_requested
 signal debug_biome_requested(biome_id: String)
 signal debug_special_requested(kind: String)
+signal debug_run_requested(outpost_id: String)
+signal debug_park_requested
 
 const LAYOUT_SAVE_PATH := "user://button_layout_v2.cfg"
 const DRIFT_PAD_GRIP_ZONE := 0.48
@@ -148,7 +151,8 @@ var _threat_markers: Array[ThreatMarker] = []
 var _title_screen: Control
 var _title_margin: MarginContainer
 var _title_lbl: Label
-var _title_btn: Button
+var title_menu: TitleMenu # Continue, New Run and Knowledge; RunMenus listens to it
+var _resume_btn: Button
 var _title_invert_btn: Button
 var _levelup_screen: Control
 var _levelup_margin: MarginContainer
@@ -181,6 +185,9 @@ var _gameover_survived: Label
 var _gameover_kills: Label
 var _gameover_level: Label
 var _retry_btn: Button
+var _gameover_eyebrow: Label
+var _gameover_heading: Label
+var _run_end_panel: RunEndPanel
 var _gameover_drift_grid: GridContainer
 var _stats_screen: Control
 var _stats_margin: MarginContainer
@@ -1889,9 +1896,6 @@ func _process(delta: float) -> void:
 		_rush_mat.set_shader_parameter("flash", _rush_kick)
 
 	var pulse := 1.0 + 0.025 * sin(_pulse_clock * 4.0)
-	if _title_screen.visible and _title_btn != null:
-		_title_btn.pivot_offset = _title_btn.size * 0.5
-		_title_btn.scale = Vector2(pulse, pulse)
 	if _gameover_screen.visible and _retry_btn != null:
 		_retry_btn.pivot_offset = _retry_btn.size * 0.5
 		_retry_btn.scale = Vector2(pulse, pulse)
@@ -2347,7 +2351,7 @@ func show_phase(phase: int) -> void:
 	elif _overlay == OVERLAY_LAYOUT_EDIT:
 		return
 	_title_screen.visible = phase == GamePhase.TITLE
-	_hud_layer.visible = phase != GamePhase.TITLE and phase != GamePhase.CREATOR
+	_hud_layer.visible = phase != GamePhase.TITLE and phase != GamePhase.CREATOR and phase != GamePhase.OUTPOST
 	_levelup_screen.visible = phase == GamePhase.LEVELUP
 	_pause_screen.visible = phase == GamePhase.PAUSED
 	_gameover_screen.visible = phase == GamePhase.GAMEOVER
@@ -2360,7 +2364,7 @@ func show_phase(phase: int) -> void:
 		touch_nitro_queued = false
 		touch_reverse_dash_queued = false
 		_touch_layer.release_all()
-	if phase in [GamePhase.DYING, GamePhase.GAMEOVER, GamePhase.TITLE, GamePhase.CREATOR]:
+	if phase in [GamePhase.DYING, GamePhase.GAMEOVER, GamePhase.TITLE, GamePhase.CREATOR, GamePhase.OUTPOST]:
 		set_threats([])
 		clear_enemy_indicators()
 		clear_enemy_health_bars()
@@ -2494,6 +2498,49 @@ func update_car_arcs(dt: float, car_world: Vector3, camera: Camera3D, drifting: 
 		_car_arcs.update_follow(dt, car_world, camera, drifting, lateral_slip, shake)
 
 
+# Screens kept in their own scripts (the outpost screen, the outpost picker,
+# the Knowledge shop) are added here, over the HUD's own.
+func add_screen(screen: Control) -> void:
+	_root.add_child(screen)
+	_root.move_child(_pause_btn, -1)
+
+
+# Adds a readout to the playing HUD, shown and hidden with it.
+func add_hud_widget(widget: Control) -> void:
+	_hud_layer.add_child(widget)
+
+
+func is_overlay_open() -> bool:
+	return _overlay != OVERLAY_NONE
+
+
+# For keyboard and gamepad: the screen in front, as the control holding its
+# buttons, and the button to start on. Nulls when this phase has no buttons
+# to reach that way.
+func focus_scope() -> Array:
+	match _current_phase:
+		GamePhase.TITLE:
+			return [title_menu, title_menu.default_button()]
+		GamePhase.PAUSED:
+			return [_pause_screen, _resume_btn]
+		GamePhase.GAMEOVER:
+			return [_gameover_screen, _retry_btn]
+	return [null, null]
+
+
+func owns_focus_of(control: Control) -> bool:
+	return title_menu.is_ancestor_of(control) or _pause_screen.is_ancestor_of(control) or _gameover_screen.is_ancestor_of(control)
+
+
+# How the run ended and what it earned (RunState.finish()), for the game-over screen.
+func show_run_end(result: Dictionary) -> void:
+	var words := RunEndPanel.heading_for(result)
+	_gameover_eyebrow.text = words[0]
+	_gameover_heading.text = words[1]
+	_run_end_panel.show_result(result)
+
+
+# `seconds`, `kills` and `level` are the run's totals over all its rounds.
 func show_game_over_stats(seconds: float, kills: int, level: int) -> void:
 	_gameover_survived.text = _format_time(seconds)
 	_gameover_kills.text = str(kills)
@@ -3234,10 +3281,8 @@ func _build_title_screen() -> void:
 	btn_wrap.add_theme_constant_override("separation", 12)
 	center.add_child(btn_wrap)
 
-	_title_btn = _make_cta_button("TAP TO DRIVE")
-	_title_btn.mouse_filter = Control.MOUSE_FILTER_PASS
-	_title_btn.pressed.connect(func() -> void: start_pressed.emit())
-	btn_wrap.add_child(_title_btn)
+	title_menu = TitleMenu.new()
+	btn_wrap.add_child(title_menu)
 
 	var move_row := HFlowContainer.new()
 	move_row.alignment = FlowContainer.ALIGNMENT_CENTER
@@ -3327,10 +3372,10 @@ func _build_pause_screen() -> void:
 	h2.add_theme_color_override("font_color", Palette.PAPER)
 	header.add_child(h2)
 
-	var resume_btn := _make_cta_button("RESUME")
-	resume_btn.custom_minimum_size = Vector2(150.0, 48.0)
-	resume_btn.pressed.connect(func() -> void: resume_pressed.emit())
-	header.add_child(resume_btn)
+	_resume_btn = RunUi.cta("RESUME")
+	_resume_btn.custom_minimum_size = Vector2(150.0, 48.0)
+	_resume_btn.pressed.connect(func() -> void: resume_pressed.emit())
+	header.add_child(_resume_btn)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3411,11 +3456,20 @@ func _build_pause_screen() -> void:
 	dev_btn.pressed.connect(func() -> void: open_dev_mode_screen())
 	run_grid.add_child(dev_btn)
 
-	var restart_btn := _make_pause_button("Restart Run", Color("#5a241d"), Palette.PAPER)
-	restart_btn.theme_type_variation = &"BackButton"
-	restart_btn.mouse_filter = Control.MOUSE_FILTER_PASS
-	restart_btn.pressed.connect(func() -> void: retry_pressed.emit())
-	run_grid.add_child(restart_btn)
+	# The run was saved at the last outpost, so quitting keeps it and loses
+	# only this round. Abandoning ends it and pays its Knowledge.
+	var quit_btn := RunUi.focusable(_make_pause_button("Quit to Title", Color("#3c2823"), Palette.PAPER))
+	quit_btn.theme_type_variation = &"BackButton"
+	quit_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	quit_btn.pressed.connect(func() -> void: quit_to_title_pressed.emit())
+	run_grid.add_child(quit_btn)
+
+	var abandon_btn := RunUi.focusable(_make_pause_button("Abandon Run", Color("#5a241d"), Palette.PAPER))
+	abandon_btn.theme_type_variation = &"BackButton"
+	abandon_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	RunUi.ask_twice(abandon_btn, "End the run? Press again", func() -> void: abandon_pressed.emit())
+	run_grid.add_child(abandon_btn)
+	RunUi.chain_focus([_resume_btn, quit_btn, abandon_btn])
 
 	var ctrl_lbl := _make_caption("TOUCH & STEERING")
 	ctrl_lbl.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
@@ -3687,8 +3741,10 @@ func _build_gameover_screen() -> void:
 	eyebrow.add_theme_font_size_override("font_size", 13)
 	eyebrow.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
 	center.add_child(eyebrow)
+	_gameover_eyebrow = eyebrow
 
 	var h2 := Label.new()
+	_gameover_heading = h2
 	h2.text = "WRECKED"
 	h2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h2.add_theme_font_size_override("font_size", 54)
@@ -3703,7 +3759,7 @@ func _build_gameover_screen() -> void:
 	stats_row.add_theme_constant_override("separation", 34)
 	center.add_child(stats_row)
 
-	var c1 := _make_result_cell("SURVIVED")
+	var c1 := _make_result_cell("DRIVEN")
 	_gameover_survived = c1["val"]
 	stats_row.add_child(c1["root"])
 
@@ -3719,6 +3775,10 @@ func _build_gameover_screen() -> void:
 	_gameover_drift_grid = drift_card.get_node("VBox/Grid") as GridContainer
 	var card_wrap := HBoxContainer.new()
 	card_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	card_wrap.add_theme_constant_override("separation", 14)
+	_run_end_panel = RunEndPanel.new()
+	_run_end_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	card_wrap.add_child(_run_end_panel)
 	card_wrap.add_child(drift_card)
 	center.add_child(card_wrap)
 
@@ -3727,11 +3787,11 @@ func _build_gameover_screen() -> void:
 	btn_wrap.add_theme_constant_override("separation", 12)
 	outer.add_child(btn_wrap)
 
-	_retry_btn = _make_cta_button("ROLL OUT AGAIN")
+	_retry_btn = RunUi.cta("BACK TO TITLE")
 	_retry_btn.pressed.connect(func() -> void: retry_pressed.emit())
 	btn_wrap.add_child(_retry_btn)
 
-	var all_time_btn := _make_pill_button("ALL-TIME STATS", Color("#4e2d20"), Palette.SCRAP)
+	var all_time_btn := RunUi.focusable(_make_pill_button("ALL-TIME STATS", Color("#4e2d20"), Palette.SCRAP))
 	all_time_btn.custom_minimum_size.y = 50.0
 	all_time_btn.pressed.connect(open_stats_screen)
 	btn_wrap.add_child(all_time_btn)
@@ -3874,6 +3934,10 @@ func _build_debug_screen() -> void:
 	time_section.add_child(_make_debug_train_row())
 	time_section.add_child(_make_debug_biome_row())
 	time_section.add_child(_make_debug_special_row())
+	time_section.add_child(RunMenus.make_debug_outposts_row(
+		func(outpost_id: String) -> void: debug_run_requested.emit(outpost_id),
+		func() -> void: debug_park_requested.emit(),
+	))
 
 	_debug_rows.clear()
 	var cat_order := ["weapon", "evolution", "armory", "compound", "smoke", "car", "repair"]
@@ -4354,8 +4418,6 @@ func _build_dev_mode_screen() -> void:
 		_set_overlay(OVERLAY_NONE)
 		if _current_phase == GamePhase.PAUSED:
 			resume_pressed.emit()
-		elif _current_phase == GamePhase.TITLE:
-			start_pressed.emit()
 	)
 	_dev_mode_ui.smoke_creator_requested.connect(func() -> void:
 		smoke_creator_pressed.emit()

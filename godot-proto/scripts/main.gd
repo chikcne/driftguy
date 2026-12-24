@@ -98,8 +98,6 @@ const RIDER_THROW_CARRY := 0.7
 const RIDER_THROW_SIDE := 4.0
 const HEARING_RANGE := 110.0
 const TRACK_SLIP_SPEED := 2.5
-const NITROUS_MAX_TANKS := 6
-const NITROUS_STARTING_TANKS := 2
 const NITROUS_DRIFT_SECONDS_PER_TANK := 4.0
 const NITROUS_SECONDS := 1.2
 const NITROUS_ATTACK := 0.1
@@ -268,6 +266,13 @@ var _creator_return_to_dev := false
 var _dev_sync: DevSyncClient = null
 var _saved_emulate_touch := true
 var _player_stats := PlayerStats.new()
+# The run under way, kept through its game-over screen and null on the title.
+# Other areas read these two by name.
+var _run: RunState
+var _profile: Profile = Profile.new()
+var _run_menus: RunMenus
+var _run_result := {} # what the run that just ended came to (RunState.finish)
+var _forced_park := "" # an outpost id set by the Debug Menu or a tool: the round ends there on the next frame
 
 var _contact := World.Contact.new()
 var _shove := LooseSystem.ShoveResult.new()
@@ -316,7 +321,7 @@ var _death_timer := 0.0
 var _smoke_output := 0.0
 var _next_crate := 65.0
 var _nitro_state := NITRO_IDLE
-var _nitro_tanks := NITROUS_STARTING_TANKS
+var _nitro_tanks := Upgrades.BASE_NITROUS_START_TANKS
 var _nitro_charge := 0.0
 var _nitro_burn := 0.0 # Seconds of burn left; only meaningful while NITRO_BURNING
 var _nitro_level := 0.0
@@ -485,6 +490,7 @@ func _ready() -> void:
 	add_child(_dev_sync)
 	_dev_sync.sync_completed.connect(_on_dev_sync_completed)
 
+	_profile.load_profile()
 	_hud = GameHud.new()
 	_hud.name = "GameHud"
 	add_child(_hud)
@@ -492,8 +498,18 @@ func _ready() -> void:
 	_hud.apply_ui_theme(_audio.get_ui_theme())
 	_hud.set_player_stats(_player_stats)
 	_hud.set_dev_sync_url(_dev_sync.get_url())
-	_hud.start_pressed.connect(_start_run)
-	_hud.retry_pressed.connect(_start_run)
+	_run_menus = RunMenus.new()
+	_run_menus.name = "RunMenus"
+	add_child(_run_menus)
+	_run_menus.setup(_hud, _profile)
+	_run_menus.continue_requested.connect(_continue_run)
+	_run_menus.new_run_requested.connect(_begin_run)
+	_run_menus.drive_on_requested.connect(_drive_on)
+	_hud.retry_pressed.connect(_return_to_title)
+	_hud.quit_to_title_pressed.connect(_return_to_title)
+	_hud.abandon_pressed.connect(_finish_run.bind(RunState.END_ABANDONED))
+	_hud.debug_run_requested.connect(_debug_begin_run)
+	_hud.debug_park_requested.connect(_debug_park)
 	_hud.pause_pressed.connect(_toggle_pause)
 	_hud.smoke_creator_pressed.connect(_open_smoke_creator)
 	_hud.dev_sync_test_requested.connect(_on_dev_sync_test)
@@ -603,9 +619,7 @@ func _close_smoke_creator() -> void:
 	if _creator != null:
 		_creator.call("exit")
 	Input.emulate_touch_from_mouse = _saved_emulate_touch
-	_reset_run()
-	_snap_camera()
-	_set_phase(GamePhase.TITLE)
+	_return_to_title()
 	if return_to_dev and _hud != null:
 		_hud.open_dev_mode_screen(DevModeUi.SCREEN_HUB)
 
@@ -614,8 +628,7 @@ func _on_dev_tuning_changed(_id: String) -> void:
 	if _car == null:
 		return
 	_enemies.apply_tuning()
-	_stats = Upgrades.derive_stats(_levels)
-	Upgrades.apply_to_car(_car, _stats)
+	_derive_stats()
 	if _phase in [GamePhase.TITLE, GamePhase.PAUSED]:
 		_update_camera(0.0)
 
@@ -667,12 +680,14 @@ func _test_drive_from_creator(custom_levels: Dictionary) -> void:
 	if _creator != null:
 		_creator.call("exit")
 	Input.emulate_touch_from_mouse = _saved_emulate_touch
+	# A test drive is a throwaway run. One that was under way stays saved at
+	# its last outpost.
+	_run = null
 	_start_run()
 	for k: String in custom_levels.keys():
 		_levels[k] = int(custom_levels[k])
 	_smoke.sync_mix_tables()
-	_stats = Upgrades.derive_stats(_levels)
-	Upgrades.apply_to_car(_car, _stats)
+	_derive_stats()
 	_hp = _stats.max_hp
 	_sync_car_attachments()
 	_hud.set_loadout(_levels)
@@ -743,11 +758,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if code == KEY_M:
 		_toggle_mute()
 		return
+	# The title, outpost and game-over screens have buttons that keyboard and
+	# gamepad focus (RunMenus), so their keys never reach here.
 	match _phase:
-		GamePhase.TITLE, GamePhase.GAMEOVER:
-			if code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_SPACE:
-				_hud.play_ui_confirm()
-				_start_run()
 		GamePhase.PLAYING:
 			if code == KEY_ESCAPE or code == KEY_P:
 				_hud.play_ui_back()
@@ -791,7 +804,7 @@ func _process(delta: float) -> void:
 			_idle(dt)
 			if _death_timer <= 0.0:
 				_set_phase(GamePhase.GAMEOVER)
-		GamePhase.GAMEOVER:
+		GamePhase.GAMEOVER, GamePhase.OUTPOST:
 			_idle(dt)
 		GamePhase.CREATOR:
 			if _creator != null:
@@ -876,17 +889,15 @@ func _poll_gamepad_menus() -> void:
 			_hud.close_build_screen()
 		return
 
+	# A goes to whichever button has focus on the title, pause, outpost and
+	# game-over screens (RunMenus), so only Start is read here for those.
 	match _phase:
-		GamePhase.TITLE, GamePhase.GAMEOVER:
-			if confirm_edge:
-				_hud.play_ui_confirm()
-				_start_run()
 		GamePhase.PLAYING:
 			if pause_edge:
 				_hud.play_ui_back()
 				_set_phase(GamePhase.PAUSED)
 		GamePhase.PAUSED:
-			if pause_edge or confirm_edge:
+			if pause_edge:
 				_hud.play_ui_confirm()
 				_set_phase(GamePhase.PLAYING)
 		GamePhase.LEVELUP:
@@ -932,27 +943,155 @@ func _set_phase(new_phase: int) -> void:
 		_hb_was_held = false
 	if new_phase != GamePhase.PLAYING and _dashing():
 		_end_reverse_dash()
-	if new_phase == GamePhase.DYING:
-		_player_stats.end_run(_time, _kills, _level)
 	_hud.show_phase(new_phase)
 	if new_phase == GamePhase.GAMEOVER:
-		_hud.show_game_over_stats(_time, _kills, _level)
+		_hud.show_game_over_stats(float(_run_result.get("seconds", _time)), int(_run_result.get("kills", _kills)), int(_run_result.get("level", _level)))
+		_hud.show_run_end(_run_result)
+	if _run_menus != null:
+		_run_menus.show_phase(new_phase)
 
 
+# --- Runs and rounds. See design/PLAN.md, RunState and GamePhase. ---
+
+# A new run sets out from `outpost_id` and opens in that outpost's screen. A
+# run that was saved ends first, as abandoning it would.
+func _begin_run(outpost_id: String) -> void:
+	var saved := RunState.load_saved()
+	if saved != null:
+		saved.finish(_profile, RunState.END_ABANDONED, 1, 0.0, 0)
+	_run = RunState.begin(outpost_id)
+	_run.save()
+	_player_stats.begin_run()
+	_enter_outpost(_run.visit_without_arriving())
+
+
+# Resumes the saved run in the outpost it was saved at.
+func _continue_run() -> void:
+	var saved := RunState.load_saved()
+	if saved == null:
+		_run_menus.show_title()
+		return
+	_run = saved
+	_player_stats.begin_run()
+	_enter_outpost(_run.visit_without_arriving())
+
+
+func _enter_outpost(visit: Dictionary) -> void:
+	visit["levels"] = _levels.duplicate()
+	_set_phase(GamePhase.OUTPOST)
+	_run_menus.open_outpost(_run, visit)
+
+
+# Drive On: the next round starts from the outpost the run is at.
+func _drive_on() -> void:
+	if _phase != GamePhase.OUTPOST or _run == null:
+		return
+	_run_menus.close_outpost()
+	_run.save()
+	_start_run()
+
+
+# Starts the round at the run's outpost: the clock at 0, the car at level 1
+# with nothing fitted and full health, and the biome that outpost opens into
+# laid out east of the origin. The tools and the creator's test drive call
+# this with no run under way, and get a throwaway one in the Desert.
 func _start_run() -> void:
-	# Restarting mid-run still banks that run's stats.
-	_player_stats.end_run(_time, _kills, _level)
+	if _run == null or _run.ended:
+		_run = RunState.new()
+		_run.transient = true
+		_player_stats.begin_run()
 	_sync_orientation_camera()
 	_reset_run()
-	_player_stats.begin_run()
 	_snap_camera()
 	_set_phase(GamePhase.PLAYING)
 
 
+# The round ends in `outpost_id`: the outpost pays for the levels reached, the
+# run is saved there, and its screen opens.
+func _park(outpost_id: String) -> void:
+	_forced_park = ""
+	_cancel_nitrous()
+	_car.vx = 0.0
+	_car.vz = 0.0
+	_car.yaw_rate = 0.0
+	_smoke_output = 0.0
+	_audio.level_up()
+	_enter_outpost(_run.arrive(outpost_id, _level, _time, _kills, _hp / maxf(1.0, _stats.max_hp)))
+
+
+# Every way a run ends comes through here: the car destroyed, the run
+# abandoned from the pause screen, or the final boss beaten. Its points become
+# Knowledge and its save is deleted. A destroyed car reaches the game-over
+# screen by way of DYING (_die); the others go straight there.
+func _finish_run(reason: String) -> void:
+	if _run == null or _run.ended:
+		return
+	_run_result = _run.finish(_profile, reason, _level, _time, _kills)
+	_player_stats.note_run_result(_run_result)
+	_player_stats.end_run(float(_run_result["seconds"]), int(_run_result["kills"]), int(_run_result["level"]))
+	if reason != RunState.END_DIED:
+		_cancel_nitrous()
+		_smoke_output = 0.0
+		_set_phase(GamePhase.GAMEOVER)
+
+
+# Back to the title. A finished run is gone. One left from the pause screen
+# stays saved at its last outpost, and Continue picks it up from there.
+func _return_to_title() -> void:
+	_run = null
+	_run_result = {}
+	_run_menus.close_outpost()
+	_reset_run()
+	_snap_camera()
+	_set_phase(GamePhase.TITLE)
+
+
+# Called by the nemesis schedule when a nemesis of `biome_id` dies. `tier`
+# counts the copies, from 1 for the one that arrives at midnight. Banks bonus
+# upgrade points for the next outpost and opens both outposts at the far end
+# of that biome as places to start a run; Hell's pays Knowledge instead.
+func nemesis_killed(biome_id: String, tier: int) -> void:
+	if _run == null or _run.ended:
+		return
+	var reward := _run.claim_nemesis(_profile, biome_id, tier)
+	_run_menus.announce(RunMenus.nemesis_words(reward))
+
+
+# Called when the final boss at the end of Hell dies: the run is won.
+func win_run() -> void:
+	_finish_run(RunState.END_WON)
+
+
+# The Debug Menu's run row: a new run from any outpost, dropping the one
+# under way without paying for it.
+func _debug_begin_run(outpost_id: String) -> void:
+	RunState.clear_save()
+	_begin_run(outpost_id)
+
+
+# The Debug Menu's Park Now: ends the round at the next path outpost, by the
+# same route as driving into it. Hell has none, so there it wins the run.
+func _debug_park() -> void:
+	if _run == null or _run.ended or _phase != GamePhase.PAUSED:
+		return
+	if _run.biome_index() >= Route.BIOME_ORDER.size() - 1:
+		win_run()
+		return
+	_forced_park = Route.outpost_id(_run.biome_index() + 1, Route.KIND_PATH)
+	_set_phase(GamePhase.PLAYING)
+
+
+# The car's numbers: the round's upgrades, with the run's chassis and the
+# profile's Knowledge multiplied on top.
+func _derive_stats() -> void:
+	_stats = Upgrades.derive_stats(_levels)
+	Chassis.apply(_stats, _run, _profile)
+	Upgrades.apply_to_car(_car, _stats)
+
+
 func _reset_run() -> void:
 	_levels = Upgrades.empty_levels()
-	_stats = Upgrades.derive_stats(_levels)
-	Upgrades.apply_to_car(_car, _stats)
+	_derive_stats()
 	_hp = _stats.max_hp
 	_scrap = 0.0
 	_level = 1
@@ -967,8 +1106,11 @@ func _reset_run() -> void:
 	_pending_blasts.clear()
 	_next_crate = _roll_crate_interval()
 	_nitro_state = NITRO_IDLE
-	_nitro_tanks = NITROUS_STARTING_TANKS
-	_nitro_charge = 0.0
+	# Whole tanks, and what is left over as charge already in the next one.
+	var start_tanks := int(floor(_stats.nitro_start_tanks + 0.0001))
+	_nitro_tanks = mini(start_tanks, _stats.nitro_max_tanks)
+	_nitro_charge = 0.0 if _nitro_tanks >= _stats.nitro_max_tanks else clampf(_stats.nitro_start_tanks - float(start_tanks), 0.0, 0.999)
+	_forced_park = ""
 	_nitro_burn = 0.0
 	_nitro_level = 0.0
 	_nitro_view = 0.0
@@ -1006,7 +1148,9 @@ func _reset_run() -> void:
 	_enemy_tracks.set_time(0.0)
 	_enemy_tracks.clear_tracks()
 	_smoke.clear()
-	# The railway is laid out afresh each run, before the world that builds around it.
+	# The corridor and the railway are laid out afresh each round, before the
+	# world that builds around them. The round's outpost is at the origin.
+	Route.generate(_run.run_seed if _run != null else 0, _run.outpost_id if _run != null else Route.outpost_id(0, Route.KIND_PATH))
 	Rails.generate()
 	_world.reset_world()
 	_world.update_around(0.0, 0.0)
@@ -1279,17 +1423,21 @@ func _simulate(dt: float) -> void:
 	var nitro_burning := _nitro_state == NITRO_BURNING
 	var nitro_fill := 0.0
 	if nitro_burning:
-		nitro_fill = _nitro_burn / maxf(0.1, DevTuning.nitrous_seconds)
+		nitro_fill = _nitro_burn / maxf(0.1, _stats.nitro_seconds)
 	elif _nitro_tanks >= _stats.nitro_max_tanks:
 		nitro_fill = 1.0
 	else:
 		nitro_fill = _nitro_charge
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, nitro_fill, nitro_burning)
 	_hud.set_reverse_dash(_dash_show(), _reverse_dash_cooldown, DevTuning.reverse_dash_cooldown)
+	_run_menus.show_route(_car, _camera)
 	Perf.mark("hud.threats+nitro")
 
+	var parked := _forced_park if not _forced_park.is_empty() else Route.outpost_parked_in(_car.x, _car.z, _car.speed)
 	if _hp <= 0.0:
 		_die()
+	elif not parked.is_empty():
+		_park(parked)
 	elif _scrap >= needed:
 		_scrap -= needed
 		_level += 1
@@ -1598,7 +1746,7 @@ func _update_nitrous(dt: float, trigger: bool) -> float:
 			_nitro_level = 0.0
 			return 0.0
 	_nitro_burn = maxf(0.0, _nitro_burn - dt)
-	var burned := DevTuning.nitrous_seconds - _nitro_burn
+	var burned := _stats.nitro_seconds - _nitro_burn
 	_nitro_level = minf(SimMath.saturate(burned / NITROUS_ATTACK), SimMath.saturate(_nitro_burn / NITROUS_FADE))
 	if _nitro_burn <= 0.0:
 		_nitro_state = NITRO_IDLE
@@ -1618,7 +1766,7 @@ func _ignite_nitrous() -> void:
 	var ez := _car.z - fz * CarModel.EXHAUST_REAR
 	_nitro_tanks -= 1
 	_nitro_state = NITRO_BURNING
-	_nitro_burn = DevTuning.nitrous_seconds
+	_nitro_burn = _stats.nitro_seconds
 	_nitro_kick = 1.0
 	_shake = maxf(_shake, 0.35)
 	_effects.spawn_ring(ex, ez, 8.0)
@@ -2802,8 +2950,7 @@ func _apply_upgrade(upgrade: Upgrades.UpgradeDef) -> void:
 	if _phase != GamePhase.LEVELUP or _pick_guard > 0.0:
 		return
 	_levels[upgrade.id] = int(_levels[upgrade.id]) + 1
-	_stats = Upgrades.derive_stats(_levels)
-	Upgrades.apply_to_car(_car, _stats)
+	_derive_stats()
 	if Upgrades.HEAL_ON_PICK.has(upgrade.id):
 		_hp = minf(_stats.max_hp, _hp + float(Upgrades.HEAL_ON_PICK[upgrade.id]))
 	_invulnerable = LEVEL_UP_GRACE
@@ -2845,7 +2992,7 @@ func _sync_debug_hud() -> void:
 		Engine.get_frames_per_second(),
 	)
 	var nitro_burning := _nitro_state == NITRO_BURNING
-	var nitro_fill := _nitro_burn / maxf(0.1, DevTuning.nitrous_seconds) if nitro_burning else (1.0 if _nitro_tanks >= _stats.nitro_max_tanks else _nitro_charge)
+	var nitro_fill := _nitro_burn / maxf(0.1, _stats.nitro_seconds) if nitro_burning else (1.0 if _nitro_tanks >= _stats.nitro_max_tanks else _nitro_charge)
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, nitro_fill, nitro_burning)
 
 
@@ -2892,8 +3039,7 @@ func _apply_debug_upgrade(upgrade: Upgrades.UpgradeDef, target_level: int) -> vo
 	# An evolution does nothing without its weapon, so switching one on fits the weapon too.
 	if upgrade.is_evolution() and clamped > 0 and int(_levels.get(upgrade.evolves, 0)) <= 0:
 		_levels[upgrade.evolves] = Upgrades.WEAPON_TIERS
-	_stats = Upgrades.derive_stats(_levels)
-	Upgrades.apply_to_car(_car, _stats)
+	_derive_stats()
 	if upgrade.id == "armor":
 		if clamped > old_lv:
 			_hp = minf(_stats.max_hp, _hp + Upgrades.ARMOR_HP * float(clamped - old_lv))
@@ -2906,8 +3052,7 @@ func _apply_debug_upgrade(upgrade: Upgrades.UpgradeDef, target_level: int) -> vo
 
 func _reset_debug_upgrades() -> void:
 	_levels = Upgrades.empty_levels()
-	_stats = Upgrades.derive_stats(_levels)
-	Upgrades.apply_to_car(_car, _stats)
+	_derive_stats()
 	_hp = minf(_hp, _stats.max_hp)
 	_nitro_tanks = mini(_nitro_tanks, _stats.nitro_max_tanks)
 	_audio.pickup(1.0)
@@ -2929,6 +3074,7 @@ func _die() -> void:
 	_smoke_output = 0.0
 	_audio.defeat()
 	_haptic(350)
+	_finish_run(RunState.END_DIED)
 	_set_phase(GamePhase.DYING)
 
 
