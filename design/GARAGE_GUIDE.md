@@ -76,6 +76,8 @@ A rectangular room around the car: a floor, four walls and a roof. The walls are
 
 For a room that is not a rectangle, build it from `wall(from, to, height, color, opts)`, `floor_slab(centre, size, color, opts)` and `roof_slab(centre, size, height, color, opts)`. A round room is a ring of short walls. A room with no walls, such as a deck under a stilt house, is a floor and some `GarageProps.pillar()` posts. For a pit under the car, lay the floor as four slabs around the hole.
 
+For a wall that is not a flat slab (boards with gaps, an arch, a gable), build the mesh yourself and give it to `wall_from(mesh, from, to, height)`. The mesh is in wall space: X along the wall from its left end as seen from inside, Y up, the inner face at Z = 0 and the thickness behind it at +Z. It dissolves and takes `mount()` like any wall. For anything else that would stand between the camera and the car, such as a pitched roof, a loft or a tall engine, use `piece(mesh, on_plane, inward)`: it goes when the camera passes behind the plane, and `piece.adopt(put(...))` sends props with it. `piece(null, ...)` is the plane alone. `wall.adopt()` does the same for a wall, as for door leaves standing open outside.
+
 ### Where the car stands: `park_at(spot, yaw_deg)`
 
 By default the car is at the origin. Call `park_at()` after `shell()` to stand it somewhere else: raised on a platform or a turntable deck, off to one side, or turned. It also moves the camera's centre and the car's way in and out to suit.
@@ -131,11 +133,13 @@ Last Pump's front door shows a road (`GarageProps.road`), a boom gate, two tower
 
 - At most 7 lamps in a garage; the phone's renderer lights a mesh with no more. The script warns when you go over.
 - At most one lamp with `"shadow": true`.
+- `flicker(light)` makes any light gutter like a fire, as `fire_barrel` does.
+- `GarageAir.shaft(garage, centre, half_across, half_up)` is a blade of light through the air from an opening, a gap between boards or a skylight, along the sun or `toward` a direction, with `dust` motes in it if asked. `GarageAir.dust()` is the motes alone. A shaft only adds light to what is behind it, so keep `strength` low (0.01 to 0.05) and look at it from against the light as well as with it.
 - A bare `lamp()` can be put anywhere, including below the floor or in a pit to light the car from underneath.
 
 ### Reacting to the stages
 
-Override `stage_changed(stage)` to move something of the garage's own when the screen moves on. The stage is `"arriving"`, `"talking"`, `"paying"`, `"shopping"` or `"leaving"`. Animate with a tween. If you also override `_process`, call `super(delta)` so fire barrels keep flickering.
+Override `stage_changed(stage)` to move something of the garage's own when the screen moves on. The stage is `"arriving"`, `"talking"`, `"paying"`, `"shopping"` or `"leaving"`. Animate with a tween. If you also override `_process`, call `super(delta)` so fire barrels keep flickering. The view follows `car_yaw_deg` every frame, so a garage can turn the car where it stands by tweening it, as Longwire Halt's turntable does (`plains_rail.gd`).
 
 `profile` is the player's `Profile` (it may be `null` in tools), for a garage that shows something of it. Last Pump counts the player's runs in chalk.
 

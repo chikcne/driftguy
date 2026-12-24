@@ -407,14 +407,16 @@ func wall_from(mesh: Mesh, from: Vector2, to: Vector2, height: float) -> GarageW
 # roof, a loft, a gallery. Build the mesh with ModelKit where it stands in the
 # room. It goes when the camera passes behind the plane through `on_plane`
 # whose normal `inward` points at the room. Do not mount() on it; to make a
-# prop go with it, give it the prop: piece.adopt(put(...)).
+# prop go with it, give it the prop: piece.adopt(put(...)). With no mesh it is
+# only the plane, for a tall prop that would stand in the camera's way.
 func piece(mesh: Mesh, on_plane: Vector3, inward: Vector3) -> GarageWall:
 	var part := GarageWall.new()
 	part.garage = self
 	part.start = to_godot(on_plane)
 	part.inward = to_godot(inward).normalized()
 	add_child(part)
-	_add_cutaway_mesh(part, mesh, Transform3D.IDENTITY)
+	if mesh != null:
+		_add_cutaway_mesh(part, mesh, Transform3D.IDENTITY)
 	_cutaways.append(part)
 	return part
 

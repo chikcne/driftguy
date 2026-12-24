@@ -79,9 +79,9 @@ func _build() -> void:
 	for gap: Array in right_gaps:
 		var z: float = half_depth - float(gap[0])
 		if z > LOFT_EDGE + 0.6:
-			GarageAir.shaft(self, Vector3(half_width, 2.3, z), Vector3(0.0, 0.0, float(gap[1]) * 0.5), Vector3(0.0, 1.9, 0.0), Vector3.ZERO, {"strength": 0.045, "fade": 0.3, "dust": 9})
+			GarageAir.shaft(self, Vector3(half_width, 2.3, z), Vector3(0.0, 0.0, float(gap[1]) * 0.5), Vector3(0.0, 1.9, 0.0), Vector3.ZERO, {"strength": 0.036, "fade": 0.3, "dust": 9})
 	for gap: Array in front_gaps:
-		GarageAir.shaft(self, Vector3(-half_width + float(gap[0]), 2.3, half_depth), Vector3(float(gap[1]) * 0.5, 0.0, 0.0), Vector3(0.0, 1.9, 0.0), Vector3.ZERO, {"strength": 0.045, "fade": 0.3, "dust": 9})
+		GarageAir.shaft(self, Vector3(-half_width + float(gap[0]), 2.3, half_depth), Vector3(float(gap[1]) * 0.5, 0.0, 0.0), Vector3(0.0, 1.9, 0.0), Vector3.ZERO, {"strength": 0.036, "fade": 0.3, "dust": 9})
 	GarageAir.shaft(self, Vector3(0.0, 1.8, half_depth), Vector3(2.2, 0.0, 0.0), Vector3(0.0, 1.6, 0.0), Vector3.ZERO, {"strength": 0.012, "fade": 0.2, "dust": 46})
 
 	# Daylight coming back off the floor by the doors, the fire in the range,
@@ -90,7 +90,7 @@ func _build() -> void:
 	flicker(lamp(Vector3(-4.2, 0.5, -1.9), Color(1.0, 0.5, 0.2), 1.3, 3.6))
 	lamp(Vector3(0.0, 1.3, -5.6), Color(1.0, 0.8, 0.62), 0.5, 6.0)
 
-	_grass_east()
+	_grass_east(walls["front"])
 	_sand_west()
 
 
@@ -574,7 +574,7 @@ func _tack_wall(wall_node: GarageWall) -> void:
 
 # Through the doors: the path as two pale ruts, a fence that goes with it for
 # a way and gives up, a windpump turning, and far out a herd.
-func _grass_east() -> void:
+func _grass_east(front: GarageWall) -> void:
 	var door := DEPTH * 0.5
 	var leaf := ModelKit.new()
 	var leaf_height: float = FRONT_DOOR["height"]
@@ -584,8 +584,9 @@ func _grass_east() -> void:
 		leaf.box(Vector3(2.3, 0.16, 0.05), Vector3(1.15, rail, 0.045), SILVER_DARK)
 	leaf.box(Vector3(3.4, 0.16, 0.05), Vector3(1.15, 1.7, 0.045), SILVER_DARK, Vector3(0.0, 0.0, 0.86))
 	var leaf_mesh := leaf.build()
-	put_outside(leaf_mesh, Vector3(2.36, 0.0, door + 0.12), -70.0)
-	put_outside(leaf_mesh, Vector3(-2.36, 0.0, door + 0.12), 250.0)
+	# The leaves stand open where the camera can come round, so they go with the wall.
+	front.adopt(put_outside(leaf_mesh, Vector3(2.36, 0.0, door + 0.12), -70.0))
+	front.adopt(put_outside(leaf_mesh, Vector3(-2.36, 0.0, door + 0.12), 250.0))
 
 	var path := ModelKit.new()
 	path.box(Vector3(1.9, 0.02, 190.0), Vector3(0.0, -0.035, 95.0), Color("#9a8246"))
