@@ -17,7 +17,6 @@ signal dev_sync_push_requested(url: String)
 signal dev_sync_pull_requested(url: String)
 signal dev_tuning_changed
 signal mute_pressed
-signal art_style_pressed
 signal upgrade_picked(upgrade: Upgrades.UpgradeDef)
 signal debug_upgrade_changed(upgrade: Upgrades.UpgradeDef, target_level: int)
 signal debug_upgrades_reset
@@ -162,7 +161,6 @@ var _pause_pad_opacity_btn: Button
 var _pause_btn_opacity_btn: Button
 var _pause_buttons_btn: Button
 var _pause_mute_btn: Button
-var _pause_art_style_btn: Button
 var _pause_gyro_btn: Button
 var _pause_detents_btn: Button
 var _pause_pro_btn: Button
@@ -2600,10 +2598,6 @@ func flash_damage() -> void:
 		_car_arcs.flash_damage()
 
 
-func set_art_style_name(style_name: String) -> void:
-	_pause_art_style_btn.text = "Art Style: " + style_name
-
-
 func set_muted(is_muted: bool) -> void:
 	_pause_mute_btn.text = "Audio: " + ("MUTED" if is_muted else "ON")
 
@@ -3415,12 +3409,6 @@ func _build_pause_screen() -> void:
 	dev_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	dev_btn.pressed.connect(func() -> void: open_dev_mode_screen())
 	run_grid.add_child(dev_btn)
-
-	_pause_art_style_btn = _make_pause_button("Art Style: Classic", Color("#3c2823"), Palette.PAPER)
-	_pause_art_style_btn.theme_type_variation = &"ToggleButton"
-	_pause_art_style_btn.mouse_filter = Control.MOUSE_FILTER_PASS
-	_pause_art_style_btn.pressed.connect(func() -> void: art_style_pressed.emit())
-	run_grid.add_child(_pause_art_style_btn)
 
 	var restart_btn := _make_pause_button("Restart Run", Color("#5a241d"), Palette.PAPER)
 	restart_btn.theme_type_variation = &"BackButton"

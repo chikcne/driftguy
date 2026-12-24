@@ -524,7 +524,6 @@ func _run() -> void:
 
 
 func _build_set() -> void:
-	ArtStyle.ignore_saved_style = true
 	_main = preload("res://scenes/main.tscn").instantiate()
 	root.add_child(_main)
 	_floor.shader = preload("res://tools/recording/floor.gdshader")
@@ -543,7 +542,7 @@ func _build_set() -> void:
 	bare.ground = _floor
 	var old_world: World = _main._world
 	_main.add_child(bare)
-	bare.setup(old_world._material)
+	bare.setup(old_world._material, old_world._ground_material)
 	_main._world = bare
 	old_world.queue_free()
 

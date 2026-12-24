@@ -148,7 +148,6 @@ var _dense_mmi: MultiMeshInstance3D
 var _dense_mat: ShaderMaterial
 var _dust_mm: MultiMesh
 var _dust_mmi: MultiMeshInstance3D
-var _dust_mat: ShaderMaterial
 
 
 func set_prewarm(active: bool, sim_x: float = 0.0, y: float = 0.0, sim_z: float = 0.0) -> void:
@@ -240,10 +239,6 @@ func sync_mix_tables() -> void:
 	mix_table_rev += 1
 
 
-func dust_material() -> ShaderMaterial:
-	return _dust_mat
-
-
 func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Vector3) -> void:
 	_init_kind_tables()
 
@@ -307,7 +302,6 @@ func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Ve
 	_dust_mmi.name = "SmokeDust"
 	_dust_mmi.multimesh = _dust_mm
 	_dust_mmi.material_override = dust_mat
-	_dust_mat = dust_mat
 	_dust_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_dust_mmi.visible = false
 	add_child(_dust_mmi)

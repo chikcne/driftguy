@@ -110,7 +110,7 @@ static var _next_depot := PackedFloat64Array() # per line: s of the next depot t
 static var _cells: Dictionary = {} # Vector2i -> PackedInt32Array of point ids
 static var _depot_list: Array[Vector3] = [] # (x, z, heading)
 
-var _material: StandardMaterial3D
+var _material: Material
 var _sections: Dictionary = {} # Vector2i(line, section) -> MeshInstance3D
 var _depot_nodes: Dictionary = {} # depot index -> Array[MeshInstance3D]
 var _depot_meshes: Dictionary = {} # String -> ArrayMesh
@@ -452,7 +452,7 @@ static func depot_point(depot: Vector3, n: float, t: float) -> Vector2:
 
 # --- drawing ---------------------------------------------------------------
 
-func setup(shared_material: StandardMaterial3D) -> void:
+func setup(shared_material: Material) -> void:
 	_material = shared_material
 	_depot_meshes = _build_depot_meshes()
 

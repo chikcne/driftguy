@@ -122,7 +122,6 @@ func _initialize() -> void:
 
 	if _probe_size != Vector2i.ZERO and DisplayServer.get_name() != "headless":
 		root.size = _probe_size
-	ArtStyle.ignore_saved_style = true
 	_main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(_main)
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)

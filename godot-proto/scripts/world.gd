@@ -241,7 +241,8 @@ var _ground_heights := PackedFloat64Array() # scratch for _create_ground
 # one per frame, so crossing a chunk edge does not build a whole row of meshes
 # at once. They sit two chunks out, beyond the camera's normal view.
 var _pending_ground: Array[ChunkData] = []
-var _material: StandardMaterial3D
+var _material: Material
+var _ground_material: Material
 var _center_cx := NO_CENTER
 var _center_cz := NO_CENTER
 var _last_placed_footprint := 0.0
@@ -251,8 +252,9 @@ var _avoid_obs_z := PackedFloat32Array()
 var _avoid_obs_r := PackedFloat32Array()
 
 
-func setup(shared_material: StandardMaterial3D) -> void:
-	_material = shared_material
+func setup(scenery_material: Material, ground_material: Material) -> void:
+	_material = scenery_material
+	_ground_material = ground_material
 	_props = Props.build_props()
 	_resolve_callable = Callable(self, "_resolve_obstruction")
 	_avoid_obs_x.resize(AVOID_MAX_OBS)
@@ -1818,6 +1820,6 @@ func _create_ground(cx: int, cz: int) -> MeshInstance3D:
 	var ground := MeshInstance3D.new()
 	ground.name = "Ground_%d_%d" % [cx, cz]
 	ground.mesh = ground_mesh
-	ground.material_override = _material
+	ground.material_override = _ground_material
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return ground
