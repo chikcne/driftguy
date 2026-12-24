@@ -91,6 +91,7 @@ func lay_out_chunk(layout: ChunkLayout) -> void:
 	var cell := Cover.CELL
 	var area := cell * cell
 	var any_forest := false
+	var has_trail := grid.has(Cover.TRAIL)
 	for iz in Cover.SIDE:
 		for ix in Cover.SIDE:
 			var kind: int = grid[iz * Cover.SIDE + ix]
@@ -121,7 +122,7 @@ func lay_out_chunk(layout: ChunkLayout) -> void:
 			if not wooded:
 				continue
 			# Trees. A game trail has them right at its edges.
-			var by_trail := _beside_trail(grid, ix, iz)
+			var by_trail := has_trail and _beside_trail(grid, ix, iz)
 			var canopy := CANOPY_BY_TRAIL if by_trail else (CANOPY_THICKET if thick else CANOPY_OPEN)
 			if rng.next() < canopy * area and (absf(off) > CANOPY_CLEAR_SOUTH or (off < 0.0 and -off > CANOPY_CLEAR)):
 				layout.place("stump" if cleared else "deadTree", x + rng.next() * cell, z + rng.next() * cell, rng.next() * TAU)

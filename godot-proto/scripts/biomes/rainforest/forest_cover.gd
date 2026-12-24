@@ -36,11 +36,18 @@ const SPUR_HALF_WIDTH := 2.5
 const LOGGED_OUT := 1500.0 # metres of path before the east border with no thicket left
 # Thicket and glades are two noise fields of their own, so that open forest
 # is the ground between them and not a band round every thicket. The
-# thresholds are measured to give 35% thicket and 20% glade.
-const THICKET_METRES := 75.0 # lattice of the noise: patches about this across
+# thresholds are measured from the noise itself the first time it is asked,
+# to give these shares of the forest floor.
+const THICKET_METRES := 75.0 # patches about this across
 const GLADE_METRES := 55.0
-const THICKET_ABOVE := 0.555
-const GLADE_BELOW := 0.428
+const THICKET_SHARE := 0.35
+const GLADE_SHARE := 0.2
+const NOISE_SCALE := 0.5 # the noise's frequency for patches a metre across
+
+static var _thicket_noise: FastNoiseLite
+static var _glade_noise: FastNoiseLite
+static var _thicket_above := 0.0
+static var _glade_below := 0.0
 
 var biome_index := 2
 var _grids := {} # Vector2i -> PackedByteArray of cover classes
@@ -183,6 +190,9 @@ func _build(key: Vector2i) -> void:
 		if _segment_near_chunk(site, x0, z0, CAMP_RADIUS + 4.0):
 			camps.append(site)
 
+	_ensure_noise()
+	var thicket := _thicket_noise
+	var glade := _glade_noise
 	var rail_from := Route.rail_x_min()
 	var rail_to := Route.rail_x_max()
 	var cleared := logged_out(x0 + CHUNK * 0.5)
@@ -220,9 +230,9 @@ func _build(key: Vector2i) -> void:
 					else:
 						var gx := x + origin.x
 						var gz := z + origin.y
-						if _field(gx, gz, THICKET_METRES, 0) > THICKET_ABOVE:
+						if thicket.get_noise_2d(gx, gz) > _thicket_above:
 							cover = OPEN if cleared else THICKET
-						elif _field(gx, gz, GLADE_METRES, 101) < GLADE_BELOW:
+						elif glade.get_noise_2d(gx, gz) < _glade_below:
 							cover = GLADE
 			grid[iz * SIDE + ix] = cover
 			offsets[iz * SIDE + ix] = south
@@ -230,30 +240,38 @@ func _build(key: Vector2i) -> void:
 	_offsets[key] = offsets
 
 
-# Smooth noise from 0 to 1 with features about `metres` across: two lattices
-# turned against each other, so that no edge runs along the grid, and a finer
-# one to fray the outline.
-static func _field(x: float, z: float, metres: float, salt: int) -> float:
-	var ax := x * 0.8253 + z * 0.5646
-	var az := -x * 0.5646 + z * 0.8253
-	var bx := x * 0.8776 - z * 0.4794
-	var bz := x * 0.4794 + z * 0.8776
-	var fine := metres * 0.62
-	return _value_noise(ax / metres, az / metres, salt) * 0.5 + _value_noise(bx / fine, bz / fine, salt + 17) * 0.36 + _value_noise(x / 17.0, z / 17.0, salt + 37) * 0.14
+# The engine's own noise, which costs a tenth of the same thing in script:
+# three octaves, so that the outline of a patch is frayed.
+static func _noise(metres: float, salt: int) -> FastNoiseLite:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.seed = salt
+	noise.frequency = NOISE_SCALE / metres
+	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	noise.fractal_octaves = 3
+	noise.fractal_lacunarity = 2.3
+	noise.fractal_gain = 0.42
+	return noise
 
 
-static func _value_noise(u: float, v: float, salt: int) -> float:
-	var iu := int(floor(u))
-	var iv := int(floor(v))
-	var fu := u - float(iu)
-	var fv := v - float(iv)
-	fu = fu * fu * (3.0 - 2.0 * fu)
-	fv = fv * fv * (3.0 - 2.0 * fv)
-	var a := SimMath.hash2(iu + salt, iv - salt)
-	var b := SimMath.hash2(iu + 1 + salt, iv - salt)
-	var c := SimMath.hash2(iu + salt, iv + 1 - salt)
-	var d := SimMath.hash2(iu + 1 + salt, iv + 1 - salt)
-	return lerpf(lerpf(a, b, fu), lerpf(c, d, fu), fv)
+static func _ensure_noise() -> void:
+	if _thicket_noise != null:
+		return
+	_thicket_noise = _noise(THICKET_METRES, 11)
+	_glade_noise = _noise(GLADE_METRES, 101)
+	_thicket_above = _level(_thicket_noise, 1.0 - THICKET_SHARE)
+	# Glades are found only where there is no thicket.
+	_glade_below = _level(_glade_noise, GLADE_SHARE / (1.0 - THICKET_SHARE))
+
+
+# The value a share of the noise lies below, from a spread of samples.
+static func _level(noise: FastNoiseLite, share: float) -> float:
+	var samples := PackedFloat32Array()
+	for iz in 72:
+		for ix in 72:
+			samples.append(noise.get_noise_2d(float(ix) * 31.0, float(iz) * 31.0))
+	samples.sort()
+	return samples[clampi(int(share * float(samples.size())), 0, samples.size() - 1)]
 
 
 # Signed distance from a point to the line through a and b.

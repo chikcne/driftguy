@@ -197,6 +197,7 @@ class ChunkData:
 	var brush_xform: Array[Transform3D] = []
 	var brush_cells: Array[PackedInt32Array] = [] # brush indices by cell, row by row
 	var brush_key := ""
+	var brush_near := -1 # bit 0: the railway or a depot may reach the chunk; bit 1: the path or an outpost; -1 not asked yet
 	var brush_base := 0 # the chunk's first brush instance in the MultiMesh, as last rebuilt
 	var ground: MeshInstance3D
 	var placements: Dictionary = {} # String -> Array[Transform3D]
@@ -1211,9 +1212,20 @@ func _place_path_wrecks(chunk: ChunkData, origin_x: float, origin_z: float) -> v
 
 func _add_brush(chunk: ChunkData, x: float, z: float, scale: float, yaw: float) -> void:
 	var zone := chunk.zone
-	if Rails.near_track(x, z, Rails.TRACK_DECOR_CLEARANCE) or Rails.near_depot(x, z, -8.0):
+	# Most chunks are nowhere near the railway or the path: asked once of the
+	# whole chunk, the answer spares every plant of it the question.
+	if chunk.brush_near < 0:
+		var mid_x := (float(chunk.cx) + 0.5) * DesertTerrain.CHUNK_SIZE
+		var mid_z := (float(chunk.cz) + 0.5) * DesertTerrain.CHUNK_SIZE
+		var reach := DesertTerrain.CHUNK_SIZE * 0.72
+		chunk.brush_near = 0
+		if Rails.near_track(mid_x, mid_z, Rails.TRACK_DECOR_CLEARANCE + reach) or Rails.near_depot(mid_x, mid_z, -8.0 + reach):
+			chunk.brush_near |= 1
+		if Route.near_path(mid_x, mid_z, chunk.path_clear - PATH_SHOULDER + 0.5 + reach) or Route.near_outpost(mid_x, mid_z, -20.0 + reach):
+			chunk.brush_near |= 2
+	if (chunk.brush_near & 1) != 0 and (Rails.near_track(x, z, Rails.TRACK_DECOR_CLEARANCE) or Rails.near_depot(x, z, -8.0)):
 		return
-	if Route.near_path(x, z, chunk.path_clear - PATH_SHOULDER + 0.5) or Route.near_outpost(x, z, -20.0):
+	if (chunk.brush_near & 2) != 0 and (Route.near_path(x, z, chunk.path_clear - PATH_SHOULDER + 0.5) or Route.near_outpost(x, z, -20.0)):
 		return
 	if x * x + z * z < SPAWN_CLEARING * SPAWN_CLEARING * 0.25 or (chunk.solid_cells != 0 and _in_solid_cell(chunk, x, z)):
 		return
