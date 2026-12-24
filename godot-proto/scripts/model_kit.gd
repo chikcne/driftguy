@@ -126,6 +126,11 @@ func _append_primitive(primitive: PrimitiveMesh, sim_pos: Vector3, color: Color,
 	_has_parts = true
 
 
+# The corners of a ball of flat facets, three to a facet, facing outward.
+static func icosphere(radius: float, subdivisions: int) -> PackedVector3Array:
+	return _build_icosphere_verts(radius, subdivisions)
+
+
 static func _build_icosphere_verts(radius: float, subdivisions: int) -> PackedVector3Array:
 	var t := (1.0 + sqrt(5.0)) * 0.5
 	var raw: Array[Vector3] = [
