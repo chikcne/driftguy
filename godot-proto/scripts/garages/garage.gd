@@ -23,6 +23,7 @@ extends Node3D
 #   open_side()   a side with no wall, to mount things on
 #   in_the_way()  something tall in the room, which goes only while it hides the car
 #   dig()         a hole in the land outside, for a pit
+#   shape_land()  hills, or a slope down from the door, in place of flat land
 #   car_moved()   override, to carry the car over a ramp of the garage's own
 #   put()         stands a prop in the room; GarageWall.mount() fixes one to a wall
 #   scenery()     stands one of the biome's own scenery props outside
@@ -259,6 +260,44 @@ func dig(hole: Rect2) -> void:
 	land.mesh = tool.commit()
 
 
+# Gives the land outside a shape in place of the flat: `height_at` takes an X
+# and a Z and returns how high the land is there. Keep it at 0 under the
+# building. Call it after outside(), and not with dig().
+func shape_land(height_at: Callable, cell_metres: float = 5.0) -> void:
+	var land := get_node_or_null("Land") as MeshInstance3D
+	if land == null:
+		return
+	var cells := int(GROUND_METRES / cell_metres)
+	var half := GROUND_METRES * 0.5
+	var heights := PackedFloat32Array()
+	for row in cells + 1:
+		for column in cells + 1:
+			heights.append(height_at.call(-half + cell_metres * float(column), half - cell_metres * float(row)))
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for row in cells + 1:
+		for column in cells + 1:
+			var here := row * (cells + 1) + column
+			points.append(Vector3(-half + cell_metres * float(column), heights[here], -half + cell_metres * float(row)))
+			uvs.append(Vector2(float(column), float(row)) / float(cells))
+			var across := heights[here + (1 if column < cells else 0)] - heights[here - (1 if column > 0 else 0)]
+			var along := heights[here + (cells + 1 if row < cells else 0)] - heights[here - (cells + 1 if row > 0 else 0)]
+			normals.append(Vector3(-across, 2.0 * cell_metres, -along).normalized())
+			if row < cells and column < cells:
+				indices.append_array([here, here + 1, here + cells + 2, here, here + cells + 2, here + cells + 1])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var shaped := ArrayMesh.new()
+	shaped.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	land.mesh = shaped
+
+
 # How bright the room is where no lamp reaches. The car is lit by it too.
 func ambience(color: Color) -> void:
 	_room_ambient = color
@@ -386,7 +425,9 @@ func open_side(from: Vector2, to: Vector2, height: float) -> GarageWall:
 # of sight must pass from that line to clear it, so half its width and a metre
 # more. adopt() what it is made of. Where a piece() goes whenever the camera
 # is behind its plane, this goes only while it stands between the camera and
-# the car, and is the backdrop from everywhere else.
+# the car, and is the backdrop from everywhere else. For a thing that hangs,
+# set `foot` on what this returns to the height of its underside; set
+# `goes_with` to a wall to send the thing off with that wall as well.
 func in_the_way(from: Vector2, to: Vector2, girth: float, height: float) -> GarageWall:
 	var thing := GarageWall.new()
 	thing.garage = self

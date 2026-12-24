@@ -23,6 +23,8 @@ var height := 0.0
 var stands_from := Vector2.ZERO
 var stands_to := Vector2.ZERO
 var girth := 0.0
+var foot := 0.0 # its underside, for a thing that hangs: a line of sight below it clears it
+var goes_with: GarageWall # it also goes whenever this one has
 
 var _meshes: Array[MeshInstance3D] = []
 var _others: Array[Node3D] = []
@@ -76,6 +78,8 @@ func show_from(camera_position: Vector3, delta: float = 0.0) -> void:
 		_cut = true
 	elif inside > CLEARANCE + RETURN_MARGIN:
 		_cut = false
+	if goes_with != null and goes_with._cut:
+		_cut = true
 	var wanted := 1.0 if _cut else 0.0
 	var cutaway := wanted if delta <= 0.0 or _shown < 0.0 else move_toward(_shown, wanted, delta / FADE_SECONDS)
 	if is_equal_approx(cutaway, _shown):
@@ -90,7 +94,7 @@ func show_from(camera_position: Vector3, delta: float = 0.0) -> void:
 # How far the camera's view of the car passes from a thing standing in the
 # room: less than nothing when the thing is in the way. The view is taken as
 # three lines of sight, to the car's nose, middle and tail, and one that
-# passes over the top of the thing does not count.
+# passes over the top of the thing, or under one that hangs, does not count.
 func _clear_of_view(camera_position: Vector3) -> float:
 	var eye := Vector2(camera_position.x, camera_position.z)
 	var middle := Garage.to_godot(garage.car_spot)
@@ -101,7 +105,8 @@ func _clear_of_view(camera_position: Vector3) -> float:
 		var target := Vector2(middle.x, middle.z) + reach * end
 		var closest := Geometry2D.get_closest_points_between_segments(eye, target, stands_from, stands_to)
 		var share := eye.distance_to(closest[0]) / maxf(eye.distance_to(target), 0.01)
-		if lerpf(camera_position.y, middle.y + Garage.CAR_LOOK_HEIGHT, share) < height + 0.4:
+		var at_height := lerpf(camera_position.y, middle.y + Garage.CAR_LOOK_HEIGHT, share)
+		if at_height < height + 0.4 and (foot <= 0.0 or at_height > foot - 0.4):
 			nearest = minf(nearest, closest[0].distance_to(closest[1]))
 	return nearest - girth
 

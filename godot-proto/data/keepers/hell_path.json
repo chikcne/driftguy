@@ -1,0 +1,141 @@
+{
+	"name": "Glim",
+	"role": "The Lamplighter",
+	"place": "Last Light",
+	"accent": "#f0b13c",
+	"conversations": [
+		[
+			"Come in, child. That one is yours: third chain from the door, the glass with the chip.",
+			"I light one for each of you. It is a small thing, and it is all I have ever been able to do.",
+			"There. Trimmed. I have told the others you are coming. Go lit."
+		],
+		[
+			"The lamps on the road are mine as well. One to a pole, first this side and then the other.",
+			"Keep to them. Off the road it is ash, and ash does not hold a tyre. I only hang them where the ground will have you.",
+			"If you lose them, stop looking ahead and look to the side. There is always one. Go lit."
+		],
+		[
+			"Feel that, through the floor? Wait. There. That is the Beat. It comes out of the east, and the lamps all lean to let it by.",
+			"It is slow now. It will not stay slow. When it closes up, so does the day.",
+			"Later on it stumbles. Do not be glad when it stumbles, child. Go lit."
+		],
+		[
+			"There are iron grates in the road, with bone round the rim. They burn on the Beat. Every second one, not every one.",
+			"In a row they go one after another, like me lighting a shelf. Cross behind the flame, never in front of it.",
+			"I counted it out with my hand on the floor before I ever set a pole. You will find you are doing it too. Go lit."
+		],
+		[
+			"You will see black smoke out there. It is not yours. Yours is white, and the white eats it.",
+			"So go through it sliding, with your own about you. And do not leave your dead lying in it. They get up.",
+			"It goes up like tallow if you put a flame to it. Stand well... hush, sixth chain, nobody is talking about you. Stand well back. Go lit."
+		],
+		[
+			"After a while the ash comes down. It is soft, and it covers what is under it, and you will think the place has turned kind.",
+			"I sweep it off the step. I used to wonder whose it was. I sweep it the same, but I go slower.",
+			"The road stays dark through it. Pale ground lets go of you, dark ground holds. Go lit."
+		],
+		[
+			"You are looking at the dark ones. Everybody does, and then they look at me.",
+			"I did not put them out. I have never put one out. I trim them and fill them, and one evening I turn round.",
+			"That long glass by the bench went on a Beat, between one breath and the next. I still clean it. Go lit."
+		],
+		[
+			"When the floor goes dark they come up the road with their own lamps lit. White ones. They drove for me once.",
+			"I know each of them by how they take the bend. Second chain, by the ladder. The green one over the barrels.",
+			"They are not angry, child. They are only still driving. Do not stop to look at the cars. Go lit."
+		],
+		[
+			"The one by the door has no tag. You noticed. You notice things, that is why yours burns so straight.",
+			"One man came back up that road, on foot, and turned aside at the railway. He is over there now, making a noise with his levers.",
+			"I had it told to him that it is lit. He knows it does not cost me anything. Perhaps that is what keeps him. Go lit."
+		],
+		[
+			"The last pump on the cold road is just behind you there. I used to hear it through the wall, all night, like somebody breathing.",
+			"I was filling the low lamps when it stopped. I put down the can and waited for it to go on. That was a good while ago.",
+			"Nobody has come down to ask me. If they did, I could tell them the hour. Go lit."
+		],
+		[
+			"A driver had chalk on the door of the car once. So there is a woman at the first gate who makes a mark for each of you.",
+			"I think of her wall, and I think of my ribs. I should not like to stand in front of both. Hers must be so much the longer.",
+			"I hope she thinks that they got through. I would not write to her, if there were a post. What would I put? Go lit."
+		],
+		[
+			"There is a thing at the end of the road, and it breathes, and all of this is its breath. You know that by now.",
+			"One of you will stop it. I have thought so every time I have reached up with the match, and I think so tonight.",
+			"I will hang that lamp, and then I will put down my shears, and let them all burn as long as they like, and sit.",
+			"I am very tired, child, and I have never been tired of this part. Hold still. Let me look at you. Go lit."
+		]
+	],
+	"events": {
+		"new_driver": [
+			[
+				"Oh, there you are. Come in out of the red. The car I know. You I have been expecting.",
+				"Give me a moment to reach. I keep a clean glass by for this."
+			],
+			[
+				"A new pair of hands on that wheel. The others all sat a little to the left. So do you.",
+				"I have shaken the wick out and it took at once. That is a good sign. I say that each time, and it is."
+			],
+			"You begin here, then, so near the end. I am sorry, child, and I am glad of the company. Both of them at once."
+		],
+		"nemesis_killed": [
+			[
+				"The red went out from under the back door, all in a moment, and the hides hung still. I thought it was my eyes.",
+				"The great thing in the lava? You did that? Then there is some light coming down that road that I did not have to hang."
+			],
+			"Something very old turned over in the lava and did not turn back. I felt it in the ladder. You have it all down your doors, child."
+		],
+		"near_dead": [
+			"Oh, child. Turn the engine off, it is only frightened. You are in. Sit there while I find a glass that will take a small flame.",
+			"You came in on the last of the wick. I have trimmed lower than that and had it burn till morning. Give me your lamp hand."
+		],
+		"after_midnight": [
+			"You were out past the turn of the night, with the lava at the kerb. I moved all the front lamps down a hook so you would see them.",
+			"So late. I had filled yours twice and told it stories. Come in. We will say no more about the time."
+		],
+		"skipped_outpost": [
+			"You did not stop at the last door. Somebody up there has a kettle gone cold. Never mind. I saw your lights the whole way down.",
+			"You have come a long way without a rest, I can hear it in the springs. Sit on mine. That is what I built it from."
+		],
+		"last_won": [
+			[
+				"The last one's lamp is over the car. You cannot miss it. It has not moved since, not a flicker, not even on the Beat.",
+				"I put down my shears. I sat for an hour. Then I heard an engine, and it was you, and I found I had got up again."
+			]
+		],
+		"last_died_in_hell": [
+			"The last one's went out on a Beat. I was holding it. I have hung it by the ladder, where it can see the road.",
+			"I had the last one's glass in my hand when it went. It stayed warm a long while. You may touch it, if you like."
+		],
+		"last_reached_hell": [
+			"The last one stood just where you are, child, and looked at the same lamp for just as long."
+		],
+		"last_died_after_midnight": [
+			"The last one stayed out after the dark came down. I kept the front lamps lit until I was sure. I am never quite sure."
+		],
+		"last_died": [
+			"There is a clean glass here from last time. I had it ready and nobody came for it. I would like you to have it.",
+			"The last one did not get as far as me. I feel it when one doesn't. I lay out the wick, and then I put it away."
+		],
+		"last_abandoned": [
+			"The last one got out and walked home. I am so glad. I did not know that you could. I have been smiling at the lamps all day."
+		]
+	},
+	"generic": [
+		"Yours is burning well, child. A little proud on the left. I like that in a flame. Go lit.",
+		[
+			"I have turned the wicks and swept the step, and told them all about you.",
+			"The low one by the bench says you brake too late. It is only fond. Go lit."
+		],
+		"Keep to the lamps, cross behind the flame, and let your own smoke go first. That is all of it. Go lit.",
+		[
+			"Hold it a moment, before you go. The Beat is due.",
+			"There. Now, child. Go lit."
+		],
+		"They are quiet tonight. They always are when one of you is here. I think it is manners. Go lit."
+	],
+	"payout": [
+		"Let it come off, child. You will be lighter on the road. Level {level}, and that is {points} for you. I only keep the glass.",
+		"Those have done enough. Level {level}. Take the {points}, and sit while I find the oil."
+	]
+}
