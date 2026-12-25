@@ -83,6 +83,7 @@ func raiders() -> void:
 	nemesis = {"kind": Forerunner.ID, "tier_hp": 0.3, "tier_damage": 0.0, "tier_speed": 0.0, "jackpot": 150.0}
 	final_boss = {"kind": PrimeMover.ID}
 	baseline = default_baseline()
+	baseline["damage"] = 1.5
 	baseline["count"] = 1.0
 	baseline["scrap"] = SCRAP
 	full_scrap_kinds = [Clinkers.HAULER]

@@ -93,6 +93,7 @@ func raiders() -> void:
 	# no more numerous: they arrive concentrated in galleries, and the sheet's
 	# head-counts are already set against the hundred that may be alive.
 	baseline = default_baseline()
+	baseline["damage"] = 1.4
 	baseline["count"] = 1.0
 	baseline["scrap"] = 1.0
 	full_scrap_kinds = ["hoarder"]

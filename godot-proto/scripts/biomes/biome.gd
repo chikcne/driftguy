@@ -277,7 +277,7 @@ func default_baseline() -> Dictionary:
 	var step := float(maxi(0, index()))
 	return {
 		"hp": 1.0 + 0.12 * step,
-		"damage": 1.0 + 0.22 * step,
+		"damage": 1.0 + 0.07 * step,
 		"speed": 1.0 + 0.04 * step,
 		"count": 1.0 + 0.06 * step,
 		"scrap": 1.0 + 0.1 * step,

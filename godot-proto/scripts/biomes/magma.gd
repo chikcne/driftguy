@@ -102,6 +102,7 @@ func raiders() -> void:
 	# numerous: the sheet's head-counts are already set against the hundred
 	# that may be alive.
 	baseline = default_baseline()
+	baseline["damage"] = 1.45
 	baseline["count"] = 1.0
 	baseline["scrap"] = SCRAP
 	full_scrap_kinds = [Slaggers.INGOT]

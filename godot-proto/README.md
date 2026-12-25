@@ -156,6 +156,8 @@ First-pass layouts, for the biome briefs to replace: the Plains are open with a 
 
 `tools/drive_route.gd` drives the path from an outpost to the next with an unkillable car on autopilot and no raiders, and prints the distance driven and left, the biome, the speed and the obstacles hit for each minute, then the time it took. From Hell's outposts it ends inside the Terminus. It exits 1 if the car makes no headway for 25 s or runs out of time.
 
+`tools/full_run.gd` drives one whole run that way, from the Desert to the lift out of Hell: it parks in each outpost, buys a tier, quits and continues in the second round (once with the game closed and opened again), and kills the final boss outright. Nothing can hurt its car. The autopilot can lose the path among Suburban's houses; another `seed=` or `from=suburban_path` gets it past.
+
 ```
 godot --headless --path . --fixed-fps 60 -s res://tools/drive_route.gd -- from=plains_path seed=7
 godot --path . --disable-vsync --fixed-fps 60 -s res://tools/drive_route.gd -- from=urban_path skip=6000 minutes=2 shots=/tmp/urban every=10
@@ -384,7 +386,7 @@ Four 35-minute censuses (`tools/census.gd -- 35 <seed> biome=hell`, seeds 42, 3,
 
 Hell is heavier to draw than the biomes it was compared with. With 100 raiders (`tools/bench.gd ... enemies=100`, `biome=hell`) a frozen frame costs the GPU about 10.3 ms where the Desert's costs 6.5 and the Magma's 8.1 on the same machine; the ground's cracks and ash are about 2 ms of that. On the CPU, headless, a frame is 8.8 ms against the Desert's 5.5 to 7.3. `stage=pall`, `flues`, `ghosts` and `boss` cost about the same as the plain field.
 
-**Not built**, or changed from the brief: the framework's baseline for the last biome (1.84 health, 2.54 damage, 1.28 speed) is kept in place of the brief's, and the biome's own hazards are set lower to suit; a Forerunner has 92,000 health and not 4,600, which a midnight car would take off in seconds; the third phase has a smaller gauge than the second, because the engine is out of the smoke half the time; rekindled trucks and Backfires keep their black paint and only glow white, to stay within the eight vehicle looks the field can draw at once; there are at most six Forerunners, and a seventh strengthens the oldest. There is no music of its own.
+**Not built**, or changed from the brief: raiders have the framework's health and speed for the last biome (1.84 and 1.28) in place of the brief's 1.6 and 1.0, with the brief's 1.5 damage; a Forerunner has 92,000 health and not 4,600, which a midnight car would take off in seconds; the third phase has a smaller gauge than the second, because the engine is out of the smoke half the time; rekindled trucks and Backfires keep their black paint and only glow white, to stay within the eight vehicle looks the field can draw at once; there are at most six Forerunners, and a seventh strengthens the oldest. There is no music of its own.
 
 #### The Rainforest
 
