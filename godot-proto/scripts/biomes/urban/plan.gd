@@ -82,6 +82,7 @@ const SLALOM := 2
 const JAM := 3
 const PILE_UP := 4
 const CHICANE := 5
+const BUMPER := 1.45 # half the width of a row of cars in a jam
 
 const PROGRAMS_ON_PATH := [
 	[0.24, 0.40, 0.20, 0.00, 0.08, 0.08],
@@ -213,6 +214,7 @@ class Street:
 	var lane := PackedVector2Array() # (u, v) along the clear way
 	var lane_south := PackedVector2Array() # the Tramway's other carriageway
 	var pieces: Array[Piece] = []
+	var bumpers := PackedVector4Array() # (u, v, u, v) from car to car down the rows of a jam
 
 	func lane_at(u: float) -> float:
 		return UrbanPlan.along(lane, u)
@@ -796,8 +798,9 @@ static func _wreck_avenue(s: Street) -> void:
 					if _crowded(s, u, v, 4.3):
 						continue
 					_lay(s, WRECK if rng.next() < 0.1 and _count(s, WRECK) < 2 else HUSK, u + rng.next() * 0.3, v, (rng.next() - 0.5) * 0.22, swaps and absf(u - middle) < 7.0 and off < 7.0, rng)
-				u += 4.9 # nose to tail: nothing gets in between two rows and sticks there
+				u += 4.9 # nose to tail
 				n += 1
+			_couple(s)
 		PILE_UP:
 			var middle := lerpf(clear_from + 18.0, clear_to - 18.0, rng.next())
 			var way := side * 6.3
@@ -891,6 +894,17 @@ static func _count(s: Street, kind: int) -> int:
 		if piece.kind == kind:
 			n += 1
 	return n
+
+
+# Closes the gaps between the bumpers of a jam. The cars are a circle each to
+# the raiders, and a fast car could squeeze in between two and be held there by
+# the four round it.
+static func _couple(s: Street) -> void:
+	for a in s.pieces:
+		for b in s.pieces:
+			var reach := 5.6 + (4.3 if a.kind == BUS else 0.0) + (4.3 if b.kind == BUS else 0.0)
+			if b.u > a.u + 1.0 and b.u - a.u < reach and absf(b.v - a.v) < 1.3:
+				s.bumpers.append(Vector4(a.u, a.v, b.u, b.v))
 
 
 static func _crowded(s: Street, u: float, v: float, apart: float) -> bool:
@@ -1040,4 +1054,28 @@ static func push_out(bx: float, bz: float, radius: float) -> Vector2:
 			var gap := slab.outside(at.x, at.y)
 			if gap.x < radius - 0.001:
 				at += Vector2(gap.y, gap.z) * (radius - gap.x)
-	return at - from
+	return at + _off_bumpers(at, radius) - from
+
+
+static func _off_bumpers(at: Vector2, radius: float) -> Vector2:
+	var c := int(floor((at.x - GRID_FROM) / PITCH_X))
+	if c < 0 or c >= COLUMNS:
+		return Vector2.ZERO
+	var r := row_near(at.y)
+	var here := Vector2(at.x - column_bx(c), at.y - row_bz(r))
+	if absf(here.y) > AVE_HALF:
+		return Vector2.ZERO
+	var reach := radius + BUMPER
+	var spot := here
+	var s := street(true, c, r)
+	for line in s.bumpers:
+		if spot.x < line.x - reach or spot.x > line.z + reach or absf(spot.y - line.y) > reach + 1.3:
+			continue
+		var out := spot - Geometry2D.get_closest_point_to_segment(spot, Vector2(line.x, line.y), Vector2(line.z, line.w))
+		var gap := out.length()
+		if gap < BUMPER * 0.6:
+			# Come through somehow: out by the clear lane, not further in.
+			spot.y = line.y + (reach if s.lane_at(spot.x) > line.y else -reach)
+		elif gap < reach:
+			spot += out * ((reach - gap) / gap)
+	return spot - here
