@@ -14,6 +14,7 @@ extends "res://tools/drive_route.gd"
 #   shutter         past a shop whose shutter goes up
 #   longshot        stands in a Longshot's street until it has fired twice
 #   smoke           circles in a cross street and prints how thick its smoke is
+#   hunted          drives the path under Curfew alone, for how it reads
 #   fight           Curfew: hides in its own smoke in a circus, circles, and
 #                   smokes the gunship when it comes low. Headless it prints
 #                   how the fight went. PLACE=square or junction or street
@@ -21,12 +22,17 @@ extends "res://tools/drive_route.gd"
 # It is drive_route with the car made unkillable, so the other arguments are
 # drive_route's. BUILD=max gives the car every upgrade there is, more than its
 # slots would hold; BUILD=level33 the random cards of that many levels,
-# BUILD=smoke40 the same picked for smoke. SKIP (metres of path) moves a scene
+# BUILD=smoke40 the same picked for smoke, BUILD=best every slot filled. SKIP (metres of path) moves a scene
 # on.
 
 const AT := {"wall": 27000.0}
 # What a driver who means to smoke Curfew down takes first.
 const WANTED := {"rich": 9.0, "linger": 8.0, "fan": 8.0, "ember": 7.0, "toxic": 7.0, "static": 6.0, "net": 6.0, "armor": 5.0, "engine": 4.0, "steering": 4.0}
+# Every slot filled with the best there is for it.
+const BEST := {
+	"rich": 5, "fan": 5, "linger": 4, "dynamo": 5, "hotloads": 5, "armor": 5, "ember": 3, "toxic": 3,
+	"net": 6, "evo_net": 1, "rockets": 6, "evo_rockets": 1, "gun": 6, "evo_gun": 1, "coil": 6, "evo_coil": 1,
+}
 
 var _scene := "avenue"
 var _staged := false
@@ -48,7 +54,7 @@ func _initialize() -> void:
 		_scene = OS.get_environment("SCENE")
 	super._initialize()
 	_skip = float(OS.get_environment("SKIP")) if OS.has_environment("SKIP") else float(AT.get(_scene, 6000.0))
-	if _scene == "fight" or _scene == "fill":
+	if _scene in ["fight", "fill", "hunted"]:
 		_raiders = true
 
 
@@ -65,6 +71,8 @@ func _build(name: String) -> void:
 	if name == "max":
 		for upgrade in Upgrades.all_upgrades():
 			levels[upgrade.id] = upgrade.max_level
+	elif name == "best":
+		levels.merge(BEST, true)
 	elif name.begins_with("level") or name.begins_with("smoke"):
 		# The cards of a round: any (level33), or a smoke driver's (smoke40).
 		for level in range(1, int(name.substr(5))):
@@ -244,6 +252,24 @@ func _pilot(dt: float) -> Vector3:
 				pass
 		"fight":
 			return _fight(dt, ctx)
+		"hunted":
+			# Its cruisers and the field are left out of the picture.
+			ctx.suspend_spawns(true)
+			for e: EnemySystem.Enemy in ctx.enemies.active:
+				if e.spec.id != UrbanCurfew.KIND:
+					ctx.dismiss(e)
+			var boss: UrbanCurfew = Biomes.named("urban")._curfew
+			for c in boss.copies:
+				if c.state == UrbanCurfew.HUNT and c.t > 2.0 and ctx.in_view(c.x, c.z, -8.0):
+					_snap("hunt", 3)
+				if c.state == UrbanCurfew.RUN and c.front < -8.0 and c.front > -20.0:
+					_snap("marked", 3)
+				if c.state == UrbanCurfew.RUN and c.front > 25.0:
+					_snap("fire", 3)
+			if not boss._rockets.is_empty() and boss._rockets[0].left < 0.6:
+				_snap("rockets", 3)
+			if boss._rubble.size() > 2 and ctx.distance_to_car(boss._rubble[0].x, boss._rubble[0].z) < 30.0:
+				_snap("rubble", 3)
 	return super._pilot(dt)
 
 

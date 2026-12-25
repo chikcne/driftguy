@@ -47,8 +47,8 @@ const RAM_SPEED := 20.0
 
 const TOP_SPEED := 36.0
 const ACCEL := 22.0
-const HIGH_AT := 15.0
-const LOW_AT := 5.0
+const HIGH_AT := 17.0
+const LOW_AT := 8.0 # over the top of the smoke it comes down to look in
 const ROTOR := 5.5
 const STAND_OFF := 13.0 # north of its light: never between the camera and the car
 
@@ -121,8 +121,9 @@ const JACKPOT_LEVELS := 4
 const JACKPOT_PIECES := 16
 const MOST := 6
 
-const BLACK := Color(0.11, 0.12, 0.15)
-const EDGE := Color(0.24, 0.26, 0.32)
+const BLACK := Color(0.13, 0.13, 0.16)
+const EDGE := Color(0.3, 0.32, 0.4)
+const TRIM := Color(0.3, 0.34, 0.46) # its edges, drawn in their own light so that it is a shape at midnight
 const GLASS := Color(0.3, 0.42, 0.5)
 const RED := Color(1.0, 0.1, 0.08)
 const BLUE := Color(0.2, 0.4, 1.0)
@@ -233,6 +234,10 @@ var _next_n := 0
 var _round_time := -1.0
 
 var _bodies: SimMath.InstanceBatch
+var _trims: SimMath.InstanceBatch
+var _near_body: SimMath.InstanceBatch
+var _near_trim: SimMath.InstanceBatch
+var _near_blades: SimMath.InstanceBatch
 var _blades: SimMath.InstanceBatch
 var _discs: SimMath.InstanceBatch
 var _beams: SimMath.InstanceBatch
@@ -1117,7 +1122,12 @@ func _show_bar(ctx: BiomeContext) -> void:
 
 func build(_ctx: BiomeContext) -> void:
 	_bodies = add_batch(_body_mesh(), MOST + 2)
-	_blades = add_batch(ModelKit.new().box(Vector3(0.34, 0.07, ROTOR * 2.0), Vector3.ZERO, EDGE).build(), (MOST + 2) * 3)
+	_trims = add_batch(_trim_mesh(), MOST + 2, true)
+	var blade := ModelKit.new().box(Vector3(0.34, 0.07, ROTOR * 2.0), Vector3.ZERO, EDGE).box(Vector3(ROTOR * 2.0, 0.07, 0.34), Vector3.ZERO, EDGE).build()
+	_blades = add_batch(blade, MOST + 2)
+	_near_body = _over(_body_mesh(), BiomeDirector.body_material, 3)
+	_near_trim = _over(_trim_mesh(), BiomeDirector.glow_material, 4)
+	_near_blades = _over(blade, BiomeDirector.body_material, 5)
 	_lamps = add_batch(ModelKit.new().box(Vector3.ONE, Vector3.ZERO, Color.WHITE).build(), MOST * 6, true, true)
 	_piles = add_batch(_rubble_mesh(), RUBBLE_MOST)
 	_streaks = add_batch(ModelKit.new().box(Vector3.ONE, Vector3.ZERO, Color.WHITE).build(), 48, true, true)
@@ -1127,7 +1137,7 @@ func build(_ctx: BiomeContext) -> void:
 	disc.height = 0.05
 	disc.radial_segments = 20
 	disc.rings = 1
-	_discs = _haze(disc, Color(0.55, 0.62, 0.75, 0.16), MOST + 2, false)
+	_discs = _haze(disc, Color(0.6, 0.7, 0.85, 0.07), MOST + 2, false)
 	var beam := CylinderMesh.new()
 	beam.top_radius = 0.03
 	beam.bottom_radius = 1.0
@@ -1136,7 +1146,20 @@ func build(_ctx: BiomeContext) -> void:
 	beam.rings = 1
 	beam.cap_top = false
 	beam.cap_bottom = false
-	_beams = _haze(beam, Color(0.8, 0.9, 1.0, 0.07), MOST * 2, true)
+	_beams = _haze(beam, Color(0.75, 0.85, 1.0, 0.05), MOST * 2, true)
+
+
+# A batch drawn over everything: the smoke it comes down into must not hide
+# it. Its parts are stood in the mesh from the lowest up.
+func _over(mesh: Mesh, like_material: Material, priority: int) -> SimMath.InstanceBatch:
+	var material := like_material.duplicate() as StandardMaterial3D
+	material.next_pass = null
+	material.no_depth_test = true
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.render_priority = priority
+	var batch := SimMath.InstanceBatch.new(_stage, mesh, material, 2, false, false, "UrbanCurfew_over_%d" % _batches.size())
+	_batches.append(batch)
+	return batch
 
 
 func _haze(mesh: Mesh, color: Color, most: int, adds: bool) -> SimMath.InstanceBatch:
@@ -1164,14 +1187,13 @@ static func roof_under(x: float, z: float) -> float:
 func draw_one(e: EnemySystem.Enemy, time_s: float, ctx: BiomeContext) -> void:
 	var c := e.data as Copy
 	if c != null and c.state != ARRIVE:
-		_draw_body(c.x, ctx.ground(c.x, c.z) + c.up, c.z, c.heading, c.pitch, c.roll, time_s, c.state == DOWN)
+		_draw_body(c.x, ctx.ground(c.x, c.z) + c.up, c.z, c.heading, c.pitch, c.roll, time_s, c.state == DOWN, c.state >= DESCEND and c.state <= DOWN)
 
 
-func _draw_body(x: float, y: float, z: float, heading: float, pitch: float, roll: float, time_s: float, still: bool) -> void:
-	_bodies.push(x, y, z, heading, pitch, roll)
-	var turn := time_s * (4.0 if still else 23.0)
-	for n in 2:
-		_blades.push(x, y + 3.0, z, turn + PI * 0.5 * float(n))
+func _draw_body(x: float, y: float, z: float, heading: float, pitch: float, roll: float, time_s: float, still: bool, near: bool) -> void:
+	(_near_body if near else _bodies).push(x, y, z, heading, pitch, roll)
+	(_near_trim if near else _trims).push(x, y, z, heading, pitch, roll)
+	(_near_blades if near else _blades).push(x, y + 3.0, z, time_s * (4.0 if still else 23.0))
 	if not still:
 		_discs.push(x, y + 3.02, z)
 	# The strobe on the tail, and the cabin's own light.
@@ -1188,7 +1210,7 @@ func _draw_body(x: float, y: float, z: float, heading: float, pitch: float, roll
 
 func draw(time_s: float, ctx: BiomeContext) -> void:
 	for fall in _falls:
-		_draw_body(fall.x, ctx.ground(fall.x, fall.z) + fall.y, fall.z, fall.heading, -0.4, 0.5, time_s, true)
+		_draw_body(fall.x, ctx.ground(fall.x, fall.z) + fall.y, fall.z, fall.heading, -0.4, 0.5, time_s, true, false)
 	for c in copies:
 		if c.state != ARRIVE and c.e.life == EnemySystem.LIFE_ACTIVE:
 			_draw_signs(c, time_s, ctx)
@@ -1212,16 +1234,16 @@ func _draw_signs(c: Copy, time_s: float, ctx: BiomeContext) -> void:
 	# The circle under it, always.
 	var lift := roof_under(c.x, c.z) if not low and c.state != DOWN else 0.0
 	if c.state != DOWN:
-		UrbanGlow.ring(c.x, c.z, ROTOR, Color(1.0, 0.85, 0.8, 0.9) if low else Color(1.0, 0.3, 0.26, 0.8), 0.5 if low else 0.32, 2.2, time_s * 5.0, lift)
+		UrbanGlow.ring(c.x, c.z, ROTOR, Color(1.0, 0.85, 0.8, 0.9) if low else Color(1.0, 0.3, 0.26, 0.8), 0.5 if low else 0.32, 2.2, time_s * 5.0, lift, true)
 	if low:
 		# How much it has breathed: the circle fills from the middle.
 		var full := clampf(c.breath / float(by_copy(CHOKES_AT, c.n)), 0.0, 1.0)
 		if full > 0.02:
-			UrbanGlow.ring(c.x, c.z, ROTOR * full, Color(1.0, 0.5, 0.1, 0.75), 0.6)
+			UrbanGlow.ring(c.x, c.z, ROTOR * full, Color(1.0, 0.5, 0.1, 0.8), 0.6, 0.0, 0.0, 0.0, true)
 		UrbanGlow.pool(c.x, c.z, 12.0, Color(0.5, 0.5, 0.55), 0.2)
 	elif c.state == DOWN:
 		UrbanGlow.pool(c.x, c.z, 11.0, Color(1.0, 0.45, 0.15) * (0.8 + 0.2 * sin(time_s * 15.0)), 0.1)
-		UrbanGlow.ring(c.x, c.z, 6.6 + 0.4 * sin(time_s * 6.0), Color(1.0, 0.75, 0.2, 0.9), 0.4)
+		UrbanGlow.ring(c.x, c.z, 6.6 + 0.4 * sin(time_s * 6.0), Color(1.0, 0.75, 0.2, 0.9), 0.4, 0.0, 0.0, 0.0, true)
 	if c.state != DOWN and c.state != STALL and c.state != LEAVE and not low:
 		var found := c.exposure / LIGHT_FINDS
 		_beam(Vector3(c.x, ground + c.up, c.z), c.light, found, c.heading, ctx)
@@ -1234,7 +1256,7 @@ func _draw_signs(c: Copy, time_s: float, ctx: BiomeContext) -> void:
 		for lane in run.lanes:
 			var x := run.x + fz * lane
 			var z := run.z - fx * lane
-			UrbanGlow.strip(x + fx * done, z + fz * done, run.heading, run.length - done, LANE_WIDTH, Color(1.0, 0.1, 0.06, 0.62 + 0.25 * sin(time_s * 26.0)), 4.0, done)
+			UrbanGlow.strip(x + fx * done, z + fz * done, run.heading, run.length - done, LANE_WIDTH, Color(1.0, 0.1, 0.06, 0.62 + 0.25 * sin(time_s * 26.0)), 4.0, done, true)
 			if c.front > 0.0:
 				UrbanGlow.strip(x + fx * maxf(0.0, done - RUN_FRONT), z + fz * maxf(0.0, done - RUN_FRONT), run.heading, minf(RUN_FRONT, done), LANE_WIDTH * 0.8, Color(1.0, 0.9, 0.55, 0.9))
 		if c.front > -8.0 and run == c.runs[0]:
@@ -1273,23 +1295,35 @@ func _streak(a: Vector3, b: Vector3, thick: float, colour: Color, ctx: BiomeCont
 
 static func _body_mesh() -> ArrayMesh:
 	var kit := ModelKit.new()
-	kit \
-		.box(Vector3(2.3, 1.9, 4.2), Vector3(0.0, 1.5, 0.4), BLACK) \
-		.box(Vector3(1.9, 1.1, 1.6), Vector3(0.0, 1.35, 3.0), BLACK, Vector3(0.18, 0.0, 0.0)) \
-		.box(Vector3(1.7, 0.8, 1.3), Vector3(0.0, 2.05, 2.5), GLASS, Vector3(0.35, 0.0, 0.0)) \
-		.box(Vector3(1.5, 0.7, 2.6), Vector3(0.0, 2.6, -0.2), EDGE) \
-		.box(Vector3(0.3, 0.5, 0.3), Vector3(0.0, 2.95, 0.0), EDGE) \
-		.box(Vector3(0.8, 0.9, 4.4), Vector3(0.0, 1.9, -3.6), BLACK) \
-		.box(Vector3(0.22, 2.0, 1.1), Vector3(0.0, 2.8, -6.0), BLACK, Vector3(-0.3, 0.0, 0.0)) \
-		.box(Vector3(3.3, 0.14, 1.1), Vector3(0.0, 2.0, -5.0), BLACK) \
-		.box(Vector3(5.0, 0.22, 1.1), Vector3(0.0, 1.35, 0.1), EDGE) \
-		.box(Vector3(0.5, 0.5, 0.8), Vector3(0.0, 0.62, 2.9), Color(0.95, 0.97, 1.0))
 	for side: float in [-1.0, 1.0]:
 		kit \
-			.cylinder(0.62, 0.62, 1.7, 6, Vector3(side * 2.2, 1.0, 0.3), EDGE, Vector3(PI * 0.5, 0.0, 0.0)) \
 			.box(Vector3(0.16, 0.16, 4.2), Vector3(side * 1.15, 0.08, 0.6), EDGE) \
 			.box(Vector3(0.12, 0.6, 0.12), Vector3(side * 1.05, 0.4, 1.6), EDGE) \
 			.box(Vector3(0.12, 0.6, 0.12), Vector3(side * 1.05, 0.4, -0.4), EDGE)
+	kit.box(Vector3(0.5, 0.5, 0.8), Vector3(0.0, 0.62, 2.9), Color(0.95, 0.97, 1.0))
+	for side: float in [-1.0, 1.0]:
+		kit.cylinder(0.62, 0.62, 1.7, 6, Vector3(side * 2.2, 1.0, 0.3), EDGE, Vector3(PI * 0.5, 0.0, 0.0))
+	return kit \
+		.box(Vector3(5.0, 0.22, 1.1), Vector3(0.0, 1.35, 0.1), EDGE) \
+		.box(Vector3(1.9, 1.1, 1.6), Vector3(0.0, 1.35, 3.0), BLACK, Vector3(0.18, 0.0, 0.0)) \
+		.box(Vector3(0.8, 0.9, 4.4), Vector3(0.0, 1.9, -3.6), BLACK) \
+		.box(Vector3(2.3, 1.9, 4.2), Vector3(0.0, 1.5, 0.4), BLACK) \
+		.box(Vector3(1.7, 0.8, 1.3), Vector3(0.0, 2.05, 2.5), GLASS, Vector3(0.35, 0.0, 0.0)) \
+		.box(Vector3(3.3, 0.14, 1.1), Vector3(0.0, 2.0, -5.0), BLACK) \
+		.box(Vector3(1.5, 0.7, 2.6), Vector3(0.0, 2.6, -0.2), EDGE) \
+		.box(Vector3(0.22, 2.0, 1.1), Vector3(0.0, 2.8, -6.0), BLACK, Vector3(-0.3, 0.0, 0.0)) \
+		.box(Vector3(0.3, 0.5, 0.3), Vector3(0.0, 2.95, 0.0), EDGE) \
+		.build()
+
+
+static func _trim_mesh() -> ArrayMesh:
+	var kit := ModelKit.new()
+	for side: float in [-1.0, 1.0]:
+		kit \
+			.box(Vector3(0.14, 0.1, 4.3), Vector3(side * 1.12, 2.46, 0.4), TRIM) \
+			.box(Vector3(0.12, 0.1, 4.0), Vector3(side * 0.4, 2.37, -3.4), TRIM) \
+			.box(Vector3(0.12, 0.1, 1.1), Vector3(side * 2.5, 1.5, 0.1), TRIM)
+	kit.box(Vector3(2.3, 0.1, 0.14), Vector3(0.0, 2.46, 2.5), TRIM)
 	# 00:00 across the tailplane, for the camera above it.
 	for n in 4:
 		UrbanTollmen.number(kit, 0, Vector3([-1.25, -0.6, 0.6, 1.25][n], 2.1, -5.0), 0.8, UrbanTollmen.WHITE)

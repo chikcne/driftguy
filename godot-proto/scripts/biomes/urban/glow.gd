@@ -46,8 +46,9 @@ static func pool(x: float, z: float, radius: float, color: Color, edge: float = 
 
 
 # A strip on the ground from (x, z) along `heading`. `dash` is metres from one
-# dash to the next, 0 for a whole line; `run` slides them along.
-static func strip(x: float, z: float, heading: float, length: float, width: float, color: Color, dash: float = 0.0, run: float = 0.0) -> void:
+# dash to the next, 0 for a whole line; `run` slides them along. `over` draws
+# it over smoke and all.
+static func strip(x: float, z: float, heading: float, length: float, width: float, color: Color, dash: float = 0.0, run: float = 0.0, over: bool = false) -> void:
 	if _marks == null or length < 0.1:
 		return
 	var fx := sin(heading)
@@ -60,14 +61,14 @@ static func strip(x: float, z: float, heading: float, length: float, width: floa
 		var cz := z + fz * u
 		if not SimMath.in_view(cx, cz, each):
 			continue
-		_mark(cx, cz, heading, width, each, color, Color(0.0, dash, float(n) * each - run, 0.0))
+		_mark(cx, cz, heading, width, each, color, Color(2.0 if over else 0.0, dash, float(n) * each - run, 0.0))
 
 
 # A ring on the ground, its line `thick` metres wide; or `lift` metres above
 # it, for one that lies on a roof.
-static func ring(x: float, z: float, radius: float, color: Color, thick: float = 0.5, dash: float = 0.0, run: float = 0.0, lift: float = 0.0) -> void:
+static func ring(x: float, z: float, radius: float, color: Color, thick: float = 0.5, dash: float = 0.0, run: float = 0.0, lift: float = 0.0, over: bool = false) -> void:
 	if _marks != null and SimMath.in_view(x, z, radius):
-		_mark(x, z, 0.0, radius * 2.0, radius * 2.0, color, Color(1.0, dash, run, thick), lift)
+		_mark(x, z, 0.0, radius * 2.0, radius * 2.0, color, Color(3.0 if over else 1.0, dash, run, thick), lift)
 
 
 static func _mark(x: float, z: float, heading: float, width: float, length: float, color: Color, custom: Color, lift: float = 0.0) -> void:

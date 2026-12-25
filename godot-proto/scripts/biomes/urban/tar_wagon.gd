@@ -18,7 +18,7 @@ const POOL_RADIUS := 3.6
 const POOL_SECONDS := 7.0
 const POOLS_MOST := 6
 const SPLASH := 9.0
-const BURN := 8.0 # a second in the pool
+const BURN := 5.0 # a second in the pool, which lies three times as long as a dromedary's
 const DRAG := 1.1
 
 const ROAM := 0
