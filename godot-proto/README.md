@@ -530,7 +530,7 @@ The bot never parks. A strong one is 28 km down the corridor and in the Plains b
 
 ## Testing on Linux
 
-`tools/run.py` runs any of these tools through a queue shared by every worktree on the machine, importing first if needed. `tools/run.py checks` runs the verifiers side by side; `tools/run.py --help` has the rest. The commands below are what it starts.
+`tools/run.py` runs any of these tools through a queue shared by every worktree on the machine, importing first if needed. `tools/run.py checks` runs the verifiers side by side and checks that skipping the drawing changes no biome's round; `tools/run.py --help` has the rest. The commands below are what it starts.
 
 Put the official Godot 4.8 Linux x86_64 binary on `PATH` as `godot`. The Linux builds of both extensions are committed, so no compiler is needed unless the C++ changes; then rerun `native/haptics/build.sh` and `native/sim_accel/build.sh`, which build only the Linux library on a Linux host. A new checkout needs one import before anything else:
 
