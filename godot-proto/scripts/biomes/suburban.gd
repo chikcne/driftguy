@@ -21,7 +21,7 @@ const CUTAWAY_ABOVE := 2.2
 const CUTAWAY_KEPT := 0.25
 # What a kill pays, as the round goes on (scrap_pace): tuned with
 # tools/census.gd to the Desert's levelling curve.
-const SCRAP_PACE := [[0.0, 0.14], [600.0, 0.2], [900.0, 0.3], [1500.0, 0.37]]
+const SCRAP_PACE := [[0.0, 0.378], [600.0, 0.541], [900.0, 0.811], [1500.0, 1.0]]
 
 var _hoppers := SuburbHopper.new()
 var _clubhouse := SuburbClubhouse.new()
@@ -127,13 +127,7 @@ func raiders() -> void:
 
 
 func scrap_pace(time_s: float) -> float:
-	var last: Array = SCRAP_PACE[SCRAP_PACE.size() - 1]
-	for i in range(1, SCRAP_PACE.size()):
-		var a: Array = SCRAP_PACE[i - 1]
-		var b: Array = SCRAP_PACE[i]
-		if time_s < float(b[0]):
-			return lerpf(float(a[1]), float(b[1]), (time_s - float(a[0])) / (float(b[0]) - float(a[0]))) / float(last[1])
-	return 1.0
+	return paced(SCRAP_PACE, time_s)
 
 
 # Raiders come by road; Hedgehoppers through the gardens beside it.

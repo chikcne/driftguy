@@ -229,7 +229,7 @@ func arrive(tier: int, ctx: BiomeContext) -> EnemySystem.Enemy:
 	var spot := _ahead_of_car(ctx)
 	_next_n = tier
 	var e := ctx.spawn(KIND, spot.x, spot.y, spot.z, {
-		"keep": true, "no_scrap": true, "hp_scale": DevTuning.enemy_health_scale * health_of(tier) / HEALTH,
+		"keep": true, "always": true, "no_scrap": true, "hp_scale": DevTuning.enemy_health_scale * health_of(tier) / HEALTH,
 	})
 	_next_n = 0
 	if e == null:

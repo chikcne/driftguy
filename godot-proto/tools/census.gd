@@ -379,11 +379,15 @@ func _drive_path(car: CarBody) -> void:
 		_reverse -= 1.0 / 60.0
 		_key(KEY_W, false)
 		_key(KEY_S, true)
+		# The brake never turns into a reverse gear: the back dash is the only
+		# way out of a dead end.
+		_key(KEY_X, true)
 		_key(KEY_A, _reverse_side > 0.0)
 		_key(KEY_D, _reverse_side < 0.0)
 		_key(KEY_SPACE, false)
 		_key(KEY_E, false)
 		return
+	_key(KEY_X, false)
 	_stuck = _stuck + 1.0 / 60.0 if speed < STUCK_SPEED and t > 2.0 else 0.0
 	if _stuck > STUCK_SECONDS:
 		_stuck = 0.0
