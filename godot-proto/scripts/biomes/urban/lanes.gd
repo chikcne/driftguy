@@ -162,7 +162,8 @@ static func lane_ahead(from: Vector2, target: Vector2, ahead: float) -> Vector2:
 	var v := lane_v(line, u + dir * ahead)
 	var here := a.y - UrbanPlan.row_bz(line.y) if line.x == 1 else a.x - UrbanPlan.column_bx(line.y)
 	var done := on - dir * ahead if dir > 0.0 else s.length - on - ahead
-	if s.program == UrbanPlan.JAM and absf(here - v) > 4.5 and done > 29.0 - 1.4 * absf(here - v) and done < s.length - 27.0:
+	var off := absf(here - lane_v(line, u))
+	if s.program == UrbanPlan.JAM and off > 4.5 and done > 29.0 - 1.4 * off and done < s.length - 27.0:
 		v = signf(here) * (s.half - 3.0) # the wrong side of the jam: on down the pavement
 	return UrbanPlan.world_of(point(line, u + dir * ahead, v))
 
