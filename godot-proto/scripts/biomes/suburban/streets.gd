@@ -13,6 +13,9 @@ const AMBUSH_WAIT := 9.0 # seconds an ambush is held for a car that has not come
 const FILE_GAP := 2.6
 const VIEW_PAD := 7.0
 
+# How far from a street the back yards begin: level with the middle of a house.
+const YARD_DEPTH := 17.5
+
 
 static func nearest_avenue(bx: float) -> int:
 	return int(round((bx - SuburbPlan.GRID_FROM) / SuburbPlan.BLOCK_X))
@@ -29,6 +32,28 @@ static func off_roads(bx: float, bz: float) -> Vector2:
 		absf(bz - float(nearest_street(bz)) * SuburbPlan.BLOCK_Z),
 		absf(bx - SuburbPlan.avenue_bx(nearest_avenue(bx))),
 	)
+
+
+# Where to drive now to get back to a road from in among the houses, or
+# Vector2.INF on a road or beside one. In front of a row that is the street; from
+# the yards behind it, the alley and along it to an avenue, since the gaps in the
+# row may be filled. Biome-local, like all here.
+static func way_out(bx: float, bz: float) -> Vector2:
+	var off := off_roads(bx, bz)
+	if not SuburbPlan.in_grid(bx) or off.x <= SuburbPlan.EDGE + 3.0 or off.y <= SuburbPlan.EDGE + 3.0:
+		return Vector2.INF
+	if off.x < YARD_DEPTH:
+		return Vector2(bx, float(nearest_street(bz)) * SuburbPlan.BLOCK_Z)
+	var i := int(floor((bx - SuburbPlan.GRID_FROM) / SuburbPlan.BLOCK_X))
+	var j := int(floor(bz / SuburbPlan.BLOCK_Z))
+	var alley := float(j) * SuburbPlan.BLOCK_Z + SuburbPlan.EDGE + SuburbPlan.ALLEY_V
+	var side := -1.0 if bx < SuburbPlan.avenue_bx(i) + SuburbPlan.BLOCK_X * 0.5 else 1.0
+	var ruin := SuburbPlan.alley_ruin_bx(i, j)
+	if is_finite(ruin) and (ruin - bx) * side > 0.0:
+		side = -side
+	if absf(bz - alley) > SuburbPlan.ALLEY_HALF + 1.0:
+		return Vector2(bx + side * 5.0, alley)
+	return Vector2(SuburbPlan.avenue_bx(i if side < 0.0 else i + 1), alley)
 
 
 # Where to drive now to get from one point to another by road: straight there

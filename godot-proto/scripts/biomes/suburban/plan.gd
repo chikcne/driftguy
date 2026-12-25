@@ -413,6 +413,14 @@ static func has_block(i: int) -> bool:
 	return i >= 0 and i <= LAST_BLOCK
 
 
+# Where a fallen house blocks the alley of block (i, j), or INF: open end to end.
+static func alley_ruin_bx(i: int, j: int) -> float:
+	var plan := row_of(i, j, 0)
+	if _dice(i, j, 0, 0, 41) >= float((MIX[plan.district] as Dictionary)["alley_blocked"]):
+		return INF
+	return plan.west + BLOCK_WIDE * lerpf(0.35, 0.65, _dice(i, j, 0, 0, 42))
+
+
 # One row of six lots: row 0 or 1 of block (i, j).
 static func row_of(i: int, j: int, row: int) -> Row:
 	ensure()

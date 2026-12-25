@@ -239,11 +239,10 @@ func way_round(from: Vector2, target: Vector2) -> Vector2:
 	var past := _checkpoints.way_through(from, target)
 	if past != target:
 		return past
-	# In among the houses, as a player would: back out to the street first,
-	# and not on through the gap the path happens to lie beyond.
+	# In among the houses, as a player would: back to a road first, and not on
+	# through the gap the path happens to lie beyond.
 	var at := SuburbPlan.local(from.x, from.y)
-	if SuburbPlan.in_grid(at.x):
-		var off := SuburbStreets.off_roads(at.x, at.y)
-		if off.x > SuburbPlan.EDGE + 3.0 and off.y > SuburbPlan.EDGE + 3.0:
-			return SuburbPlan.world(at.x, float(SuburbStreets.nearest_street(at.y)) * SuburbPlan.BLOCK_Z)
+	var out := SuburbStreets.way_out(at.x, at.y)
+	if out.is_finite():
+		return SuburbPlan.world(out.x, out.y)
 	return target

@@ -409,7 +409,7 @@ Not built: fuel spills that burn, court cul-de-sacs, the copy that leaves the ro
 
 `tools/suburban_shots.gd` stages the corners, a Hedgehopper, a checkpoint, a garage ambush, smoke in a street and the Groundskeeper (its header lists the scenes).
 
-@@NUMBERS@@
+Measured with `tools/census.gd` over 35 minutes on seeds 3 and 77: level 12 and 11 at 5:00, 20 and 17 at 10:00, 28 and 25 at 15:00, 34 and 32 at 20:00, 45 and 46 at 30:00; arrivals 38% and 32% ahead, 47% and 51% alongside, 14% and 17% behind; the Groundskeeper at 29:52 and its second copy at 33:52 on both. (In those runs the bot could not back out of a dead end and stood still 9 and 14 times.) `tools/drive_route.gd` with raiders on goes from `suburban_path` to `urban_path` in 15:30 at 26.4 m/s with 22 hits, and from `suburban_rail` in 16:23 at 26.2 m/s with 46. `tools/bench.gd` with 100 raiders, back to back: 10.3 ms a frame against the Desert's 10.3, 95th percentile 12.7 against 13.3. One Back Dash clears any filled gap between houses: of 324 tried nose-in across the three districts, the shortest got 6 m back and half got 25 m.
 
 ## Controls
 

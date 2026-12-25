@@ -49,6 +49,9 @@ const RAIL_FOLLOW_OFF_PATH := 60.0 # further than this from the path, follow the
 const PARK_RANGE := 110.0 # metres of path left at which the car heads for the yard
 const PARK_SPEED_PER_METRE := 0.3
 const STUCK_SECONDS := 25.0
+# Standing still this long, it backs out with the back dash, as a player must:
+# the car has no reverse gear.
+const NOSED_IN_SECONDS := 1.5
 const STUCK_HEADWAY := 15.0
 
 var _main: Node
@@ -72,6 +75,8 @@ var _minute_hits := 0
 var _hits := 0
 var _was_hit := false
 var _dodge_side := 0.0
+var _nosed_in := 0.0
+var _dashes := 0
 var _stuck_clock := 0.0
 var _stuck_left := INF
 var _contact := World.Contact.new()
@@ -260,6 +265,14 @@ func _process(_delta: float) -> bool:
 		_minute_driven = 0.0
 		_minute_hits = 0
 
+	_nosed_in = _nosed_in + _delta if car.speed < 1.0 and elapsed > 3.0 and left > 100.0 else 0.0
+	var dash := InputEventKey.new()
+	dash.keycode = KEY_X
+	dash.pressed = _nosed_in > NOSED_IN_SECONDS
+	if dash.pressed != Input.is_key_pressed(KEY_X):
+		Input.parse_input_event(dash)
+		_dashes += int(dash.pressed)
+
 	var parked := Route.outpost_parked_in(car.x, car.z, car.speed)
 	if parked != "":
 		_report("reached %s" % parked, elapsed)
@@ -286,6 +299,6 @@ func _process(_delta: float) -> bool:
 
 func _report(what: String, elapsed: float) -> void:
 	print("drive_route: hurt by the biome: %s" % [_main._biomes.damage_by_tag])
-	print("drive_route: %s in %d:%02d (%.2f km driven, average %.1f m/s, %d hits)" % [
-		what, int(elapsed) / 60, int(elapsed) % 60, _driven / 1000.0, _driven / maxf(1.0, elapsed), _hits,
+	print("drive_route: %s in %d:%02d (%.2f km driven, average %.1f m/s, %d hits, backed out %d times)" % [
+		what, int(elapsed) / 60, int(elapsed) % 60, _driven / 1000.0, _driven / maxf(1.0, elapsed), _hits, _dashes,
 	])

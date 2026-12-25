@@ -510,9 +510,8 @@ static func _row(site: Site, plan: SuburbPlan.Row, at: Vector2, size: float) -> 
 # What a block holds that is not a lot's: the alley, and what blocks it.
 static func _block(site: Site, i: int, j: int) -> void:
 	var plan := SuburbPlan.row_of(i, j, 0)
-	var mix: Dictionary = SuburbPlan.MIX[plan.district]
-	if SuburbPlan._dice(i, j, 0, 0, 41) < float(mix["alley_blocked"]):
-		var bx := plan.west + SuburbPlan.BLOCK_WIDE * lerpf(0.35, 0.65, SuburbPlan._dice(i, j, 0, 0, 42))
+	var bx := SuburbPlan.alley_ruin_bx(i, j)
+	if is_finite(bx):
 		var bz := float(j) * SuburbPlan.BLOCK_Z + SuburbPlan.EDGE + SuburbPlan.ALLEY_V
 		if site.mesh("ruin", bx, bz, bx, 3.0, Vector3(0.72, 0.9, 0.72)):
 			site.solid(bx, bz, 3.1)
