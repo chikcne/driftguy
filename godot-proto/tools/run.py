@@ -143,7 +143,7 @@ def start_when_memory_allows(command, log_handle):
 
 class Children:
     def __init__(self):
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.live = set()
 
     def add(self, process):
