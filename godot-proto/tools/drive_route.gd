@@ -87,7 +87,9 @@ var _nose_at := Vector2.INF
 var _dashes := 0
 var _deaths := 0
 var _stuck_clock := 0.0
+var _trail: Array[Vector2] = [] # the last STUCK_SECONDS, a point a second
 var _stuck_left := INF
+var _junction_x := INF # past it, a car off the path makes for the path
 var _contact := World.Contact.new()
 
 
@@ -162,6 +164,7 @@ func _setup_run() -> void:
 	for site in Route.depot_sites():
 		var down_path := Route.path_along_at_x(site.x) - start_length
 		if site.z > 0.5 and down_path > 0.0 and down_path < _stuck_left:
+			_junction_x = minf(_junction_x, site.x + 40.0)
 			print("drive_route: junction depot %.1f km down the path" % (down_path / 1000.0))
 	print("%4s %8s %8s  %-13s %6s %5s" % ["min", "driven", "left", "biome", "m/s", "hits"])
 
@@ -183,7 +186,7 @@ func _pilot(_dt: float) -> Vector3:
 		target = Vector2(pit.x, pit.y)
 	elif _along_rail and _last_leg(car):
 		target = _beside_track(car, look)
-	elif on_path.distance_to(Vector2(car.x, car.z)) > RAIL_FOLLOW_OFF_PATH:
+	elif car.x < _junction_x and on_path.distance_to(Vector2(car.x, car.z)) > RAIL_FOLLOW_OFF_PATH:
 		# Off the path (a round begun at a railway outpost): the track leads to
 		# the junction, where the path comes alongside.
 		var ahead_x := minf(car.x + look, Route.rail_x_max())
@@ -291,6 +294,10 @@ func _process(_delta: float) -> bool:
 	_was_hit = hit
 
 	var elapsed: float = _main._time - _start_time
+	if int(elapsed) != int(elapsed - _delta):
+		_trail.append(at.round())
+		if _trail.size() > int(STUCK_SECONDS):
+			_trail.pop_front()
 	var left := _left(car)
 	if _shot_dir != "" and elapsed >= _next_shot and DisplayServer.get_name() != "headless":
 		_next_shot = maxf(_next_shot, 0.0) + _shot_every if _next_shot > 0.5 else _shot_every
@@ -348,6 +355,7 @@ func _process(_delta: float) -> bool:
 
 # What stands round a car that has got stuck, east and north of it.
 func _what_is_there(car: CarBody) -> void:
+	print("  where it has been, a second apart: %s" % [_trail])
 	var way := Biomes.at(car.x, car.z).way_round(Vector2(car.x, car.z), Route.path_point_ahead(car.x, car.z, LOOK_AHEAD_MIN))
 	print("  heading %.0f at %.1f m/s, making for (%.1f, %.1f)" % [rad_to_deg(car.heading), car.speed, way.x - car.x, way.y - car.z])
 	for o in (_main._world as World).obstacles_near(car.x, car.z, 9.0):

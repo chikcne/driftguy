@@ -94,9 +94,16 @@ func shell_spot(x: float, z: float) -> Vector2:
 
 # Through a barricade's gap, and otherwise down the clear lane of the street.
 func way_round(from: Vector2, target: Vector2) -> Vector2:
-	var past := _tolls.blocks.way_through(from, target)
-	if past != target:
-		return past
+	for post in _tolls.blocks.posts:
+		# Not one across a street the way turns out of before it.
+		var before := (from.x - post.x) * post.fx + (from.y - post.z) * post.fz
+		var after := (target.x - post.x) * post.fx + (target.y - post.z) * post.fz
+		var across := (target.x - post.x) * post.fz - (target.y - post.z) * post.fx
+		if before * after < 0.0 and absf(across) < float(post.site["front"]):
+			return _tolls.blocks.way_through(from, target)
+	if from.distance_to(target) > 60.0:
+		# Off the path by a block or more: back to it by street.
+		return UrbanPlan.world_of(UrbanLanes.steer_point(UrbanPlan.local(from.x, from.y), UrbanPlan.local(target.x, target.y)))
 	return UrbanLanes.lane_ahead(from, target, 16.0)
 
 

@@ -152,13 +152,19 @@ static func lane_ahead(from: Vector2, target: Vector2, ahead: float) -> Vector2:
 		return target
 	var u := along(line, a.x, a.y)
 	var dir := signf(along(line, b.x, b.y) - u)
-	if dir == 0.0 or absf(along(line, b.x, b.y) - u) < ahead or not same_street(a, b):
+	ahead = minf(ahead, absf(along(line, b.x, b.y) - u))
+	if ahead < 4.0 or not same_street(a, b):
 		return target
 	var s := street_of(line, stretch(line, u + dir * ahead))
 	var on := u + dir * ahead - junction_u(line, stretch(line, u + dir * ahead))
 	if s.closed or s.lane.is_empty() or on < s.from_u() or on > s.to_u():
 		return target
-	return UrbanPlan.world_of(point(line, u + dir * ahead, lane_v(line, u + dir * ahead)))
+	var v := lane_v(line, u + dir * ahead)
+	var here := a.y - UrbanPlan.row_bz(line.y) if line.x == 1 else a.x - UrbanPlan.column_bx(line.y)
+	var done := on - dir * ahead if dir > 0.0 else s.length - on - ahead
+	if s.program == UrbanPlan.JAM and absf(here - v) > 4.5 and done > 29.0 - 1.4 * absf(here - v) and done < s.length - 27.0:
+		v = signf(here) * (s.half - 3.0) # the wrong side of the jam: on down the pavement
+	return UrbanPlan.world_of(point(line, u + dir * ahead, v))
 
 
 # Whether one can drive straight from a to b down one street.

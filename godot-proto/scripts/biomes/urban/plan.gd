@@ -786,7 +786,8 @@ static func _wreck_avenue(s: Street) -> void:
 				for lane_v: float in [-9.4, -6.0, -2.6, 0.8, 4.2, 7.6]:
 					var v := lane_v + (rng.next() - 0.5) * 0.5
 					var off := absf(v - s.lane_at(u))
-					if off < LANE * 0.5 + 1.1 or rng.next() < 0.2:
+					# No holes: a car nosed into one has to be backed out of it.
+					if off < LANE * 0.5 + 1.1:
 						continue
 					if n == bus_at and absf(lane_v) < 9.0 and off > LANE * 0.5 + 1.6:
 						_lay(s, BUS, u + 3.0, v, (rng.next() - 0.5) * 0.12, false, rng)
