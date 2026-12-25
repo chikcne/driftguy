@@ -52,6 +52,8 @@ const RUN_SECONDS := 5.0 # up the path between loops
 const LOOP_SECONDS := 5.0 # the longest a loop is given to come round
 const LOOP_MIN_SPEED := 14.0 # a loop is not started slower than this
 const STUCK_SPEED := 2.5
+const STILL_METRES := 14.0
+const STILL_SECONDS := 20.0
 const STUCK_SECONDS := 1.2
 const REVERSE_SECONDS := 1.1
 
@@ -83,6 +85,8 @@ var _travel_x := 1.0
 var _travel_z := 0.0
 var _avoid := World.AvoidanceResult.new()
 var _stuck := 0.0
+var _still := 0.0 # seconds since the car was last STILL_METRES from _still_at
+var _still_at := Vector2.ZERO
 var _run_left := RUN_SECONDS
 var _loop_left := 0.0
 var _loop_side := 1.0
@@ -329,8 +333,34 @@ func _report() -> void:
 		print("hurt by the biome: %s" % _tally(hurt))
 
 
+# Says so when the car has gone nowhere for STILL_SECONDS, and what holds it:
+# the raiders and the scenery within a few metres.
+func _note_standstill(car: CarBody) -> void:
+	var at := Vector2(car.x, car.z)
+	if at.distance_to(_still_at) > STILL_METRES:
+		_still_at = at
+		_still = 0.0
+		return
+	_still += 1.0 / 60.0
+	if _still < STILL_SECONDS:
+		return
+	_still = 0.0
+	var crowd := {}
+	for e: EnemySystem.Enemy in _main._enemies.active:
+		if Vector2(e.x, e.z).distance_to(at) < 7.0:
+			crowd[e.spec.id] = int(crowd.get(e.spec.id, 0)) + 1
+	var walls: Array[String] = []
+	for o in (_main._world as World).obstacles_near(car.x, car.z, 7.0):
+		var off := Vector2(o.x - car.x, o.y - car.z)
+		if off.length() < 7.0 + o.z:
+			walls.append("(%.1f, %.1f) r %.1f" % [off.x, off.y, o.z])
+	print("     went nowhere for %d s at %.1f min: (%.0f, %.0f) in %s, heading %.0f; within 7 m: %s; scenery %s" % [
+		int(STILL_SECONDS), float(_main._time) / 60.0, car.x, car.z, Route.biome_id_at(car.x, car.z), rad_to_deg(car.heading), _tally(crowd), ", ".join(walls)])
+
+
 # Keeps to the path, weaving across it and drifting into each turn.
 func _drive_path(car: CarBody) -> void:
+	_note_standstill(car)
 	var t := float(_frame) / 60.0
 	var along := Route.travel_heading_at(car.x, car.z)
 	var aim := Route.nearest_path_point(car.x + sin(along) * LOOK_AHEAD, car.z + cos(along) * LOOK_AHEAD)
