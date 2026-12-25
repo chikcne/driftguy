@@ -79,7 +79,7 @@ var final_boss := {}
 # specials, burrowed worms, pods, the biome's own creatures and nemeses. The
 # waves stop FIELD_HEADROOM short of `alive_cap - reserve` and give way first:
 # a pack, a special or a nemesis that finds no room has the furthest field
-# raiders sent off to make it. `reserve` is held back for what the biome
+# raiders sent off to make it, and a nemesis comes even if none can be. `reserve` is held back for what the biome
 # spawns itself with ctx.spawn() (herds, pods), which may fill the cap.
 var alive_cap := 100
 var reserve := 0
@@ -260,6 +260,16 @@ func baseline_of(stat: String) -> float:
 # a biome whose raiders are worth more as they toughen overrides this.
 func scrap_pace(_time_s: float) -> float:
 	return 1.0
+
+
+# A value read off `steps`, rows of [second, value], in a straight line from
+# one row to the next and level after the last. For scrap_pace().
+static func paced(steps: Array, time_s: float) -> float:
+	for i in range(1, steps.size()):
+		if time_s < float(steps[i][0]):
+			var share := (time_s - float(steps[i - 1][0])) / (float(steps[i][0]) - float(steps[i - 1][0]))
+			return lerpf(float(steps[i - 1][1]), float(steps[i][1]), share)
+	return float(steps[steps.size() - 1][1])
 
 
 # The row of the sheet for a minute of the round.

@@ -279,7 +279,7 @@ godot --path . --display-driver x11 --disable-vsync --fixed-fps 60 -s res://tool
 
 `tools/bench.gd ... biome=plains stage=herd` keeps a stampede of 60 on screen for the benchmark.
 
-A 35-minute census from the Plains' path outpost with seed 1234 reaches level 21 at 5:00, 39 at 10:00, 49 at 15:00, 60 at 20:00 and 73 at 30:00, with 7 to 55 alive before midnight (herd animals near the car included) and 51% of arrivals ahead, 42% alongside, 7% behind. The bot's random cards swing its pace: seed 77 reaches level 11 at 5:00 where the Desert reaches 15. The bot is out of the Plains before 30:00, so that census meets the Rainforest's nemesis; `census.gd -- 10 1234 1500 biome=plains` starts at 25:00 and meets the Pale Bull and, four minutes later, its tier 2, with the raider field down to 0.6 between them. `drive_route.gd` reaches the Rainforest outpost from `plains_path` in 13:22 and from `plains_rail` in 13:30.
+Kills pay a share of their kind's scrap that `BiomePlains.SCRAP_PACE` sets over the round, so that it levels the car as the Desert does (see the spawn census). A 35-minute census with seed 1234, taken before that was set, had 7 to 55 alive before midnight (herd animals near the car included) and 51% of arrivals ahead, 42% alongside, 7% behind. The bot is out of the Plains before 30:00, so that census meets the Rainforest's nemesis; `census.gd -- 10 1234 1500 biome=plains` starts at 25:00 and meets the Pale Bull and, four minutes later, its tier 2, with the raider field down to 0.6 between them. `drive_route.gd` reaches the Rainforest outpost from `plains_path` in 13:22 and from `plains_rail` in 13:30.
 
 #### Biome looks
 
@@ -343,7 +343,7 @@ Biome 3 is `scripts/biomes/rainforest.gd`, with its larger parts in `scripts/bio
 
 Measured with `tools/rainforest_speed.gd` (the scripted driver holding a line 45 to 60 m off the path, seed 1234) the car holds about 31.5 m/s on the path, 30 in the cutting, 29 to 31 across a glade, 24 in open forest and 18 to 19 in thicket.
 
-A 35-minute census (`tools/census.gd -- 35 1234 biome=rainforest`) has 24 raiders alive at 5:00, 55 at 10:00, 58 at 15:00, 82 at 20:00 and at most 86, under the cap of 100; the bot is level 21 at 5:00, 30 at 10:00, 34 at 15:00 and 40 at 30:00 (the Desert's bot: 17 and 31 at 5:00 and 10:00). The scrap multiplier is 1.6 and has a cliff below it: at 1.45 most raiders drop one piece fewer and the same bot is level 23 at 10:00. The benchmark with `biome=rainforest enemies=100 blasts=50` averages 6.6 ms a frame where the Desert's averages 5.8 ms on the same machine at the same moment; a chunk takes about 2 ms to build against the Desert's 0.5 ms.
+What a kill pays is set over the round by `BiomeRainforest.SCRAP_PACE`, so that it levels the car as the Desert does (see the spawn census). This biome swings most from seed to seed: at 20:00 the bot was level 25, 37 and 44 on three of them. Averaged over a minute, at most 73 to 82 raiders are alive in the first 21 minutes, but a weak car can let the field fill to the cap of 100. The benchmark with `biome=rainforest enemies=100 blasts=50` averages 6.6 ms a frame where the Desert's averages 5.8 ms on the same machine at the same moment; a chunk takes about 2 ms to build against the Desert's 0.5 ms.
 
 **Smoke** lasts half as long again under thicket and a quarter longer in open forest, and spreads more slowly there (`smoke_cover`).
 
@@ -413,7 +413,15 @@ The editor binary runs GDScript on Godot's debug engine library. The release lib
 godot --path . --headless --fixed-fps 60 -s res://tools/census.gd -- [minutes] [seed] [start_seconds] [biome=<id>] [magnet=<metres>] [driver=path|flat|circle]
 ```
 
-The default driver keeps to the path at the pace the plan is built round (about 15 m/s made good): it runs up the path for 5 s, weaving, then throws the car round one full drifting loop through whatever is chasing it and runs on, never turning back for scrap. `driver=flat` never loops and `driver=circle` never leaves where it started. A 35-minute round from the Desert's first outpost with seed 1234 reaches level 13 at 5:00, 22 at 10:00, 29 at 15:00, 35 at 20:00 and 45 at 30:00, with 47% of arrivals ahead, 41% alongside and 12% behind and 5 to 76 raiders alive. One seed is one build: the bot's random upgrades move its level at 20:00 by four either way, so judge a sheet on several. Seeds 7, 99, 2024 and 1234 average 11, 18, 25 and 32 at 5:00, 10:00, 15:00 and 20:00, against the Desert brief's 10, 18, 26 and 32. The bot never parks. A strong one is 28 km down the corridor and in the Plains by midnight, where the Plains' nemesis arrives at 30:00 (the tool prints it at 29:52, when it is put down astern) and its tier 2 at 34:00; a weaker one, or `driver=circle`, is still in the Desert and meets False Dawn at the same times. Before raiders came from ahead and abandoned scrap was cleared, the same driver stalled at level 14 from minute 6.
+The default driver keeps to the path at the pace the plan is built round (about 15 m/s made good): it runs up the path for 5 s, weaving, then throws the car round one full drifting loop through whatever is chasing it and runs on, never turning back for scrap. `driver=flat` never loops and `driver=circle` never leaves where it started. A 35-minute round from the Desert's first outpost with seed 1234 reaches level 13 at 5:00, 22 at 10:00, 29 at 15:00, 35 at 20:00 and 45 at 30:00, with 47% of arrivals ahead, 41% alongside and 12% behind and 5 to 76 raiders alive. One seed is one build: the bot's random upgrades move its level at 20:00 by four either way, so judge a sheet on several. Seeds 7, 99, 2024 and 1234 average 11, 18, 25 and 32 at 5:00, 10:00, 15:00 and 20:00, against the Desert brief's 10, 18, 26 and 32. The other biomes' `SCRAP_PACE` is set to match; seeds 7, 99 and 2024 average:
+
+| Level at | 5:00 | 10:00 | 15:00 | 20:00 |
+| --- | --- | --- | --- | --- |
+| Plains | 11 | 19 | 27 | 34 |
+| Rainforest | 11 | 20 | 28 | 35 |
+| Subterranean | 10 | 19 | 26 | 33 |
+
+The bot never parks. A strong one is 28 km down the corridor and in the Plains by midnight, where the Plains' nemesis arrives at 30:00 (the tool prints it at 29:52, when it is put down astern) and its tier 2 at 34:00; a weaker one, or `driver=circle`, is still in the Desert and meets False Dawn at the same times. Before raiders came from ahead and abandoned scrap was cleared, the same driver stalled at level 14 from minute 6.
 
 ## Testing on Linux
 

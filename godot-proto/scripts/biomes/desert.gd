@@ -81,13 +81,7 @@ var _hush_checked := 0.0
 
 
 func scrap_pace(time_s: float) -> float:
-	var last: Array = SCRAP_PACE[SCRAP_PACE.size() - 1]
-	for i in range(1, SCRAP_PACE.size()):
-		var a: Array = SCRAP_PACE[i - 1]
-		var b: Array = SCRAP_PACE[i]
-		if time_s < float(b[0]):
-			return lerpf(float(a[1]), float(b[1]), (time_s - float(a[0])) / (float(b[0]) - float(a[0]))) / float(last[1])
-	return 1.0
+	return paced(SCRAP_PACE, time_s) / float(SCRAP_PACE[SCRAP_PACE.size() - 1][1])
 
 
 func raiders() -> void:

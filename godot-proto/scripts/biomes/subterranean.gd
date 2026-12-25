@@ -9,6 +9,10 @@ extends Biome
 # a time, Rockfall is the rock that comes down, MineShift is the round clock
 # as the mine tells it (tremors, lamps, pit props) and Knocker is the nemesis.
 
+# What a kill pays, by the second, as a share of its kind's scrap. Tuned with
+# tools/census.gd so the round levels the car as the Desert's does.
+const SCRAP_PACE := [[0.0, 0.32], [600.0, 0.32], [900.0, 0.47]]
+
 const P := "subterranean_"
 const PITBIKE := P + "pitbike"
 const TUBBUGGY := P + "tubbuggy"
@@ -80,12 +84,18 @@ func _init() -> void:
 
 # --- Raiders, hazards and the nemesis ---
 
+func scrap_pace(time_s: float) -> float:
+	return paced(SCRAP_PACE, time_s)
+
+
 func raiders() -> void:
 	# Tougher than the Urban zone before it, by the framework's own steps, but
 	# no more numerous: they arrive concentrated in galleries, and the sheet's
 	# head-counts are already set against the hundred that may be alive.
 	baseline = default_baseline()
 	baseline["count"] = 1.0
+	baseline["scrap"] = 1.0
+	full_scrap_kinds = ["hoarder"]
 
 	var white := {Palette.RAIDER_RED: CHALK, Palette.RUST: CHALK, Palette.RUST_DARK: Color(0.6, 0.6, 0.56), Palette.RAIDER_YELLOW: HAZARD}
 	var tail := Color(1.0, 0.16, 0.1)

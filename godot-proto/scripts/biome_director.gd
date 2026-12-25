@@ -55,7 +55,7 @@ var _creatures: Array[BiomeCreature] = [] # the creatures among them
 var _thinkers: Array[EnemySystem.Enemy] = [] # live enemies whose kind has a "think"
 var _dismissed := false
 var _nemesis_tier := 0
-var _pending: Array = [] # nemeses and bosses the field had no room for: [kind, tier, biome id, final]
+var _pending: Array = [] # nemeses and bosses there was nowhere to put: [kind, tier, biome id, final]
 var _final_boss_sent := false
 var _last_time := 0.0
 var _mark_rings: Array[MeshInstance3D] = []
@@ -462,10 +462,10 @@ func _announce_boss(icon: String, warning: float, kind: String, tier: int, biome
 	var bearing := ctx.spawner.travel + SimMath.rand_signed(0.5)
 	if at.is_finite():
 		bearing = atan2(at.x - ctx.car.x, at.y - ctx.car.z)
-	var threat := ctx.spawner.announce(icon, warning, kind, 1, ctx.car, bearing, {"big": true, "hp_scale": DevTuning.enemy_health_scale, "at": at})
+	var threat := ctx.spawner.announce(icon, warning, kind, 1, ctx.car, bearing, {"big": true, "hp_scale": DevTuning.enemy_health_scale, "at": at, "always": true})
 	threat.on_release = func(released: EnemySystem.Threat) -> void:
 		if released.members.is_empty():
-			_pending.append([kind, tier, biome_id, final]) # no room on the field: it comes as soon as there is
+			_pending.append([kind, tier, biome_id, final]) # nowhere to put it: it comes as soon as there is
 		for e in released.members:
 			_mark_boss(e, tier, biome_id, final)
 
@@ -482,7 +482,7 @@ func _mark_boss(e: EnemySystem.Enemy, tier: int, biome_id: String, final: bool) 
 func _send_pending() -> void:
 	for i in range(_pending.size() - 1, -1, -1):
 		var entry: Array = _pending[i]
-		var e := ctx.spawn_offscreen(entry[0], {"hp_scale": DevTuning.enemy_health_scale})
+		var e := ctx.spawn_offscreen(entry[0], {"hp_scale": DevTuning.enemy_health_scale, "always": true})
 		if e != null:
 			_mark_boss(e, entry[1], entry[2], entry[3])
 			_pending.remove_at(i)

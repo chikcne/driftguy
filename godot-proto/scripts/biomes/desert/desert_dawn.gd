@@ -225,7 +225,7 @@ func arrive(tier: int, ctx: BiomeContext) -> EnemySystem.Enemy:
 	var z := ctx.car.z + cos(back) * ARRIVE_ASTERN
 	_next_n = tier
 	var e := ctx.spawn(KIND, x, z, back + PI, {
-		"keep": true, "no_scrap": true, "hp_scale": DevTuning.enemy_health_scale * health_of(tier) / HEALTH,
+		"keep": true, "always": true, "no_scrap": true, "hp_scale": DevTuning.enemy_health_scale * health_of(tier) / HEALTH,
 	})
 	_next_n = 0
 	if e == null:

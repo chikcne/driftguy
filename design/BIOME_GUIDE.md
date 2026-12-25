@@ -32,7 +32,7 @@ Declaration mistakes (an unknown key, a kind that does not exist, a sheet with f
 | A boss at midnight | `nemesis`, or `spawn_nemesis()` |
 | Fewer drop pods, or a hauler that runs up the path | `pod_cap`, `hauler_flee_cone` |
 | A kind that pays its whole scrap on a low `scrap` baseline | `full_scrap_kinds` |
-| Kill pay that changes over the round | `scrap_pace(time_s)` |
+| Kill pay that changes over the round | `scrap_pace(time_s)`, which can read rows of `[second, share]` with `paced(rows, time_s)` |
 | The world relit for a while: a false dawn, an eruption | `ctx.main._look.relight(mood, weight)` |
 | The clock shown underground | `show_clock()` |
 
@@ -76,7 +76,7 @@ The clock runs on across a border: a car that drives into your biome at 12:40 en
 
 ### The cap
 
-`alive_cap` (100) counts everything alive: the field, packs, specials, burrowed worms, pods, your creatures and nemeses. The waves stop 12 short of `alive_cap - reserve` and give way first: a pack, special or nemesis that finds no room has the furthest field raiders (stock vehicles out of sight) sent off to make it. `reserve` is head-count held back for what you spawn yourself with `ctx.spawn()`, which may fill the cap. Set `field_scale` at any time to thin or thicken the field (while a herd or a nemesis is about).
+`alive_cap` (100) counts everything alive: the field, packs, specials, burrowed worms, pods, your creatures and nemeses. The waves stop 12 short of `alive_cap - reserve` and give way first: a pack, special or nemesis that finds no room has the furthest field raiders (stock vehicles out of sight) sent off to make it. A nemesis or final boss comes even if none can be; one you spawn yourself in `spawn_nemesis()` needs `"always": true` in its `ctx.spawn()` options for that. `reserve` is head-count held back for what you spawn yourself with `ctx.spawn()`, which may fill the cap. Set `field_scale` at any time to thin or thicken the field (while a herd or a nemesis is about).
 
 ### Where raiders come from
 

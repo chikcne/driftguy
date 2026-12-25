@@ -106,8 +106,9 @@ func point_ahead(forward: float, side: float = 0.0) -> Vector2:
 #               own health whatever the time
 #   "no_scrap"  it drops nothing
 #   "keep"      it is never brought round again when left behind
+#   "always"    it comes even when the field is full: for a nemesis
 func spawn(kind: String, x: float, z: float, facing: float = NAN, options: Dictionary = {}) -> EnemySystem.Enemy:
-	if not spawner.make_room(enemies, car, 1, biome.alive_cap):
+	if not spawner.make_room(enemies, car, 1, biome.alive_cap, bool(options.get("always", false))):
 		return null
 	var heading := atan2(car.x - x, car.z - z) if is_nan(facing) else facing
 	var health := float(options.get("hp_scale", hp_scale))
@@ -124,7 +125,7 @@ func spawn(kind: String, x: float, z: float, facing: float = NAN, options: Dicti
 # beside it, or wherever `options["role"]` says ("ahead", "path", "side",
 # "behind"). The other options are spawn()'s.
 func spawn_offscreen(kind: String, options: Dictionary = {}) -> EnemySystem.Enemy:
-	var e := spawner._spawn_at(enemies, kind, car, spawner._pick_bearing(), float(options.get("hp_scale", hp_scale)), -1.0, options.get("role", ""))
+	var e := spawner._spawn_at(enemies, kind, car, spawner._pick_bearing(), float(options.get("hp_scale", hp_scale)), -1.0, options.get("role", ""), bool(options.get("always", false)))
 	_apply_options(e, options)
 	return e
 

@@ -414,6 +414,7 @@ class Threat:
 	var hp_scale := -1.0 # the health scale its members get; under 0, the clock's
 	var at := Vector2.INF # where it is released; INF, on the spawn ring at its bearing
 	var role := "" # how its members are placed: see Biome.spawn_roles
+	var always := false # it comes even when the field is full (a nemesis)
 
 
 class Spawner:
@@ -821,8 +822,9 @@ class Spawner:
 
 	# Makes sure `count` more can be alive under `limit`, sending off the
 	# furthest field raiders (stock vehicles out of sight, never a boss) to
-	# make the room. False when there is none to be had.
-	func make_room(enemies: EnemySystem, car: CarBody, count: int, limit: int) -> bool:
+	# make the room. False when there is none to be had, unless `always`: what
+	# must come (a nemesis) then goes over the limit.
+	func make_room(enemies: EnemySystem, car: CarBody, count: int, limit: int, always: bool = false) -> bool:
 		var over := alive(enemies) + count - limit
 		while over > 0:
 			var furthest: Enemy = null
@@ -837,7 +839,7 @@ class Spawner:
 					furthest_sq = dx * dx + dz * dz
 					furthest = enemy
 			if furthest == null:
-				return false
+				return always
 			enemies.dismiss(furthest)
 			over -= 1
 		return true
@@ -1190,10 +1192,10 @@ class Spawner:
 		for _i in threat.size:
 			var enemy: Enemy = null
 			if threat.at.is_finite():
-				if make_room(enemies, car, 1, biome.alive_cap - biome.reserve):
+				if make_room(enemies, car, 1, biome.alive_cap - biome.reserve, threat.always):
 					enemy = enemies.spawn(threat.enemy, threat.at.x + SimMath.rand_signed(threat.spread * 20.0), threat.at.y + SimMath.rand_signed(threat.spread * 20.0), health, atan2(car.x - threat.at.x, car.z - threat.at.y))
 			else:
-				enemy = _spawn_at(enemies, threat.enemy, car, threat.bearing + SimMath.rand_signed(threat.spread), health, threat.distance, threat.role)
+				enemy = _spawn_at(enemies, threat.enemy, car, threat.bearing + SimMath.rand_signed(threat.spread), health, threat.distance, threat.role, threat.always)
 			if enemy != null:
 				threat.members.append(enemy)
 
@@ -1256,11 +1258,12 @@ class Spawner:
 	# Sandworms arrive under the sand; everything else drives or walks in.
 	# `distance` is metres out on the spawn ring; left out, it is the ring's own.
 	# `role` is why it is where it is (Biome.spawn_roles). Null when the cap is
-	# full and nothing could be sent off, or the biome refused every point.
-	func _spawn_at(enemies: EnemySystem, kind: String, car: CarBody, angle: float, hp_scale: float, distance: float = -1.0, role: String = "") -> Enemy:
+	# full and nothing could be sent off (`always` comes all the same), or the
+	# biome refused every point.
+	func _spawn_at(enemies: EnemySystem, kind: String, car: CarBody, angle: float, hp_scale: float, distance: float = -1.0, role: String = "", always: bool = false) -> Enemy:
 		if distance <= 0.0 or is_equal_approx(distance, biome.spawn_distance.x):
 			distance = -1.0
-		if not make_room(enemies, car, 1, biome.alive_cap - biome.reserve):
+		if not make_room(enemies, car, 1, biome.alive_cap - biome.reserve, always):
 			return null
 		var at := _place(car, enemies, kind, angle, distance, role)
 		if not at.is_finite():

@@ -10,6 +10,10 @@ extends Biome
 # is RainforestCover's map, and the rest of the biome lives beside this file
 # in scripts/biomes/rainforest/.
 
+# What a kill pays, by the second, as a share of its kind's scrap. Tuned with
+# tools/census.gd so the round levels the car as the Desert's does.
+const SCRAP_PACE := [[0.0, 0.48], [600.0, 0.72], [900.0, 1.15]]
+
 const Cover := preload("res://scripts/biomes/rainforest/forest_cover.gd")
 const ForestProps := preload("res://scripts/biomes/rainforest/forest_props.gd")
 
@@ -275,6 +279,10 @@ var _tug := 0.0
 var _last_roadblock := -1
 
 
+func scrap_pace(time_s: float) -> float:
+	return paced(SCRAP_PACE, time_s)
+
+
 func raiders() -> void:
 	hazards = [floor]
 	banyan.floor = floor
@@ -428,9 +436,9 @@ func raiders() -> void:
 	]
 
 	# Authored here and not left to the framework's steps: half the Desert's
-	# head-count on tougher raiders, and each one worth more, so that the
-	# round still levels the car.
-	baseline = {"hp": 1.55, "damage": 1.3, "speed": 1.0, "count": 1.0, "scrap": 1.6}
+	# head-count on tougher raiders. What each is worth is in SCRAP_PACE.
+	baseline = {"hp": 1.55, "damage": 1.3, "speed": 1.0, "count": 1.0, "scrap": 1.0}
+	full_scrap_kinds = ["hoarder"]
 
 	alive_cap = 100
 	spawn_distance = Vector2(95.0, 120.0)

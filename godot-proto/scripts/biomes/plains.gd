@@ -10,6 +10,10 @@ extends Biome
 # file is the sheet, and the round's script: where the herds stand, when they
 # are woken, the Drive, the Crossing and the nemesis.
 
+# What a kill pays, by the second, as a share of its kind's scrap. Tuned with
+# tools/census.gd so the round levels the car as the Desert's does.
+const SCRAP_PACE := [[0.0, 0.46], [600.0, 0.44], [900.0, 0.65]]
+
 const COBALT := Color("#2f55b4")
 const BONE := Color("#efe6d0")
 
@@ -94,6 +98,10 @@ func place_feature(layout: ChunkLayout, row: Dictionary, count: int, x: float, z
 
 # --- Raiders, herds and the nemesis ---
 
+func scrap_pace(time_s: float) -> float:
+	return paced(SCRAP_PACE, time_s)
+
+
 func raiders() -> void:
 	herds = PlainsHerds.shared()
 
@@ -165,7 +173,8 @@ func raiders() -> void:
 		]},
 	]
 
-	baseline = {"hp": 1.3, "damage": 1.15}
+	baseline = {"hp": 1.3, "damage": 1.15, "scrap": 1.0}
+	full_scrap_kinds = ["hoarder"]
 	alive_cap = 100
 	reserve = 20
 	spawn_roles = {"plains_roper": "side", "plains_drover": "side"}
@@ -501,7 +510,7 @@ func _on_gore(e: EnemySystem.Enemy, ctx: BiomeContext) -> void:
 func spawn_nemesis(tier: int, ctx: BiomeContext) -> Variant:
 	var side := 1.0 if tier % 2 == 1 else -1.0
 	var at := ctx.point_ahead(150.0, 40.0 * side)
-	var e := ctx.spawn("plains_palebull", at.x, at.y, NAN, {"hp_scale": DevTuning.enemy_health_scale * PlainsBulls.PaleBull.tier_health(tier), "keep": true})
+	var e := ctx.spawn("plains_palebull", at.x, at.y, NAN, {"hp_scale": DevTuning.enemy_health_scale * PlainsBulls.PaleBull.tier_health(tier), "keep": true, "always": true})
 	if e == null:
 		return null
 	ctx.warn_of_place("palebull", BiomeDirector.NEMESIS_WARNING, at.x, at.y, true)
