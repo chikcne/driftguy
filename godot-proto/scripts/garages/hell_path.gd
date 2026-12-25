@@ -379,7 +379,7 @@ func _floor() -> void:
 			column += 1
 		z += deep
 		row += 1
-	kit.box(Vector3(19.5, 0.1, FRONT - BACK + 6.8), Vector3(0.0, -0.1, (FRONT + BACK) * 0.5 - 0.7), Color("#1c1415"))
+	kit.box(Vector3(19.5, 0.1, FRONT - BACK + 6.8), Vector3(0.0, -0.085, (FRONT + BACK) * 0.5 - 0.7), Color("#1c1415"))
 	var node := put(kit.build(), Vector3.ZERO)
 	node.set("cast_shadow", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 

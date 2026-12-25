@@ -1,0 +1,124 @@
+{
+	"name": "Shunt",
+	"role": "The Pointsman",
+	"place": "End of Block",
+	"accent": "#e0323c",
+	"conversations": [
+		[
+			"Shed road. Buffers behind you, mind the paint. Sorry. Nobody's painted it.",
+			"See the board? Down trains, every slot full. Up trains, none. I made that side anyway. Looked wrong without it.",
+			"Next down is six minutes. I throw the points, it goes past the door. That's the job. Don't stand on the line."
+		],
+		[
+			"Hearse Train. Six on. It fetches home whatever died up top, and it does not stop here. I see to that.",
+			"Second car's the one. Tall stack. Every so often it drops a black curtain down both flanks and you can't get near.",
+			"So go in sideways. Your white eats the black, and the crew can't see either. Then hit it. Sorry. If you like."
+		],
+		[
+			"You'll want the sheds. There's a hoard in each, and four grates round it. Flues. They fire crossed, two and then the other two.",
+			"Grate goes red, grate goes white, get off the grate. The pair that's just gone is the pair you drive over.",
+			"In on one, load, out on the next. Don't stop to count it. I lost an eyebrow counting it."
+		],
+		[
+			"Down the end the line fans out. Five roads. The Sidings. Dead stock on every one, brakes on, going nowhere.",
+			"Hull's hull. It won't shift for you. Look for the gaps, cross over early, never late. No trains there. They won't wait there either.",
+			"I walked out through that lot in the dark with my hand on the wagons. You'll have headlamps. Use them. Sorry."
+		],
+		[
+			"Right. The engine. The big one. Listen, because I shovelled for it eleven years and nobody else is going to tell you.",
+			"It breathes, same as anything that burns. Four bells, low down, two a side, mouths you could park in.",
+			"So give it something bad to breathe. Slide round it, close, and keep sliding. It turns to look at you and drags them through your smoke.",
+			"Don't shoot the block. Don't ram the block. Not yet. It won't feel it. I've hit it with a shovel."
+		],
+		[
+			"When it's had enough it coughs. The table stops, the shutters blow open, and there's bands under them, lit up like a stove.",
+			"Hit those. Nose first, flat out. You've got seconds. Then the shutters slam, so get off, get round, and choke it again.",
+			"Later it jumps the table and runs the rails, end to end. Lay your smoke along the line then. Last band's on the back wheel.",
+			"I was stood next to that wheel when it coughed once. One bad load of coal. I had a bar in my hand. And I got down and ran."
+		],
+		[
+			"That bell? Some station up top, offering me traffic. Every time one of you sets off. Lovely hand. Very correct.",
+			"I give Line Clear. I always give Line Clear. It's the one thing I have never refused. Sorry.",
+			"There's another signal, for when the train's gone right through and the road's empty behind it. I've never had to send it. I keep that key oiled."
+		],
+		[
+			"Don't look over there. No, all right, look. Gold lights, in the ribs. One of them's by the door with no tag on.",
+			"I'm told it's lit. I'm told it costs nothing. It's four minutes' walk and I've got trains to pass, haven't I?",
+			"She lights them for the ones who go down and don't come back. I came back. I don't know what you'd call that.",
+			"Tell her... no. Don't tell her anything. You're going the other way. Bells, bands, back wheel. Go on. Sorry."
+		]
+	],
+	"events": {
+		"new_driver": [
+			[
+				"You're starting here? From this end? Who signed for that? Don't answer. Nobody signs for anything.",
+				"Sit in it. Check your mirrors. There's nothing good in them. Right. You're mine till the board drops."
+			],
+			[
+				"New hands. Same car. Bell went, I gave Line Clear, and here you are. That's how quick it is.",
+				"You could still get out. I would. I did."
+			],
+			"Morning, or whatever it is. I took the hands off the clock. Get your belt on. Sorry. Please get your belt on."
+		],
+		"nemesis_killed": [
+			[
+				"Hang on. The big beast in the lava's dead? That was you? It's been under the down line since before I had a shovel.",
+				"The trains used to whistle for it. Going over. All that brass, and they whistled. Well. They can stop."
+			],
+			"Every needle on that shelf went over at once, and then nothing. That was the lava beast, was it? Good. Show me your hands. They're steadier than mine."
+		],
+		"near_dead": [
+			"Look at the state of that. I've seen better come back off the buffers. Engine off! Sorry. Engine off. I'll find you some iron.",
+			"Don't touch the door, it's all that's holding the roof up. You're in clear. You're in. Breathe. One of us should."
+		],
+		"after_midnight": [
+			"You're running late, and what's out there runs to time. I had my hand on the points an hour. Don't do that to me. Sorry.",
+			"Past midnight, no floor lit, and in you come on two headlamps. I'd have been under the stairs. I was under the stairs."
+		],
+		"skipped_outpost": [
+			"You ran straight through the last one. Signal against you and everything. I'm not one to talk. I let the lot through.",
+			"Didn't stop up the line? Then when did you last have the bonnet up? No. Don't tell me. Sit. I'll do it."
+		],
+		"last_won": [
+			[
+				"It stopped. The last one stopped it. The whole floor went quiet and I stood here with a lever half over.",
+				"So I sent it. Train out of section. Two, pause, one. My hand was all over the place. They'll think it was a mistake.",
+				"And there's still trains, and there's still you. So maybe it wants stopping twice. Bells, bands, back wheel."
+			]
+		],
+		"last_died_in_hell": [
+			"The last one went down the line past my door. I told them all of it. I go over it, nights, for the bit I left out.",
+			"I heard the last one, down there. I know what a rammed band sounds like. They'd got the hang of it. They'd got it right."
+		],
+		"last_reached_hell": [
+			"The last one got this far. That's further than the drawings say anyone should. I only pass trains. They came on purpose."
+		],
+		"last_died_after_midnight": [
+			"The last one was out after the floor went dark. Go in early. It's no braver late. I'm an authority."
+		],
+		"last_died": [
+			"I gave Line Clear for the last one and nothing came down. I left the needle where it was. It's still there. Second from the end.",
+			"The last one never got to my board. I'd put the kettle on the stove, too. Don't read anything into that."
+		],
+		"last_abandoned": [
+			"The last one got out and walked. Good. Good! No, I mean it. It's a perfectly good way to go. You get used to the noise after."
+		]
+	},
+	"generic": [
+		"Bells, bands, back wheel. Say it going round corners. Sorry. You know it. Go on.",
+		[
+			"Down train in six minutes. Up train, never. I checked the whole board again.",
+			"You've got the road. Take it before I think about it."
+		],
+		"I'd come with you, only there's the levers. Twenty of them. Somebody has to. Go on, get out of my shed. Sorry.",
+		[
+			"Hear that? It's breathing easy tonight. I know that sound. I used to be proud of it.",
+			"Go and spoil it for me."
+		],
+		"Signal's at danger. It's always at danger, I can't shift it. Go past it. Everyone does."
+	],
+	"payout": [
+		"Guns off, hands clear. Level {level}. That's {points}, and it's yours, I don't want it. Spend it on the front end. Sorry. Spend it how you like.",
+		"Level {level}, {points} to the good. Hold still, this one's hot. I've got the glove for it."
+	]
+}
