@@ -127,9 +127,9 @@ func _build() -> void:
 
 	# The morning through the south and east windows, and the dust in it.
 	for along in RIGHT_WINDOWS:
-		GarageAir.shaft(self, Vector3(half_width, 4.65, half_depth - along), Vector3(0.0, 0.0, 0.85), Vector3(0.0, 1.6, 0.0), Vector3.ZERO, {"color": Color(0.95, 0.96, 1.0), "strength": 0.024, "fade": 0.25, "dust": 16})
+		GarageAir.shaft(self, Vector3(half_width, 4.65, half_depth - along), Vector3(0.0, 0.0, 0.85), Vector3(0.0, 1.6, 0.0), Vector3.ZERO, {"color": Color(0.95, 0.96, 1.0), "strength": 0.009, "fade": 0.25, "dust": 16})
 	for along in FRONT_WINDOWS:
-		GarageAir.shaft(self, Vector3(-half_width + along, 4.65, half_depth), Vector3(0.85, 0.0, 0.0), Vector3(0.0, 1.6, 0.0), Vector3.ZERO, {"color": Color(0.95, 0.96, 1.0), "strength": 0.022, "fade": 0.25, "dust": 10})
+		GarageAir.shaft(self, Vector3(-half_width + along, 4.65, half_depth), Vector3(0.85, 0.0, 0.0), Vector3(0.0, 1.6, 0.0), Vector3.ZERO, {"color": Color(0.95, 0.96, 1.0), "strength": 0.009, "fade": 0.25, "dust": 10})
 
 	# Daylight off the floor by the door, and the lamps of the shaft from below.
 	lamp(Vector3(0.0, 1.3, -6.6), Color(0.82, 0.9, 1.0), 0.6, 8.0)
