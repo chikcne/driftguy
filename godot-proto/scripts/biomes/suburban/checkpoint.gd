@@ -383,6 +383,10 @@ func way_through(from: Vector2, target: Vector2) -> Vector2:
 
 # --- drawing -----------------------------------------------------------------------------
 
+func draw_rolls_dice() -> bool:
+	return true
+
+
 func draw(time_s: float, ctx: BiomeContext) -> void:
 	for post in posts:
 		if not ctx.in_view(post.x, post.z, 24.0):

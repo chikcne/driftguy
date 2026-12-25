@@ -855,6 +855,10 @@ func exit(_ctx: BiomeContext) -> void:
 const BEAM_LENGTH := 46.0
 const BEAM_WIDE := 24.0
 
+func draw_rolls_dice() -> bool:
+	return true
+
+
 func draw(time_s: float, ctx: BiomeContext) -> void:
 	var used := 0
 	for c in copies:
