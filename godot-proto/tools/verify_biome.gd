@@ -220,13 +220,20 @@ func _advance() -> bool:
 			_check(_nemesis.life == EnemySystem.LIFE_GONE, "The nemesis dies")
 			_check(_main._run.pending_bonus_points > 0 or _main._run.knowledge_bonus > 0, "main.gd heard of it (nemesis_killed paid %d points)" % _main._run.pending_bonus_points)
 		8:
+			# The fight may have thrown the car back over the border it began
+			# on, where the next copy would be the neighbour's.
+			if Route.biome_id_at(_main._car.x, _main._car.z) != _biome_id:
+				var back := Route.path_at(Route.biome_along(Route.BIOME_ORDER.find(_biome_id)) + 500.0)
+				_main._car.x = back.x
+				_main._car.z = back.y
+				_main._world.update_around(back.x, back.y)
 			_set_clock(Biome.MIDNIGHT + Biome.NEMESIS_EVERY - 10.0)
 			_wait = 60 * 14
 		9:
 			var second := _alive_bosses(2)
 			_check(second.size() == 1, "A tier 2 nemesis arrives at 34:00 (found %d)" % second.size())
 			if not second.is_empty():
-				_check(second[0].max_hp > _first_hp, "and is tougher (%.0f health against %.0f)" % [second[0].max_hp, _first_hp])
+				_check(second[0].max_hp > _first_hp, "and is tougher (%s, %.0f health against %.0f)" % [(second[0].spec as EnemySystem.EnemySpec).id, second[0].max_hp, _first_hp])
 				enemies.hurt(second[0], 1e9)
 			_wait = 120
 		10:
