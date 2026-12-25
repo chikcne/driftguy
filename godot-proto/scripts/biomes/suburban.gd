@@ -20,7 +20,9 @@ const CUTAWAY_RADIUS := 5.0
 const CUTAWAY_ABOVE := 2.2
 const CUTAWAY_KEPT := 0.25
 # What a kill pays, as the round goes on (scrap_pace): tuned with
-# tools/census.gd to the Desert's levelling curve.
+# tools/census.gd to the Desert's levelling curve. SCRAP_SHARE is the full
+# pay, SCRAP_PACE the part of it paid by then.
+const SCRAP_SHARE := 0.37
 const SCRAP_PACE := [[0.0, 0.378], [600.0, 0.541], [900.0, 0.811], [1500.0, 1.0]]
 
 var _hoppers := SuburbHopper.new()
@@ -113,7 +115,7 @@ func raiders() -> void:
 	waves_loop = 4
 	quotas = SuburbWatch.quotas()
 	events = SuburbWatch.events()
-	baseline = {"hp": 1.35, "damage": 1.25, "speed": 1.0, "count": 1.0, "scrap": float(SCRAP_PACE[SCRAP_PACE.size() - 1][1])}
+	baseline = {"hp": 1.35, "damage": 1.25, "speed": 1.0, "count": 1.0, "scrap": SCRAP_SHARE}
 	full_scrap_kinds = ["parcel"]
 	spawn_roles = {"pickup": "ahead", "jingle": "ahead", "removal": "ahead", SuburbMortar.KIND: "ahead", SuburbClubhouse.KIND: "path"}
 	places_spawns = true
