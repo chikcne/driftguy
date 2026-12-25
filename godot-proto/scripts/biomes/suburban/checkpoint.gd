@@ -374,6 +374,9 @@ func way_through(from: Vector2, target: Vector2) -> Vector2:
 		if short > 65.0 or short < -7.0 or absf(across) > float(post.site.get("front", 12.8)) + 6.0:
 			continue
 		var gate := (post.gate_from + post.gate_to) * 0.5
+		if short > 0.5 and short <= 13.0 and absf(across - gate) > 3.2:
+			# Up against the barricade beside its gate: back off first.
+			return post.point(-dir * 17.0, gate)
 		return post.point(-dir * 9.0 if short > 13.0 else dir * 12.0, gate)
 	return target
 

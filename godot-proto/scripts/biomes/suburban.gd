@@ -240,4 +240,14 @@ func _garage_doors(ctx: BiomeContext) -> Array:
 
 
 func way_round(from: Vector2, target: Vector2) -> Vector2:
-	return _checkpoints.way_through(from, target)
+	var past := _checkpoints.way_through(from, target)
+	if past != target:
+		return past
+	# In among the houses, as a player would: back out to the street first,
+	# and not on through the gap the path happens to lie beyond.
+	var at := SuburbPlan.local(from.x, from.y)
+	if SuburbPlan.in_grid(at.x):
+		var off := SuburbStreets.off_roads(at.x, at.y)
+		if off.x > SuburbPlan.EDGE + 3.0 and off.y > SuburbPlan.EDGE + 3.0:
+			return SuburbPlan.world(at.x, float(SuburbStreets.nearest_street(at.y)) * SuburbPlan.BLOCK_Z)
+	return target
