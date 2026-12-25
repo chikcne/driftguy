@@ -28,6 +28,13 @@ func build(_ctx: BiomeContext) -> void:
 	_marks = _batch(box, "res://shaders/look/city_paint.gdshader", MARKS, true)
 
 
+# Another biome may have one of these too: the calls go to the one that is here.
+func enter(_ctx: BiomeContext) -> void:
+	if _batches.size() == 2:
+		_pools = _batches[0]
+		_marks = _batches[1]
+
+
 func _batch(mesh: Mesh, shader: String, most: int, custom: bool) -> SimMath.InstanceBatch:
 	var material := ShaderMaterial.new()
 	material.shader = load(shader)

@@ -727,6 +727,12 @@ static func _wreck_avenue(s: Street) -> void:
 	if c == 0:
 		s.program = CLEAR
 	var side := 1.0 if rng.next() < 0.5 else -1.0
+	# Out of a circus the way keeps to the side of the island it passed on.
+	if s.program in [JAM, PILE_UP, CHICANE]:
+		if absf(from) > SWERVE * 0.5:
+			side = signf(from)
+		elif absf(to) > SWERVE * 0.5:
+			side = signf(to) * (-1.0 if s.program == CHICANE else 1.0)
 	var room := clear_to - clear_from
 	match s.program:
 		CLEAR:
@@ -761,6 +767,8 @@ static func _wreck_avenue(s: Street) -> void:
 					_lay(s, HUSK, first + float(n) * step + rng.next(), -way * (LANE * 0.5 + 1.0 + 1.9), (rng.next() - 0.5) * 0.3, false, rng)
 		JAM:
 			var swaps := rng.next() < 0.3
+			if absf(to) > SWERVE * 0.5:
+				swaps = signf(to) != side
 			var way := side * 4.6
 			var middle := (clear_from + clear_to) * 0.5
 			var lane := PackedVector2Array([Vector2(clear_from - 14.0, from), Vector2(clear_from + 1.0, way)])

@@ -13,7 +13,6 @@ const GUST_AHEAD := 7.0
 const GUST_REACH := 10.0
 const GUST_SPEED := 16.0
 const LAST_GUST := 18.0
-const HOWL_EVERY := 1.7
 
 var _bodies: SimMath.InstanceBatch
 var _drums: SimMath.InstanceBatch
@@ -49,7 +48,6 @@ func build(_ctx: BiomeContext) -> void:
 
 func on_spawn(e: EnemySystem.Enemy, _ctx: BiomeContext) -> void:
 	e.mon_timer = randf() * GUST_EVERY
-	e.mon_cooldown = 0.5
 
 
 func steer(e: EnemySystem.Enemy, dt: float, ctx: BiomeContext) -> void:
@@ -82,10 +80,7 @@ func steer(e: EnemySystem.Enemy, dt: float, ctx: BiomeContext) -> void:
 				SmokeSystem.PUFF_DUST, px, ctx.ground(px, pz) + 0.4, pz,
 				fx * 17.0 + fz * side * 1.5, 1.6, fz * 17.0 - fx * side * 1.5, 0.7, 1.4, 0.8, 0.5, 0.2,
 			)
-	e.mon_cooldown -= dt
-	if e.mon_cooldown <= 0.0:
-		e.mon_cooldown = HOWL_EVERY
-		ctx.audio.drummer_beat(ctx.loudness(e.x, e.z) * 0.8)
+	UrbanSound.loop("brushes", ctx.loudness(e.x, e.z) * 0.8)
 
 
 func on_killed(e: EnemySystem.Enemy, ctx: BiomeContext) -> void:

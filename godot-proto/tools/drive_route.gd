@@ -334,6 +334,7 @@ func _process(_delta: float) -> bool:
 		_stuck_clock = elapsed
 	elif elapsed - _stuck_clock > STUCK_SECONDS:
 		_report("STUCK at (%.0f, %.0f) in %s with %.2f km left" % [car.x, car.z, Route.biome_id_at(car.x, car.z), left / 1000.0], elapsed)
+		_what_is_there(car)
 		_done = true
 		quit(1)
 		return false
@@ -343,6 +344,17 @@ func _process(_delta: float) -> bool:
 		quit(1)
 		return false
 	return false
+
+
+# What stands round a car that has got stuck, east and north of it.
+func _what_is_there(car: CarBody) -> void:
+	var way := Biomes.at(car.x, car.z).way_round(Vector2(car.x, car.z), Route.path_point_ahead(car.x, car.z, LOOK_AHEAD_MIN))
+	print("  heading %.0f at %.1f m/s, making for (%.1f, %.1f)" % [rad_to_deg(car.heading), car.speed, way.x - car.x, way.y - car.z])
+	for o in (_main._world as World).obstacles_near(car.x, car.z, 9.0):
+		print("  scenery (%.1f, %.1f) r %.1f" % [o.x - car.x, o.y - car.z, o.z])
+	for e: EnemySystem.Enemy in _main._enemies.active:
+		if Vector2(e.x - car.x, e.z - car.z).length() < 12.0:
+			print("  %s (%.1f, %.1f)" % [e.spec.id, e.x - car.x, e.z - car.z])
 
 
 func _report(what: String, elapsed: float) -> void:

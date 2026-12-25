@@ -60,6 +60,8 @@ For bends of your own in one stretch, override `path_offset_at(into_x)`: metres 
 
 A path of right angles, through a street grid, uses the same hook: set `shapes_path = true` and `path_wander = 0` and have `path_offset_at()` answer the grid's z, with each north-south leg run over a few metres of x (the Suburban zone's Parkway, `SuburbPlan.path_bz`). `tools/verify_route.gd` then does not ask it to be smooth. `Route.rail_side(biome_index)` says which side of the path the railway is on, and may be asked while the corridor is being laid out. If you put something across the path that a driver has to steer through, override `way_round(from, target)` to say where to aim: only the self-driving tools ask.
 
+For a city, where nothing may bend: `rail_straight = true` runs the track dead straight from border to border, and `lays_path = true` makes the path's z that of the border it came in at plus `path_offset_at()` and nothing else, so the offset must end at `Route.rail_gap(index()) - Route.rail_gap(index() + 1)`. `hard_border = true` keeps the neighbour's scenery from being mixed into the chunks at a border (the Urban zone has all three, `UrbanPlan.path_bz`).
+
 Changing the wander changes the path's length, so rerun `tools/drive_route.gd` and keep the drive near 13 minutes. Run `tools/verify_route.gd` after any change to these.
 
 ## 3. Laying out the ground
@@ -114,6 +116,8 @@ func place_feature(layout: ChunkLayout, row: Dictionary, count: int, x: float, z
 | `set_down(prop, x, z, yaw, scale = 1)` | the same without asking |
 | `add_mesh(prop, transform)` | a picture only |
 | `add_collider(x, z, radius, hard = true, makes_gates = false)` | a round collider of your own |
+| `add_colliders(circles, hard = true, makes_gates = false)` | the same for one thing that takes several: no gate forms inside it |
+| `add_wall_collider(x, z, radius)` | a circle only raiders meet; `Biome.push_out()` is what holds the car off the wall it stands for (section 4) |
 | `reserve(x, z, radius)` | keeps scatter, ruins and gates clear |
 | `add_brush(x, z, scale, yaw = 0)` | one plant of brush (section 5) |
 | `add_scrap(points)` | a group of lying scrap |
@@ -135,6 +139,8 @@ The world fills solid ground in cells `wall_cell` metres across (16, or 8 for st
 
 **Walls of your own.** Set `builds_own_walls = true` (with `solid_mask`) and the world marks no cells, lays no wall colliders and draws no wall props in your chunks: you build the rock in `lay_out_chunk()`, with `layout.add_collider()` for what raiders and the car meet and `layout.add_node(node)` for a mesh or light of the chunk's own, which is freed when the chunk streams out. `solid_at()` is still what `Route.blocked_at()` answers with. The Subterranean zone does this (`scripts/biomes/subterranean/mine_rock.gd`): its walls are a distance field, with circle colliders on a 4 m lattice along every face, each as large as it is deep in the rock.
 
+**Walls of an exact shape.** With `pushes_out = true` the car and every loose body are held off your walls by `push_out(x, z, radius)`, which answers how far to move a circle to bring it clear (ZERO when it touches none). It is asked every step, so keep it arithmetic: find the one or two blocks near the point, not a list. Lay `layout.add_wall_collider()` circles just inside the same walls for the raiders. The Urban zone's chamfered blocks are done so (`UrbanPlan.Slab`).
+
 Queries for spawns, steering and sight lines:
 
 | Call | Gives |
@@ -143,6 +149,7 @@ Queries for spawns, steering and sight lines:
 | `Route.nearest_open(x, z, reach = 96)` | the nearest open ground |
 | `Route.sight_blocked(x0, z0, x1, z1)` | whether solid ground stands between two points |
 | `Route.path_at(...)`, `path_point_ahead(...)` | an open point ahead or behind along the gallery: the path is always open |
+| `World.line_of_fire(x, z, heading, length)` | how far a shot along the ground gets before hard scenery stops it |
 | `World.obstacles_near(x, z, radius)` | every collider and standing plant near a point, as `(x, z, radius)` |
 
 These know the mask, not the scenery: a point can be open and still have a rock on it. `World.resolve()` on a small radius moves a point off scenery.
@@ -163,7 +170,7 @@ For raiders, keep the walls a raider meets within any 35 m under `World.AVOID_MA
 
 **Drift gates.** A gate forms between any two obstacles a gate's width apart. Set `gates_between_obstacles = false` where buildings would make a gate of every gap; gates the generator places (`gate_chance`) still count, and so do colliders you add with `makes_gates = true`.
 
-**Streets.** `Biome.streets()` reads the grid your look paints, and `StreetGrid` answers questions about it as static functions: `from_roads`, `in_block`, `road_at`, `to_road`, `heading_along`. `lot_buildings` stands a building on a share of the plots between the streets, which is Suburban's first pass. Override `street_origin()` to move the grid: the ground is painted to match in a round that starts in your biome. Urban's first pass shows the mask and the grid together.
+**Streets.** `Biome.streets()` reads the grid your look paints, and `StreetGrid` answers questions about it as static functions: `from_roads`, `in_block`, `road_at`, `to_road`, `heading_along`. `lot_buildings` stands a building on a share of the plots between the streets, which is Suburban's first pass. Override `street_origin()` to move the grid: the ground is painted to match in a round that starts in your biome. A look can also have the ground shader's `city_*` uniforms set by the biome when the car enters it, for streets of more than one width, an avenue with a track down it and paved yards (`BiomeUrban._paint_streets`); they are off for everyone else.
 
 **Depots.** Override `depot_meshes(empty)` to redress a depot's buildings by name (`shed`, `fuel_tower`, `tank`, `mast`); the colliders and the hoard stay where they are. Dress the line itself with `"line": "rail"` features, and put level crossings at `Route.crossings()`.
 

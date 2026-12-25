@@ -88,6 +88,14 @@ func update(_dt: float, ctx: BiomeContext) -> void:
 	_man_block(ctx)
 
 
+# Light spills across the pavement from a shop that has just opened.
+func draw(_time_s: float, _ctx: BiomeContext) -> void:
+	for door in doors._opening:
+		var glow := 1.0 - SimMath.saturate((float(door["age"]) - 1.5) / 1.8)
+		var way := float(door["heading"])
+		UrbanGlow.pool(float(door["x"]) + sin(way) * 3.0, float(door["z"]) + cos(way) * 3.0, 5.5, Color(1.0, 0.72, 0.34) * (0.9 * glow))
+
+
 # --- shutters ---
 
 # Arms a row of shutters along the wall the car is coming up to.

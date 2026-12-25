@@ -37,6 +37,8 @@ Declaration mistakes (an unknown key, a kind that does not exist, a sheet with f
 | Ground that is dangerous in a shape of its own, painted to match | `World.ground_field` (below, *Borrowing*: the lava) |
 | The world relit for a while: a false dawn, an eruption | `ctx.main._look.relight(mood, weight)` |
 | The clock shown underground | `show_clock()` |
+| A War Train that cannot shoot through buildings | `walls_block_sight` with `sight_blocked(ax, az, bx, bz)`, and `shell_spot(x, z)` for where its shells may land |
+| A raider the car has lost brought back into the fight | `ctx.spawner.reseat(enemy, Vector3(x, z, heading))` |
 
 ## The wave sheet
 
@@ -331,6 +333,7 @@ Every biome's kinds are declared at boot, so `ctx.spawn()` takes any biome's var
 - **A garage door or shutter with raiders behind it** (`scripts/biomes/suburban/ambush_door.gd`, `AmbushDoor`, a creature): `var _doors := AmbushDoor.new("urban_shutter", mesh)`, `creatures = [_doors]`, then `_doors.doors_near = func(ctx): return [{"key": k, "x": x, "z": z, "heading": out, "kinds": ["bike", "truck"], "count": 3}]` for fixed ones, or `_doors.arm(door, ctx)` for one now. It rattles for `"seconds"` with a ring filling, during which the car, smoke or a weapon can break it; then it goes up and lets them out along `"heading"`. `from_time` holds them all back until a time in the round.
 - **Walking trees** (`scripts/biomes/rainforest/rootwalker.gd`): `Rootwalker.walker(null)` in your `creatures`, with an `id` of your own. `arrives_awake` skips the standing tree, and `tree_mesh`, a callable that returns a mesh of the same height, dresses it for your biome (Hell's Thorns).
 - **Sounds** in `GameAudio`: `hooves(dt, level)` is a low rumble loop to call each frame with a level from 0 to 1, and `bellow(loudness)` is a one-shot. For a sound of your own, `add_sound(name, stream)` once and `play(name, loudness, pitch)` after; `has_sound(name)` says whether it is there (`HellSounds` makes a dozen in code).
+- **Light and warnings laid on the ground** (`scripts/biomes/urban/glow.gd`, `UrbanGlow`, a hazard to put first in yours): each frame, `UrbanGlow.pool(x, z, radius, colour)` is a lamp's light, `strip(x, z, heading, length, width, colour)` a lane or a line of fire, whole or dashed, and `ring(...)` a circle. They are projected on what the camera sees (`shaders/look/city_light.gdshader`, `city_paint.gdshader`), so they lie on kerbs, wrecks and roofs without floating, and the `over` ones show through smoke. They need nothing cleared: what is not asked for again is gone next frame.
 
 `tools/bench.gd` takes `stage=<name>` and calls your biome's `bench_stage(name, ctx)` once a second if it has one, so a bench can be run with your heaviest thing on screen.
 

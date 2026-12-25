@@ -262,8 +262,9 @@ static func dustcart(kit: ModelKit) -> void:
 		.box(Vector3(0.24, 0.2, 0.24), Vector3(-0.8, 2.66, 1.9), AMBER) \
 		.box(Vector3(0.24, 0.2, 0.24), Vector3(0.8, 2.66, 1.9), AMBER)
 	hazard(kit, 1.2, -3.0, 2.0, 0.4)
-	number(kit, 4, Vector3(-0.42, 3.08, -0.8), 1.3, WHITE)
-	number(kit, 7, Vector3(0.48, 3.08, -0.8), 1.3, WHITE)
+	# Plain bands across the roof. (Figures ran together there, seen from above.)
+	for z: float in [0.3, -0.5, -1.9]:
+		kit.box(Vector3(1.7, 0.05, 0.34), Vector3(0.0, 3.07, z), WHITE)
 
 
 static func cruiser(kit: ModelKit) -> void:

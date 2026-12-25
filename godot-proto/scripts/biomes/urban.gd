@@ -20,7 +20,7 @@ const SMOKE_LAUNCH := 0.45
 # tools/census.gd to the Desert's levelling curve. SCRAP_SHARE is the full
 # pay, SCRAP_PACE the part of it paid by then.
 const SCRAP_SHARE := 0.4
-const SCRAP_PACE := [[0.0, 0.75], [300.0, 0.62], [600.0, 0.5], [900.0, 0.8], [1500.0, 1.0]]
+const SCRAP_PACE := [[0.0, 0.75], [300.0, 0.6], [600.0, 0.47], [900.0, 0.72], [1500.0, 0.9]]
 const RESEAT_EVERY := 0.5
 const RESEAT_AFTER := 4.0
 const RESEAT_BOSS_AFTER := 6.0

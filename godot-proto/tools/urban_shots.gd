@@ -248,8 +248,11 @@ func _pilot(dt: float) -> Vector3:
 			for e: EnemySystem.Enemy in ctx.enemies.active:
 				if e.spec.id == "urban_shutter" and ctx.distance_to_car(e.x, e.z) < 45.0:
 					_snap("door%d" % int(e.mon_state), 3)
-			if doors == null:
-				pass
+			for door in doors._opening:
+				if ctx.in_view(door["x"], door["z"], -4.0):
+					for age: float in [0.12, 0.5, 1.1]:
+						if absf(float(door["age"]) - age) < 0.03:
+							_snap("open_%d" % int(age * 100.0), 2)
 		"fight":
 			return _fight(dt, ctx)
 		"hunted":
