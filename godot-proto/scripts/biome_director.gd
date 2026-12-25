@@ -338,6 +338,16 @@ func draw(driver: BiomeCreature, e: EnemySystem.Enemy, time_s: float) -> void:
 		driver.draw_one(e, time_s, ctx)
 
 
+func draw_what_rolls_dice(time_s: float) -> void:
+	for creature in _creatures:
+		if creature.draw_rolls_dice():
+			creature.draw(time_s, ctx)
+	if _biome != null:
+		for hazard: BiomeHazard in _biome.hazards:
+			if hazard.draw_rolls_dice():
+				hazard.draw(time_s, ctx)
+
+
 func finish_render(time_s: float) -> void:
 	for creature in _creatures:
 		creature.draw(time_s, ctx)

@@ -1406,11 +1406,11 @@ func _simulate(dt: float) -> void:
 	Perf.mark("smoke.update")
 	_update_camera(dt)
 	Perf.mark("camera")
-	if draws or _biomes.draw_rolls_dice:
-		_enemies.render_all(_clock)
-		Perf.mark("enemies.render")
 	if draws:
 		_draw_frame(dt)
+	elif _biomes.draw_rolls_dice:
+		_enemies.render_only_what_rolls_dice(_clock)
+		Perf.mark("enemies.dice")
 
 	var needed := Upgrades.scrap_needed(_level)
 	var parked := _forced_park if not _forced_park.is_empty() else Route.outpost_parked_in(_car.x, _car.z, _car.speed)
@@ -1428,6 +1428,8 @@ func _simulate(dt: float) -> void:
 
 
 func _draw_frame(dt: float) -> void:
+	_enemies.render_all(_clock)
+	Perf.mark("enemies.render")
 	_update_car_visuals(dt)
 	Perf.mark("car_visuals")
 	_train.render(_clock)
