@@ -84,6 +84,8 @@ static func defs() -> Dictionary:
 		"platform": plain.call("platform", platform()),
 		# Things the car knocks about: they weigh next to nothing.
 		"bin": Props.PropDef.new("bin", bin(), Props._solid(0.45), 1.0, 1.0, true, 0.0, Props._stalk(0.05, 1.1, 0.4)),
+		# A garden fence panel: the car, or anything heavy, sends it flying.
+		"fence": Props.PropDef.new("fence", fence(), [] as Array[Props.LocalCollider], 1.0, 1.0, false, 0.0, _panel()),
 		# What the Groundskeeper spits out: a cube of the street, a wreck's weight.
 		"bale": Props.PropDef.new("bale", bale(), Props._solid(1.2), 1.0, 1.0, true, 0.0, Props._stalk(1.0, 2.2, 1.0)),
 		"trolley": Props.PropDef.new("trolley", trolley(), Props._solid(0.5), 1.0, 1.0, true, 0.0, Props._stalk(0.04, 1.0, 0.45)),
@@ -237,9 +239,11 @@ static func fence() -> ArrayMesh:
 	return kit.build()
 
 
-# A fence plank, for the splinters a broken panel throws.
-static func plank() -> ArrayMesh:
-	return ModelKit.new().box(Vector3(1.3, 0.14, 0.05), Vector3.ZERO, WHITE).build()
+static func _panel() -> Props.LooseSpec:
+	var points: Array[Vector4] = []
+	for n in 6:
+		points.append(Vector4((float(n) - 2.5) * 1.5, 0.6, 0.0, 0.45))
+	return Props.LooseSpec.new(0.04, 0.6, 0.6, points)
 
 
 # A semi's cab, on its wheels, nose along +Z.

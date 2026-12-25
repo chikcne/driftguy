@@ -53,6 +53,9 @@ To shape the lines in your biome, set these in your `_init()`:
 
 For bends of your own in one stretch, override `path_offset_at(into_x)`: metres added to the path's z at `into_x` metres east of your west border, on top of the wander. The Desert weaves the path through its Boneyard and Spires with it and leaves the rest alone. Keep it zero and flat at both borders and near the junction, and keep the sum inside what `tools/verify_route.gd` allows: no bend tighter than 90 m.
 
+
+A path of right angles, through a street grid, uses the same hook: set `shapes_path = true` and `path_wander = 0` and have `path_offset_at()` answer the grid's z, with each north-south leg run over a few metres of x (the Suburban zone's Parkway, `SuburbPlan.path_bz`). `tools/verify_route.gd` then does not ask it to be smooth. `Route.rail_side(biome_index)` says which side of the path the railway is on, and may be asked while the corridor is being laid out. If you put something across the path that a driver has to steer through, override `way_round(from, target)` to say where to aim: only the self-driving tools ask.
+
 Changing the wander changes the path's length, so rerun `tools/drive_route.gd` and keep the drive near 13 minutes. Run `tools/verify_route.gd` after any change to these.
 
 ## 3. Laying out the ground
@@ -147,6 +150,8 @@ For raiders, keep the walls a raider meets within any 35 m under `World.AVOID_MA
 **Brush** is undergrowth that only the car meets. `brush` is how many plants a chunk gets, and `add_brush()` places more by hand. The knobs are `brush_prop`, `brush_scale`, `brush_radius` and `brush_drag`. Brush is not in the grids the native code reads, so raiders drive through it. The car shreds what it touches: the plant vanishes and the car loses `brush_drag` of its speed (half with the Ram Plow). `World.shred_brush(x, z, radius)` clears it for blasts and the like and returns the count; pass `regrow = true` to bring it back. `World.on_brush_shredded` is called with `(x, z)` for each plant, for a leaf burst or a stub. A chunk holds at most 1,024. Brush streams with its chunk, not in a smaller radius of its own. Whether the railway, a depot, the path or an outpost can reach a chunk is asked once for the whole chunk, so a plant in a chunk far from all four costs none of those checks.
 
 **Colliders at run time.** `World.add_collider(x, z, radius, hard = true)` returns an id; `World.remove_collider(id)` takes it away. They reach the car, raiders and loose bodies within 0.25 s, or at once after `World.refresh_colliders()`. They make no drift gates and are forgotten when the world is reset. Cap how many you keep: every one is in the grid raiders search.
+
+**Things thrown about.** `World.drop_loose(prop, x, y, z, yaw)` sets a prop's loose body down as if it had been knocked over there, `World.take_loose(body)` takes one away, and `World.flatten_lane(x, z, heading, length, half_width)` knocks over everything in a lane that can be, and its brush, without moving what comes through (the Groundskeeper's deck). `World.get_loose_bodies()` lists what is loose.
 
 **Seeing through tall scenery.** `World.set_cutaway(at, radius, above = 4.5, kept = 0.3)` thins the scenery that stands between the camera and a point: fragments more than `above` metres over the point whose line of sight lands within `radius` of it are dithered down to `kept` of their pixels. Call it each frame with the car's position from your `update()` and clear it with a radius of 0 in `exit()`; it is off unless a biome asks. The Rainforest uses it so that a tree crown never hides the car. It is three uniforms on `shaders/look/scenery_painted.gdshader` (`cutaway`, `cutaway_above`, `cutaway_kept`), skipped in the shadow pass, so shadows stay whole.
 

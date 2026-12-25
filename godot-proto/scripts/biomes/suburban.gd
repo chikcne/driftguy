@@ -28,6 +28,8 @@ var _clubhouse := SuburbClubhouse.new()
 var _checkpoints := RoadCheckpoint.new()
 var _garages := AmbushDoor.new("garage_door")
 var _mower := Groundskeeper.new()
+var _railway := SuburbRailway.new()
+var _halts := {}
 
 
 func _init() -> void:
@@ -82,6 +84,13 @@ func lay_out_chunk(layout: ChunkLayout) -> void:
 	SuburbLayout.lay_out(layout)
 
 
+# Depots here are commuter halts.
+func depot_meshes(_empty: bool) -> Dictionary:
+	if _halts.is_empty():
+		_halts = SuburbRailway.halt_meshes()
+	return _halts
+
+
 func enter(ctx: BiomeContext) -> void:
 	# The street grid the ground paints is the plan's, whichever outpost the
 	# round began at.
@@ -95,7 +104,7 @@ func raiders() -> void:
 	creatures = [SuburbBins.new(), SuburbMortar.new(), _clubhouse, _hoppers, _checkpoints.wardens("warden"), _garages, _mower]
 	nemesis = {"kind": Groundskeeper.KIND, "jackpot": 0.0}
 	_mower.raze = _checkpoints.raze
-	hazards = [_checkpoints]
+	hazards = [_checkpoints, _railway, SuburbLights.new()]
 	_checkpoints.sites_near = _checkpoint_sites
 	_garages.doors_near = _garage_doors
 	_garages.from_time = GARAGES_FROM

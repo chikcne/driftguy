@@ -468,7 +468,13 @@ static func _row(site: Site, plan: SuburbPlan.Row, at: Vector2, size: float) -> 
 			var shed_bz := float(plan.j) * SuburbPlan.BLOCK_Z + SuburbPlan.EDGE + SuburbPlan.ALLEY_V + plan.facing * (SuburbPlan.ALLEY_HALF + 2.0)
 			if site.mesh("shed", bx + 4.6, shed_bz, yaw):
 				site.solid(bx + 4.6, shed_bz, SuburbProps.SHED_RADIUS)
-		elif yard_roll < 0.83 and plan.facing > 0.0:
+		# What is left of the garden fences: along the alley, and between yards.
+		var fence_roll := SuburbPlan._dice(plan.i, plan.j, plan.row, k, 17)
+		if fence_roll < 0.6:
+			site.prop("fence", bx - 3.4, float(plan.j) * SuburbPlan.BLOCK_Z + SuburbPlan.EDGE + SuburbPlan.ALLEY_V + plan.facing * (SuburbPlan.ALLEY_HALF + 0.3), 0.0)
+		if fence_roll > 0.35 and k > 0:
+			site.prop("fence", bx - SuburbPlan.LOT * 0.5, yard + plan.facing * 1.5, PI * 0.5)
+		if yard_roll >= 0.5 and yard_roll < 0.83 and plan.facing > 0.0:
 			site.prop("deadTree", bx - 3.0, yard, roll * TAU, 1.0, 1.0)
 	# What stands in the gaps between neighbours.
 	for g in SuburbPlan.LOTS - 1:

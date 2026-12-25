@@ -121,6 +121,8 @@ It can change:
 
 - its name, the fourteen multiplied numbers, and any `EnemySpec` field through `"set"`: size and mass, armour and weak-side bonuses, `molotov`, `fragile`, `recycles`, how long its wreck slides
 - the `traits` its base kind's script reads (`EnemyVariants.TRAITS` lists them: a camel's spit, a worm's timing, a bomber's fuse and blast)
+- its whole model: the look key `"model"`, a `func(kit: ModelKit) -> void` that builds the body in place of the stock one (wheels, riders and all; the Suburban zone's station wagon and removal van)
+- what a carrier drops: the trait `"pod"`, the id of the kind it drops
 - its look: a tint, exact colours swapped, the scale of model and body together, boxes, cylinders and blobs added, and glows after dusk
 - one habit, in `think`
 
@@ -224,6 +226,8 @@ Small things need no class: `Biome.enter(ctx)`, `update(dt, ctx)` and `exit(ctx)
 - **World and effects**: `ground`, `in_view`, `point_ahead`, `distance_to_car`, `blast`, `ring`, `shake`, `dust`, `drop_scrap`, `loudness`.
 - **Once**: `once(key)` is true the first time it is asked in a round. A thing scripted for a place is `if ctx.distance_to_car(x, z) < 300.0 and ctx.once("grove_3"): ...` in `update()`; one scripted for a time is an event with `"once": true`.
 
+`ctx.main.pay_drift_gate(width)` pays the car as a drift gate of that width would, if it is sliding on hot tyres now, and answers with the experience paid (0 if it is not).
+
 ### Car modifiers
 
 `ctx.car_mods` (`scripts/car_mods.gd`) is the one place to ask something of the car for a frame, so that two hazards at once add up. Call from `update()` every frame the thing lasts; it applies to the car's next physics step and is then forgotten.
@@ -257,6 +261,8 @@ A nemesis that is not one enemy (a helicopter, a boss of several parts, a serpen
 
 A nemesis whose armour opens and closes cannot ask the native code for it: every source of damage, smoke included, is applied natively at the kind's one rate. Read the enemy's health in `steer()` and give back the share the armour would have stopped (`DesertDawn._armour` in `scripts/biomes/desert/desert_dawn.gd`), leaving a blow that takes it to zero alone.
 
+A net, or an engine seized by coolant, stops the native code steering an enemy at all, `steer()` included, and a net launcher renews it for as long as the car is near. A nemesis that moves itself should clear `e.net_timer` and `e.seize_timer` in `update()` (`Groundskeeper`). Glowing parts drawn over a raider's body need a material that writes stencil 1, or the through-smoke silhouette is painted over them (`Groundskeeper.build`).
+
 To relight the world while yours is about, call `ctx.main._look.relight(mood, weight)` every frame from the creature's `update()`: `mood` holds any keys of a `WorldLook` mood, plus `"sun_heading"`, a `Vector2` pointing at the light in sim (x, z), and `weight` 0 to 1 is how far the time of day's own light is turned toward it. Weight 0 gives the sky back. The painted ground is lit by `"ground_light"` and not by the sun, so give both. A second `DirectionalLight3D` would double the ground's brightness.
 
 Flat damage covers rams. A nemesis built on a worm, camel or bomber still breaches, spits or blasts for damage that follows the clock.
@@ -282,7 +288,7 @@ A biome whose lamps do not fail in a straight line sets the cave's light itself:
 
 ## Borrowing from another biome
 
-Every biome's kinds are declared at boot, so `ctx.spawn()` takes any biome's variant or creature id anywhere, and a creature's `update()` and `draw()` run in every biome once it is built. Two things are written to be borrowed:
+Every biome's kinds are declared at boot, so `ctx.spawn()` takes any biome's variant or creature id anywhere, and a creature's `update()` and `draw()` run in every biome once it is built. These are written to be borrowed:
 
 - **Herds** (`scripts/biomes/plains/herds.gd`). `PlainsHerds.shared(ctx)` returns the one herd system and builds it where you are. `add_herd(ctx, x, z, count, heading, state, options)` makes a herd grazing, walking, bedded or already stampeding (`options`: `bulls`, `kind` for the black Night Herd animals, `committed` for one that smoke cannot turn, `no_scrap`, `abreast`, `crescent`); `spook_toward(herd, heading, ctx)`, `spook_near(x, z, reach, ctx)`, `goad()`, `move_herd()` and `remove_herd()` drive it. Pass your `on_player_hit` on to `herds.player_hit(e, closing_speed, ctx)` and your `on_blast` to `herds.blast_at(x, z, ctx)`, or the herd neither bogs the car down nor bolts from an explosion. Animals near the car are real enemies and count against your cap (at least 20, at most `herds.real_limit`); the rest are drawn only.
 - **Lava** (`scripts/biomes/magma/lava.gd` and `lava_tide.gd`). `Lava` says where lava is, `LavaTide` is the hazard that burns with it: the car, its tyres (heat bands, cooked tyres, blowouts), the raiders by weight, scrap, thrown slag and frost crust, and the picture on the ground. To flood a stretch of another underground biome, add a tide to its hazards and give it a pool:
@@ -304,6 +310,22 @@ Every biome's kinds are declared at boot, so `ctx.spawn()` takes any biome's var
   `metres` is a height on the terrain, which runs from about -3 to +3: -1.0 fills only the hollows (a sump), +0.5 is the Magma at midnight. Move it a little each frame to raise or drain it. There is one pool at a time. The path, the track, outposts, depots and the Terminus stay dry at any level, as in the Magma, and the painted shore is the one that burns. It works in the Magma and in Hell; the masks are not laid out for the surface or the Subterranean. For small static pools or thrown lava use `Lava.add_slag(x, z, radius, seconds, tag)` (64 at once) and for ice over it `Lava.add_frost()`. Ask `Lava.depth(x, z)` (under 0 is lava, under `SKIN_DEPTH` skin), `Lava.heat()`, `Lava.is_molten()`, `Lava.nearest_dry()`, `Lava.nearest_lava()` and `Lava.lava_between()`. A `LavaSmokes` with its `tide` set, its `on_smoke` and `on_jolt` passed on from yours, brings what lava does to the smokes. Tested by flooding a stretch of Hell; no biome but the Magma does it yet.
 
   Under it, `World.ground_field` is a static callable, `(base_ix, base_iz, side) -> PackedFloat32Array`, that gives three numbers for each corner of a chunk's ground; they reach the ground shader as `CUSTOM0`. The Magma has it.
+
+- **A roadblock** (`scripts/biomes/suburban/checkpoint.gd`, `RoadCheckpoint`, a hazard): a barricade across a road with a crew behind it, one weak gate the car breaks through, skips and rubble out to the walls, and scrap behind. Make one in your biome's fields and declare its crew in `raiders()`:
+
+  ```gdscript
+  var _blocks := RoadCheckpoint.new()
+
+  func raiders() -> void:
+      creatures = [_blocks.wardens("urban_warden")]
+      hazards = [_blocks]
+      _blocks.sites_near = func(ctx: BiomeContext) -> Array:
+          return [{"key": "5th_and_main", "x": x, "z": z, "heading": PI * 0.5,
+              "half_road": 6.0, "front": 14.0, "gate_side": 1.0, "bottles": 2, "siren": true}]
+  ```
+
+  `sites_near` is asked for the fixed ones near the car; `raise(site, ctx)` puts one up now, `strike(key, ctx)` takes it away and `raze(x, z, radius, ctx)` wrecks it for the round. Every key of a site is in the file's header. `extra_bottles` adds throwers to every crew (a night shift), `"calls"` replaces the three raiders a siren brings, and `way_through(from, target)` is the point to aim at to pass the gates: return it from your `Biome.way_round()` or the self-driving tools stop at the first one. Give the `wardens()` kind an id of your own, and pass a different look by subclassing its `Warden` creature.
+- **A garage door or shutter with raiders behind it** (`scripts/biomes/suburban/ambush_door.gd`, `AmbushDoor`, a creature): `var _doors := AmbushDoor.new("urban_shutter", mesh)`, `creatures = [_doors]`, then `_doors.doors_near = func(ctx): return [{"key": k, "x": x, "z": z, "heading": out, "kinds": ["bike", "truck"], "count": 3}]` for fixed ones, or `_doors.arm(door, ctx)` for one now. It rattles for `"seconds"` with a ring filling, during which the car, smoke or a weapon can break it; then it goes up and lets them out along `"heading"`. `from_time` holds them all back until a time in the round.
 - **Sounds** in `GameAudio`: `hooves(dt, level)` is a low rumble loop to call each frame with a level from 0 to 1, and `bellow(loudness)` is a one-shot.
 
 `tools/bench.gd` takes `stage=<name>` and calls your biome's `bench_stage(name, ctx)` once a second if it has one, so a bench can be run with your heaviest thing on screen.

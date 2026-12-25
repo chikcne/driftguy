@@ -157,7 +157,7 @@ static func variants() -> Array:
 			"traits": {"hatches": "paperboy"}, "model": bin_pod,
 		},
 		{
-			"id": "removal", "of": "carrier", "name": "Removal Van", "hp": 170.0 / 160.0, "traits": {"pods": "bin_pod"},
+			"id": "removal", "of": "carrier", "name": "Removal Van", "hp": 170.0 / 160.0, "traits": {"pod": "bin_pod"},
 			"model": removal, "glows": [_beacon(3.6, 1.6)],
 		},
 		{
