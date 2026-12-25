@@ -775,7 +775,7 @@ static func _wreck_avenue(s: Street) -> void:
 			var bus_at := int(rng.next() * 6.0) if rng.next() < (0.9 if district == JAM_TOWN else 0.4) else -1
 			var n := 0
 			while u < clear_to - 2.0:
-				for lane_v: float in [-9.4, -6.0, -2.6, 0.8, 4.2, 7.6, 11.0]:
+				for lane_v: float in [-9.4, -6.0, -2.6, 0.8, 4.2, 7.6]:
 					var v := lane_v + (rng.next() - 0.5) * 0.5
 					var off := absf(v - s.lane_at(u))
 					if off < LANE * 0.5 + 1.1 or rng.next() < 0.2:

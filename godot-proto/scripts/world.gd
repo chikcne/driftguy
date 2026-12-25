@@ -747,6 +747,35 @@ func obstacles_near(x: float, z: float, radius: float) -> PackedVector3Array:
 	return found
 
 
+# How far something fired along the ground from (x, z) gets before it meets
+# hard scenery, `length` at most. What can be knocked over does not stop it.
+func line_of_fire(x: float, z: float, heading: float, length: float) -> float:
+	var fx := sin(heading)
+	var fz := cos(heading)
+	var best := length
+	var x1 := x + fx * length
+	var z1 := z + fz * length
+	var min_x := maxi(int(floor(minf(x, x1) / COLLIDER_CELL)) - _grid_ox, 0)
+	var max_x := mini(int(floor(maxf(x, x1) / COLLIDER_CELL)) - _grid_ox, GRID_SPAN - 1)
+	var min_z := maxi(int(floor(minf(z, z1) / COLLIDER_CELL)) - _grid_oz, 0)
+	var max_z := mini(int(floor(maxf(z, z1) / COLLIDER_CELL)) - _grid_oz, GRID_SPAN - 1)
+	for gz in range(min_z, max_z + 1):
+		var row := gz * GRID_SPAN
+		for gx in range(min_x, max_x + 1):
+			for k in range(_col_start[row + gx], _col_start[row + gx + 1]):
+				if _col_hard[k] == 0:
+					continue
+				var dx := _col_x[k] - x
+				var dz := _col_z[k] - z
+				var along := dx * fx + dz * fz
+				var off := dx * fz - dz * fx
+				var r := _col_r[k]
+				if along <= 0.0 or absf(off) >= r:
+					continue
+				best = minf(best, maxf(0.0, along - sqrt(r * r - off * off)))
+	return best
+
+
 func _resolve_obstruction(body: LooseSystem.LooseBody, radius: float, out: LooseSystem.Obstruction) -> void:
 	var c := _loose_contact
 	resolve(body, radius, c)

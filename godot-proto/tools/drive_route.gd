@@ -83,6 +83,7 @@ var _hits := 0
 var _was_hit := false
 var _dodge_side := 0.0
 var _nosed_in := 0.0
+var _nose_at := Vector2.INF
 var _dashes := 0
 var _deaths := 0
 var _stuck_clock := 0.0
@@ -302,7 +303,12 @@ func _process(_delta: float) -> bool:
 		_minute_driven = 0.0
 		_minute_hits = 0
 
-	_nosed_in = _nosed_in + _delta if car.speed < 1.0 and elapsed > 3.0 and left > 100.0 else 0.0
+	# Grinding on the spot between two wrecks counts as standing still.
+	if at.distance_to(_nose_at) > 2.5 or elapsed <= 3.0 or left <= 100.0:
+		_nose_at = at
+		_nosed_in = 0.0
+	else:
+		_nosed_in += _delta
 	var dash := InputEventKey.new()
 	dash.keycode = KEY_X
 	dash.pressed = _nosed_in > NOSED_IN_SECONDS

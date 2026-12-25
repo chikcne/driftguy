@@ -731,19 +731,24 @@ class Spawner:
 			var at := _place(car, enemies, spec.id, _pick_bearing(), -1.0, "")
 			if not at.is_finite():
 				continue
-			enemy.x = at.x
-			enemy.z = at.y
-			enemy.heading = at.z
-			enemy.vx = 0.0
-			enemy.vz = 0.0
-			enemy.stuck = 0.0
-			EnemySystem.end_akira_slide(enemy)
-			enemy.akira_blend = 0.0
-			enemy.net_timer = 0.0
-			enemy.oil_timer = 0.0
-			enemy.oil_slip = 0.0
-			enemy.burn_timer = 0.0
-			enemy.clear_tracks()
+			reseat(enemy, at)
+
+	# Brings a raider the fight has left behind round again: it stands at
+	# (x, z, heading) as if it had just arrived, but for its wounds.
+	func reseat(enemy: Enemy, at: Vector3) -> void:
+		enemy.x = at.x
+		enemy.z = at.y
+		enemy.heading = at.z
+		enemy.vx = 0.0
+		enemy.vz = 0.0
+		enemy.stuck = 0.0
+		EnemySystem.end_akira_slide(enemy)
+		enemy.akira_blend = 0.0
+		enemy.net_timer = 0.0
+		enemy.oil_timer = 0.0
+		enemy.oil_slip = 0.0
+		enemy.burn_timer = 0.0
+		enemy.clear_tracks()
 
 	# Takes up `here`'s sheet at the current time, and its baseline.
 	func _enter_biome(here: Biome, time_s: float, enemies: EnemySystem) -> void:
