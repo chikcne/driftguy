@@ -29,6 +29,7 @@ var _sweeper := UrbanSweeper.new()
 var _tar := UrbanTarWagon.new()
 var _longshot := UrbanLongshot.new()
 var _tolls := UrbanTolls.new()
+var _curfew := UrbanCurfew.new()
 var _astray := {} # raider -> seconds it has been out of touch with the car
 var _reseat_wait := 0.0
 var _reseat_half := 0
@@ -65,6 +66,7 @@ func _init() -> void:
 	builds_own_walls = true
 	pushes_out = true
 	covers_smoke = true
+	walls_block_sight = true
 
 
 func path_offset_at(into: float) -> float:
@@ -81,6 +83,15 @@ func push_out(x: float, z: float, radius: float) -> Vector2:
 	return UrbanPlan.push_out(at.x, at.y, radius)
 
 
+func sight_blocked(ax: float, az: float, bx: float, bz: float) -> bool:
+	return UrbanLanes.sight_blocked(UrbanPlan.local(ax, az), UrbanPlan.local(bx, bz))
+
+
+func shell_spot(x: float, z: float) -> Vector2:
+	var at := UrbanPlan.local(x, z)
+	return UrbanPlan.world_of(UrbanLanes.in_the_street(at.x, at.y, 2.0))
+
+
 func own_props() -> Dictionary:
 	return UrbanProps.defs()
 
@@ -92,8 +103,9 @@ func lay_out_chunk(layout: ChunkLayout) -> void:
 func raiders() -> void:
 	variants = UrbanTollmen.variants()
 	_tolls.longshot = _longshot
-	creatures = [_sweeper, _tar, _longshot, _tolls.doors]
-	hazards = [UrbanGlow.new(), _tolls, _tolls.blocks, UrbanSewer.new()]
+	_longshot.on_slug = _curfew.slug
+	creatures = [_sweeper, _tar, _longshot, _tolls.doors, _curfew]
+	hazards = [UrbanGlow.new(), UrbanSound.new(), UrbanLights.new(), UrbanTramway.new(), _tolls, _tolls.blocks, UrbanSewer.new()]
 	waves = UrbanTollmen.waves()
 	waves_loop = UrbanTollmen.LOOP
 	quotas = UrbanTollmen.quotas()
@@ -119,6 +131,10 @@ func place_spawn(x: float, z: float, role: String, kind: String, ctx: BiomeConte
 	if kind == UrbanSewer.CULVERT or kind == UrbanSewer.TRUNK:
 		return Vector2(x, z)
 	return UrbanLanes.place(role, kind, ctx)
+
+
+func spawn_nemesis(tier: int, ctx: BiomeContext) -> Variant:
+	return _curfew.arrive(tier, ctx)
 
 
 func on_spit(kind: String, x: float, z: float, _radius: float, ctx: BiomeContext) -> bool:

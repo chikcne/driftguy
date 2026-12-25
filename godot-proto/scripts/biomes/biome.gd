@@ -116,6 +116,11 @@ var fire_scale := 1.0
 # A multiplier on the burst of steam when Frost smoke is flashed by fire.
 var steam_scale := 1.0
 
+# Set this to have sight_blocked() asked by those who aim by sight: the War
+# Train's crew. With a wall in the way they do not shoot, and its gun shells
+# the car at any range.
+var walls_block_sight := false
+
 # Set this to have smoke_cover() asked where tyre smoke is laid.
 var covers_smoke := false
 
@@ -163,6 +168,17 @@ func show_clock(_ctx: BiomeContext) -> void:
 # heading) to turn it as well, or null to refuse the point: the spawner
 # tries a few more bearings and then gives up until its next turn.
 func place_spawn(x: float, z: float, _role: String, _kind: String, _ctx: BiomeContext) -> Variant:
+	return Vector2(x, z)
+
+
+# Asked when `walls_block_sight` is set: whether something solid stands
+# between (ax, az) and (bx, bz).
+func sight_blocked(_ax: float, _az: float, _bx: float, _bz: float) -> bool:
+	return false
+
+
+# Where a shell the War Train means for (x, z) is to land: somewhere it can.
+func shell_spot(x: float, z: float) -> Vector2:
 	return Vector2(x, z)
 
 

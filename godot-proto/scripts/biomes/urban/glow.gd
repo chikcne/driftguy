@@ -63,15 +63,16 @@ static func strip(x: float, z: float, heading: float, length: float, width: floa
 		_mark(cx, cz, heading, width, each, color, Color(0.0, dash, float(n) * each - run, 0.0))
 
 
-# A ring on the ground, its line `thick` metres wide.
-static func ring(x: float, z: float, radius: float, color: Color, thick: float = 0.5, dash: float = 0.0, run: float = 0.0) -> void:
+# A ring on the ground, its line `thick` metres wide; or `lift` metres above
+# it, for one that lies on a roof.
+static func ring(x: float, z: float, radius: float, color: Color, thick: float = 0.5, dash: float = 0.0, run: float = 0.0, lift: float = 0.0) -> void:
 	if _marks != null and SimMath.in_view(x, z, radius):
-		_mark(x, z, 0.0, radius * 2.0, radius * 2.0, color, Color(1.0, dash, run, thick))
+		_mark(x, z, 0.0, radius * 2.0, radius * 2.0, color, Color(1.0, dash, run, thick), lift)
 
 
-static func _mark(x: float, z: float, heading: float, width: float, length: float, color: Color, custom: Color) -> void:
+static func _mark(x: float, z: float, heading: float, width: float, length: float, color: Color, custom: Color, lift: float = 0.0) -> void:
 	if _marks.count >= _marks.capacity:
 		return
-	_marks.push(x, DesertTerrain.ground_height(x, z), z, heading, 0.0, 0.0, width, 10.0, length)
+	_marks.push(x, DesertTerrain.ground_height(x, z) + lift, z, heading, 0.0, 0.0, width, 10.0, length)
 	_marks.tint(color)
 	_marks.set_custom(custom)

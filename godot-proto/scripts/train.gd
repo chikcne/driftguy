@@ -234,6 +234,7 @@ class Crew:
 	var sight_timer := 0.0
 	var blind := false # smoke hides the car from this crew member
 	var choking := false # standing in smoke
+	var walled := false # a building stands between them (Biome.walls_block_sight)
 	var seen_x := 0.0
 	var seen_z := 0.0
 	var seen_age := 99.0
@@ -368,6 +369,7 @@ class Train:
 	var halt_pause := 0.0
 	var threat: EnemySystem.Threat = null
 	var artillery_wait := 0.0
+	var walled := false # none of its crew can see the car for buildings
 	var weak_damage_mult := DevTuning.train_weak_damage_mult
 	var hp := 1.0
 	var max_hp := 1.0
@@ -1001,6 +1003,9 @@ func _update_car_reactions(t: Train, dt: float, smoke: SmokeSystem, gibs: GibSys
 
 func _update_crew(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float, smoke_damage: float) -> void:
 	var car_y := DesertTerrain.ground_height(car.x, car.z) + 1.0
+	var sheet := Biomes.at(car.x, car.z)
+	var sighted := false
+	var hidden := false
 	for c in t.cars:
 		c.hit_cooldown = maxf(0.0, c.hit_cooldown - dt)
 		if not c.alive:
@@ -1026,6 +1031,7 @@ func _update_crew(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, damage_
 				var density := smoke.sample_density(m.x, m.z)
 				m.choking = density >= CHOKE_DENSITY
 				m.blind = dist < SIGHT_RANGE and smoke.obscuration_along_ray(m.x, m.z, car.x, car.z) >= SIGHT_BLOCKED
+				m.walled = sheet.walls_block_sight and dist < SIGHT_RANGE and sheet.sight_blocked(m.x, m.z, car.x, car.z)
 				if density > EnemySystem.SMOKE_THRESHOLD:
 					var dose := minf(EnemySystem.SMOKE_DENSITY_CAP, density / EnemySystem.SMOKE_FULL_DENSITY)
 					m.hp -= smoke_damage * CREW_SMOKE_SCALE * dose * SIGHT_INTERVAL
@@ -1034,7 +1040,11 @@ func _update_crew(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, damage_
 					if m.hp <= 0.0:
 						_kill_crew(t, m, c)
 						continue
-			if m.blind or dist >= SIGHT_RANGE:
+			sighted = sighted or not m.walled
+			hidden = hidden or m.walled
+			if m.walled:
+				m.seen_age = 99.0
+			elif m.blind or dist >= SIGHT_RANGE:
 				m.seen_age += dt
 			else:
 				m.seen_x = car.x
@@ -1064,6 +1074,7 @@ func _update_crew(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, damage_
 							m.cooldown = 0.8
 						else:
 							_throw_wrench(m, car, car_y, damage_scale)
+	t.walled = hidden and not sighted
 
 
 # Debug menu: bring the next train at once. It still needs a line within
@@ -1089,7 +1100,7 @@ func _update_artillery(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, da
 		return
 	var nearest := _nearest_car_distance(t, car)
 	var screen := SimMath.view_half_u + SimMath.view_half_v if SimMath.view_active else ARTILLERY_SCREEN_FALLBACK
-	if nearest < ARTILLERY_MIN_RANGE or nearest > screen * ARTILLERY_MAX_SCREENS:
+	if (nearest < ARTILLERY_MIN_RANGE and not t.walled) or nearest > screen * ARTILLERY_MAX_SCREENS:
 		# Back in the crew's reach: the gun has to be laid afresh afterwards.
 		t.artillery_wait = maxf(t.artillery_wait, 0.0)
 		if nearest < ARTILLERY_MIN_RANGE:
@@ -1100,6 +1111,9 @@ func _update_artillery(t: Train, dt: float, car: CarBody, smoke: SmokeSystem, da
 	var shell := Shell.new()
 	shell.x = car.x + car.vx * lead + SimMath.rand_signed(ARTILLERY_SCATTER)
 	shell.z = car.z + car.vz * lead + SimMath.rand_signed(ARTILLERY_SCATTER)
+	var spot := Biomes.at(car.x, car.z).shell_spot(shell.x, shell.z)
+	shell.x = spot.x
+	shell.z = spot.y
 	shell.left = DevTuning.train_artillery_warn_seconds
 	shell.damage = DevTuning.train_artillery_damage * damage_scale
 	_shells.append(shell)

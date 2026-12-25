@@ -192,9 +192,13 @@ func _advance() -> bool:
 			_wait = 180
 		2:
 			# Three seconds of being steered, drawn and run into, then the end.
-			for e in _subjects:
+			for i in range(_subjects.size() - 1, -1, -1):
+				var e := _subjects[i]
 				if e.life == EnemySystem.LIFE_ACTIVE:
 					enemies.hurt(e, 1e9)
+				elif e.life == EnemySystem.LIFE_BURROWED:
+					print("     ('%s' is under the ground: its death is not checked)" % e.spec.id)
+					_subjects.remove_at(i)
 			_wait = 300
 		3:
 			for e in _subjects:
