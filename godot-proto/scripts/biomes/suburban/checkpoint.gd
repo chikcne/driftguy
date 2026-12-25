@@ -79,6 +79,7 @@ var _poll := 0.0
 var _broken := {} # key -> true: gates broken this round
 var _fallen := {} # key -> how many of the crew are dead
 var _cached := {}
+var _razed := {} # keys of the ones wrecked for good this round
 var _told := {}
 var _sirens := {} # key -> how many times it has been cranked
 var _bars: SimMath.InstanceBatch
@@ -144,6 +145,7 @@ func enter(_ctx: BiomeContext) -> void:
 	_broken.clear()
 	_fallen.clear()
 	_cached.clear()
+	_razed.clear()
 	_told.clear()
 	_sirens.clear()
 	_poll = 0.0
@@ -168,7 +170,7 @@ func standing(key: String) -> Post:
 # Puts one up now, or returns the one already there.
 func raise(site: Dictionary, ctx: BiomeContext) -> Post:
 	var there := standing(site["key"])
-	if there != null:
+	if there != null or _razed.has(site["key"]):
 		return there
 	var post := Post.new()
 	post.site = site
@@ -225,6 +227,18 @@ func strike(key: String, ctx: BiomeContext) -> void:
 	if post != null:
 		_strike(post, ctx)
 		posts.erase(post)
+
+
+# Something far too heavy comes through: the checkpoint nearest (x, z) within
+# `radius` is wrecked and is not raised again. Returns whether there was one.
+func raze(x: float, z: float, radius: float, ctx: BiomeContext) -> bool:
+	for post in posts:
+		if (post.x - x) * (post.x - x) + (post.z - z) * (post.z - z) < radius * radius:
+			_razed[post.site["key"]] = true
+			_strike(post, ctx)
+			posts.erase(post)
+			return true
+	return false
 
 
 func _strike(post: Post, ctx: BiomeContext) -> void:

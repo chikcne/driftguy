@@ -27,6 +27,7 @@ var _hoppers := SuburbHopper.new()
 var _clubhouse := SuburbClubhouse.new()
 var _checkpoints := RoadCheckpoint.new()
 var _garages := AmbushDoor.new("garage_door")
+var _mower := Groundskeeper.new()
 
 
 func _init() -> void:
@@ -91,7 +92,9 @@ func enter(ctx: BiomeContext) -> void:
 
 func raiders() -> void:
 	variants = SuburbWatch.variants()
-	creatures = [SuburbBins.new(), SuburbMortar.new(), _clubhouse, _hoppers, _checkpoints.wardens("warden"), _garages]
+	creatures = [SuburbBins.new(), SuburbMortar.new(), _clubhouse, _hoppers, _checkpoints.wardens("warden"), _garages, _mower]
+	nemesis = {"kind": Groundskeeper.KIND, "jackpot": 0.0}
+	_mower.raze = _checkpoints.raze
 	hazards = [_checkpoints]
 	_checkpoints.sites_near = _checkpoint_sites
 	_garages.doors_near = _garage_doors
@@ -129,6 +132,10 @@ func place_spawn(x: float, z: float, role: String, kind: String, ctx: BiomeConte
 	if kind == SuburbHopper.KIND:
 		return SuburbHopper.place(ctx)
 	return SuburbStreets.place(x, z, role, kind, ctx)
+
+
+func spawn_nemesis(tier: int, ctx: BiomeContext) -> Variant:
+	return _mower.arrive(tier, ctx)
 
 
 func on_player_hit(e: EnemySystem.Enemy, _damage: float, _closing_speed: float, ctx: BiomeContext) -> void:

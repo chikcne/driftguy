@@ -484,6 +484,59 @@ func get_loose_bodies() -> Array[LooseSystem.LooseBody]:
 	return _loose.bodies
 
 
+# Takes one body out of the world at once: eaten, burnt, carried off.
+func take_loose(body: LooseSystem.LooseBody) -> void:
+	body.state = LooseSystem.BODY_DEAD
+	_loose._prune_dead()
+
+
+# Sets a prop's loose body down somewhere, as if it had been knocked over
+# there: a bale thrown into the road. The prop, one of the biome's own
+# (Biome.own_props) or a stock one, must have a LooseSpec.
+func drop_loose(prop_name: String, x: float, y: float, z: float, yaw: float = 0.0, scale: float = 1.0) -> LooseSystem.LooseBody:
+	var kind := _dressed(Biomes.at(x, z), prop_name)
+	var body := _loose.spawn(kind, (_props[kind] as Props.PropDef).loose, x, y, z, yaw, scale, scale)
+	_fast.add_loose_bound(body.x, body.z, body.reach)
+	return body
+
+
+# Something too heavy to notice comes through: everything in a lane that can
+# be knocked over is, and the brush is flattened. The lane starts at (x, z)
+# and runs `length` metres along `heading`, `half_width` either side. Hard
+# scenery stands. What was torn up is among get_loose_bodies() afterwards,
+# at rest where it stood. Returns how many things went over.
+func flatten_lane(x: float, z: float, heading: float, length: float, half_width: float) -> int:
+	var fx := sin(heading)
+	var fz := cos(heading)
+	var mx := x + fx * length * 0.5
+	var mz := z + fz * length * 0.5
+	var reach := sqrt(length * length * 0.25 + half_width * half_width)
+	var min_x := maxi(int(floor((mx - reach) / COLLIDER_CELL)) - _grid_ox, 0)
+	var max_x := mini(int(floor((mx + reach) / COLLIDER_CELL)) - _grid_ox, GRID_SPAN - 1)
+	var min_z := maxi(int(floor((mz - reach) / COLLIDER_CELL)) - _grid_oz, 0)
+	var max_z := mini(int(floor((mz + reach) / COLLIDER_CELL)) - _grid_oz, GRID_SPAN - 1)
+	var count := 0
+	for gz in range(min_z, max_z + 1):
+		var row := gz * GRID_SPAN
+		for gx in range(min_x, max_x + 1):
+			for k in range(_root_start[row + gx], _root_start[row + gx + 1]):
+				var plant := _root_obj[k]
+				if plant.state == PLANT_UPROOTED:
+					continue
+				var dx := _root_x[k] - x
+				var dz := _root_z[k] - z
+				var along := dx * fx + dz * fz
+				if along < 0.0 or along > length or absf(dx * fz - dz * fx) > half_width + _root_r[k] * 0.5:
+					continue
+				_uproot(plant)
+				count += 1
+	var steps := maxi(1, int(ceil(half_width * 2.0 / maxf(length, 1.0))))
+	for n in steps:
+		var across := ((float(n) + 0.5) / float(steps) - 0.5) * half_width * 2.0
+		count += shred_brush(mx + fz * across, mz - fx * across, maxf(length, 1.0) * 0.6)
+	return count
+
+
 func drain_wreck_events() -> Array[LooseSystem.WreckHitEvent]:
 	if _loose.wreck_events.is_empty():
 		return []

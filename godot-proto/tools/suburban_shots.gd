@@ -52,6 +52,16 @@ func _stage(ctx: BiomeContext) -> void:
 			if at is Vector3:
 				var e := ctx.spawn(SuburbHopper.KIND, at.x, at.y, at.z)
 				print("hopper at ", at, " ", e)
+		"mower":
+			# Beside a street, clear of the Parkway's checkpoints.
+			var here := SuburbPlan.local(car.x, car.z)
+			var spot := SuburbPlan.world(here.x + 50.0, (roundf(here.y / SuburbPlan.BLOCK_Z) + 2.0) * SuburbPlan.BLOCK_Z)
+			car.x = spot.x
+			car.z = spot.y
+			car.heading = PI * 0.5
+			car.vx = 0.1
+			_main._world.update_around(car.x, car.z)
+			_main._snap_camera()
 		"garage":
 			_main._time = maxf(_main._time, 760.0)
 			var here := SuburbPlan.local(car.x, car.z)
@@ -138,8 +148,61 @@ func _smoke_doors(car: CarBody, dt: float) -> void:
 				_main._smoke.emit(SmokeSystem.PUFF_WHITE, mouth.x + randf_range(-2.0, 2.0), 0.6, mouth.y + randf_range(-3.0, 3.0), 0.0, 1.0, 0.0, 1.6, 1.4, 6.0, 0.9, 0.0)
 
 
-func _bait(drive: Vector3, _car: CarBody, _ctx: BiomeContext) -> Vector3:
-	return drive
+# Stands in the street until the Groundskeeper is close, jams it with wrecks
+# dropped in its way, goes round behind it and drifts there.
+func _bait(_drive: Vector3, car: CarBody, ctx: BiomeContext) -> Vector3:
+	var mower: Groundskeeper = Biomes.named("suburban")._mower
+	var state := "cuts %d, bites %d, jams %d, backfires %d, bales %d" % [mower.cuts, mower.bitten, mower.jams, mower.backfires, mower.bales.size()]
+	if state != _mode:
+		_mode = state
+		print("mower %.1f s: %s" % [_main._time - _start_time, state])
+	if mower.copies.is_empty() or mower.copies[0].state == Groundskeeper.ARRIVE:
+		return Vector3(0.0, 0.0, 1.0 if car.speed > 0.5 else 0.0)
+	var c := mower.copies[0]
+	var e := c.e
+	var fx := sin(e.heading)
+	var fz := cos(e.heading)
+	var off := ctx.distance_to_car(e.x, e.z)
+	match c.state:
+		Groundskeeper.HUNT, Groundskeeper.TURN:
+			if off < 46.0:
+				_snap("front_far", 1)
+			if off < 24.0:
+				_snap("front_near", 2)
+			if off < 60.0 and off > 24.0 and mower.jams == 0 and not _snaps.has("fed"):
+				_snaps["fed"] = 1
+				for n in 3:
+					var ahead := 16.0 + float(n) * 2.6
+					ctx.world.drop_loose("wreck", e.x + fx * ahead, ctx.ground(e.x, e.z) + 0.5, e.z + fz * ahead, float(n))
+			if mower.jams > 0:
+				_snap("after", 2)
+				return Vector3(0.0, 1.0, 0.0)
+		Groundskeeper.CHOKE:
+			_snap("choke", 1)
+		Groundskeeper.JAM:
+			if c.t > 0.5:
+				_snap("jam_front", 1)
+			if c.t > 1.0 and not _snaps.has("moved"):
+				_snaps["moved"] = 1
+				car.x = e.x - fx * 9.0
+				car.z = e.z - fz * 9.0
+				car.heading = e.heading + PI * 0.5
+				car.vx = sin(car.heading) * 12.0
+				car.vz = cos(car.heading) * 12.0
+			if c.t > 1.6:
+				_snap("behind", 1)
+			if c.t > 3.5:
+				_snap("smoked", 1)
+			if c.t > 6.5:
+				_snap("smoked_late", 1)
+			if _snaps.has("moved"):
+				# A drifted ring round the tail.
+				var out := atan2(car.x - e.x, car.z - e.z)
+				var want := out + PI * 0.5 + clampf((off - 8.0) * 0.12, -0.6, 0.9)
+				_hold(KEY_SPACE, car.speed > 9.0)
+				return Vector3(clampf(SimMath.wrap_angle(want - car.heading) * 2.0 - car.yaw_rate * 0.2, -1.0, 1.0), 1.0, 0.0)
+	_hold(KEY_SPACE, false)
+	return Vector3(0.0, 0.0, 1.0 if car.speed > 0.5 else 0.0)
 
 
 func _hold(code: Key, down: bool) -> void:

@@ -84,6 +84,8 @@ static func defs() -> Dictionary:
 		"platform": plain.call("platform", platform()),
 		# Things the car knocks about: they weigh next to nothing.
 		"bin": Props.PropDef.new("bin", bin(), Props._solid(0.45), 1.0, 1.0, true, 0.0, Props._stalk(0.05, 1.1, 0.4)),
+		# What the Groundskeeper spits out: a cube of the street, a wreck's weight.
+		"bale": Props.PropDef.new("bale", bale(), Props._solid(1.2), 1.0, 1.0, true, 0.0, Props._stalk(1.0, 2.2, 1.0)),
 		"trolley": Props.PropDef.new("trolley", trolley(), Props._solid(0.5), 1.0, 1.0, true, 0.0, Props._stalk(0.04, 1.0, 0.45)),
 		# Brush: the car goes through it and it is gone.
 		"mailbox": plain.call("mailbox", mailbox(), false),
