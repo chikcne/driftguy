@@ -708,6 +708,15 @@ func resolve(body: Variant, radius: float, contact: Contact) -> Contact:
 				var nz := dz / dist
 				bx = _col_x[k] + nx * reach
 				bz = _col_z[k] + nz * reach
+				if hit and _pusher != null:
+					# Nosed in between two of them: out of both at once. By the last
+					# one alone, a car wedged there stands still at full speed.
+					var sum_x := contact.nx + nx
+					var sum_z := contact.nz + nz
+					var sum := sqrt(sum_x * sum_x + sum_z * sum_z)
+					if sum > 0.2:
+						nx = sum_x / sum
+						nz = sum_z / sum
 				hit = true
 				contact.nx = nx
 				contact.nz = nz
