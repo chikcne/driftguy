@@ -19,7 +19,7 @@ extends SceneTree
 #   - two minutes of play from 0:00 and one from 14:00 keep the head-count
 #     under the cap
 #   - the nemesis arrives at 30:00 as tier 1 with health that ignores the
-#     clock, pays its jackpot and reaches main.gd when it dies, and a
+#     clock, lives through running into a rock, pays its jackpot and reaches main.gd when it dies, and a
 #     tougher tier 2 arrives at 34:00
 #   - the final boss, if the biome has one, arrives and wins the run
 #   - whatever the biome's own verify_report() returns, if it has one
@@ -35,6 +35,8 @@ var _seed := 1234
 var _failures := 0
 var _step := 0
 var _wait := 0
+var _crash_left := 0
+var _rock := 0
 var _started := false
 var _subjects: Array[EnemySystem.Enemy] = []
 var _nemesis: EnemySystem.Enemy
@@ -124,10 +126,26 @@ func _process(_delta: float) -> bool:
 		_key(KEY_SPACE, t > 1.5 and fmod(t, 1.0) < 0.6)
 		Input.flush_buffered_events()
 	_peak_alive = maxi(_peak_alive, EnemySystem.Spawner.alive(_main._enemies))
+	if _crash_left > 0:
+		_crash()
 	if _wait > 0:
 		_wait -= 1
 		return false
 	return _advance()
+
+
+# Throws the nemesis at a rock right in front of it.
+func _crash() -> void:
+	var world: Node = _main._world
+	if _rock == 0:
+		_rock = world.add_collider(_nemesis.x + (_nemesis.spec as EnemySystem.EnemySpec).radius + 2.5, _nemesis.z, 2.0)
+		world.refresh_colliders()
+	_nemesis.vx = 56.0
+	_nemesis.vz = 0.0
+	_crash_left -= 1
+	if _crash_left == 0:
+		world.remove_collider(_rock)
+		world.refresh_colliders()
 
 
 # One step of the script each time the wait runs out.
@@ -213,9 +231,16 @@ func _advance() -> bool:
 				print("     (it is under the sand: the kill is not checked)")
 				_step = 7
 				return false
+			# Then what a charge into a rock costs it.
+			_crash_left = 30
+			_wait = 40
+			_step = 69
+		70:
+			_check(_nemesis.life == EnemySystem.LIFE_ACTIVE and _nemesis.hp > _nemesis.max_hp * 0.5, "It lives through running into a rock at 200 km/h (%.0f health left)" % _nemesis.hp)
 			_main._run.pending_bonus_points = 0
 			enemies.hurt(_nemesis, 1e9)
 			_wait = 300
+			_step = 6
 		7:
 			_check(_nemesis.life == EnemySystem.LIFE_GONE, "The nemesis dies")
 			_check(_main._run.pending_bonus_points > 0 or _main._run.knowledge_bonus > 0, "main.gd heard of it (nemesis_killed paid %d points)" % _main._run.pending_bonus_points)

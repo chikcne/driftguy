@@ -77,6 +77,7 @@ var _was_hit := false
 var _dodge_side := 0.0
 var _nosed_in := 0.0
 var _dashes := 0
+var _deaths := 0
 var _stuck_clock := 0.0
 var _stuck_left := INF
 var _contact := World.Contact.new()
@@ -238,6 +239,10 @@ func _process(_delta: float) -> bool:
 	_main._hp = _main._stats.max_hp
 	_main._scrap = 0.0
 	if _main._phase != GamePhase.PLAYING:
+		if _main._phase == GamePhase.DYING:
+			# Killed by one hit: it drives on, and dying had hidden the car.
+			_deaths += 1
+			_main._car_model.visible = true
 		_main._set_phase(GamePhase.PLAYING)
 	if not _raiders:
 		_main._spawner.reset()
@@ -299,6 +304,6 @@ func _process(_delta: float) -> bool:
 
 func _report(what: String, elapsed: float) -> void:
 	print("drive_route: hurt by the biome: %s" % [_main._biomes.damage_by_tag])
-	print("drive_route: %s in %d:%02d (%.2f km driven, average %.1f m/s, %d hits, backed out %d times)" % [
-		what, int(elapsed) / 60, int(elapsed) % 60, _driven / 1000.0, _driven / maxf(1.0, elapsed), _hits, _dashes,
+	print("drive_route: %s in %d:%02d (%.2f km driven, average %.1f m/s, %d hits, backed out %d times, killed %d times)" % [
+		what, int(elapsed) / 60, int(elapsed) % 60, _driven / 1000.0, _driven / maxf(1.0, elapsed), _hits, _dashes, _deaths,
 	])

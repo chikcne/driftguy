@@ -30,6 +30,7 @@ extends Node3D
 # round's tally of what hurt the car (damage_by_tag).
 
 const NEMESIS_WARNING := 8.0
+const BOSS_WALL_GUARD := 1.0 # seconds, renewed every frame
 const NEMESIS_JACKPOT := 400.0 # scrap a tier 1 nemesis drops; each tier above adds as much again
 const JACKPOT_PIECES := 24
 const FINAL_BOSS_WARNING := 6.0
@@ -244,6 +245,7 @@ func update(dt: float, time_s: float) -> void:
 	_update_nemesis(time_s)
 	_update_final_boss()
 	_send_pending()
+	_guard_bosses()
 	_update_fires(dt)
 	_show_boss_bar()
 
@@ -495,6 +497,17 @@ func _mark_boss(e: EnemySystem.Enemy, tier: int, biome_id: String, final: bool) 
 	e.flat = true
 	e.keep = final
 	_bosses.append(e)
+
+
+# The native code takes a share of an enemy's full health when it meets hard
+# scenery at speed, all of it above 100 km/h: a nemesis that charges into a
+# rock would be dead at once, and the unlock paid to a car that never fought
+# it. While this cooldown runs it takes none. A boss that wears a shield
+# (BiomeContext.shield) sees to it by itself, and may read the cooldown.
+func _guard_bosses() -> void:
+	for e in _bosses:
+		if e.life == EnemySystem.LIFE_ACTIVE and not e.shield:
+			e.wall_hit_cooldown = BOSS_WALL_GUARD
 
 
 func _send_pending() -> void:
