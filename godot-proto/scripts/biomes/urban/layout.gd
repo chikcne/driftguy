@@ -230,7 +230,8 @@ static func _square(site: Site, b: UrbanPlan.Block) -> void:
 	_scrap(site, mid.x + 8.5, mid.y + 6.0, 5)
 
 
-# Rows of husks behind a low wall, with two gateways in every side.
+# Rows of husks behind a low wall, open at every corner, so that no two walls
+# make a pocket to drive into, and in the middle of its long sides.
 static func _car_park(site: Site, b: UrbanPlan.Block) -> void:
 	for side: float in [-1.0, 1.0]:
 		for x in _park_walls(b.west, b.east):
@@ -259,13 +260,13 @@ static func _car_park(site: Site, b: UrbanPlan.Block) -> void:
 
 
 # Where the ten-metre pieces of a car park's wall stand along one side of it:
-# everywhere but the corners' mouths and two gateways.
+# not at the corners, nor in the middle of a long side.
 static func _park_walls(from: float, to: float) -> PackedFloat64Array:
 	var out := PackedFloat64Array()
 	var length := to - from
 	var count := 7 if length > 90.0 else 4
 	for n in count:
-		if n == 1 or n == count - 2:
+		if n == 0 or n == count - 1 or count == 7 and n == 3:
 			continue
 		out.append(from + length * (float(n) + 0.5) / float(count))
 	return out
