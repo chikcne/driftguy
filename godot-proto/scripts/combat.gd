@@ -1627,19 +1627,37 @@ func _abandon_drops(car: CarBody) -> void:
 		if away < ABANDON_DISTANCE and (_dropped_pieces <= ABANDON_BUDGET or away < ABANDON_OUT_OF_SIGHT):
 			_drop_cursor += 1
 			continue
-		_fast.update_pickups(0.0, x, z, 0.0, 0.0, Callable())
-		for k in 6:
-			var a := float(k) * TAU / 6.0
-			_fast.update_pickups(0.0, x + sin(a) * SCATTER_SWEEP_RING, z + cos(a) * SCATTER_SWEEP_RING, 0.0, 0.0, Callable())
-		_dropped_pieces -= int(_drops[at + 2])
-		var last := (count - 1) * 3
-		_drops[at] = _drops[last]
-		_drops[at + 1] = _drops[last + 1]
-		_drops[at + 2] = _drops[last + 2]
-		_drops.resize(last)
+		take_drop(_drop_cursor)
 		count -= 1
 		if count == 0:
 			break
+
+
+# Drops still lying where they fell, as (x, z) by index, and one of them taken
+# off the ground uncollected: scrap that has sunk in lava.
+func drop_count() -> int:
+	@warning_ignore("integer_division")
+	return _drops.size() / 3
+
+
+func drop_at(index: int) -> Vector2:
+	return Vector2(_drops[index * 3], _drops[index * 3 + 1])
+
+
+func take_drop(index: int) -> void:
+	var at := index * 3
+	var x := _drops[at]
+	var z := _drops[at + 1]
+	_fast.update_pickups(0.0, x, z, 0.0, 0.0, Callable())
+	for k in 6:
+		var a := float(k) * TAU / 6.0
+		_fast.update_pickups(0.0, x + sin(a) * SCATTER_SWEEP_RING, z + cos(a) * SCATTER_SWEEP_RING, 0.0, 0.0, Callable())
+	_dropped_pieces -= int(_drops[at + 2])
+	var last := _drops.size() - 3
+	_drops[at] = _drops[last]
+	_drops[at + 1] = _drops[last + 1]
+	_drops[at + 2] = _drops[last + 2]
+	_drops.resize(last)
 
 
 func render_all(time_s: float) -> void:

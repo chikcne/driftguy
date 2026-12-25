@@ -460,6 +460,13 @@ func _steer_hoarder(
 		var run := along + clampf(SimMath.wrap_angle(atan2(out_x, out_z) - along), -cone, cone)
 		out_x = sin(run)
 		out_z = cos(run)
+	# A variant's own idea of where to run: its "think" keeps a point in `data`.
+	if e.data is Vector2:
+		var goal: Vector2 = e.data
+		var away := sqrt((goal.x - e.x) * (goal.x - e.x) + (goal.y - e.z) * (goal.y - e.z))
+		if away > 1.0:
+			out_x = (goal.x - e.x) / away
+			out_z = (goal.y - e.z) / away
 	var side_x := out_z * e.ai_side
 	var side_z := -out_x * e.ai_side
 
@@ -548,12 +555,12 @@ func _update_drummer_auras(dt: float, drummers: Array[EnemySystem.Enemy]) -> voi
 		return
 	var radius := DevTuning.drummer_aura_radius
 	var radius_sq := radius * radius
-	var heal_frac := DevTuning.drummer_heal_frac
 	var beat_s := maxf(0.1, DevTuning.drummer_beat_seconds)
 	var stagger_keep := 1.0 - clampf(DevTuning.drummer_stagger_clear, 0.0, 1.0)
 	var jam_blind := DevTuning.drummer_jam_blind
 	var query_r := maxf(DRUMMER_ALLY_PULL_RANGE, radius + 4.0)
 	for d in drummers:
+		var heal_frac := _trait(d, "heal_share", DevTuning.drummer_heal_frac)
 		# Cache nearby ally centroid for next frame's steering without querying during steer().
 		_enemies.all_within(d.x, d.z, query_r, _near)
 		var ax := 0.0
@@ -707,7 +714,7 @@ func _steer_carrier(
 
 func _drop_pods(carrier: EnemySystem.Enemy, smoke: SmokeSystem) -> void:
 	var max_pods := clampi(mini(int(round(DevTuning.carrier_max_pods)), EnemySystem.Spawner.sheet().pod_cap), 1, MAX_PODS_BUFFER)
-	var room := max_pods - _enemies.count_kind("pod")
+	var room := max_pods - _enemies.count_kind(String((carrier.spec as EnemySystem.EnemySpec).traits.get("pod", "pod")))
 	if room <= 0:
 		return
 	var want := mini(room, clampi(int(round(DevTuning.carrier_pod_count)), 1, 4))
@@ -716,13 +723,14 @@ func _drop_pods(carrier: EnemySystem.Enemy, smoke: SmokeSystem) -> void:
 	var rx := fz
 	var rz := -fx
 	var hp_scale := carrier.max_hp / maxf(1.0, carrier.spec.hp)
+	var kind := String((carrier.spec as EnemySystem.EnemySpec).traits.get("pod", "pod"))
 	var dropped := 0
 	var span := CARRIER_POD_GAP * maxf(1.0, float(want - 1) * 0.65)
 	for k in want:
 		var side := 0.0 if want == 1 else lerpf(-1.0, 1.0, float(k) / float(want - 1))
 		var px := carrier.x - fx * 3.6 + rx * side * (span * 0.5)
 		var pz := carrier.z - fz * 3.6 + rz * side * (span * 0.5)
-		var pod := _enemies.spawn("pod", px, pz, hp_scale, carrier.heading + PI)
+		var pod := _enemies.spawn(kind, px, pz, hp_scale, carrier.heading + PI)
 		if pod != null:
 			pod.vx = -fx * 4.5 + rx * side * 3.0
 			pod.vz = -fz * 4.5 + rz * side * 3.0

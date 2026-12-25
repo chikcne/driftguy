@@ -57,9 +57,18 @@ const TRAITS := {
 		"up_seconds": "seconds it stays up (DevTuning.worm_up_seconds)",
 		"strike_range": "metres from the car it strikes from (WORM_STRIKE_RANGE)",
 		"rest": "multiplier on the seconds it rests between strikes",
+		"strike_point": "func(x, z) -> Vector2: where near a point it may come up; Vector2.INF, nowhere, and it does not strike",
+		"furrow": "func(x, z): draws its passing in place of the furrow of dust",
+		"breached": "func(enemy): called as it comes up",
 	},
 	"scarab": {
 		"run_seconds": "seconds it runs before digging in (SCARAB_SECONDS)",
+	},
+	"drummer": {
+		"heal_share": "share of its health a beat gives an ally back (DevTuning.drummer_heal_frac)",
+	},
+	"carrier": {
+		"pod": "the id of the kind it drops, in place of Drop Pods",
 	},
 	"pod": {
 		"hatches": "the id of the kind it hatches, in place of bikes (and then never a buggy)",

@@ -33,6 +33,8 @@ Declaration mistakes (an unknown key, a kind that does not exist, a sheet with f
 | Fewer drop pods, or a hauler that runs up the path | `pod_cap`, `hauler_flee_cone` |
 | A kind that pays its whole scrap on a low `scrap` baseline | `full_scrap_kinds` |
 | Kill pay that changes over the round | `scrap_pace(time_s)`, which can read rows of `[second, share]` with `paced(rows, time_s)` |
+| Raiders that fire barely hurts, steam that hurts more | `fire_scale`, `steam_scale` |
+| Ground that is dangerous in a shape of its own, painted to match | `World.ground_field` (below, *Borrowing*: the lava) |
 | The world relit for a while: a false dawn, an eruption | `ctx.main._look.relight(mood, weight)` |
 | The clock shown underground | `show_clock()` |
 
@@ -234,7 +236,7 @@ Small things need no class: `Biome.enter(ctx)`, `update(dt, ctx)` and `exit(ctx)
 
 ### Notices
 
-Override these on your `Biome` to hear what happened while the car is in it: `on_blast(x, z, radius, damage, ctx)`, `on_enemy_wrecked(e, ctx)` (destroyed and starting to slide), `on_enemy_killed(e, ctx)` (the wreck has come to rest; that is where its scrap is), `on_player_hit(e, damage, closing_speed, ctx)`, `on_smoke(x, z, compound, puffs, ctx)` (tyre smoke laid this frame). Set `covers_smoke = true` and override `smoke_cover(x, z, out)` to make smoke last longer, spread differently or rise less where the car is: `out.life`, `out.growth` and `out.launch` are multipliers.
+Override these on your `Biome` to hear what happened while the car is in it: `on_blast(x, z, radius, damage, ctx)`, `on_enemy_wrecked(e, ctx)` (destroyed and starting to slide), `on_enemy_killed(e, ctx)` (the wreck has come to rest; that is where its scrap is), `on_player_hit(e, damage, closing_speed, ctx)`, `on_smoke(x, z, compound, puffs, ctx)` (tyre smoke laid this frame), `on_jolt(x, z, damage, ctx)` (Shock smoke has jolted a raider here), `on_shell(x, z, radius, ctx)` (one of the War Train's shells has landed). `on_petrol(x, z, ctx)` is asked wherever a petrol bomb lands, thrown by a raider or from the train: return true and no fire is lit. Set `covers_smoke = true` and override `smoke_cover(x, z, out)` to make smoke last longer, spread differently or rise less where the car is: `out.life`, `out.growth` and `out.launch` are multipliers.
 
 ## The nemesis
 
@@ -283,6 +285,25 @@ A biome whose lamps do not fail in a straight line sets the cave's light itself:
 Every biome's kinds are declared at boot, so `ctx.spawn()` takes any biome's variant or creature id anywhere, and a creature's `update()` and `draw()` run in every biome once it is built. Two things are written to be borrowed:
 
 - **Herds** (`scripts/biomes/plains/herds.gd`). `PlainsHerds.shared(ctx)` returns the one herd system and builds it where you are. `add_herd(ctx, x, z, count, heading, state, options)` makes a herd grazing, walking, bedded or already stampeding (`options`: `bulls`, `kind` for the black Night Herd animals, `committed` for one that smoke cannot turn, `no_scrap`, `abreast`, `crescent`); `spook_toward(herd, heading, ctx)`, `spook_near(x, z, reach, ctx)`, `goad()`, `move_herd()` and `remove_herd()` drive it. Pass your `on_player_hit` on to `herds.player_hit(e, closing_speed, ctx)` and your `on_blast` to `herds.blast_at(x, z, ctx)`, or the herd neither bogs the car down nor bolts from an explosion. Animals near the car are real enemies and count against your cap (at least 20, at most `herds.real_limit`); the rest are drawn only.
+- **Lava** (`scripts/biomes/magma/lava.gd` and `lava_tide.gd`). `Lava` says where lava is, `LavaTide` is the hazard that burns with it: the car, its tyres (heat bands, cooked tyres, blowouts), the raiders by weight, scrap, thrown slag and frost crust, and the picture on the ground. To flood a stretch of another underground biome, add a tide to its hazards and give it a pool:
+
+  ```gdscript
+  var tide := LavaTide.new()
+
+  func raiders() -> void:
+  	tide.follows_clock = false      # the Magma's level goes by the clock; yours does not
+  	tide.weights["hell_imp"] = LavaTide.OF_THE_LAVA   # LIGHT, MEDIUM, HEAVY; a kind not listed goes by its base kind
+  	hazards = [tide]
+
+  # From update(): a flood between two x of the round, rising to `metres`, fading out over 60 m at each end.
+  Lava.set_pool(from_x, to_x, metres, 60.0)
+  # And when it is over:
+  Lava.set_pool(0.0, 0.0, Lava.NO_LAVA)
+  ```
+
+  `metres` is a height on the terrain, which runs from about -3 to +3: -1.0 fills only the hollows (a sump), +0.5 is the Magma at midnight. Move it a little each frame to raise or drain it. There is one pool at a time. The path, the track, outposts, depots and the Terminus stay dry at any level, as in the Magma, and the painted shore is the one that burns. It works in the Magma and in Hell; the masks are not laid out for the surface or the Subterranean. For small static pools or thrown lava use `Lava.add_slag(x, z, radius, seconds, tag)` (64 at once) and for ice over it `Lava.add_frost()`. Ask `Lava.depth(x, z)` (under 0 is lava, under `SKIN_DEPTH` skin), `Lava.heat()`, `Lava.is_molten()`, `Lava.nearest_dry()`, `Lava.nearest_lava()` and `Lava.lava_between()`. A `LavaSmokes` with its `tide` set, its `on_smoke` and `on_jolt` passed on from yours, brings what lava does to the smokes. Tested by flooding a stretch of Hell; no biome but the Magma does it yet.
+
+  Under it, `World.ground_field` is a static callable, `(base_ix, base_iz, side) -> PackedFloat32Array`, that gives three numbers for each corner of a chunk's ground; they reach the ground shader as `CUSTOM0`. The Magma has it.
 - **Sounds** in `GameAudio`: `hooves(dt, level)` is a low rumble loop to call each frame with a level from 0 to 1, and `bellow(loudness)` is a one-shot.
 
 `tools/bench.gd` takes `stage=<name>` and calls your biome's `bench_stage(name, ctx)` once a second if it has one, so a bench can be run with your heaviest thing on screen.

@@ -214,6 +214,12 @@ var on_spawn_cache: Callable
 var on_spawn_depot: Callable
 # Called with (x, z) for each plant of brush that is shredded.
 var on_brush_shredded: Callable
+# A field of a biome's own for the ground shader: asked for every chunk of
+# ground as it is built, as (first vertex ix, iz, vertices a side), and
+# answered with three numbers for each corner, row by row, or an empty array
+# for none. They reach the shader as CUSTOM0.xyz, blended across the terrain's
+# own triangles. The Magma's lava uses it (Lava.field_for_chunk).
+static var ground_field := Callable()
 
 # Props by key: a plain name ("rockA") is the desert's, "plains/rockA" the same
 # prop drawn with another biome's mesh (_dressed()).
@@ -2500,6 +2506,16 @@ func _create_ground(cx: int, cz: int) -> MeshInstance3D:
 		path_at.fill(Vector2(Route.FAR_FROM_PATH, 0.0))
 		path_style.fill(Vector2(1.0, 0.0))
 
+	# Three numbers of a biome's own at each corner, for the ground shader
+	# (CUSTOM0): see ground_field.
+	var field := PackedFloat32Array()
+	if ground_field.is_valid():
+		field = ground_field.call(base_ix, base_iz, side)
+	var has_field := field.size() == side * side * 3
+	var custom := PackedFloat32Array()
+	if has_field:
+		custom.resize(vertex_count * 3)
+
 	var v := 0
 	for local_z in cells:
 		var row := local_z * side
@@ -2570,6 +2586,19 @@ func _create_ground(cx: int, cz: int) -> MeshInstance3D:
 				path_style[v + 3] = styles[local_x]
 				path_style[v + 4] = styles[local_x]
 				path_style[v + 5] = styles[local_x + 1]
+			if has_field:
+				var c00 := (row + local_x) * 3
+				var c10 := c00 + 3
+				var c01 := c00 + side * 3
+				var c11 := c01 + 3
+				var o := v * 3
+				for n in 3:
+					custom[o + n] = field[c00 + n]
+					custom[o + 3 + n] = field[c11 + n]
+					custom[o + 6 + n] = field[c10 + n]
+					custom[o + 9 + n] = field[c00 + n]
+					custom[o + 12 + n] = field[c01 + n]
+					custom[o + 15 + n] = field[c11 + n]
 			v += 6
 
 	var arrays := []
@@ -2580,7 +2609,11 @@ func _create_ground(cx: int, cz: int) -> MeshInstance3D:
 	arrays[Mesh.ARRAY_TEX_UV] = path_at
 	arrays[Mesh.ARRAY_TEX_UV2] = path_style
 	var ground_mesh := ArrayMesh.new()
-	ground_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if has_field:
+		arrays[Mesh.ARRAY_CUSTOM0] = custom
+		ground_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	else:
+		ground_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 	var ground := MeshInstance3D.new()
 	ground.name = "Ground_%d_%d" % [cx, cz]

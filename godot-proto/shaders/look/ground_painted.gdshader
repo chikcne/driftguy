@@ -75,12 +75,36 @@ uniform float molten_level = 0.0;
 uniform float fleck_density = 0.0;
 uniform vec3 fleck_glow = vec3(0.0);
 
+// Lava (scripts/biomes/magma/lava.gd, class Lava, which sets every one of
+// these). The mesh carries Lava's field in CUSTOM0: metres outside what is
+// kept dry, metres off a line of crust, and cold. Lava is wherever the ground
+// plus the dry lift is lower than the level: the same sum, on the same
+// numbers, as Lava.depth(). Noise may shape the inside of a band and never
+// its edge.
+group_uniforms lava;
+uniform float lava_on = 0.0;
+uniform float lava_level = -100.0;
+uniform vec4 lava_west = vec4(0.0, 2.0, 1500.0, 5.0); // west border x, drop, reach, border drop
+uniform vec4 lava_ends = vec4(-150.0, 250.0, -300.0, 100.0); // border drop from, to; east drop from, to
+uniform vec2 lava_east = vec2(0.0, 7.0); // east border x, drop
+uniform vec4 lava_pool = vec4(0.0, 0.0, -100.0, 1.0); // another biome's: from x, to x, level, fade
+uniform vec3 lava_bands = vec3(0.35, 0.95, 8.0); // skin depth, hot depth, a pool's drop
+uniform vec4 lava_crust = vec4(1.17, 1.0, 5.4, 9.0); // rise, sink, full within, fading over
+uniform vec3 lava_lift = vec3(6.5, 1.2, 6.0); // metres, full within, falling over
+uniform float lava_lit_reach = 0.0; // how much of the cool ground's veins are lit
+uniform vec3 lava_glow = vec3(0.86, 0.115, 0.008);
+uniform vec3 lava_rim = vec3(1.7, 0.72, 0.12);
+uniform vec3 lava_raft : source_color = vec3(0.16, 0.05, 0.03);
+uniform vec3 cold_ground : source_color = vec3(0.5, 0.56, 0.6);
+uniform float lava_surge = 0.0;
+
 varying vec3 world_position;
 varying vec2 path_at;
 varying vec2 path_style;
 varying vec3 painted;
 varying float shadow_edge_offset;
 varying float canopy_shade;
+varying vec3 lava_field;
 
 struct Fissures {
 	float gap;
@@ -91,6 +115,23 @@ void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	path_at = UV;
 	path_style = UV2;
+	lava_field = CUSTOM0.xyz;
+}
+
+float lava_level_at(float x) {
+	float here = -100.0;
+	if (lava_level > -99.0) {
+		float into = x - lava_west.x;
+		here = lava_level - lava_west.y * (1.0 - smoothstep(0.0, lava_west.z, into))
+			- lava_west.w * (1.0 - smoothstep(lava_ends.x, lava_ends.y, into))
+			- lava_east.y * smoothstep(lava_ends.z, lava_ends.w, x - lava_east.x);
+	}
+	if (lava_pool.z > -99.0) {
+		float theirs = lava_pool.z - lava_bands.z * (1.0 - smoothstep(lava_pool.x, lava_pool.x + lava_pool.w, x))
+			- lava_bands.z * smoothstep(lava_pool.y - lava_pool.w, lava_pool.y, x);
+		here = max(here, theirs);
+	}
+	return here;
 }
 
 float painted_line(float distance_from_line, float half_width) {
@@ -275,22 +316,71 @@ void fragment() {
 		bare *= 1.0 - sealed * path_seals_cracks;
 	}
 
+	// Lava and the heat bands round it, from the exact height.
+	float open_lava = 0.0;
+	float lava_skin = 0.0;
+	float ground_heat = 0.0;
+	float lava_depth = 100.0;
+	if (lava_on > 0.0) {
+		float level = lava_level_at(world_position.x);
+		if (level > -99.0) {
+			float natural_depth = world_position.y - level;
+			float lift = lava_lift.x * clamp(1.0 - (lava_field.x - lava_lift.y) / lava_lift.z, 0.0, 1.0);
+			float crust = clamp(1.0 + (lava_crust.z - lava_field.y) / lava_crust.w, 0.0, 1.0);
+			lava_depth = max(natural_depth + lift, crust * lava_crust.x - lava_crust.y);
+			float edge = max(fwidth(lava_depth), 0.0005);
+			open_lava = 1.0 - smoothstep(-edge, edge, lava_depth);
+			lava_skin = (1.0 - smoothstep(lava_bands.x - edge, lava_bands.x + edge, lava_depth)) * (1.0 - open_lava);
+			float kept_cold = clamp(lava_field.z, 0.0, 1.0);
+			ground_heat = clamp((lava_bands.y - natural_depth) / (lava_bands.y - lava_bands.x), 0.0, 1.0) * (1.0 - kept_cold) * bare;
+			// Cold ground: frost-grey fused slag, with no cracks in it.
+			vec3 frosted = cold_ground * (0.86 + broad.value_shift * 0.2 + fine.bristles * 0.14 + 0.2 * value_noise(surface * 0.9 + 3.0));
+			ground = mix(ground, frosted, kept_cold * 0.85);
+			bare *= 1.0 - kept_cold;
+			// Hot ground darkens and reddens; skin is black plate.
+			ground = mix(ground, ground * vec3(1.15, 0.62, 0.5), ground_heat * 0.55);
+			ground *= 1.0 - 0.5 * lava_skin;
+		}
+	}
+
 	vec3 glow = vec3(0.0);
 	if (cracks > 0.0) {
 		Fissures fissures = fissures_at(surface);
 		float molten = (1.0 - smoothstep(molten_level - 0.05, molten_level + 0.05, height)) * step(0.001, molten_level);
-		float width_here = crack_width * (1.0 + molten * MOLTEN_CRACK_WIDENING);
+		molten = max(molten, lava_skin * 0.75);
+		float width_here = crack_width * (1.0 + molten * MOLTEN_CRACK_WIDENING + ground_heat * 0.9);
 		float crack = (1.0 - smoothstep(width_here, width_here * 2.2, fissures.gap)) * cracks * bare;
 		float pulse = 0.82 + 0.18 * sin(TIME * 1.1 + fissures.plate_seed * 6.28);
 		float warmth = exp(-fissures.gap / width_here * 0.9) * crack_heat_spread * cracks * bare;
 		float lit = 1.0;
 		if (crack_lit_reach < 1.0) {
 			float veins = value_noise(surface / 34.0 + 50.0) * 0.7 + value_noise(surface / 11.0 + 8.0) * 0.3;
-			float unlit_below = 1.0 - crack_lit_reach;
-			lit = max(smoothstep(unlit_below - 0.1, unlit_below + 0.1, veins), molten);
+			float unlit_below = 1.0 - max(crack_lit_reach, lava_lit_reach);
+			lit = max(smoothstep(unlit_below - 0.1, unlit_below + 0.1, veins), max(molten, ground_heat));
 		}
 		ground = mix(ground, mix(ground * 0.3, crack_color, lit), crack);
-		glow += crack_glow * (crack + warmth * 0.3 + molten * 0.05 * bare) * pulse * lit;
+		float banked = lava_on > 0.0 && lava_level_at(world_position.x) > -99.0 ? mix(0.4, 0.8, ground_heat) : 1.0;
+		glow += crack_glow * (crack + warmth * (0.3 + ground_heat * 0.35) + molten * 0.05 * bare) * pulse * lit * banked;
+		glow += crack_glow * ground_heat * ground_heat * 0.04 * (1.0 + lava_surge);
+	}
+	if (open_lava > 0.0) {
+		// Open lava: solid, bright, slowly flowing, with dark rafts of crust
+		// drifting on it and a white-hot line where it meets the shore.
+		vec2 drift = vec2(TIME * 0.35, TIME * 0.22);
+		float swell = value_noise((surface + drift) * 0.06);
+		float eddy = value_noise((surface - drift * 1.7) * 0.21 + 9.0);
+		// Bright threads where the crust has parted, winding as it flows.
+		float parted = 1.0 - abs(2.0 * value_noise((surface + drift + vec2(eddy, swell) * 5.0) * vec2(0.13, 0.19) + 21.0) - 1.0);
+		parted = smoothstep(0.8, 0.99, parted);
+		float rafts = smoothstep(0.5, 0.74, value_noise((surface + drift * 0.6) * 0.11 + 40.0) * 0.72 + eddy * 0.2 + fine.bristles * 0.1 + broad.value_shift * 0.16);
+		rafts *= smoothstep(0.12, 0.7, -lava_depth);
+		float shore = 1.0 - smoothstep(0.0, 0.16, -lava_depth);
+		vec3 molten_rock = lava_glow * (0.55 + 0.5 * swell + 0.35 * eddy + broad.value_shift * 0.35) * (1.0 + 0.6 * lava_surge);
+		molten_rock = mix(molten_rock, lava_glow * 0.2, rafts * 0.85);
+		molten_rock = mix(molten_rock, lava_rim * 0.8, parted * 0.75);
+		molten_rock = mix(molten_rock, lava_rim, shore * 0.8);
+		ground = mix(ground, lava_raft * rafts, open_lava);
+		glow = mix(glow, molten_rock, open_lava);
 	}
 	if (fleck_density > 0.0) {
 		glow += fleck_glow * fleck_at(surface);

@@ -349,7 +349,8 @@ static func _magma(kit: ModelKit) -> Dictionary:
 		"rockB": _boulder_cluster(kit, basalt_light, basalt, basalt_dark, lava),
 		"spire": _rock_stack(kit, basalt_dark, lava, basalt, basalt_light),
 		"cactus": shards,
-		"deadTree": _bare_tree(kit, Color(0.13, 0.11, 0.11), lava),
+		"deadTree": MagmaWorks.stanchion(kit),
+		"shack": MagmaWorks.kiln(kit),
 		"shrub": _tuft(kit, Color(0.16, 0.13, 0.13), Color(0.1, 0.08, 0.09), 0.7, lava),
 		"pebble": _pebble(kit, basalt_light),
 	}

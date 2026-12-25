@@ -583,6 +583,7 @@ func _ready() -> void:
 	_biomes.name = "BiomeDirector"
 	add_child(_biomes)
 	_biomes.setup(self)
+	_train.on_petrol = _biomes.on_petrol
 
 	_reset_run()
 	_snap_camera()
@@ -1960,6 +1961,7 @@ func _on_train_sound(sound: String, x: float, z: float, strength: float) -> void
 # well as the player.
 func _on_train_shell_landed(x: float, z: float, radius: float, damage: float) -> void:
 	_fireball(x, z, radius)
+	_biomes.on_shell(x, z, radius)
 	_enemies.hurt_area(x, z, radius, TRAIN_SHELL_ENEMY_DAMAGE)
 	var dx := _car.x - x
 	var dz := _car.z - z
@@ -2524,13 +2526,14 @@ func _resolve_smoke_reactions() -> void:
 	var any_damage := false
 	# Frost smoke touched by fire: a burst of scalding steam. One fire flashes a
 	# whole bank of puffs at once, so a raider is scalded once, not once a puff.
+	var steam := _stats.steam_damage * _biomes.steam_scale()
 	for spot in _smoke.steam_flashes:
 		_effects.spawn_ring(spot.x, spot.y, Upgrades.STEAM_RADIUS * 1.3)
 		_gibs.sparks(spot.x, DesertTerrain.ground_height(spot.x, spot.y) + 0.9, spot.y, 4, 12.0, 0.0, 0.0)
-		_train.hurt_area(spot.x, spot.y, Upgrades.STEAM_RADIUS, _stats.steam_damage, TrainSystem.DMG_FIRE)
+		_train.hurt_area(spot.x, spot.y, Upgrades.STEAM_RADIUS, steam, TrainSystem.DMG_FIRE)
 	if not _smoke.steam_flashes.is_empty():
 		any_damage = true
-		_enemies.hurt_once_near(_smoke.steam_flashes, Upgrades.STEAM_RADIUS, _stats.steam_damage)
+		_enemies.hurt_once_near(_smoke.steam_flashes, Upgrades.STEAM_RADIUS, steam)
 		var first := _smoke.steam_flashes[0]
 		_audio.oil_ignite(_loudness_at(first.x, first.y) * 0.75)
 	_smoke.steam_flashes.clear()
@@ -2595,6 +2598,7 @@ func _resolve_smoke_reactions() -> void:
 			_enemies.hurt(best, _stats.static_jolt_damage * 0.75)
 			best.flinch = 1.0
 			any_damage = true
+		_biomes.on_jolt(spot.x, spot.y, _stats.static_jolt_damage)
 	_enemies.static_jolts.clear()
 
 	# Frost smoke: a frozen raider hit hard bursts into shrapnel.

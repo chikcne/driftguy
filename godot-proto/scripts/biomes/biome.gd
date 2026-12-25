@@ -109,6 +109,13 @@ var catch_up := 1.35
 # something of its own is about (a herd, a nemesis) and raise it again.
 var field_scale := 1.0
 
+# How well raiders here burn: a multiplier on what fire does to them (the
+# flamethrower, burning oil, being alight).
+var fire_scale := 1.0
+
+# A multiplier on the burst of steam when Frost smoke is flashed by fire.
+var steam_scale := 1.0
+
 # Set this to have smoke_cover() asked where tyre smoke is laid.
 var covers_smoke := false
 
@@ -204,6 +211,23 @@ func on_player_hit(_e: EnemySystem.Enemy, _damage: float, _closing_speed: float,
 # here: it then leaves no pool and does no splash damage of its own.
 func on_spit(_kind: String, _x: float, _z: float, _radius: float, _ctx: BiomeContext) -> bool:
 	return false
+
+
+# A thrown petrol bomb (a molotov bike's, or the War Train's) has landed and
+# is about to burn. Return true to have dealt with it here: no fire is lit.
+func on_petrol(_x: float, _z: float, _ctx: BiomeContext) -> bool:
+	return false
+
+
+# Shock smoke has jolted a raider at (x, z) for `damage`. The arc to its
+# nearest neighbour is done already.
+# One of the War Train's shells has landed and done its damage.
+func on_shell(_x: float, _z: float, _radius: float, _ctx: BiomeContext) -> void:
+	pass
+
+
+func on_jolt(_x: float, _z: float, _damage: float, _ctx: BiomeContext) -> void:
+	pass
 
 
 # Tyre smoke was laid this frame: `puffs` of them behind the car at (x, z),

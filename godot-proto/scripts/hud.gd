@@ -501,6 +501,7 @@ class TwinStickTouchLayer:
 	var _nitro_fill_frac := 0.0
 	var _nitro_burning := false
 	var _dash_cd_frac := 0.0
+	var _dash_urged_until := 0
 	var _dash_show := DASH_SHOW_READY
 
 	# Separate persisted normalized layouts for portrait and landscape
@@ -813,6 +814,11 @@ class TwinStickTouchLayer:
 			_dash_show = dash_show
 			_dash_cd_frac = frac
 			queue_redraw()
+
+	# Flashes the pad for as long as it is asked to: the dash is the way out.
+	func urge_dash() -> void:
+		_dash_urged_until = Time.get_ticks_msec() + 150
+		queue_redraw()
 
 	func get_button_center(key: String) -> Vector2:
 		var vp := size
@@ -1299,6 +1305,10 @@ class TwinStickTouchLayer:
 			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
 
 	func _draw_dash_button(center: Vector2, selected_edit: bool) -> void:
+		if Time.get_ticks_msec() < _dash_urged_until:
+			if Time.get_ticks_msec() % 240 < 140:
+				draw_circle(center, BTN_RADIUS + 5.0, Color(Palette.SCRAP, 0.6))
+			queue_redraw.call_deferred()
 		if button_opacity > 0.001:
 			var ready := _dash_show == DASH_SHOW_READY
 			var brown_col := _with_btn_alpha(BTN_BROWN)
@@ -2616,6 +2626,10 @@ func set_nitro(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
 	_touch_layer.set_nitro_visual(tanks, max_tanks, fill, burning)
 	if _car_arcs != null:
 		_car_arcs.set_nitro(tanks, max_tanks, fill, burning)
+
+
+func urge_dash() -> void:
+	_touch_layer.urge_dash()
 
 
 func set_reverse_dash(dash_show: int, cooldown: float, max_cooldown: float) -> void:

@@ -590,10 +590,12 @@ func _update_burrowed(
 		_tunnel(worm, car.x + car.vx * lead, car.z + car.vz * lead, pace, dt, smoke)
 		if worm.mon_cooldown <= 0.0 and dist < _trait(worm, "strike_range", WORM_STRIKE_RANGE):
 			var warn_seconds := _trait(worm, "warn_seconds", DevTuning.worm_warn_seconds)
+			if not _strike_point(worm, car.x + car.vx * warn_seconds * WORM_LEAD, car.z + car.vz * warn_seconds * WORM_LEAD).is_finite():
+				worm.mon_cooldown = 0.4 # nowhere it can come up: it shadows the car
+				return
 			worm.mon_state = WORM_LOCK
 			worm.mon_timer = warn_seconds
-			worm.mon_x = car.x + car.vx * warn_seconds * WORM_LEAD
-			worm.mon_z = car.z + car.vz * warn_seconds * WORM_LEAD
+			_aim(worm, car.x + car.vx * warn_seconds * WORM_LEAD, car.z + car.vz * warn_seconds * WORM_LEAD)
 			if on_fx.is_valid():
 				on_fx.call("rumble", worm.mon_x, worm.mon_z, spec.radius)
 		return
@@ -601,8 +603,7 @@ func _update_burrowed(
 	# LOCK: the ring runs ahead of the car until the worm commits.
 	worm.mon_timer -= dt
 	if worm.mon_timer > WORM_COMMIT_SECONDS:
-		worm.mon_x = car.x + car.vx * worm.mon_timer * WORM_LEAD
-		worm.mon_z = car.z + car.vz * worm.mon_timer * WORM_LEAD
+		_aim(worm, car.x + car.vx * worm.mon_timer * WORM_LEAD, car.z + car.vz * worm.mon_timer * WORM_LEAD)
 	_tunnel(worm, worm.mon_x, worm.mon_z, WORM_LOCK_SPEED, dt, smoke)
 	if SimMath.in_view(worm.mon_x, worm.mon_z, 8.0) and randf() < dt * 26.0:
 		# The ground over it starts to boil.
@@ -610,7 +611,25 @@ func _update_burrowed(
 		var r := sqrt(randf()) * (spec.radius + WORM_BREACH_PAD)
 		_puff_dust(smoke, worm.mon_x + sin(a) * r, worm.mon_z + cos(a) * r, 0.5, 1, 2.6)
 	if worm.mon_timer <= 0.0:
-		_breach(worm, index, car, smoke, damage_scale)
+		if _strike_point(worm, worm.mon_x, worm.mon_z).is_finite():
+			_breach(worm, index, car, smoke, damage_scale)
+		else:
+			worm.mon_state = WORM_TUNNEL
+			worm.mon_cooldown = 1.5
+
+
+# Where a worm may come up near a point: anywhere, unless its variant says
+# otherwise (the trait "strike_point").
+static func _strike_point(worm: EnemySystem.Enemy, x: float, z: float) -> Vector2:
+	var pick: Variant = (worm.spec as EnemySystem.EnemySpec).traits.get("strike_point")
+	return Vector2(x, z) if pick == null else (pick as Callable).call(x, z)
+
+
+static func _aim(worm: EnemySystem.Enemy, x: float, z: float) -> void:
+	var at := _strike_point(worm, x, z)
+	if at.is_finite():
+		worm.mon_x = at.x
+		worm.mon_z = at.y
 
 
 func _tunnel(worm: EnemySystem.Enemy, tx: float, tz: float, pace: float, dt: float, smoke: SmokeSystem) -> void:
@@ -626,6 +645,10 @@ func _tunnel(worm: EnemySystem.Enemy, tx: float, tz: float, pace: float, dt: flo
 	if worm.dust_timer > 0.0:
 		return
 	worm.dust_timer = WORM_FURROW_INTERVAL
+	var furrow: Variant = (worm.spec as EnemySystem.EnemySpec).traits.get("furrow")
+	if furrow != null:
+		(furrow as Callable).call(worm.x, worm.z)
+		return
 	if dist > 0.5 and SimMath.in_view(worm.x, worm.z, 6.0):
 		_puff_dust(smoke, worm.x + SimMath.rand_signed(worm.spec.radius * 0.5), worm.z + SimMath.rand_signed(worm.spec.radius * 0.5), 0.75, 1, 1.4)
 
@@ -687,6 +710,9 @@ func _breach(worm: EnemySystem.Enemy, index: int, car: CarBody, smoke: SmokeSyst
 			)
 	if on_fx.is_valid():
 		on_fx.call("breach", worm.x, worm.z, reach)
+	var breached: Variant = (worm.spec as EnemySystem.EnemySpec).traits.get("breached")
+	if breached != null:
+		(breached as Callable).call(worm)
 
 
 func _steer_scarab(e: EnemySystem.Enemy, dt: float, car: CarBody, stats: Upgrades.Stats) -> void:

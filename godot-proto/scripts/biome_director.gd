@@ -376,6 +376,24 @@ func on_spit(kind: String, x: float, z: float, radius: float) -> bool:
 	return _biome != null and _biome.on_spit(kind, x, z, radius, ctx)
 
 
+func on_petrol(x: float, z: float) -> bool:
+	return _biome != null and _biome.on_petrol(x, z, ctx)
+
+
+func on_shell(x: float, z: float, radius: float) -> void:
+	if _biome != null:
+		_biome.on_shell(x, z, radius, ctx)
+
+
+func on_jolt(x: float, z: float, damage: float) -> void:
+	if _biome != null:
+		_biome.on_jolt(x, z, damage, ctx)
+
+
+func steam_scale() -> float:
+	return _biome.steam_scale if _biome != null else 1.0
+
+
 func on_enemy_wrecked(e: EnemySystem.Enemy) -> void:
 	if _biome != null:
 		_biome.on_enemy_wrecked(e, ctx)

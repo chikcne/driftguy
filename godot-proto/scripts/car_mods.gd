@@ -133,6 +133,7 @@ func before_step(car: CarBody) -> void:
 	car.top_speed *= top_speed
 	car.grip_front *= grip
 	car.grip_rear *= grip * rear_grip
+	car.tyre_soak_room = maxf(0.0, DevTuning.tyre_max_heat * car.tyre_heat_capacity * (heat_ceiling - 1.0))
 	car.tyre_heat_capacity *= heat_ceiling
 
 
@@ -140,11 +141,14 @@ func after_step(car: CarBody, dt: float) -> void:
 	if not _scaled:
 		return
 	_scaled = false
+	if heat > 0.0:
+		car.add_tyre_heat(heat * dt) # while the ceiling is still this frame's
 	car.engine_accel = _engine
 	car.top_speed = _top_speed
 	car.grip_front = _grip_front
 	car.grip_rear = _grip_rear
 	car.tyre_heat_capacity = _heat_capacity
+	car.tyre_soak_room = 0.0
 	car.vx += push_x * dt
 	car.vz += push_z * dt
 	var keep := exp(-drag * dt) * (1.0 - held)
@@ -152,8 +156,6 @@ func after_step(car: CarBody, dt: float) -> void:
 		car.vx *= keep
 		car.vz *= keep
 	car.yaw_rate += yaw
-	if heat > 0.0:
-		car.add_tyre_heat(heat * dt)
 	if cooling > 0.0:
 		car.cool_tyres(cooling * dt)
 	clear()

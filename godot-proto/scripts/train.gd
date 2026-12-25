@@ -378,6 +378,7 @@ class Train:
 # Callbacks set by main.
 var on_player_hit: Callable # (damage, kind: "shot" | "fire", x, z)
 var on_sound: Callable # (name, x, z, strength)
+var on_petrol: Callable # (x, z) -> bool: a petrol bomb has landed; true when it is dealt with
 var on_damaged: Callable # (car: TrainCar, is_weak: bool, kind: int, damage: float, hx, hy, hz, nx, nz, hurt_frac)
 var on_car_destroyed: Callable # (car: TrainCar, is_loco, train_speed)
 var on_crew_killed: Callable # (member: Crew, car: TrainCar, train_speed)
@@ -1321,6 +1322,8 @@ func _update_molotovs(dt: float, smoke: SmokeSystem) -> void:
 		b.trail = null
 		_molotovs[i] = _molotovs[_molotovs.size() - 1]
 		_molotovs.pop_back()
+		if on_petrol.is_valid() and on_petrol.call(b.x, b.z):
+			continue # the biome has made something else of it
 		if _fires.size() >= MAX_FIRES:
 			_fires.pop_front()
 		var f := Fire.new()

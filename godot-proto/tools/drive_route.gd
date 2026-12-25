@@ -30,7 +30,7 @@ extends SceneTree
 #   m/s    average speed over the minute
 #   hits   times the car struck something solid in the minute
 #
-# then the time it took. The run fails (exit code 1) if the car makes no
+# then what the biome's own hazards did to the car, by name, and the time it took. The run fails (exit code 1) if the car makes no
 # headway for STUCK_SECONDS or the time runs out.
 #
 # A windowed run needs `--display-driver x11 --disable-vsync` on a machine
@@ -282,6 +282,7 @@ func _process(_delta: float) -> bool:
 
 
 func _report(what: String, elapsed: float) -> void:
+	print("drive_route: hurt by the biome: %s" % [_main._biomes.damage_by_tag])
 	print("drive_route: %s in %d:%02d (%.2f km driven, average %.1f m/s, %d hits)" % [
 		what, int(elapsed) / 60, int(elapsed) % 60, _driven / 1000.0, _driven / maxf(1.0, elapsed), _hits,
 	])

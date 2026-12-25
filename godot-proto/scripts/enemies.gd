@@ -1946,9 +1946,10 @@ func update_enemies(
 	sa[6] = stats.coolant_seize_duration
 	sa[8] = stats.oil_spin_torque
 	sa[9] = stats.oil_slip
-	sa[10] = stats.burning_oil_dps
-	sa[11] = stats.flame_burn_dps
-	sa[12] = stats.flame_dps
+	var fire_scale := Spawner.sheet().fire_scale
+	sa[10] = stats.burning_oil_dps * fire_scale
+	sa[11] = stats.flame_burn_dps * fire_scale
+	sa[12] = stats.flame_dps * fire_scale
 	sa[14] = stats.toxic_dps
 	sa[16] = stats.net_dps
 	sa[22] = stats.ram_front_armor
