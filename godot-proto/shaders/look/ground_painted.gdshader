@@ -75,6 +75,21 @@ uniform float molten_level = 0.0;
 uniform float fleck_density = 0.0;
 uniform vec3 fleck_glow = vec3(0.0);
 
+// A swell of light running west through the cracks: where its front is (x),
+// how many metres of ground behind it still glow, and how much brighter it is
+// at the front. And a line west of which the cracks go dark and the ground
+// dims: its x, what is left of the glow, what is left of the ground's light.
+// Both do nothing as they stand. Hell's Beat (scripts/biomes/hell/beat.gd).
+uniform vec3 crack_wave = vec3(1000000.0, 1.0, 0.0);
+uniform vec3 dark_from_west = vec3(-1000000.0, 1.0, 1.0);
+
+// A round floor of riveted iron plate laid over everything: its middle (x, z),
+// its radius (0: none) and the radius of the turntable in it. The seams glow
+// with the cracks, by plate_seam_glow.
+uniform vec4 iron_plate = vec4(0.0);
+uniform vec3 iron_plate_color : source_color = vec3(0.2, 0.17, 0.18);
+uniform float iron_plate_seam_glow = 0.5;
+
 // Lava (scripts/biomes/magma/lava.gd, class Lava, which sets every one of
 // these). The mesh carries Lava's field in CUSTOM0: metres outside what is
 // kept dry, metres off a line of crust, and cold. Lava is wherever the ground
@@ -205,6 +220,42 @@ vec2 lane_lines(float across, float along, float half_width) {
 	return vec2(max(edge, divider), centre);
 }
 
+// The iron floor's colour at a point, with how much its seams glow in a.
+vec4 plate_at(vec2 surface, Stroke broad, Stroke fine) {
+	vec2 from_middle = surface - iron_plate.xy;
+	float out_by = length(from_middle);
+	float bearing = atan(from_middle.x, from_middle.y);
+	float blur = max(fwidth(out_by), 0.02);
+	bool turntable = out_by < iron_plate.w;
+	// Rings of plates 9 m deep, each ring's joints offset from the last.
+	float ring = floor(out_by / 9.0);
+	float to_ring_seam = abs(fract(out_by / 9.0 + 0.5) - 0.5) * 9.0;
+	float plates = max(6.0, floor(TAU * (ring + 0.5)));
+	float round_by = bearing / TAU * plates + ring * 0.37;
+	float to_joint = abs(fract(round_by + 0.5) - 0.5) / plates * TAU * out_by;
+	if (turntable) {
+		// Planks across the turntable, and the rails it carries.
+		to_ring_seam = abs(fract(from_middle.x / 2.0 + 0.5) - 0.5) * 2.0;
+		to_joint = 10.0;
+	}
+	float seam = 1.0 - smoothstep(0.07, 0.07 + blur * 1.5, min(to_ring_seam, to_joint));
+	float tint = 0.86 + 0.28 * hash21(vec2(floor(round_by), ring + 3.0));
+	vec3 iron = iron_plate_color * tint * (1.0 + broad.value_shift * 0.3 + fine.value_shift * 0.16 + fine.bristles * 0.16);
+	iron = mix(iron, iron * 0.45, seam);
+	// Rails like spokes, twelve of them, and the through-track east to west.
+	float spoke = abs(fract(bearing / TAU * 12.0) - 0.5) / 12.0 * TAU * out_by;
+	float rail = 1.0 - smoothstep(0.1, 0.1 + blur, abs(spoke - 0.85));
+	rail *= step(iron_plate.w + 1.0, out_by) * 0.5;
+	float through = 1.0 - smoothstep(0.16, 0.16 + blur, abs(abs(from_middle.y) - 1.4));
+	through *= step(abs(from_middle.x), 85.0);
+	float sleeper = step(abs(from_middle.y), 2.4) * step(fract(from_middle.x / 1.6), 0.3) * step(abs(from_middle.x), 85.0);
+	iron = mix(iron, iron * 0.6, sleeper * 0.8);
+	iron = mix(iron, vec3(0.5, 0.46, 0.45), max(rail, through) * 0.75);
+	float rim = 1.0 - smoothstep(0.35, 0.35 + blur, abs(out_by - iron_plate.w));
+	iron = mix(iron, vec3(0.42, 0.36, 0.34), rim);
+	return vec4(iron, seam * (turntable ? 0.0 : 1.0));
+}
+
 vec3 paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	vec2 plan = surface - vec2(grid_origin_metres.x, -grid_origin_metres.y);
 	plan.x += sin(surface.y * 0.011) * road_wander_metres;
@@ -316,6 +367,18 @@ void fragment() {
 		bare *= 1.0 - sealed * path_seals_cracks;
 	}
 
+	float plate_seams = 0.0;
+	if (iron_plate.z > 0.0) {
+		float out_by = distance(surface, iron_plate.xy);
+		if (out_by < iron_plate.z + 2.0) {
+			float on_plate = 1.0 - smoothstep(iron_plate.z - 0.4, iron_plate.z + 0.4, out_by);
+			vec4 plate = plate_at(surface, broad, fine);
+			ground = mix(ground, plate.rgb, on_plate);
+			plate_seams = plate.a * on_plate;
+			bare *= 1.0 - on_plate;
+		}
+	}
+
 	// Lava and the heat bands round it, from the exact height.
 	float open_lava = 0.0;
 	float lava_skin = 0.0;
@@ -362,6 +425,12 @@ void fragment() {
 		float banked = lava_on > 0.0 && lava_level_at(world_position.x) > -99.0 ? mix(0.4, 0.8, ground_heat) : 1.0;
 		glow += crack_glow * (crack + warmth * (0.3 + ground_heat * 0.35) + molten * 0.05 * bare) * pulse * lit * banked;
 		glow += crack_glow * ground_heat * ground_heat * 0.04 * (1.0 + lava_surge);
+		glow += crack_glow * plate_seams * iron_plate_seam_glow;
+		float behind_front = world_position.x - crack_wave.x;
+		glow *= 1.0 + (behind_front > 0.0 ? crack_wave.z * exp(-behind_front / crack_wave.y) : 0.0);
+		float in_the_dark = 1.0 - step(dark_from_west.x, world_position.x);
+		glow *= mix(1.0, dark_from_west.y, in_the_dark);
+		ground *= mix(1.0, dark_from_west.z, in_the_dark);
 	}
 	if (open_lava > 0.0) {
 		// Open lava: solid, bright, slowly flowing, with dark rafts of crust

@@ -3198,8 +3198,8 @@ func _update_camera(dt: float) -> void:
 	_nitro_kick = maxf(0.0, _nitro_kick - dt * 3.2)
 
 	var look_ahead := DevTuning.camera_look_ahead + NITROUS_LOOK_AHEAD * _nitro_view
-	var aim_x := _car.x + _car.vx * look_ahead
-	var aim_z := _car.z + _car.vz * look_ahead
+	var aim_x := _car.x + _car.vx * look_ahead + _biomes.ctx.camera_lean.x
+	var aim_z := _car.z + _car.vz * look_ahead + _biomes.ctx.camera_lean.y
 	var aim_y := DesertTerrain.ground_height(_car.x, _car.z)
 	var abs_slip := absf(_car.get_drift_angle()) if _car.speed > CAMERA_DRIFT_MIN_SPEED else 0.0
 	var drift_factor := SimMath.smoothstep_f(CAMERA_DRIFT_ANGLE_MIN, CAMERA_DRIFT_ANGLE_FULL, abs_slip)
@@ -3215,7 +3215,7 @@ func _update_camera(dt: float) -> void:
 		_cam_drift_zoom = SimMath.damp(_cam_drift_zoom, drift_zoom_target, 1.8 if drift_zoom_target > _cam_drift_zoom else 1.1, dt)
 		_cam_distance = SimMath.damp(
 			_cam_distance,
-			lerpf(DevTuning.camera_distance_slow, DevTuning.camera_distance_fast, speed_fraction) + DevTuning.camera_drift_zoom_extra * _cam_drift_zoom,
+			(lerpf(DevTuning.camera_distance_slow, DevTuning.camera_distance_fast, speed_fraction) + DevTuning.camera_drift_zoom_extra * _cam_drift_zoom) * _biomes.ctx.camera_back,
 			2.0,
 			dt,
 		)

@@ -49,7 +49,11 @@ To shape the lines in your biome, set these in your `_init()`:
 | `depots_certain` | false | A hoard depot is not built where the track runs within 180 m of the path. True moves such a site east to open ground instead of dropping it (the Desert: its first hoard must be there, because no War Train comes before it) |
 | `train_waits_for_hoard` | false | No War Train until the car has been to a depot's hoard this round |
 | `train_first_seconds`, `train_every` | (15, 30), (60, 95) | Least and most seconds before the first train (after the track is first seen, or the hoard is reached) and between trains |
+| `train_consist` | [] | What the War Train is made of, front to back, from the kinds in `TrainSystem.CAR_DEFS`. Empty: longer with each train, to six cars |
+| `train_crew_scale`, `train_band_scale` | 1.0, 1.0 | Its crew's and weak bands' health against the usual |
 | `path_half_width`, `path_paved`, `path_wrecks_per_km` | 3.4, 0, 0 | The path itself |
+
+Override `trains_run(x, z)` to say where no train may set out (Hell: within 2 km of the end of the line). A train sent off with `train.leaving = true` runs on past the car at full speed and is gone once out of sight.
 
 For bends of your own in one stretch, override `path_offset_at(into_x)`: metres added to the path's z at `into_x` metres east of your west border, on top of the wander. The Desert weaves the path through its Boneyard and Spires with it and leaves the rest alone. Keep it zero and flat at both borders and near the junction, and keep the sum inside what `tools/verify_route.gd` allows: no bend tighter than 90 m.
 

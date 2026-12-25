@@ -75,6 +75,7 @@ var _cover := Biome.SmokeCover.new()
 var _bar_title := ""
 var _bar_share := -1.0
 var _bar_second := -1.0
+var _bar_notches := PackedFloat32Array()
 var _bar_shown := false
 var _burn_flash := 0.0
 
@@ -257,6 +258,8 @@ func _leave_biome() -> void:
 		hazard.exit(ctx)
 	_biome.exit(ctx)
 	_biome = null
+	ctx.camera_back = 1.0
+	ctx.camera_lean = Vector2.ZERO
 
 
 func _build(actor: BiomeHazard) -> void:
@@ -468,6 +471,10 @@ func send_final_boss() -> void:
 	if ctx.biome.final_boss.is_empty():
 		return
 	_final_boss_sent = true
+	var own: Variant = ctx.biome.spawn_final_boss(ctx)
+	if own is EnemySystem.Enemy:
+		_mark_boss(own, 0, ctx.biome.id, true)
+		return
 	_announce_boss("final", FINAL_BOSS_WARNING, ctx.biome.final_boss["kind"], 0, ctx.biome.id, true, Vector2.INF)
 
 
@@ -549,10 +556,11 @@ func _sweep_dismissed() -> void:
 
 # Shows `title` with `share` of its health left, and a second gauge under it
 # when `second` is 0 or more, for this frame. Called every frame it shows.
-func boss_bar(title: String, share: float, second: float = -1.0) -> void:
+func boss_bar(title: String, share: float, second: float = -1.0, notches: PackedFloat32Array = PackedFloat32Array()) -> void:
 	_bar_title = title
 	_bar_share = clampf(share, 0.0, 1.0)
 	_bar_second = second
+	_bar_notches = notches
 
 
 # What a biome asked for this frame, or the nemesis or boss longest alive.
@@ -566,8 +574,9 @@ func _show_boss_bar() -> void:
 			_bar_title = (boss.spec as EnemySystem.EnemySpec).title
 			_bar_share = boss.hp / maxf(1.0, boss.max_hp)
 			_bar_second = -1.0
+			_bar_notches = PackedFloat32Array()
 	if _bar_share >= 0.0:
-		ctx.hud.set_boss_bar(_bar_title, _bar_share, _bar_second)
+		ctx.hud.set_boss_bar(_bar_title, _bar_share, _bar_second, _bar_notches)
 		_bar_shown = true
 	elif _bar_shown:
 		ctx.hud.set_boss_bar("", -1.0)

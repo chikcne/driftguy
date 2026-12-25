@@ -289,10 +289,11 @@ const BIOMES: Array[Dictionary] = [
 			"crack_glow": Vector3(1.15, 0.05, 0.04),
 			"crack_heat_spread": 0.7,
 			"crack_lit_reach": 0.4,
-			"molten_level": 0.04,
+			"molten_level": 0.0, # its lava is in the sump pools, which are real: Lava.set_pool
 			"fleck_density": 0.03,
 			"fleck_glow": Vector3(2.4, 1.0, 0.25),
-			"path_dirt": Color(0.5, 0.36, 0.3),
+			"path_dirt": Color(0.085, 0.07, 0.085), # poured slag
+			"path_dirt_cover": 0.94,
 		},
 		"light": {
 			"dust_tint": Color(0.55, 0.3, 0.28),

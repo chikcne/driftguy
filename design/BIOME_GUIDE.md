@@ -222,8 +222,9 @@ Small things need no class: `Biome.enter(ctx)`, `update(dt, ctx)` and `exit(ctx)
 - **Moving the car**: `shove_car(dx, dz, speed, spin)` once, `slow_car(drag, floor_speed)` each frame, and `ctx.car_mods` for anything held over time (below).
 - **Enemies**: `spawn(kind, x, z, facing, options)`, `spawn_offscreen(kind, options)`, `warn_of_pack(icon, seconds, kind, size)`, `drive_toward`, `dismiss`, `shield`, `hurt_enemy`, `hurt_enemies`, `alive()`, `suspend_spawns(on)` for a sealed fight. Spawn options: `"hp_scale"` (1.0 is the kind's own health whatever the time), `"no_scrap"`, `"keep"`, `"role"`.
 - **Warnings on the ground**, drawn every frame from `draw()`: `mark` (a ring with a second closing in), `mark_lane` (a strip from a point along a heading, up to about 6 by 120 m, filling as the time runs out), `mark_patch` (a flat disc of colour). `ground_fire(x, z, radius, seconds, damage_per_second, tag)` is a burning patch that looks after itself.
-- **HUD**: `warn_of_place(icon, seconds, x, z)` for a marker with a distance, `banner(text)` for one line across the top, `boss_bar(title, share, second)` for a health bar with an optional second gauge. Icons are `ThreatArt` emblems; add your own with `ThreatArt.register("toad", func(ci, centre, radius, colour): ...)` from `raiders()`.
+- **HUD**: `warn_of_place(icon, seconds, x, z)` for a marker with a distance, `banner(text)` for one line across the top, `boss_bar(title, share, second, notches)` for a health bar with an optional second gauge and marks at the shares in `notches` (where its phases end). Icons are `ThreatArt` emblems; add your own with `ThreatArt.register("toad", func(ci, centre, radius, colour): ...)` from `raiders()`.
 - **World and effects**: `ground`, `in_view`, `point_ahead`, `distance_to_car`, `blast`, `ring`, `shake`, `dust`, `drop_scrap`, `loudness`.
+- **The camera**: `camera_back` multiplies how far back it stands (1.15 for a boss too big for the screen) and `camera_lean` is metres (x, z) added to the point it looks at, to bring something on screen without losing the car. Both hold until you set them again and are put back when the car leaves the biome.
 - **Once**: `once(key)` is true the first time it is asked in a round. A thing scripted for a place is `if ctx.distance_to_car(x, z) < 300.0 and ctx.once("grove_3"): ...` in `update()`; one scripted for a time is an event with `"once": true`.
 
 `ctx.main.pay_drift_gate(width)` pays the car as a drift gate of that width would, if it is sliding on hot tyres now, and answers with the experience paid (0 if it is not).
@@ -269,7 +270,7 @@ To relight the world while yours is about, call `ctx.main._look.relight(mood, we
 
 Flat damage covers rams. A nemesis built on a worm, camel or bomber still breaches, spits or blasts for damage that follows the clock.
 
-Hell also has `final_boss`, declared the same way. It comes when the car is within 450 m of the end of the path (`Route.distance_to_outpost`), and killing it calls `win_run()`.
+Hell also has `final_boss`, declared the same way. It comes when the car is within 450 m of the end of the path (`Route.distance_to_outpost`), and killing it calls `win_run()`. A final boss that is not one enemy is spawned from `spawn_final_boss(ctx)`, as a nemesis is from `spawn_nemesis()`: return the `Enemy` whose death wins the run, or null to have `final_boss` spawned the usual way. The Prime Mover (`scripts/biomes/hell/prime_mover.gd`) is a fight of several parts that keeps one enemy, shielded and out of reach, and moves it into whichever part is open.
 
 ## The clock underground
 
@@ -328,7 +329,8 @@ Every biome's kinds are declared at boot, so `ctx.spawn()` takes any biome's var
 
   `sites_near` is asked for the fixed ones near the car; `raise(site, ctx)` puts one up now, `strike(key, ctx)` takes it away and `raze(x, z, radius, ctx)` wrecks it for the round. Every key of a site is in the file's header. `extra_bottles` adds throwers to every crew (a night shift), `"calls"` replaces the three raiders a siren brings, and `way_through(from, target)` is the point to aim at to pass the gates: return it from your `Biome.way_round()` or the self-driving tools stop at the first one. Give the `wardens()` kind an id of your own, and pass a different look by subclassing its `Warden` creature.
 - **A garage door or shutter with raiders behind it** (`scripts/biomes/suburban/ambush_door.gd`, `AmbushDoor`, a creature): `var _doors := AmbushDoor.new("urban_shutter", mesh)`, `creatures = [_doors]`, then `_doors.doors_near = func(ctx): return [{"key": k, "x": x, "z": z, "heading": out, "kinds": ["bike", "truck"], "count": 3}]` for fixed ones, or `_doors.arm(door, ctx)` for one now. It rattles for `"seconds"` with a ring filling, during which the car, smoke or a weapon can break it; then it goes up and lets them out along `"heading"`. `from_time` holds them all back until a time in the round.
-- **Sounds** in `GameAudio`: `hooves(dt, level)` is a low rumble loop to call each frame with a level from 0 to 1, and `bellow(loudness)` is a one-shot.
+- **Walking trees** (`scripts/biomes/rainforest/rootwalker.gd`): `Rootwalker.walker(null)` in your `creatures`, with an `id` of your own. `arrives_awake` skips the standing tree, and `tree_mesh`, a callable that returns a mesh of the same height, dresses it for your biome (Hell's Thorns).
+- **Sounds** in `GameAudio`: `hooves(dt, level)` is a low rumble loop to call each frame with a level from 0 to 1, and `bellow(loudness)` is a one-shot. For a sound of your own, `add_sound(name, stream)` once and `play(name, loudness, pitch)` after; `has_sound(name)` says whether it is there (`HellSounds` makes a dozen in code).
 
 `tools/bench.gd` takes `stage=<name>` and calls your biome's `bench_stage(name, ctx)` once a second if it has one, so a bench can be run with your heaviest thing on screen.
 
@@ -341,6 +343,6 @@ A biome that needs one of these brings its own.
 - Enemies seeded dormant and woken later: spawn them with `"keep": true` and steer them yourself.
 - A speed limit by terrain for native raiders: clamp `e.vx`, `e.vz` in a `think` or over `ctx.enemies.active` in `update()`.
 - Hard colliders added at run time, street queries, the path as a polyline: the world-and-route area.
-- Pods fixed to a wall, war parties held until released, a per-biome train: not built. A pod variant can hatch a kind of its own with the traits `"hatches"` (an id) and `"hatch_count"`.
+- Pods fixed to a wall, war parties held until released, a train with cars of its own: not built (`train_consist` picks from the stock kinds, and a hazard can add to them as `LadleTrain` and `HearseTrain` do). A pod variant can hatch a kind of its own with the traits `"hatches"` (an id) and `"hatch_count"`.
 - A dromedary variant whose spit is something else: override `Biome.on_spit(kind, x, z, radius, ctx)` and return true, and the shot leaves no pool and does no splash damage of its own.
 - Sounds: `GameAudio` has what the Desert uses. `ctx.audio` and `ctx.loudness(x, z)` are the way in.

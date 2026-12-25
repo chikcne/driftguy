@@ -132,6 +132,8 @@ var _held := 0.0
 var _trunk := 0.34 # the trunk's radius where the eyes sit, at size 1
 var _eye_height := 2.4
 var _crown_height := 4.4
+# Another biome's tree: () -> ArrayMesh, the same height. Unset, the forest's own.
+var tree_mesh := Callable()
 var _crown_radius := 1.7
 
 
@@ -185,6 +187,8 @@ func _init() -> void:
 
 func build(ctx: BiomeContext) -> void:
 	var tree: ArrayMesh = BiomeProps.meshes_for("rainforest")["spire"] if giant else ForestProps.walker_tree()
+	if tree_mesh.is_valid():
+		tree = tree_mesh.call()
 	# Asleep it wears the scenery's paint; awake, the raiders' ink. The change
 	# from one to the other is what tells the player it was never a tree.
 	_asleep = SimMath.InstanceBatch.new(_stage, tree, ctx.world.scenery_material(), most_alive + 8, false, true, "%s_asleep" % id)

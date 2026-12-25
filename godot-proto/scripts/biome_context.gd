@@ -27,6 +27,8 @@ var hp_scale := 1.0 # what enemy health is multiplied by now (the clock and the 
 var damage_scale := 1.0 # and what their damage is multiplied by
 var stats: Upgrades.Stats # the car's build
 var car_mods: CarMods # what to ask of the car this frame: grip, top speed, pushes, tyre heat
+var camera_back := 1.0 # how far back the camera stands, against the usual: for a boss too big for it
+var camera_lean := Vector2.ZERO # metres east and north of the car it looks, to keep such a boss in view
 var nitro := 0.0 # how hard the car is burning nitrous, 0 to 1
 
 
@@ -241,11 +243,12 @@ func banner(text: String) -> void:
 
 
 # A boss's name and health across the top of the screen, with a second
-# gauge under it when `second` is 0 or more. Call it every frame it shows.
+# gauge under it when `second` is 0 or more, and a notch at each share in
+# `notches` (where its phases end). Call it every frame it shows.
 # A nemesis or final boss the framework sent is shown without asking; this
 # is for anything else, and overrides it.
-func boss_bar(title: String, share: float, second: float = -1.0) -> void:
-	director.boss_bar(title, share, second)
+func boss_bar(title: String, share: float, second: float = -1.0, notches: PackedFloat32Array = PackedFloat32Array()) -> void:
+	director.boss_bar(title, share, second, notches)
 
 
 # An explosion: the fireball, the bang, the shove, and `damage` to every

@@ -154,7 +154,7 @@ First-pass layouts, for the biome briefs to replace: the Plains are open with a 
 
 ### Driving the route
 
-`tools/drive_route.gd` drives the path from an outpost to the next with an unkillable car on autopilot and no raiders, and prints the distance driven and left, the biome, the speed and the obstacles hit for each minute, then the time it took. It exits 1 if the car makes no headway for 25 s or runs out of time.
+`tools/drive_route.gd` drives the path from an outpost to the next with an unkillable car on autopilot and no raiders, and prints the distance driven and left, the biome, the speed and the obstacles hit for each minute, then the time it took. From Hell's outposts it ends inside the Terminus. It exits 1 if the car makes no headway for 25 s or runs out of time.
 
 ```
 godot --headless --path . --fixed-fps 60 -s res://tools/drive_route.gd -- from=plains_path seed=7
@@ -164,6 +164,7 @@ godot --path . --disable-vsync --fixed-fps 60 -s res://tools/drive_route.gd -- f
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `from=ID` | `desert_path` | The outpost to start from: `<biome>_path` or `<biome>_rail` |
+| `along=rail` | the path | In the last biome, keep beside the track to the end of the line instead of turning down the path at the junction |
 | `seed=N` | `Route.DEFAULT_SEED` | The run's seed |
 | `skip=METRES` | 0 | Start that far down the path |
 | `minutes=N` | 30 | Give up after this long |
@@ -303,6 +304,7 @@ The ground shader paints these layers, each skipped when its amount is zero:
 | Canopy shade: drifting blotches of shadow | Rainforest | `canopy_dapple` |
 | Paving: roads with lane lines, a verge or pavement, crossings, and paved lots between the roads | Suburban and urban (a street grid). The Highway's road is the path, painted by the path layer | `paving`, `block_metres`, `cross_streets`, `road_half_width_metres`, `lots_paved` and the rest of the `paving` group |
 | Cracks: a web of fissures, dark or glowing, that widens into molten pools in the lowest ground | Plains (dried mud), urban (broken concrete), subterranean, magma, hell | `cracks`, `crack_cell_metres`, `crack_glow`, `crack_lit_reach`, `molten_level` |
+| A travelling swell of light in the cracks, a line west of which they go dark, and a round floor of iron plate | Hell (the Beat, midnight, the Terminus); off elsewhere | `crack_wave`, `dark_from_west`, `iron_plate` and the rest of the `iron_plate` group |
 | Flecks: small twinkling lights | Subterranean (ore), magma and hell (embers) | `fleck_density`, `fleck_glow` |
 
 Colours cross-fade between two biomes. Layers that carry a layout (a street grid, a crack size) fade out over the first half and back in with the new layout over the second, and the scenery is swapped at the halfway point; `WorldLook` emits `biome_dressed` then. Chunks are dressed with their own biome's meshes as they stream in, so only the Debug Menu's row still swaps meshes at that point (`World.dress_props`). Only the drawn mesh differs between biomes: a prop keeps its desert collider.
@@ -354,6 +356,35 @@ A 35-minute census over three seeds (`tools/census.gd -- 35 <seed> biome=magma`,
 ```
 godot --path . --display-driver x11 --disable-vsync --fixed-fps 60 -s res://tools/magma_shots.gd -- <out_dir> only=clock,cook at=2600
 ```
+
+#### Hell
+
+Biome 8, the last underground and the end of a run: the basin everything that dies on the surface sinks to. Brief: `design/biomes/hell.md`. The biome is `scripts/biomes/hell.gd` and its parts are in `scripts/biomes/hell/`.
+
+- **The Beat** (`beat.gd`) is the clock. The Prime Mover's stroke comes through the floor: a swell of light runs through the cracks from east to west at 300 m/s, with a thud. It comes every 6 s at the start, 4.5 s at 12:00, 3.5 s at 14:00 and 2.5 s from 17:00. The cracks go from crimson to orange-gold at 12:00, back at the First Misfire at 14:00 (a stroke skipped, a backfire, every crack black for 1.2 s), and dull under pale ash from 17:00. From 27:00 the strokes stumble in pairs and the light flickers; at 30:00 a dark edge overtakes the car from the west, there are four seconds of silence, and the Beat goes on unseen. From 14:00 some strokes misfire, never one the Flues fire on.
+- **The Slag Road** (`slag_road.gd`) is the path: 12 m of black slag that no crack or ash covers, with a breakable lantern every 90 m. By distance from the border: the Cooling Shelf, the Boneyard from 3 km (rib rows, bone piles), the Wrecking Floor from 9 km (walls of crushed cars, in lanes), the Throat from 15 km (slag banks closing from 240 m apart to 70), the Terminus. From 14:00 ash loosens the tyres everywhere but on the road and the plate, by 15% at 27:00. Sump pools of burning oil lie in the lowest ground (the Magma's `LavaTide`, at a level that never moves).
+- **Raiders** (`clinkers.gd`), the clinkers, black with lit seams: Cinder Bikes and Slag Buggies (a wreck burns for 2.5 s), Furnace Trucks, Backfires (interceptors that pop blue and then burn nitro in a straight line, leaving fire), Slag Bombers, Torch Bikes, Piston Drummers, Mould Carriers and Casting Moulds, Bone Camels (burning pitch), Slag Worms, Ash Beetles, Scrap Haulers, and the Hearth Rig and Elder Slag Worm as bosses.
+- **Pall** (`pall.gd`) is the enemy's own smoke, and the **Stoker** (`stoker.gd`, from 1:30) is the black car with a smokestack that lays it in a ring round the car. It burns the car and nobody else. Tyre smoke eats it, and shields a car that stands in some. Fire runs along it, burns everything in it and backfires a Stoker still laying. A field raider's wreck that stops in black Pall gets up again after 2 s, ash-white and worth nothing, unless the Pall is cleared or lit first. One pool of 220 segments serves everything that lays it.
+- **Flues** (`flues.gd`) are iron grates that throw a column of flame on every second stroke. They heat from dull red to white over the stroke before and flash for the last half second. They burn the car, raiders and Pall alike. Singles stand beside the road; from 3.2 km rows lie across it and fire from one end to the other, the other way round each time, so the way through is behind the flame. Each hoard depot is ringed by four, in alternating pairs.
+- **Echoes** (`echoes.gd`): every 150 s from 10:00, one at a time, something from an earlier biome comes back. The Bone Herd is 16 of the Plains' buffalo as skeletons, stampeding across the car's way a quarter faster; the Thorns, from 17:00, are two (four from 22:00) of the Rainforest's walking trees, burnt, with the fire still in them. Every misfire of the Beat shakes three to five of the Subterranean's rocks loose round the car. None come within 900 m of the Terminus.
+- **The railway**: the rails are white-hot threads. The War Train is the **Hearse Train** (`hearse_train.gd`), always six cars, every 45 to 70 s, with half as much again on its crew and a third on its bands. Its Stack car vents Pall for 5 s of every 14 in a curtain 9 m off both flanks, which also blinds the crew behind it. Break the Wreck flat's band and four crushed cars roll off on the car's side with 12 scrap. No train sets out within 2 km of the Terminus, and one still running at 1.5 km leaves. The last stretch is the Sidings: dead trains to thread between.
+- **The Forerunners** (`forerunner.gd`), the nemesis, from 30:00: the drivers who came before, in the player's own car burnt black. One orbits, laying Pall, breaks away, draws its lane with its headlamps and comes down it on nitro. It bleaches in thick tyre smoke (2 s of it), and then flees with its guard down; its own Pall, lit, stalls it; a pass that ends in something solid stuns it; sitting on its tail earns a back dash. The first has a spiral gun, the second mines as well, the third rockets, the fourth a net. Its 92,000 health does not grow with the clock, and each copy has 30% more.
+- **The Prime Mover** (`prime_mover.gd`, `prime_mover_art.gd`), the final boss, in the **Terminus** (`terminus.gd`): a locomotive the size of a house on the turntable of a walled pit 180 m across, reached by the path or by the railway. The gate drops behind the car. Nothing hurts the engine while it runs. **Choke it, then break it**: tyre smoke laid close round it is drawn into its four intake bells, which glow pale as they drink; when the gauge under its health bar is full it stalls for 7 to 8 s, its bands glow and open, and rams and weapons break them. All of a phase's bands broken, it vents (a ring to be clear of) and starts the next phase.
+  1. On the turntable: a breath of fire down a 1.3 s warned cone, a crew that throws, stomps on every Beat round a car that sits still.
+  2. Under load: the Flue rings of the floor fire on the Beat, and stalls open to roll out Moulds, which can be smashed before they hatch.
+  3. Runaway: it charges along the through-track down a warned lane and halts beside the car, so smoke belongs along the rails. The last band is the flywheel.
+
+  Broken, it comes apart, daylight falls down the shaft where it stood, and parking in the light rides the lift out: `win_run()`. The Beat follows the fight inside the pit. If midnight comes the light goes and the Forerunner joins by a stall.
+
+  Behind it is one shielded `Enemy` kept out of reach outside the wall, which is moved into whichever band is open and nearest during a stall; what it loses comes off that band.
+
+`tools/hell_shots.gd` takes screenshots of all of this by name (`only=boss,ghost,echo`). `tools/hell_fight.gd` fights the Prime Mover through the game's own systems: it holds a drift round the block, runs at the open bands and parks in the light, and touches nothing directly. It never dodges and the car cannot die, so the damage it reports is far more than a player should take. A level 32 car arriving at 21:40 by the path wins in 7:27, a level 36 car in 8:00 with midnight falling during the fight, and a level 20 car arriving at 11:40 by the railway in 17:52: a weak car can win, slowly.
+
+Four 35-minute censuses (`tools/census.gd -- 35 <seed> biome=hell`, seeds 42, 3, 11 and 7) had about 30 raiders alive at 5:00, 45 to 50 at 10:00 and 50 to 65 from 15:00, 46% of arrivals ahead, 40% alongside and 14% behind, and a Forerunner at 30:00 and at 34:00 on every seed. They levelled the bot to 10, 18, 24 and 30 at 5, 10, 15 and 20 minutes on average; four more with kills paying 2 to 8% more, to 12, 21, 29 and 36. `SCRAP` and `SCRAP_PACE` are set half way between the two, which has not been measured itself. `tools/drive_route.gd` reaches the Terminus from `hell_path` in about 12:55 and from `hell_rail` with `along=rail` in 12:53.
+
+Hell is heavier to draw than the biomes it was compared with. With 100 raiders (`tools/bench.gd ... enemies=100`, `biome=hell`) a frozen frame costs the GPU about 10.3 ms where the Desert's costs 6.5 and the Magma's 8.1 on the same machine; the ground's cracks and ash are about 2 ms of that. On the CPU, headless, a frame is 8.8 ms against the Desert's 5.5 to 7.3. `stage=pall`, `flues`, `ghosts` and `boss` cost about the same as the plain field.
+
+**Not built**, or changed from the brief: the framework's baseline for the last biome (1.84 health, 2.54 damage, 1.28 speed) is kept in place of the brief's, and the biome's own hazards are set lower to suit; a Forerunner has 92,000 health and not 4,600, which a midnight car would take off in seconds; the third phase has a smaller gauge than the second, because the engine is out of the smoke half the time; rekindled trucks and Backfires keep their black paint and only glow white, to stay within the eight vehicle looks the field can draw at once; there are at most six Forerunners, and a seventh strengthens the oldest. There is no music of its own.
 
 #### The Rainforest
 
@@ -482,6 +513,7 @@ godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_run.gd
 godot --headless --path godot-proto -s res://tools/verify_route.gd
 godot --headless --path godot-proto -s res://tools/verify_keepers.gd
 godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_biome.gd -- biome=desert
+godot --headless --path godot-proto --fixed-fps 60 -s res://tools/hell_fight.gd
 godot --headless --path godot-proto --fixed-fps 60 -s res://tools/verify_music.gd
 ```
 

@@ -19,6 +19,7 @@ static var on_screen := false # NavHud moves its banner out of the way while it 
 var _title := ""
 var _share := 1.0
 var _second := -1.0
+var _notches := PackedFloat32Array()
 
 
 func _ready() -> void:
@@ -28,7 +29,8 @@ func _ready() -> void:
 
 
 # `share` and `second` are 0 to 1; a `second` under 0 leaves the gauge out.
-func show_bar(title: String, share: float, second: float = -1.0) -> void:
+# `notches` are the shares at which the fight's phases end.
+func show_bar(title: String, share: float, second: float = -1.0, notches: PackedFloat32Array = PackedFloat32Array()) -> void:
 	on_screen = true
 	share = clampf(share, 0.0, 1.0)
 	if visible and title == _title and absf(share - _share) < 0.002 and absf(second - _second) < 0.002:
@@ -36,6 +38,7 @@ func show_bar(title: String, share: float, second: float = -1.0) -> void:
 	_title = title
 	_share = share
 	_second = second
+	_notches = notches
 	visible = true
 	queue_redraw()
 
@@ -59,6 +62,8 @@ func _draw() -> void:
 	draw_rect(Rect2(left, top, width, BAR_HEIGHT), Color(0.16, 0.05, 0.08))
 	draw_rect(Rect2(left, top, width * _share, BAR_HEIGHT), Palette.RAIDER_RED)
 	draw_rect(Rect2(left, top, width * _share, BAR_HEIGHT * 0.35), Color(1.0, 1.0, 1.0, 0.22))
+	for notch in _notches:
+		draw_rect(Rect2(left + width * notch - 1.5, top - 2.0, 3.0, BAR_HEIGHT + 4.0), Palette.INK)
 	if _second >= 0.0:
 		var under := top + BAR_HEIGHT + 4.0
 		draw_rect(Rect2(left - 2.0, under - 1.0, width + 4.0, SECOND_HEIGHT + 3.0), Palette.INK)

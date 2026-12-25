@@ -175,6 +175,13 @@ func spawn_nemesis(_tier: int, _ctx: BiomeContext) -> Variant:
 	return null
 
 
+# The car is near the end of this biome's path. Return null to have the
+# declared `final_boss` sent, or spawn it here, where it belongs, and return
+# the Enemy whose death wins the run.
+func spawn_final_boss(_ctx: BiomeContext) -> Variant:
+	return null
+
+
 # Where the declared nemesis arrives. Vector2.INF, the default, is off
 # screen ahead of the car.
 func nemesis_point(_tier: int, _ctx: BiomeContext) -> Vector2:
@@ -418,6 +425,18 @@ var depots_certain := false
 var train_waits_for_hoard := false
 var train_first_seconds := Vector2(15.0, 30.0)
 var train_every := Vector2(60.0, 95.0)
+# What the train is made of, front to back: kinds of TrainSystem.CAR_DEFS,
+# "loco" first. Empty for the usual one, longer with each train that comes.
+var train_consist: Array = []
+# Its crew's and its weak bands' health, against the usual.
+var train_crew_scale := 1.0
+var train_band_scale := 1.0
+
+
+# False where no train is to set out: the wait stands still for a car there.
+func trains_run(_x: float, _z: float) -> bool:
+	return true
+
 
 # Things set down along the path or the track. Each row is a Dictionary:
 #   "prop": String       what to set down, or

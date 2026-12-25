@@ -372,6 +372,7 @@ class Train:
 	var hp := 1.0
 	var max_hp := 1.0
 	var far_timer := 0.0
+	var leaving := false # a biome has sent it off: it runs on past the car and is gone
 	var bar: EnemySystem.Enemy # stands in for overall train health on the HUD health bars
 
 
@@ -642,7 +643,7 @@ func update(
 	# Count down seen, unoccupied tracks while on screen or within 5m of it.
 	# While a train is already active, hold off other tracks until the
 	# concurrent-train timer has elapsed.
-	if trains.is_empty() or _concurrent_timer <= 0.0:
+	if (trains.is_empty() or _concurrent_timer <= 0.0) and sheet.trains_run(car.x, car.z):
 		var skip_countdown := occupied
 		for k in line_count:
 			if not _line_seen[k]:
@@ -674,9 +675,9 @@ func update(
 			ST_HUNTING:
 				_drive(t, dt, car)
 				_place_cars(t)
-				if _nearest_car_distance(t, car) > despawn_dist:
+				if _nearest_car_distance(t, car) > (screen if t.leaving else despawn_dist):
 					t.far_timer += dt
-					if t.far_timer >= DESPAWN_SECONDS:
+					if t.far_timer >= DESPAWN_SECONDS or t.leaving:
 						trains.remove_at(i)
 						_rebuild_hud_lists()
 						continue
@@ -741,13 +742,16 @@ func _spawn_train_on_line(line: int, car: CarBody, known_s: float = NAN) -> void
 	t.head_s = track_s - t.dir * SPAWN_DISTANCE
 	t.speed = DevTuning.train_chase_speed
 	t.artillery_wait = ARTILLERY_FIRST_DELAY
-	var every := Biomes.at(car.x, car.z).train_every
+	var sheet := Biomes.at(car.x, car.z)
+	var every := sheet.train_every
 	_line_timers[line] = randf_range(every.x, every.y)
 	_concurrent_timer = randf_range(EXTRA_TRAIN_MIN, EXTRA_TRAIN_MAX)
 
-	var consist: Array = CONSISTS[mini(_trains_sent, CONSISTS.size() - 1)]
+	var consist: Array = CONSISTS[mini(_trains_sent, CONSISTS.size() - 1)] if sheet.train_consist.is_empty() else sheet.train_consist
 	var weak_hp := DevTuning.train_weak_hp + DevTuning.train_weak_hp_per_train * float(_trains_sent)
 	var crew_hp := DevTuning.train_crew_hp + DevTuning.train_crew_hp_per_train * float(_trains_sent)
+	weak_hp *= sheet.train_band_scale
+	crew_hp *= sheet.train_crew_scale
 	_trains_sent += 1
 	var back := 0.0
 	var total_weak_hp := 0.0
@@ -839,6 +843,8 @@ func _drive(t: Train, dt: float, car: CarBody) -> void:
 	var close_mag := minf(absf(ahead) * PACE_GAIN, sqrt(2.0 * DevTuning.train_brake * BRAKE_PLAN_SHARE * absf(ahead)))
 	var close := close_mag if ahead >= 0.0 else -close_mag
 	var target := clampf(pace + close, -REVERSE_SPEED, top)
+	if t.leaving:
+		target = DevTuning.train_chase_speed
 
 	# Speeding up is anything that takes it further from a standstill.
 	var gaining := absf(target) > absf(t.speed) and target * t.speed >= 0.0

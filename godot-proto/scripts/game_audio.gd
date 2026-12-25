@@ -402,6 +402,20 @@ func pod_hatch(loudness: float) -> void:
 	_play_sfx("pod_hatch", 0.40 * loudness, randf_range(0.92, 1.08), "Impacts")
 
 
+# A biome's own sound, made with the _mix_* helpers and _make_wav(). Keys are
+# global: start them with the biome's id. play() plays it.
+func add_sound(key: String, stream: AudioStream) -> void:
+	_streams[key] = stream
+
+
+func has_sound(key: String) -> bool:
+	return _streams.has(key)
+
+
+func play(key: String, linear_gain: float, pitch: float = 1.0, bus_name: String = "Impacts") -> void:
+	_play_sfx(key, linear_gain, pitch, bus_name)
+
+
 func _play_sfx(key: String, linear_gain: float, pitch: float, bus_name: String) -> void:
 	if linear_gain <= 0.005 or not _streams.has(key):
 		return

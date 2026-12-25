@@ -2692,13 +2692,13 @@ func set_loadout(levels: Dictionary) -> void:
 
 # The nemesis or boss in play: its name, its health as a share, and a second
 # gauge under it when `second` is 0 or more. A share under 0 takes it down.
-func set_boss_bar(title: String, share: float, second: float = -1.0) -> void:
+func set_boss_bar(title: String, share: float, second: float = -1.0, notches: PackedFloat32Array = PackedFloat32Array()) -> void:
 	if _boss_bar == null:
 		return
 	if share < 0.0:
 		_boss_bar.hide_bar()
 	else:
-		_boss_bar.show_bar(title, share, second)
+		_boss_bar.show_bar(title, share, second, notches)
 
 
 func clear_enemy_health_bars() -> void:

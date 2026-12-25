@@ -3,9 +3,12 @@ extends SceneTree
 # Drives the path from an outpost to the next one, on autopilot, and reports
 # how it went.
 #
-#   godot --path . --headless --fixed-fps 60 -s res://tools/drive_route.gd -- [from=desert_path] [seed=N] [skip=METRES] [minutes=N] [raiders=on] [clock=SECONDS] [shots=DIR] [every=SECONDS]
+#   godot --path . --headless --fixed-fps 60 -s res://tools/drive_route.gd -- [from=desert_path] [along=rail] [seed=N] [skip=METRES] [minutes=N] [raiders=on] [clock=SECONDS] [shots=DIR] [every=SECONDS]
 #
 #   from=ID       the outpost the round starts from (Route.all_outpost_ids()).
+#   along=rail    keep beside the track the whole way, instead of turning down
+#                 the path at the junction: Hell's railway ends in the
+#                 Terminus as its path does.
 #   seed=N        the run seed the corridor is laid out from.
 #   skip=METRES   start this far along the path instead of at the outpost, to
 #                 look at one stretch without driving to it.
@@ -20,7 +23,8 @@ extends SceneTree
 #
 # The car cannot die and takes no upgrades. It follows the path at full
 # throttle without nitro, steers round whatever stands in its way, and parks
-# in the next open path outpost. From a railway outpost it follows the track
+# in the next open path outpost; in the last biome, which has none, it ends
+# TERMINUS_REACHED metres from the middle of the Terminus. From a railway outpost it follows the track
 # to the junction first. One line is printed per minute of game time:
 #
 #   min    the minute just ended
@@ -48,6 +52,8 @@ const YAW_DAMPING := 0.22
 const RAIL_FOLLOW_OFF_PATH := 60.0 # further than this from the path, follow the track instead
 const PARK_RANGE := 110.0 # metres of path left at which the car heads for the yard
 const PARK_SPEED_PER_METRE := 0.3
+const TERMINUS_REACHED := 75.0 # inside its gate
+const TRACK_SIDE := 9.0 # metres north of the rails the car keeps
 const STUCK_SECONDS := 25.0
 # Standing still this long, it backs out with the back dash, as a player must:
 # the car has no reverse gear.
@@ -56,6 +62,7 @@ const STUCK_HEADWAY := 15.0
 
 var _main: Node
 var _from := "desert_path"
+var _along_rail := false
 var _seed := Route.DEFAULT_SEED
 var _skip := 0.0
 var _minutes := 30.0
@@ -89,6 +96,8 @@ func _initialize() -> void:
 		match arg.get_slice("=", 0):
 			"from":
 				_from = value
+			"along":
+				_along_rail = value == "rail"
 			"seed":
 				_seed = int(value)
 			"skip":
@@ -144,7 +153,7 @@ func _setup_run() -> void:
 	_main.autopilot = Callable(self, "_pilot")
 	_start_time = _main._time
 	_last_at = at
-	_stuck_left = Route.distance_to_outpost(car.x, car.z)
+	_stuck_left = _left(car)
 	if _shot_dir != "":
 		DirAccess.make_dir_recursive_absolute(_shot_dir)
 	print("drive_route: from %s, seed %d, %.1f km of path to %s" % [_from, _seed, _stuck_left / 1000.0, _goal_name(car)])
@@ -168,12 +177,17 @@ func _pilot(_dt: float) -> Vector3:
 	var target := Route.path_point_ahead(car.x, car.z, look)
 	var want_speed := INF
 	var on_path := Route.nearest_path_point(car.x, car.z)
-	if on_path.distance_to(Vector2(car.x, car.z)) > RAIL_FOLLOW_OFF_PATH:
+	var pit := Route.terminus()
+	if _last_leg(car) and Vector2(pit.x - car.x, pit.y - car.z).length() < pit.z + 60.0:
+		target = Vector2(pit.x, pit.y)
+	elif _along_rail and _last_leg(car):
+		target = _beside_track(car, look)
+	elif on_path.distance_to(Vector2(car.x, car.z)) > RAIL_FOLLOW_OFF_PATH:
 		# Off the path (a round begun at a railway outpost): the track leads to
 		# the junction, where the path comes alongside.
 		var ahead_x := minf(car.x + look, Route.rail_x_max())
 		if ahead_x > Route.rail_x_min():
-			target = Vector2(ahead_x, Route.rail_z_at(ahead_x) + 9.0)
+			target = Vector2(ahead_x, Route.rail_z_at(ahead_x) + TRACK_SIDE)
 	var goal := Route.outpost_named(Route.next_outpost_id(car.x, car.z))
 	if not goal.is_empty() and Route.distance_to_outpost(car.x, car.z) < PARK_RANGE:
 		var yard := Route.outpost_centre(goal)
@@ -191,6 +205,24 @@ func _pilot(_dt: float) -> Vector3:
 	if car.speed > want_speed + 1.5:
 		return Vector3(steer, 0.0, 1.0)
 	return Vector3(steer, 1.0 if car.speed < want_speed else 0.0, 0.0)
+
+
+# True on the way to the Terminus, past the last outpost.
+func _last_leg(car: CarBody) -> bool:
+	return Route.terminus().z > 0.0 and Route.next_outpost_id(car.x, car.z) == ""
+
+
+# Metres still to drive. Beside the track the path is no measure of it.
+func _left(car: CarBody) -> float:
+	if _along_rail and _last_leg(car):
+		return maxf(0.0, Route.rail_x_max() - car.x) + absf(Route.rail_z_at(minf(car.x, Route.rail_x_max())) - car.z)
+	return Route.distance_to_outpost(car.x, car.z)
+
+
+# A point `look` metres on, beside the track.
+func _beside_track(car: CarBody, look: float) -> Vector2:
+	var x := minf(car.x + look, Route.rail_x_max())
+	return Vector2(x, Route.rail_z_at(x) + TRACK_SIDE)
 
 
 # The heading nearest `desired` with nothing standing in it for `look` metres.
@@ -258,7 +290,7 @@ func _process(_delta: float) -> bool:
 	_was_hit = hit
 
 	var elapsed: float = _main._time - _start_time
-	var left := Route.distance_to_outpost(car.x, car.z)
+	var left := _left(car)
 	if _shot_dir != "" and elapsed >= _next_shot and DisplayServer.get_name() != "headless":
 		_next_shot = maxf(_next_shot, 0.0) + _shot_every if _next_shot > 0.5 else _shot_every
 		var path := "%s/t%04d_left%05d_%s.png" % [_shot_dir, int(elapsed), int(left), Route.biome_id_at(car.x, car.z)]
@@ -282,7 +314,12 @@ func _process(_delta: float) -> bool:
 	if parked != "":
 		_report("reached %s" % parked, elapsed)
 		return true
-	if left <= 1.0:
+	var pit := Route.terminus()
+	if _last_leg(car):
+		if at.distance_to(Vector2(pit.x, pit.y)) < TERMINUS_REACHED:
+			_report("reached the Terminus", elapsed)
+			return true
+	elif left <= 1.0:
 		_report("reached the end of the path", elapsed)
 		return true
 
