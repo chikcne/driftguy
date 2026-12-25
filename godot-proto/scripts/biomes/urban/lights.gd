@@ -9,6 +9,8 @@ const FROM := 750.0 # they flicker on from here
 const FULL := 870.0
 const REACH := 88.0
 const RADIUS := 9.5
+const COLD := -1.0 # in a spot's third place: a floodlight
+const COLD_TINT := Color(0.72, 0.88, 1.0)
 const TINT := Color(1.0, 0.56, 0.2)
 
 var _spots := PackedVector3Array() # (x, z, a number of its own) of each lit lamp about
@@ -38,6 +40,14 @@ func update(dt: float, ctx: BiomeContext) -> void:
 			for avenue: bool in [true, false]:
 				if avenue and c >= UrbanPlan.COLUMNS or not UrbanPlan.path_uses(avenue, c, r):
 					continue
+				if avenue and UrbanPlan.is_approach(c, r):
+					# The Institute's own floodlights, which never flicker.
+					for n in 8:
+						var foot := UrbanPlan.street(true, c, r).at(16.0 + 32.0 * float(n >> 1), 13.0 if n % 2 == 0 else -13.0)
+						if absf(foot.x - at.x) < REACH and absf(foot.y - at.y) < REACH:
+							var w := UrbanPlan.world_of(foot)
+							_spots.append(Vector3(w.x, w.y, COLD))
+					continue
 				for lamp in UrbanLayout.lamps_of(UrbanPlan.street(avenue, c, r)):
 					if absf(lamp.x - at.x) > REACH or absf(lamp.y - at.y) > REACH:
 						continue
@@ -50,6 +60,9 @@ func draw(time_s: float, ctx: BiomeContext) -> void:
 	if ctx.time < FROM:
 		return
 	for spot in _spots:
+		if spot.z == COLD:
+			UrbanGlow.pool(spot.x, spot.y, RADIUS * 1.25, COLD_TINT * (0.38 * SimMath.saturate((ctx.time - FROM) / (FULL - FROM))))
+			continue
 		# They come on one after another, and one in nine never settles.
 		var on := SimMath.saturate((ctx.time - FROM - spot.z * 60.0) / (FULL - FROM - 60.0))
 		if on < 1.0 and on > 0.0 and fmod(time_s * 7.0 + spot.z * 9.0, 1.0) < 0.35:
