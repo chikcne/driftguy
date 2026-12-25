@@ -516,7 +516,7 @@ The editor binary runs GDScript on Godot's debug engine library. The release lib
 godot --path . --headless --fixed-fps 60 -s res://tools/census.gd -- [minutes] [seed] [start_seconds] [biome=<id>] [magnet=<metres>] [driver=path|flat|circle] [draw=on]
 ```
 
-Headless, the census, `drive_route.gd` and `full_run.gd` skip the drawing nobody sees (`main.gd`'s `draws`). That takes 10 to 37% off a frame, by biome, and changes nothing they report. `draw=on` puts it back, to run the drawing code as well.
+Headless, the census, `drive_route.gd`, `full_run.gd` and `hell_fight.gd` skip the drawing nobody sees (`main.gd`'s `draws`). That takes about a quarter off a long run and changes nothing they report. `draw=on` puts it back, to run the drawing code as well.
 
 The default driver keeps to the path at the pace the plan is built round (about 15 m/s made good): it runs up the path for 5 s, weaving, then throws the car round one full drifting loop through whatever is chasing it and runs on, never turning back for scrap. `driver=flat` never loops and `driver=circle` never leaves where it started. A 35-minute round from the Desert's first outpost with seed 1234 reaches level 13 at 5:00, 22 at 10:00, 29 at 15:00, 35 at 20:00 and 45 at 30:00, with 47% of arrivals ahead, 41% alongside and 12% behind and 5 to 76 raiders alive. One seed is one build: the bot's random upgrades move its level at 20:00 by four either way, so judge a sheet on several. Seeds 7, 99, 2024 and 1234 average 11, 18, 25 and 32 at 5:00, 10:00, 15:00 and 20:00, against the Desert brief's 10, 18, 26 and 32. The other biomes' `SCRAP_PACE` is set to match; seeds 7, 99 and 2024 average:
 
