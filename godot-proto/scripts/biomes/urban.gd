@@ -20,7 +20,7 @@ const SMOKE_LAUNCH := 0.45
 # tools/census.gd to the Desert's levelling curve. SCRAP_SHARE is the full
 # pay, SCRAP_PACE the part of it paid by then.
 const SCRAP_SHARE := 0.4
-const SCRAP_PACE := [[0.0, 0.4], [600.0, 0.55], [900.0, 0.8], [1500.0, 1.0]]
+const SCRAP_PACE := [[0.0, 0.75], [300.0, 0.62], [600.0, 0.5], [900.0, 0.8], [1500.0, 1.0]]
 const RESEAT_EVERY := 0.5
 const RESEAT_AFTER := 4.0
 const RESEAT_BOSS_AFTER := 6.0
@@ -90,6 +90,14 @@ func sight_blocked(ax: float, az: float, bx: float, bz: float) -> bool:
 func shell_spot(x: float, z: float) -> Vector2:
 	var at := UrbanPlan.local(x, z)
 	return UrbanPlan.world_of(UrbanLanes.in_the_street(at.x, at.y, 2.0))
+
+
+# Through a barricade's gap, and otherwise down the clear lane of the street.
+func way_round(from: Vector2, target: Vector2) -> Vector2:
+	var past := _tolls.blocks.way_through(from, target)
+	if past != target:
+		return past
+	return UrbanLanes.lane_ahead(from, target, 16.0)
 
 
 func own_props() -> Dictionary:

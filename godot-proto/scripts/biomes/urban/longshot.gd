@@ -359,7 +359,7 @@ func draw(time_s: float, _ctx: BiomeContext) -> void:
 			UrbanGlow.strip(mx, mz, way, gun.reach, 0.55, Color(1.0, 0.1, 0.06, 0.9))
 		else:
 			var white := fmod(time_s * 11.0, 1.0) < 0.5
-			UrbanGlow.strip(mx, mz, way, gun.reach, HALF_LINE * 2.0, Color(1.0, 0.95, 0.9, 0.85) if white else Color(1.0, 0.1, 0.06, 0.75))
+			UrbanGlow.strip(mx, mz, way, gun.reach, HALF_LINE * 2.0, Color(1.0, 0.95, 0.9, 0.6) if white else Color(1.0, 0.1, 0.06, 0.5))
 	for scar in _scars:
 		UrbanGlow.strip(scar.x, scar.z, scar.heading, scar.length, 1.2 + 2.4 * (1.0 - scar.life), Color(1.0, 0.85, 0.55, scar.life * 0.9))
 

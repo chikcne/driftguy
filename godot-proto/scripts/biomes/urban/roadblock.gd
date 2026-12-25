@@ -69,17 +69,19 @@ func raise(site: Dictionary, ctx: BiomeContext) -> Post:
 			post.bars.append(at + (float(n) + 0.5) * (side.y - at) / float(pieces))
 			post.fills.append(Vector2((side.y - at) / float(pieces), -1.0))
 	ctx.world.refresh_colliders()
-	var heading := atan2(post.fx, post.fz)
-	for n in 2:
-		var p := post.point(0.4 * (float(n) - 0.5), float(site["gate_at"]) + (float(n) - 0.5) * 3.7)
-		ctx.world.drop_loose("wreck", p.x, ctx.ground(p.x, p.y) + 0.05, p.y, heading + PI * 0.5 + 0.12 * (float(n) - 0.5) + PI * float(n), 1.1)
 	posts.append(post)
 	return post
 
 
-# No crew: UrbanTolls sends what comes.
-func _man(post: Post, _ctx: BiomeContext) -> void:
+# No crew: UrbanTolls sends what comes. The two dead cars in the gap are laid
+# now, when there is ground loaded for them to lie on.
+func _man(post: Post, ctx: BiomeContext) -> void:
 	post.crewed = true
+	var heading := atan2(post.fx, post.fz)
+	var middle := (post.gate_from + post.gate_to) * 0.5
+	for n in 2:
+		var p := post.point(0.4 * (float(n) - 0.5), middle + (float(n) - 0.5) * 3.7)
+		ctx.world.drop_loose("wreck", p.x, ctx.ground(p.x, p.y) + 0.05, p.y, heading + PI * 0.5 + 0.12 * (float(n) - 0.5) + PI * float(n), 1.1)
 
 
 func draw(time_s: float, ctx: BiomeContext) -> void:

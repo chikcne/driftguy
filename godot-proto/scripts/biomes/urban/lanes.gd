@@ -141,6 +141,26 @@ static func open_between(line: Vector2i, a: float, b: float) -> bool:
 	return open_run(line, a, signf(b - a), absf(b - a)) >= absf(b - a) - 0.5
 
 
+# A point `ahead` metres down the clear lane, for a car at `from` that makes for
+# `target` further down the same street (round coordinates); `target` itself
+# at a junction, off the streets and in a circus.
+static func lane_ahead(from: Vector2, target: Vector2, ahead: float) -> Vector2:
+	var a := UrbanPlan.local(from.x, from.y)
+	var b := UrbanPlan.local(target.x, target.y)
+	var line := line_at(a.x, a.y, b.x - a.x, b.y - a.y)
+	if line == NOWHERE:
+		return target
+	var u := along(line, a.x, a.y)
+	var dir := signf(along(line, b.x, b.y) - u)
+	if dir == 0.0 or absf(along(line, b.x, b.y) - u) < ahead or not same_street(a, b):
+		return target
+	var s := street_of(line, stretch(line, u + dir * ahead))
+	var on := u + dir * ahead - junction_u(line, stretch(line, u + dir * ahead))
+	if s.closed or s.lane.is_empty() or on < s.from_u() or on > s.to_u():
+		return target
+	return UrbanPlan.world_of(point(line, u + dir * ahead, lane_v(line, u + dir * ahead)))
+
+
 # Whether one can drive straight from a to b down one street.
 static func same_street(a: Vector2, b: Vector2) -> bool:
 	for line: Vector2i in [Vector2i(1, UrbanPlan.row_near(a.y)), Vector2i(0, UrbanPlan.column_near(a.x))]:

@@ -786,8 +786,8 @@ static func _wreck_avenue(s: Street) -> void:
 						continue
 					if _crowded(s, u, v, 4.6):
 						continue
-					_lay(s, WRECK if rng.next() < 0.1 and _count(s, WRECK) < 2 else HUSK, u + rng.next() * 0.8, v, (rng.next() - 0.5) * 0.22, swaps and absf(u - middle) < 7.0 and off < 7.0, rng)
-				u += 6.1
+					_lay(s, WRECK if rng.next() < 0.1 and _count(s, WRECK) < 2 else HUSK, u + rng.next() * 0.5, v, (rng.next() - 0.5) * 0.22, swaps and absf(u - middle) < 7.0 and off < 7.0, rng)
+				u += 5.5 # nose to tail: nothing gets in between two rows and sticks there
 				n += 1
 		PILE_UP:
 			var middle := lerpf(clear_from + 18.0, clear_to - 18.0, rng.next())
