@@ -200,11 +200,13 @@ func _close_street(ctx: BiomeContext) -> bool:
 	var middle := UrbanPlan.world_of(UrbanLanes.point(line, at))
 	if Route.near_outpost(middle.x, middle.y, 60.0) or Rails.near_depot(middle.x, middle.y, 50.0) or ctx.in_view(middle.x, middle.y, 16.0):
 		return false
-	var third := float(randi_range(-1, 1))
 	var avenue := line.x == 1
 	# Across is measured to the right of the heading: south for an avenue.
 	var heading := UrbanLanes.heading_of(line, 1.0)
-	var gate_at := third * (7.0 if avenue else 3.4)
+	# The gap is where the street's own clear lane runs just beyond it, so that
+	# the way through leads on and not into the back of a jam.
+	var lane := clampf(UrbanLanes.lane_v(line, at + dir * 12.0), -8.5, 8.5) if avenue else clampf(UrbanLanes.lane_v(line, at + dir * 12.0), -4.5, 4.5)
+	var gate_at := -lane if avenue else lane
 	raised += 1
 	var corners := []
 	for a: float in [-1.0, 1.0]:
@@ -223,8 +225,7 @@ func _close_street(ctx: BiomeContext) -> bool:
 			if not door.is_empty():
 				_crew.append(door)
 				break
-	# The gate's offset runs the other way from the plan's: +v is north or east.
-	var gate_v := -gate_at if avenue else gate_at
+	var gate_v := lane
 	_gun = {}
 	if ctx.time >= GUNS_FROM:
 		var stand := UrbanPlan.world_of(UrbanLanes.point(line, at + dir * GUN_BACK, gate_v))

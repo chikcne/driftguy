@@ -11,6 +11,9 @@ const WALL_ROUND := 5.0 # the circles raiders steer round a wall by
 const WALL_STEP := 6.5
 const WRECK_SCALE := 1.15
 const LAMP_EVERY := 32.0
+const WAITS_AT := 90.0 # metres from the middle of the ground that is loaded
+
+static var _waiting: Array[Dictionary] = [] # blocks whose mesh is still to be built
 
 
 static func lay_out(layout: ChunkLayout) -> void:
@@ -31,10 +34,18 @@ static func lay_out(layout: ChunkLayout) -> void:
 		if c < 0 or c > UrbanPlan.COLUMNS:
 			continue
 		for r in range(r0 - 1, r1 + 2):
+			# Only what reaches into the chunk: asking is what takes the time.
+			var x := UrbanPlan.column_bx(c)
+			var z := UrbanPlan.row_bz(r)
+			var by_x := x + 32.0 > at.x and x - 32.0 < at.x + size
+			var by_z := z + 32.0 > at.y and z - 32.0 < at.y + size
 			if c < UrbanPlan.COLUMNS:
-				_street(site, UrbanPlan.street(true, c, r))
-				_street(site, UrbanPlan.street(false, c, r))
-			_junction(site, c, r)
+				if by_z and x < at.x + size and x + UrbanPlan.PITCH_X > at.x:
+					_street(site, UrbanPlan.street(true, c, r))
+				if by_x and z < at.y + size and z + UrbanPlan.PITCH_Z > at.y:
+					_street(site, UrbanPlan.street(false, c, r))
+			if by_x and by_z:
+				_junction(site, c, r)
 		if UrbanPlan.path_turn(c).is_finite():
 			_turn_signs(site, c)
 	if at.x + size > UrbanPlan.WALL_AT - 4.0:
@@ -128,12 +139,33 @@ static func _block(site: Site, b: UrbanPlan.Block) -> void:
 			_rubble(site, b)
 
 
+# A block's mesh takes a few milliseconds to build and its chunk comes in long
+# before the camera sees it, so those that are far off wait their turn: one a
+# frame (build_one(), from BiomeUrban.update()).
 static func _raise(site: Site, slab: UrbanPlan.Slab, mid: Vector2, a: int, b: int, blank: bool) -> void:
 	var node := MeshInstance3D.new()
-	node.mesh = UrbanMasonry.new().build(slab, mid, a, b, blank)
 	node.material_override = site.layout.world.scenery_material()
 	node.position = Vector3(mid.x, 0.0, -mid.y)
 	site.layout.add_node(node)
+	var work := {"node": weakref(node), "slab": slab, "mid": mid, "a": a, "b": b, "blank": blank}
+	if site.layout.world.view_centre().distance_to(mid) - maxf(slab.hx, slab.hz) > WAITS_AT:
+		_waiting.append(work)
+	else:
+		_build(work)
+
+
+static func build_one() -> void:
+	while not _waiting.is_empty():
+		if _build(_waiting.pop_front()):
+			return
+
+
+static func _build(work: Dictionary) -> bool:
+	var node: MeshInstance3D = (work["node"] as WeakRef).get_ref()
+	if node == null or node.is_queued_for_deletion():
+		return false
+	node.mesh = UrbanMasonry.new().build(work["slab"], work["mid"], work["a"], work["b"], work["blank"])
+	return true
 
 
 # Circles round the inside of a slab's walls, for raiders to steer by.

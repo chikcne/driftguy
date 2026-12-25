@@ -676,6 +676,11 @@ func update_around(sim_x: float, sim_z: float) -> void:
 		_refresh_gates()
 
 
+# The middle of the chunk the loaded ground is centred on.
+func view_centre() -> Vector2:
+	return Vector2(float(_center_cx) + 0.5, float(_center_cz) + 0.5) * DesertTerrain.CHUNK_SIZE
+
+
 func resolve(body: Variant, radius: float, contact: Contact) -> Contact:
 	contact.hit = false
 	contact.hard = false
