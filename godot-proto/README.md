@@ -461,7 +461,7 @@ Not built: raiders that use the alleys as a lane of their own (they follow the c
 
 `tools/urban_shots.gd` stages every place and set piece, and a whole fight with Curfew (its header lists the scenes; `BUILD=best PLACE=circus SCENE=fight`).
 
-@@NUMBERS@@
+Measured with `tools/census.gd` over 35 minutes, the mean of seeds 1 to 4: level 11 at 5:00, 18 at 10:00, 24 at 15:00, 32 at 20:00 (26 to 37) and 43 at 30:00 (34 to 48); about 23 raiders alive at 5:00, 45 at 10:00, 62 at 20:00 and 53 at 30:00; arrivals 36-40% ahead, 45-47% alongside, 14-17% behind; Curfew at 29:52 and its second copy at 33:52 on all four. With the raiders off `tools/drive_route.gd` goes from `urban_path` to `subterranean_path` in 17:37 at 27.1 m/s with 170 knocks and 6 Back Dashes, and from `urban_rail` in 16:01 at 26.8 m/s with 151 and 6. With `raiders=on` its car, which never gets an upgrade, is mobbed in the open street at about 19:00, some 2.7 km short of the end, from either outpost. `tools/bench.gd` with 100 raiders and bursts of 50, three runs of each back to back: 3.2, 3.9 and 3.8 ms a frame against the Desert's 3.4, 4.2 and 4.2, 95th percentile 4.1 to 4.9 against 4.8 to 5.7. A chunk takes 6 ms to build against the Desert's 4 and Suburban's 4.7. A staged fight in a circus by a car with every slot filled (`BUILD=best`), which hides, circles and lays smoke and never rams, brings Curfew down in 219 s over 5 stalls and loses 6,600 health doing it; one with only its smoke raised and few weapons takes 35,000 to 79,000 of the 180,000 in five minutes and does not.
 
 ## Controls
 
