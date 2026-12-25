@@ -7,6 +7,9 @@ extends "res://tools/drive_route.gd"
 #
 # SCENE is one of:
 #   corner      drifts each corner of the Parkway with a wave behind it
+#   held        drifts round and round in a street, to see its smoke stay
+#   halt        across the track beside a halt; crossing the same at a level
+#               crossing with the War Train on its way
 #   hopper      a Hedgehopper shadowing the car, coming out of a gap
 #   shut        the same with every gap beside the car smoked
 #   checkpoint  up to a checkpoint, through its gate
@@ -18,7 +21,7 @@ extends "res://tools/drive_route.gd"
 # worth, for measuring what a jam costs the Groundskeeper. The scenes put the car where they need it: SKIP (metres of
 # path, in the environment) moves them.
 
-const START := {"corner": 7060.0, "hopper": 7900.0, "shut": 7900.0, "checkpoint": 9560.0, "garage": 13000.0, "mower": 13600.0, "hunted": 7060.0}
+const START := {"corner": 7060.0, "hopper": 7900.0, "shut": 7900.0, "checkpoint": 9560.0, "garage": 13000.0, "mower": 13600.0, "hunted": 7060.0, "held": 12000.0, "halt": 4000.0, "crossing": 9000.0}
 
 var _scene := "corner"
 var _staged := false
@@ -32,7 +35,7 @@ func _initialize() -> void:
 		_scene = OS.get_environment("SCENE")
 	super._initialize()
 	_skip = float(OS.get_environment("SKIP")) if OS.has_environment("SKIP") else float(START[_scene])
-	_raiders = _scene == "corner" or _scene == "hunted"
+	_raiders = _scene == "corner" or _scene == "hunted" or _scene == "held"
 
 
 func _snap(name: String, most: int = 1) -> void:
@@ -70,6 +73,41 @@ func _stage(ctx: BiomeContext) -> void:
 			if at is Vector3:
 				var e := ctx.spawn(SuburbHopper.KIND, at.x, at.y, at.z)
 				print("hopper at ", at, " ", e)
+		"halt", "crossing":
+			var spot := Vector2.INF
+			if _scene == "halt":
+				for site in Route.depot_sites():
+					if site.x > car.x and Route.biome_id_at(site.x, site.y) == "suburban" and spot == Vector2.INF:
+						spot = Vector2(site.x - 30.0, site.y - 14.0)
+			else:
+				var x := SuburbPlan.world(SuburbPlan.avenue_bx(SuburbStreets.nearest_avenue(SuburbPlan.local(car.x, 0.0).x)), 0.0).x
+				spot = Vector2(x - 12.0, Route.rail_z_at(x) - 22.0)
+				_main._train.send_now()
+			# The line is grown as the car goes along: this far on it is not
+			# there yet, and houses would be laid across it.
+			for x in range(0, int(spot.x) + 4000, 1500):
+				Rails.ensure_around(float(x), Route.rail_z_at(float(x)))
+			car.x = spot.x
+			car.z = spot.y
+			car.heading = PI * 0.5
+			_main._world.update_around(car.x, car.z)
+			_main._snap_camera()
+		"checkpoint":
+			var here := SuburbPlan.local(car.x, car.z)
+			var best := INF
+			var from := Vector2.ZERO
+			for site in SuburbPlan.checkpoints_near(here.x, here.y, 1200.0):
+				var ahead := float(site["bx"]) - here.x
+				if ahead > 60.0 and ahead < best and SuburbPlan.on_parkway(site["bx"], site["bz"], 2.0):
+					best = ahead
+					from = Vector2(float(site["bx"]) - 95.0, float(site["bz"]))
+			if best < INF:
+				var spot := SuburbPlan.world(from.x, from.y)
+				car.x = spot.x
+				car.z = spot.y
+				car.heading = PI * 0.5
+				_main._world.update_around(car.x, car.z)
+				_main._snap_camera()
 		"mower":
 			# Beside a street, clear of the Parkway's checkpoints.
 			var here := SuburbPlan.local(car.x, car.z)
@@ -112,6 +150,17 @@ func _pilot(dt: float) -> Vector3:
 			var ahead := Route.path_point_ahead(car.x, car.z, 26.0)
 			var turn := absf(SimMath.wrap_angle(atan2(ahead.x - car.x, ahead.y - car.z) - car.heading))
 			_hold(KEY_SPACE, turn > 0.45 and car.speed > 13.0)
+		"halt", "crossing":
+			drive = Vector3(0.0, 1.0 if car.speed < 3.0 and _scene == "halt" else 0.0, 0.0)
+			var railway: SuburbRailway = Biomes.named("suburban")._railway
+			if railway.set_downs > 0:
+				_snap("set_down", 1)
+			if not railway._ringing.is_empty():
+				_snap("ringing", 4)
+		"held":
+			var t: float = _main._time - _start_time
+			_hold(KEY_SPACE, t < 14.0 and car.speed > 7.0 and fposmod(t, 1.0) < 0.7)
+			drive = Vector3(1.0, 1.0, 0.0) if t < 14.0 else Vector3(0.0, 0.0, 1.0 if car.speed > 1.0 else 0.0)
 		"hopper", "shut":
 			for e: EnemySystem.Enemy in _main._enemies.active:
 				if e.spec.id != SuburbHopper.KIND:
