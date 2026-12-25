@@ -749,6 +749,7 @@ class Spawner:
 	func _enter_biome(here: Biome, time_s: float, enemies: EnemySystem) -> void:
 		biome = here
 		current = here
+		enemies.variants.warm_looks(here.id)
 		base_hp = here.baseline_of("hp")
 		base_damage = here.baseline_of("damage")
 		base_count = here.baseline_of("count")

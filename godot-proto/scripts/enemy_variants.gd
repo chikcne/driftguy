@@ -102,6 +102,7 @@ const COLOR_MATCH := 0.02
 
 var _enemies: EnemySystem
 var _models := {} # look root -> {part name: Mesh}
+var _by_biome := {} # biome id -> its own kinds (Array[EnemySpec])
 var _meshes := {} # "look/part" -> Mesh
 var _problems: PackedStringArray = []
 # Every mistake found in a biome's declarations since the game started, as
@@ -124,8 +125,12 @@ func add_model(look_root: String, part: String, mesh: Mesh) -> void:
 # Makes kinds of everything `biome` declares. Problems are printed as errors,
 # which tools/verify_biome.gd and the landing check both catch.
 func declare_biome(biome: Biome) -> void:
+	var own: Array[EnemySystem.EnemySpec] = []
 	for decl: Dictionary in biome.variants:
-		_add_variant(decl, biome.id)
+		var spec := _add_variant(decl, biome.id)
+		if spec != null:
+			own.append(spec)
+	_by_biome[biome.id] = own
 	for creature: BiomeCreature in biome.creatures:
 		_add_creature(creature, biome.id)
 	biome.nemesis = _resolve_boss(biome.nemesis, "%s_nemesis" % biome.id, biome.id)
@@ -297,6 +302,14 @@ func _check_sheet(biome: Biome) -> void:
 
 
 # --- looks -----------------------------------------------------------------
+
+# Makes the looks of all of a biome's own kinds, so that none is made in the
+# middle of a fight: one takes some 20 ms, the first time only. The spawner
+# calls it as it takes the biome's sheet up.
+func warm_looks(biome_id: String) -> void:
+	for spec: EnemySystem.EnemySpec in _by_biome.get(biome_id, []):
+		look_mesh(spec, "body")
+
 
 # The mesh of one part of a kind's look: the stock model, or the variant's
 # version of it, made the first time it is asked for.
