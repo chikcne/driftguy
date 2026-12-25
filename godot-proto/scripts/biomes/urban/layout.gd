@@ -1,0 +1,476 @@
+class_name UrbanLayout
+extends RefCounted
+
+# Sets the Urban zone down, one 64 m chunk at a time, from UrbanPlan: the
+# blocks and their walls, the wreckage in the streets, what stands at the
+# junctions, the Tramway's masts, and the Institute's blast wall. A block's
+# mesh belongs to the chunk its middle is in; everything else to the chunk it
+# stands in.
+
+const WALL_ROUND := 5.0 # the circles raiders steer round a wall by
+const WALL_STEP := 6.5
+const WRECK_SCALE := 1.15
+const LAMP_EVERY := 32.0
+
+
+static func lay_out(layout: ChunkLayout) -> void:
+	if layout.biome_index != UrbanPlan.BIOME:
+		return
+	var at := UrbanPlan.local(layout.x0, layout.z0)
+	var site := Site.new(layout)
+	var size := layout.size
+	var c0 := int(floor((at.x - UrbanPlan.GRID_FROM) / UrbanPlan.PITCH_X))
+	var c1 := int(floor((at.x + size - UrbanPlan.GRID_FROM) / UrbanPlan.PITCH_X))
+	var r0 := int(floor(at.y / UrbanPlan.PITCH_Z))
+	var r1 := int(floor((at.y + size) / UrbanPlan.PITCH_Z))
+	for c in range(c0, c1 + 1):
+		for r in range(r0, r1 + 1):
+			if UrbanPlan.has_block(c):
+				_block(site, UrbanPlan.block(c, r))
+	for c in range(c0 - 1, c1 + 2):
+		if c < 0 or c > UrbanPlan.COLUMNS:
+			continue
+		for r in range(r0 - 1, r1 + 2):
+			if c < UrbanPlan.COLUMNS:
+				_street(site, UrbanPlan.street(true, c, r))
+				_street(site, UrbanPlan.street(false, c, r))
+			_junction(site, c, r)
+		if UrbanPlan.path_turn(c).is_finite():
+			_turn_signs(site, c)
+	if at.x + size > UrbanPlan.WALL_AT - 4.0:
+		_institute(site, at)
+
+
+# One chunk being laid out, with what it needs to ask only once.
+class Site:
+	extends RefCounted
+	var layout: ChunkLayout
+	var by_depot := false
+	var by_outpost := false
+
+	func _init(p_layout: ChunkLayout) -> void:
+		layout = p_layout
+		var mid := layout.mid()
+		by_depot = Rails.near_depot(mid.x, mid.y, 60.0)
+		by_outpost = Route.near_outpost(mid.x, mid.y, 60.0)
+
+	# The round position of (bx, bz), or INF when it is outside the chunk or
+	# within `pad` of a depot or an outpost.
+	func at(bx: float, bz: float, pad: float) -> Vector2:
+		var w := UrbanPlan.world(bx, bz)
+		if not layout.inside(w.x, w.y):
+			return Vector2.INF
+		if by_depot and Rails.near_depot(w.x, w.y, pad):
+			return Vector2.INF
+		if by_outpost and Route.near_outpost(w.x, w.y, pad):
+			return Vector2.INF
+		return w
+
+	func mesh(prop: String, bx: float, bz: float, yaw: float, up: float = 0.0, pad: float = 1.0, scale := Vector3.ONE) -> bool:
+		var w := at(bx, bz, pad)
+		if w == Vector2.INF:
+			return false
+		layout.add_mesh(prop, SimMath.sim_transform(w.x, DesertTerrain.ground_height(w.x, w.y) + up, w.y, yaw, 0.0, 0.0, scale.x, scale.y, scale.z))
+		return true
+
+	# Paint on the road: a flat mesh laid along the slope it is on.
+	func paint(prop: String, bx: float, bz: float, heading: float, scale: float) -> void:
+		var w := at(bx, bz, 1.0)
+		if w == Vector2.INF:
+			return
+		var ahead := Vector2(sin(heading), cos(heading)) * 3.0
+		var right := Vector2(cos(heading), -sin(heading)) * 3.0
+		var pitch := atan2(DesertTerrain.ground_height(w.x + ahead.x, w.y + ahead.y) - DesertTerrain.ground_height(w.x - ahead.x, w.y - ahead.y), 6.0)
+		var roll := atan2(DesertTerrain.ground_height(w.x + right.x, w.y + right.y) - DesertTerrain.ground_height(w.x - right.x, w.y - right.y), 6.0)
+		layout.add_mesh(prop, SimMath.sim_transform(w.x, DesertTerrain.ground_height(w.x, w.y) + 0.12, w.y, heading, -pitch, roll, scale, 1.0, scale))
+
+	func prop(name: String, bx: float, bz: float, yaw: float, scale: float = 1.0) -> void:
+		var w := at(bx, bz, 1.0)
+		if w != Vector2.INF:
+			layout.set_down(name, w.x, w.y, yaw, scale)
+
+	# Something long that lies on the ground, tilted to it, behind a row of
+	# circles `apart` along it.
+	func long_thing(prop: String, bx: float, bz: float, heading: float, circles: int, apart: float, radius: float, gate: bool) -> void:
+		var w := at(bx, bz, 5.0)
+		if w == Vector2.INF:
+			return
+		var along := Vector2(sin(heading), cos(heading))
+		var reach := apart * float(circles - 1) * 0.5
+		var front := w + along * reach
+		var back := w - along * reach
+		var rise := DesertTerrain.ground_height(front.x, front.y) - DesertTerrain.ground_height(back.x, back.y)
+		var y := (DesertTerrain.ground_height(front.x, front.y) + DesertTerrain.ground_height(back.x, back.y)) * 0.5
+		layout.add_mesh(prop, SimMath.sim_transform(w.x, y - 0.05, w.y, heading, -atan2(rise, maxf(0.1, reach * 2.0)), 0.0, 1.0, 1.0, 1.0))
+		var solid := PackedVector3Array()
+		for n in circles:
+			var p := back.lerp(front, float(n) / float(maxi(1, circles - 1)))
+			solid.append(Vector3(p.x, p.y, radius))
+		layout.add_colliders(solid, true, gate)
+
+
+# --- blocks ----------------------------------------------------------------------
+
+static func _block(site: Site, b: UrbanPlan.Block) -> void:
+	for slab in b.slabs:
+		_wall_colliders(site, slab)
+		var mid := UrbanPlan.world(slab.bx, slab.bz)
+		if not site.layout.inside(mid.x, mid.y):
+			continue
+		_raise(site, slab, mid, b.c, b.r, UrbanPlan.is_approach(b.c, b.r) or UrbanPlan.is_approach(b.c, b.r + 1))
+		_on_the_roof(site, slab, b.c, b.r)
+	match b.kind:
+		UrbanPlan.SQUARE:
+			_square(site, b)
+		UrbanPlan.CAR_PARK:
+			_car_park(site, b)
+		UrbanPlan.COLLAPSED:
+			_rubble(site, b)
+
+
+static func _raise(site: Site, slab: UrbanPlan.Slab, mid: Vector2, a: int, b: int, blank: bool) -> void:
+	var node := MeshInstance3D.new()
+	node.mesh = UrbanMasonry.new().build(slab, mid, a, b, blank)
+	node.material_override = site.layout.world.scenery_material()
+	node.position = Vector3(mid.x, 0.0, -mid.y)
+	site.layout.add_node(node)
+
+
+# Circles round the inside of a slab's walls, for raiders to steer by.
+static func _wall_colliders(site: Site, slab: UrbanPlan.Slab) -> void:
+	var layout := site.layout
+	var low := UrbanPlan.local(layout.x0, layout.z0)
+	var radius := minf(WALL_ROUND, minf(slab.hx, slab.hz))
+	if slab.bx + slab.hx < low.x or slab.bx - slab.hx > low.x + layout.size or slab.bz + slab.hz < low.y or slab.bz - slab.hz > low.y + layout.size:
+		return
+	var step := radius * WALL_STEP / WALL_ROUND
+	var line := UrbanMasonry._outline(slab, radius)
+	for i in line.size():
+		var a := line[i]
+		var b := line[(i + 1) % line.size()]
+		var length := a.distance_to(b)
+		if length < 0.6:
+			continue
+		var count := maxi(1, int(ceil(length / step)))
+		for n in count:
+			var p := a.lerp(b, float(n) / float(count))
+			var w := UrbanPlan.world(slab.bx + p.x, slab.bz + p.y)
+			layout.add_wall_collider(w.x, w.y, radius)
+
+
+static func _on_the_roof(site: Site, slab: UrbanPlan.Slab, c: int, r: int) -> void:
+	if slab.tower > 0:
+		var w := UrbanPlan.world(slab.bx, slab.bz)
+		var turned := PI if UrbanPlan.dice(c, r, 61) < 0.5 else 0.0
+		site.layout.add_mesh("tower%d" % slab.tower, SimMath.sim_transform(w.x, DesertTerrain.ground_height(w.x, w.y) + slab.high, w.y, turned))
+	if slab.hx < 14.0 or slab.hz < 12.0:
+		return
+	for n in 7:
+		var roll := UrbanPlan.dice(c * 8 + n, r, 62)
+		var x := slab.bx + (UrbanPlan.dice(c * 8 + n, r, 63) * 2.0 - 1.0) * (slab.hx - 9.0)
+		var z := slab.bz + (UrbanPlan.dice(c * 8 + n, r, 64) * 2.0 - 1.0) * (slab.hz - 8.0)
+		# Clear of the tower and of the painted number.
+		if absf(z - slab.bz) < 9.5 and (slab.hx < 20.0 or x < slab.bx + 14.0):
+			continue
+		var w := UrbanPlan.world(x, z)
+		site.layout.add_mesh("vent" if roll < 0.5 else ("skylight" if roll < 0.75 else "roofTank"), SimMath.sim_transform(w.x, DesertTerrain.ground_height(w.x, w.y) + slab.high, w.y, PI * 0.5 if roll * 10.0 - floorf(roll * 10.0) < 0.5 else 0.0))
+
+
+# Open paving inside a ring of bollards, with a dry fountain to circle.
+static func _square(site: Site, b: UrbanPlan.Block) -> void:
+	var mid := Vector2((b.west + b.east) * 0.5, (b.south + b.north) * 0.5)
+	if site.mesh("fountain", mid.x, mid.y, 0.0):
+		var w := UrbanPlan.world_of(mid)
+		site.layout.add_collider(w.x, w.y, 5.1)
+	var wide := b.east - b.west
+	var deep := b.north - b.south
+	for n in 11:
+		var x := b.west + (float(n) + 0.5) * wide / 11.0
+		site.prop("bollard", x, b.south + 0.8, 0.0)
+		site.prop("bollard", x, b.north - 0.8, 0.0)
+	for n in 7:
+		var z := b.south + (float(n) + 0.5) * deep / 7.0
+		site.prop("bollard", b.west + 0.8, z, 0.0)
+		site.prop("bollard", b.east - 0.8, z, 0.0)
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			site.prop("lamp", mid.x + sx * 24.0, mid.y + sz * 15.0, PI if sx > 0.0 else 0.0)
+	_scrap(site, mid.x + 8.5, mid.y + 6.0, 5)
+
+
+# Rows of husks behind a low wall, with two gateways in every side.
+static func _car_park(site: Site, b: UrbanPlan.Block) -> void:
+	for side: float in [-1.0, 1.0]:
+		for x in _park_walls(b.west, b.east):
+			var z := b.south + 0.6 if side < 0.0 else b.north - 0.6
+			_park_wall(site, x, z, 0.0)
+		for z in _park_walls(b.south, b.north):
+			var x := b.west + 0.6 if side < 0.0 else b.east - 0.6
+			_park_wall(site, x, z, PI * 0.5)
+	var rows := 4
+	var deep := b.north - b.south - 18.0
+	for row in rows:
+		var z := b.south + 9.0 + deep * (float(row) + 0.5) / float(rows)
+		var count := int((b.east - b.west - 24.0) / 3.6)
+		for n in count:
+			var roll := UrbanPlan.dice(b.c * 64 + n, b.r * 8 + row, 65)
+			if roll > 0.5 or n % 9 == 4 or n % 9 == 5:
+				continue
+			var x := b.west + 12.0 + (float(n) + 0.5) * 3.6
+			if roll < 0.05:
+				site.prop("wreck", x, z, roll * 4.0, WRECK_SCALE)
+			else:
+				_husk(site, x, z, roll * 0.3, roll * 20.0, false, 1)
+	# The cache, in the corner furthest from the path.
+	var near := UrbanPlan.path_bz((b.west + b.east) * 0.5)
+	_scrap(site, b.west + 7.0 if UrbanPlan.dice(b.c, b.r, 66) < 0.5 else b.east - 7.0, b.north - 6.0 if near < b.south + 20.0 else b.south + 6.0, 6)
+
+
+# Where the ten-metre pieces of a car park's wall stand along one side of it:
+# everywhere but the corners' mouths and two gateways.
+static func _park_walls(from: float, to: float) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	var length := to - from
+	var count := 7 if length > 90.0 else 4
+	for n in count:
+		if n == 1 or n == count - 2:
+			continue
+		out.append(from + length * (float(n) + 0.5) / float(count))
+	return out
+
+
+static func _park_wall(site: Site, bx: float, bz: float, yaw: float) -> void:
+	var w := site.at(bx, bz, 2.0)
+	if w == Vector2.INF:
+		return
+	site.mesh("kerbwall", bx, bz, yaw)
+	var circles := PackedVector3Array()
+	for n in 5:
+		var off := (float(n) - 2.0) * 2.3
+		circles.append(Vector3(w.x + cos(yaw) * off, w.y - sin(yaw) * off, 0.85))
+	site.layout.add_colliders(circles)
+
+
+# What is left where a tower came down: mounds with room to drive between.
+static func _rubble(site: Site, b: UrbanPlan.Block) -> void:
+	for n in 5:
+		for m in 3:
+			var roll := UrbanPlan.dice(b.c * 8 + n, b.r * 8 + m, 67)
+			var x := b.west + 19.0 + float(n) * 17.4 + (roll - 0.5) * 3.0
+			var z := b.south + (b.north - b.south) * (float(m) + 0.5) / 3.0 + (UrbanPlan.dice(b.c * 8 + n, b.r * 8 + m, 68) - 0.5) * 4.0
+			if roll > 0.8 or z > b.north - 15.0 or x > b.east - 15.0 or x < b.west + 15.0:
+				continue
+			site.prop("rockA" if roll < 0.4 else "rockB", x, z, roll * 40.0, 2.2 + roll)
+	_scrap(site, (b.west + b.east) * 0.5 + 8.7, (b.south + b.north) * 0.5, 4)
+
+
+static func _scrap(site: Site, bx: float, bz: float, count: int) -> void:
+	var w := site.at(bx, bz, 3.0)
+	if w == Vector2.INF:
+		return
+	var points := PackedVector2Array()
+	for n in count:
+		var angle := TAU * float(n) / float(count)
+		points.append(w + Vector2(sin(angle), cos(angle)) * (1.4 + 0.5 * float(n % 2)))
+	site.layout.add_scrap(points)
+
+
+# --- streets -----------------------------------------------------------------------
+
+static func _husk(site: Site, bx: float, bz: float, heading: float, look: float, gate: bool, circles: int = 2) -> void:
+	site.long_thing("husk%d" % (int(look * 17.0) % UrbanProps.HUSK_LOOKS), bx, bz, heading, circles, UrbanProps.HUSK_SPREAD * 2.0, UrbanProps.HUSK_RADIUS if circles > 1 else 1.55, gate)
+
+
+static func _street(site: Site, s: UrbanPlan.Street) -> void:
+	if s.closed:
+		_closed_street(site, s)
+		return
+	var heading := s.heading()
+	for piece in s.pieces:
+		var p := s.at(piece.u, piece.v)
+		match piece.kind:
+			UrbanPlan.HUSK:
+				_husk(site, p.x, p.y, heading + piece.yaw, piece.look, piece.gate, 1 if s.program == UrbanPlan.JAM and not piece.gate else 2)
+			UrbanPlan.WRECK:
+				site.prop("wreck", p.x, p.y, heading + piece.yaw, WRECK_SCALE)
+			UrbanPlan.BUS:
+				site.long_thing("bus", p.x, p.y, heading + piece.yaw, 5, UrbanProps.BUS_SPACING, UrbanProps.BUS_RADIUS, piece.gate)
+			UrbanPlan.TRAILER:
+				site.long_thing("trailer", p.x, p.y, heading + piece.yaw, 5, UrbanProps.BUS_SPACING, UrbanProps.BUS_RADIUS, piece.gate)
+	if s.c >= UrbanPlan.COLUMNS or s.c == 0 and not s.avenue:
+		return
+	if s.avenue and UrbanPlan.is_approach(s.c, s.r):
+		for n in 4:
+			for side: float in [-1.0, 1.0]:
+				var p := s.at(16.0 + 32.0 * float(n), side * 19.5)
+				if site.mesh("floodlight", p.x, p.y, PI * 0.5 if side > 0.0 else -PI * 0.5):
+					var w := UrbanPlan.world_of(p)
+					site.layout.add_collider(w.x, w.y, 0.5)
+		return
+	for lamp in lamps_of(s):
+		site.prop("lampLit" if s.on_path else "lamp", lamp.x, lamp.y, lamp.z)
+	if s.avenue and s.r == 0:
+		for n in 4:
+			var p := s.at(16.0 + 32.0 * float(n), 3.6)
+			if site.mesh("catenary", p.x, p.y, 0.0, 0.0, 2.0):
+				var w := UrbanPlan.world_of(p)
+				site.layout.add_collider(w.x, w.y, 0.4, false)
+		return
+	# Crates and scrap left on the pavement, and the culvert's grates.
+	var edge := s.half - 2.4
+	for n in 3:
+		var roll := UrbanPlan.dice(s.c * 4 + n, s.r * 2 + (1 if s.avenue else 0), 51)
+		if roll < 0.34:
+			var p := s.at(lerpf(s.from_u() + 10.0, s.to_u() - 10.0, roll / 0.34), edge if n % 2 == 0 else -edge)
+			site.prop("crate", p.x, p.y, roll * 30.0)
+			if roll < 0.12:
+				site.prop("crate", p.x + 1.3, p.y + 0.4, roll * 50.0)
+	if UrbanPlan.dice(s.c, s.r, 53 if s.avenue else 54) < 0.1:
+		var u := lerpf(s.from_u() + 12.0, s.to_u() - 12.0, UrbanPlan.dice(s.c, s.r, 55))
+		var p := s.at(u, s.lane_at(u))
+		_scrap(site, p.x, p.y, 3)
+	for grate in grates_of(s):
+		site.mesh("grate", grate.x, grate.y, 0.0, 0.05, 1.0)
+
+
+# Where a street's lamps stand, as (bx, bz, the way they face): every 32 m,
+# on alternate pavements.
+static func lamps_of(s: UrbanPlan.Street) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	if s.closed or (s.avenue and UrbanPlan.is_approach(s.c, s.r)):
+		return out
+	var kerb := (UrbanPlan.WIDE_ROAD if s.avenue and s.r == 0 else (UrbanPlan.AVE_ROAD if s.avenue else UrbanPlan.CROSS_ROAD)) + 1.0
+	var count := 3
+	var gap := LAMP_EVERY if s.avenue else 22.0
+	for n in count:
+		var u := s.length * 0.5 + (float(n) - 1.0) * gap
+		var side := 1.0 if (n + s.c) % 2 == 0 else -1.0
+		var p := s.at(u, side * kerb)
+		var yaw := (PI * 0.5 if side > 0.0 else -PI * 0.5) if s.avenue else (PI if side > 0.0 else 0.0)
+		out.append(Vector3(p.x, p.y, yaw))
+	return out
+
+
+# The culvert's grates along a street. None on the Tramway or near a depot.
+static func grates_of(s: UrbanPlan.Street) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if s.closed or (s.avenue and (s.r == 0 or UrbanPlan.is_approach(s.c, s.r))):
+		return out
+	if s.avenue:
+		for u: float in [37.0, 64.0, 91.0]:
+			out.append(s.at(u, 0.0))
+	else:
+		out.append(s.at(UrbanPlan.PITCH_Z * 0.5, 0.0))
+	return out
+
+
+# A street filled in: buses across both mouths and rubble between.
+static func _closed_street(site: Site, s: UrbanPlan.Street) -> void:
+	var slab := UrbanPlan.closure(s.avenue, s.c, s.r)
+	if slab == null:
+		return
+	_wall_colliders(site, slab)
+	var across := 2.6 if s.avenue else 1.8
+	var from := s.from_u()
+	var to := s.to_u()
+	for n in 3 if s.avenue else 2:
+		var v := (float(n) - (1.0 if s.avenue else 0.5)) * (s.half * 2.0 - 0.6) / (3.0 if s.avenue else 2.0)
+		for end in 2:
+			var p := s.at((from + 1.6) if end == 0 else (to - 1.6), v)
+			# Lengthwise across the street, its stripes outward.
+			var yaw := (-PI * 0.5 if end == 0 else PI * 0.5) if s.avenue else (PI if end == 0 else 0.0)
+			site.mesh("stack", p.x, p.y, yaw, 0.0, 3.0, Vector3(0.82 if s.avenue else 0.87, 1.0, 1.0))
+	var u := from + 9.0
+	var n := 0
+	while u < to - 7.0:
+		var roll := UrbanPlan.dice(s.c * 16 + n, s.r, 57)
+		var p := s.at(u, (roll - 0.5) * 3.0)
+		site.mesh("berm", p.x, p.y, roll * TAU, -0.2, 3.0, Vector3(across, 1.0, across * 0.8))
+		if s.avenue:
+			var q := s.at(u + 3.0, s.half * (0.62 if n % 2 == 0 else -0.62))
+			site.mesh("berm", q.x, q.y, roll * 9.0, -0.4, 3.0, Vector3(1.3, 0.9, 1.3))
+		u += 9.0
+		n += 1
+
+
+static func _junction(site: Site, c: int, r: int) -> void:
+	var bx := UrbanPlan.column_bx(c)
+	var bz := UrbanPlan.row_bz(r)
+	if c < 1 or c >= UrbanPlan.COLUMNS:
+		return
+	if UrbanPlan.is_circus(c, r):
+		if site.mesh("plinth", bx, bz, UrbanPlan.dice(c, r, 58) * TAU):
+			var w := UrbanPlan.world(bx, bz)
+			site.layout.add_collider(w.x, w.y, UrbanPlan.ISLAND, true, true)
+		for sx: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				var p := Vector2(bx + sx * (UrbanPlan.CROSS_HALF + 8.0), bz + sz * (UrbanPlan.AVE_HALF + 8.0))
+				site.prop("bollard", p.x - sx * 2.6, p.y + sz * 0.2, 0.0)
+				site.prop("bollard", p.x + sx * 0.2, p.y - sz * 2.6, 0.0)
+		return
+	if r == 0:
+		# A level crossing: a post on each side of the track.
+		for side: float in [-1.0, 1.0]:
+			site.mesh("crossing", bx + side * (UrbanPlan.CROSS_HALF - 1.6), side * -7.4, 0.0 if side < 0.0 else PI)
+		return
+	if UrbanPlan.is_approach(c, r):
+		return
+	# Dead signals on two corners, over the stop lines.
+	var half := UrbanPlan.half_of(c, r, true)
+	if UrbanPlan.dice(c, r, 59) < 0.7:
+		site.prop("signal", bx + UrbanPlan.CROSS_HALF - 1.4, bz + half - 1.2, PI)
+	if UrbanPlan.dice(c, r, 60) < 0.7:
+		site.prop("signal", bx - UrbanPlan.CROSS_HALF + 1.4, bz - half + 1.2, 0.0)
+	site.mesh("cover", bx, bz, 0.0, 0.05)
+	if UrbanPlan.dice(c, r, 56) < 0.16:
+		site.mesh("stair", bx + UrbanPlan.CROSS_HALF + 9.0, bz - half + 2.6, PI * 0.5)
+
+
+# Each turn of the path is told twice: arrows painted on the road before it,
+# and boards of chevrons on the far side of it.
+static func _turn_signs(site: Site, c: int) -> void:
+	var turn := UrbanPlan.path_turn(c)
+	var bx := UrbanPlan.column_bx(c)
+	var up := 1.0 if turn.y > turn.x else -1.0
+	var large := Vector3(1.25, 1.25, 1.25)
+	# Every board leans toward the camera, which looks north whichever way the
+	# car comes, so a turn north or south is told by chevrons up or down it.
+	for v: float in [-11.5, 11.5]:
+		site.mesh("chevronsUp" if up > 0.0 else "chevronsDown", bx + UrbanPlan.CROSS_HALF + 6.0, turn.x + v, 0.0, 0.0, 1.0, large)
+	for back: float in [30.0, 62.0]:
+		site.paint("arrowL" if up > 0.0 else "arrow", bx - back, turn.x - 2.5, PI * 0.5, 1.9)
+	site.mesh("chevrons", bx - 1.0, turn.y + up * (UrbanPlan.AVE_HALF + (5.0 if up > 0.0 else 2.0)), 0.0, 0.0, 1.0, large)
+	site.paint("arrow" if up > 0.0 else "arrowL", bx + up * 2.0, turn.y - up * 34.0, 0.0 if up > 0.0 else PI, 1.9)
+
+
+# --- the Institute -----------------------------------------------------------------
+
+# The blast wall, its two gates, and the walled yards behind them where the
+# outposts stand.
+static func _institute(site: Site, at: Vector2) -> void:
+	var size := site.layout.size
+	var slabs: Array[UrbanPlan.Slab] = []
+	UrbanPlan._end_slabs(at.x + size * 0.5, at.y + size * 0.5, size, slabs)
+	for slab in slabs:
+		_wall_colliders(site, slab)
+	var x := UrbanPlan.WALL_AT + 1.4
+	var yards := UrbanPlan.yards()
+	for n in range(int(floor(at.y / 16.0)), int(floor((at.y + size) / 16.0)) + 1):
+		var bz := (float(n) + 0.5) * 16.0
+		var gap := false
+		for yard in yards:
+			gap = gap or absf(bz - yard.z) < UrbanPlan.GATE_HALF + 8.0
+		if not gap:
+			site.mesh("panel", x, bz, -PI * 0.5)
+	for yard in yards:
+		site.mesh("gatehouse", x, yard.z, -PI * 0.5)
+		for side: float in [-1.0, 1.0]:
+			site.mesh("panel", x, yard.z + side * (UrbanPlan.GATE_HALF + 9.6), -PI * 0.5, 0.0, 1.0, Vector3(1.0, 1.0, 1.0))
+		for n in range(int(floor((at.x - x) / 16.0)), int(floor((at.x + size - x) / 16.0)) + 1):
+			var bx := x + (float(n) + 0.5) * 16.0
+			if n < 0 or bx > UrbanPlan.YARD_TO:
+				continue
+			site.mesh("panel", bx, yard.x - 1.0, 0.0)
+			site.mesh("panel", bx, yard.y + 1.0, 0.0)
+		for n in int((yard.y - yard.x) / 16.0):
+			site.mesh("panel", UrbanPlan.YARD_TO + 1.0, yard.x + (float(n) + 0.5) * 16.0, PI * 0.5)

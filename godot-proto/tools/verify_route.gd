@@ -49,7 +49,9 @@ func _check_round(id: String) -> void:
 	while along < to:
 		var at := Route.path_at(along)
 		var back := Route.path_locate(at.x, at.y)
-		_check(absf(back.x - along) < 0.5 and absf(back.y) < 0.1, "%s: path_locate(path_at(%.0f)) = %s" % [id, along, back])
+		# A path that turns up a side street covers up to 300 m of it in one
+		# sample, which is coarser to look up.
+		_check(absf(back.x - along) < 0.5 and absf(back.y) < (0.25 if cornered else 0.1), "%s: path_locate(path_at(%.0f)) = %s" % [id, along, back])
 		var step := Vector2(at.x - before.x, at.y - before.y).length()
 		_check(cornered or absf(step - 50.0) < 1.0, "%s: 50 m along the path is %.1f m on the ground at %.0f" % [id, step, along])
 		_check(not Route.blocked_at(at.x, at.y), "%s: the path is open at %.0f" % [id, along])
@@ -85,7 +87,8 @@ func _check_round(id: String) -> void:
 			junction_seen = true
 			var down := Route.path_locate(site.x, site.y).x - start.x
 			_check(site.z > 0.5, "%s: the first depot is empty" % id)
-			_check(down > 2500.0 and down < 6000.0, "%s: the junction is %.1f km down the path" % [id, down / 1000.0])
+			# A path laid along streets is much longer than the way east.
+			_check(down > 2500.0 and (down < 6000.0 or (Biomes.at_index(biome).lays_path and site.x < 6000.0)), "%s: the junction is %.1f km down the path" % [id, down / 1000.0])
 			_check(Route.path_distance(site.x, site.y) < 60.0, "%s: the path passes the junction (%.0f m)" % [id, Route.path_distance(site.x, site.y)])
 	_check(junction_seen, "%s: there is a junction depot" % id)
 

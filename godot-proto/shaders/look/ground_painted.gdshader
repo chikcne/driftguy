@@ -38,6 +38,15 @@ uniform float grass_blade_contrast = 1.3;
 uniform float canopy_dapple = 0.0;
 uniform float canopy_shadow_strength = 1.0;
 
+group_uniforms city;
+// For city_paved_over(), set by the biome that wants it (BiomeUrban.enter).
+uniform float city_on = 0.0;
+uniform vec4 city_roads = vec4(10.0, 5.0, 7.5, 3.0); // avenue: half road, pavement; cross street: the same
+uniform vec4 city_wide = vec4(17.0, 5.0, 5.0, 0.0); // the Tramway: half road, pavement, half the track's reserve
+uniform vec2 city_approach = vec2(9999.0, 0.0); // another wide avenue: which row (counted south), and from what x
+uniform vec2 city_span = vec2(0.0, 100000.0); // the grid runs between these, east of its origin
+uniform vec4 city_yards = vec4(0.0); // paved ground past the grid's east end: south from, to, twice
+
 group_uniforms paving;
 uniform float paving = 0.0;
 uniform vec2 block_metres = vec2(100000.0, 100000.0);
@@ -303,6 +312,77 @@ vec3 paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	return mix(natural, paved, paving);
 }
 
+// A city whose avenues (east-west) and cross streets (north-south) differ in
+// width, for a biome that sets city_on. Nothing here changes any other.
+vec3 city_paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
+	vec2 plan = surface - vec2(grid_origin_metres.x, -grid_origin_metres.y);
+	vec2 cell = floor(plan / block_metres + 0.5);
+	vec2 off = plan - cell * block_metres;
+	bool tramway = abs(cell.y) < 0.5;
+	bool approach = abs(cell.y - city_approach.x) < 0.5 && plan.x > city_approach.y;
+	float avenue_road = tramway || approach ? city_wide.x : city_roads.x;
+	float avenue_wall = avenue_road + city_roads.y;
+	float cross_road = city_roads.z;
+	float cross_wall = cross_road + city_roads.w;
+	float worn = (value_noise(surface * 0.45 + 70.0) - 0.5) * 2.0 * road_edge_wear;
+	float to_avenue = abs(off.y) - avenue_road + worn;
+	float to_cross = abs(off.x) - cross_road + worn;
+	float inside = step(city_span.x, plan.x) * step(plan.x, city_span.y);
+	float past_ring = step(plan.x, city_span.x);
+	float on_road = max((1.0 - smoothstep(-0.12, 0.12, min(to_avenue, to_cross))) * inside, past_ring);
+
+	vec3 road = asphalt * (1.0 + broad.value_shift * 0.2 + fine.value_shift * 0.1 + fine.bristles * 0.08);
+	// Tyre-polished lanes and old patches.
+	road *= 0.94 + 0.12 * value_noise(surface * vec2(0.05, 0.05) + 9.0);
+	float paint_kept = smoothstep(0.24, 0.46, value_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
+	bool in_avenue = to_avenue < 0.0 && abs(off.x) > cross_wall + 1.4 + ZEBRA_LENGTH_METRES;
+	bool in_cross = to_cross < 0.0 && abs(off.y) > avenue_wall + 1.4 + ZEBRA_LENGTH_METRES;
+	vec2 lines = vec2(0.0);
+	if (in_avenue) {
+		if (tramway) {
+			float lane = abs(off.y) - (city_wide.z + avenue_road) * 0.5;
+			lines.x = max(painted_line(lane, 0.09) * step(0.5, fract(plan.x / DASH_CYCLE_METRES)), painted_line(abs(off.y) - avenue_road + 0.5, 0.1));
+		} else {
+			lines = lane_lines(off.y, plan.x, avenue_road);
+		}
+	} else if (in_cross) {
+		lines = lane_lines(off.x, plan.y, cross_road);
+	}
+	float zebra_avenue = step(cross_wall + 0.8, abs(off.x)) * step(abs(off.x), cross_wall + 0.8 + ZEBRA_LENGTH_METRES)
+		* step(abs(off.y), avenue_road - 0.7) * step(0.5, fract(off.y / ZEBRA_STRIPE_METRES)) * step(tramway ? city_wide.z + 0.6 : 0.0, abs(off.y));
+	float zebra_cross = step(avenue_wall + 0.8, abs(off.y)) * step(abs(off.y), avenue_wall + 0.8 + ZEBRA_LENGTH_METRES)
+		* step(abs(off.x), cross_road - 0.7) * step(0.5, fract(off.x / ZEBRA_STRIPE_METRES));
+	road = mix(road, lane_paint, max(lines.x, max(zebra_avenue, zebra_cross) * crosswalks) * paint_kept * 0.85 * inside);
+	road = mix(road, centre_paint, lines.y * paint_kept * 0.85 * inside);
+
+	// Pavement from the kerb to the walls, and slabs over every open block.
+	float on_verge = 1.0 - smoothstep(-0.15, 0.15, min(abs(off.y) - avenue_wall, abs(off.x) - cross_wall));
+	vec3 verge = verge_color * (1.0 + fine.value_shift * 0.14 + broad.value_shift * 0.08 + fine.bristles * 0.06);
+	vec2 to_seam = abs(fract(plan / verge_slab_metres + 0.5) - 0.5) * verge_slab_metres;
+	verge *= 1.0 - 0.14 * (1.0 - smoothstep(0.03, 0.1, min(to_seam.x, to_seam.y)));
+	verge *= 1.0 - 0.35 * max(painted_line(to_avenue - 0.14, 0.12) * step(0.0, to_cross), painted_line(to_cross - 0.14, 0.12) * step(0.0, to_avenue));
+	float block_seed = hash21(floor(plan / block_metres) + 3.0);
+	vec3 lot = lot_color * (0.94 + block_seed * 0.12) * (1.0 + broad.value_shift * 0.16 + fine.value_shift * 0.1 + fine.bristles * 0.06);
+	vec2 to_slab_seam = abs(fract(plan / LOT_SLAB_METRES + 0.5) - 0.5) * LOT_SLAB_METRES;
+	lot *= 1.0 - 0.16 * (1.0 - smoothstep(0.04, 0.13, min(to_slab_seam.x, to_slab_seam.y)));
+
+	vec3 paved = mix(lot, verge, on_verge * inside);
+	paved = mix(paved, road, on_road);
+	if (tramway) {
+		// The reserve the track runs in: setts, crossed by every street.
+		float reserve = (1.0 - smoothstep(-0.1, 0.1, abs(off.y) - city_wide.z)) * smoothstep(-0.1, 0.1, abs(off.x) - cross_road);
+		vec3 setts = verge_color * vec3(0.62, 0.6, 0.56) * (0.86 + 0.28 * hash21(floor(surface / vec2(0.62, 0.42))));
+		paved = mix(paved, setts, reserve * inside);
+	}
+	if (plan.x > city_span.y) {
+		// Behind the blast wall: swept yards, and past them only the pit.
+		float z = plan.y;
+		float in_yard = max(step(city_yards.x, z) * step(z, city_yards.y), step(city_yards.z, z) * step(z, city_yards.w));
+		paved = mix(asphalt * 0.16, lot * 1.1, in_yard);
+	}
+	return paved;
+}
+
 vec3 path_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float half_width = path_style.x;
 	float paved = path_style.y;
@@ -358,7 +438,7 @@ void fragment() {
 	vec3 ground = warmer_or_cooler(tone, (broad.hue_shift + fine.hue_shift * 0.6) * hue_wander) * value;
 
 	if (paving > 0.0) {
-		ground = paved_over(ground, surface, broad, fine);
+		ground = city_on > 0.5 ? city_paved_over(ground, surface, broad, fine) : paved_over(ground, surface, broad, fine);
 	}
 	if (abs(path_at.x) < PATH_PAINT_REACH_METRES) {
 		ground = path_over(ground, surface, broad, fine);

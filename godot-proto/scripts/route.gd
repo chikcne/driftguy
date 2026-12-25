@@ -231,6 +231,8 @@ static func look_blend_at(x: float, _z: float) -> Dictionary:
 static func zone_for_chunk(x: float, _z: float, dice: float) -> Biome:
 	_ensure()
 	var mix := _zone_mix(x + _origin.x)
+	if (mix[0] as Biome).hard_border or (mix[1] as Biome).hard_border:
+		dice = 0.5
 	return mix[1] if dice < float(mix[2]) else mix[0]
 
 
@@ -654,6 +656,15 @@ static func rail_side(biome_index: int) -> float:
 	return 1.0 if _rail_border_z[biome_index + 1] > _path_border_z[biome_index + 1] else -1.0
 
 
+# How far north of the path outpost on a border the track is there (negative:
+# south), for a biome that lays its own path (Biome.lays_path). As safe to
+# ask while the corridor is being laid out as rail_side().
+static func rail_gap(border: int) -> float:
+	if _rail_border_z.size() <= border:
+		return OUTPOST_GAP_MIN
+	return _rail_border_z[border] - _path_border_z[border]
+
+
 # Where depots stand on the track: (x, z, 1 when it is an empty junction
 # depot or the Desert's first, 0 when it holds a hoard).
 static func depot_sites() -> Array[Vector3]:
@@ -681,6 +692,11 @@ static func _lay_corridor() -> void:
 		_path_border_z[b] = _path_border_z[b - 1] + (rng.next() * 2.0 - 1.0) * PATH_DRIFT * Biomes.at_index(b - 1).path_drift
 		var side := 1.0 if rng.next() < 0.5 else -1.0
 		_rail_border_z[b] = _path_border_z[b] + side * lerpf(OUTPOST_GAP_MIN, OUTPOST_GAP_MAX, rng.next())
+		if Biomes.at_index(b - 1).rail_straight:
+			# The track comes out where it went in, and the path's end moves with
+			# it, as far from it and on the same side as it would have been.
+			_path_border_z[b] += _rail_border_z[b - 1] - _rail_border_z[b]
+			_rail_border_z[b] = _rail_border_z[b - 1]
 	for b in count:
 		var biome := Biomes.at_index(b)
 		var x0 := float(b) * BIOME_SPAN
@@ -696,6 +712,8 @@ static func _lay_corridor() -> void:
 			)
 		if biome.junction_metres > 0.0:
 			_junction[b].x = x0 + biome.junction_metres
+		if biome.rail_straight:
+			_junction[b].y = _rail_border_z[b]
 	_path_phase.resize(PATH_WAVES.size())
 	for i in PATH_WAVES.size():
 		_path_phase[i] = rng.next() * TAU
@@ -827,6 +845,8 @@ static func _path_z(gx: float) -> float:
 	var beside := Vector2(_junction[b].x, _junction[b].y + _junction_side[b] * JUNCTION_PATH_OFFSET)
 	# The biome's own bends, on top of the wander (Biome.path_offset_at).
 	var own := Biomes.at_index(b).path_offset_at(clampf(gx - x0, 0.0, BIOME_SPAN))
+	if Biomes.at_index(b).lays_path:
+		return _path_border_z[b] + own
 	if gx < beside.x:
 		return own + _wandering(maxf(gx, x0), Vector2(x0, _path_border_z[b]), beside, PATH_WAVES, _path_phase, gain, sweep)
 	return own + _wandering(minf(gx, x0 + BIOME_SPAN), beside, Vector2(x0 + BIOME_SPAN, _path_border_z[b + 1]), PATH_WAVES, _path_phase, gain, sweep)

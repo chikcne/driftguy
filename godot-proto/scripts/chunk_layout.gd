@@ -87,6 +87,28 @@ func add_collider(x: float, z: float, radius: float, hard: bool = true, makes_ga
 		chunk.colliders.append(World.Collider.new(x, z, radius, hard, owner, makes_gates))
 
 
+# The colliders of one thing that takes several, as (x, z, radius): being one
+# thing they make no drift gate between themselves. It is kept whole by the
+# chunk its first is in.
+func add_colliders(circles: PackedVector3Array, hard: bool = true, makes_gates: bool = false) -> void:
+	if circles.is_empty() or not inside(circles[0].x, circles[0].y):
+		return
+	var owner := chunk.prop_count
+	chunk.prop_count += 1
+	for circle in circles:
+		chunk.colliders.append(World.Collider.new(circle.x, circle.y, circle.z, hard, owner, makes_gates))
+
+
+# A round collider that only raiders and what avoids it by looking meet: the
+# car is held off the wall it stands for by Biome.push_out().
+func add_wall_collider(x: float, z: float, radius: float) -> void:
+	if inside(x, z):
+		var wall := World.Collider.new(x, z, radius, true, chunk.prop_count, false)
+		chunk.prop_count += 1
+		wall.flat = true
+		chunk.colliders.append(wall)
+
+
 # A node of the biome's own that belongs to this chunk: a mesh built for it,
 # a light. It is added to the world now and freed when the chunk streams out.
 func add_node(node: Node3D) -> void:

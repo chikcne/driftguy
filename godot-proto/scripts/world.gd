@@ -262,6 +262,7 @@ var _extra_wait := 0.0
 var _col_flat := PackedByteArray()
 var _flat := PackedByteArray() # FLAT_SPAN x FLAT_SPAN: 1 where a flat-sided wall cell stands
 var _flat_any := false
+var _pusher: Biome = null # the biome loaded here that holds the car off its own walls (Biome.push_out)
 var _gate_piece := false # true while a drift gate's own pieces are being placed
 var _gates: Dictionary = {} # Vector2i key -> DriftGate
 var _cleared_gates: Dictionary = {} # Vector2i key -> bool
@@ -713,6 +714,16 @@ func resolve(body: Variant, radius: float, contact: Contact) -> Contact:
 		contact.hit = true
 	if _flat_any and _resolve_flat(body, radius, contact):
 		contact.hit = true
+	if _pusher != null:
+		var push := _pusher.push_out(body.x, body.z, radius)
+		if push != Vector2.ZERO:
+			body.x += push.x
+			body.z += push.y
+			var far := push.length()
+			contact.nx = push.x / far
+			contact.nz = push.y / far
+			contact.hit = true
+			contact.hard = true
 	return contact
 
 
@@ -1895,6 +1906,8 @@ func _place_plainfield_scraps(
 			continue
 		if not _is_clear_of_obstacles(chunk, px, pz, PLAINFIELD_OBSTACLE_CLEARANCE):
 			continue
+		if chunk.zone.pushes_out and Route.blocked_at(px, pz):
+			continue
 		var clear_features := true
 		for f in features:
 			var fx: float = f["x"]
@@ -2439,7 +2452,10 @@ func _rebuild_collider_grid() -> void:
 
 	# The squares the car meets flat-sided walls as.
 	_flat_any = false
+	_pusher = null
 	for chunk: ChunkData in _chunks.values():
+		if chunk.zone != null and chunk.zone.pushes_out:
+			_pusher = chunk.zone
 		if not chunk.solid_flat or chunk.solid_cells == 0:
 			continue
 		if not _flat_any:

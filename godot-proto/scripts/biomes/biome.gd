@@ -407,6 +407,16 @@ var path_drift := 1.0
 # follows a street grid): tools/verify_route.gd then does not ask the path
 # to be smooth. Use it with path_wander = 0.
 var shapes_path := false
+# True for a biome whose path is all its own: the path's z is that of the
+# border it came in at plus path_offset_at(), which must then end at
+# Route.rail_gap(index()) - Route.rail_gap(index() + 1), where the next
+# border's outposts are. The junction depot is wherever the track is.
+var lays_path := false
+# True for a track that runs dead straight from border to border.
+var rail_straight := false
+# True to keep a border's chunks from being mixed with the neighbour's
+# scenery: each is laid out as whichever biome its middle is in.
+var hard_border := false
 # Where the junction depot stands: metres east of the biome's west border (0
 # picks 2.8 to 4.9 km by seed), and how much of the gap between the two
 # outposts the path covers to get there (0: the track comes all the way over).
@@ -492,6 +502,10 @@ var wall_scale := Vector2(6.5, 2.6)
 # the world then marks no cells, lays no wall colliders and draws no wall props
 # in its chunks. solid_at() is still what Route.blocked_at() answers with.
 var builds_own_walls := false
+# True to have the car (and loose bodies) held off those walls by push_out(),
+# which knows their exact shape. Colliders laid with
+# ChunkLayout.add_wall_collider() are then for raiders alone to steer by.
+var pushes_out := false
 
 
 # The cave's half width `into` metres east of the biome's west border.
@@ -538,6 +552,13 @@ func decor_meshes() -> Dictionary:
 # that is the same in every round of a run.
 func solid_at(_x: float, _z: float) -> bool:
 	return false
+
+
+# Asked about the car and every loose body, every step, near a chunk of a
+# biome with `pushes_out` set: how far to move a circle of `radius` at (x, z)
+# to bring it clear of the biome's walls. ZERO where it touches none.
+func push_out(_x: float, _z: float, _radius: float) -> Vector2:
+	return Vector2.ZERO
 
 
 # Called once for each chunk of this biome's ground as it streams in, after
