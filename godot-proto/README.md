@@ -156,7 +156,7 @@ First-pass layouts, for the biome briefs to replace: the Plains are open with a 
 
 `tools/drive_route.gd` drives the path from an outpost to the next with an unkillable car on autopilot and no raiders, and prints the distance driven and left, the biome, the speed and the obstacles hit for each minute, then the time it took. From Hell's outposts it ends inside the Terminus. It exits 1 if the car makes no headway for 25 s or runs out of time.
 
-`tools/full_run.gd` drives one whole run that way, from the Desert to the lift out of Hell: it parks in each outpost, buys a tier, quits and continues in the second round (once with the game closed and opened again), and kills the final boss outright. Nothing can hurt its car. The autopilot can lose the path among Suburban's houses; another `seed=` or `from=suburban_path` gets it past.
+`tools/full_run.gd` drives one whole run that way, from the Desert to the lift out of Hell: it parks in each outpost, buys a tier, quits and continues in the second round (once with the game closed and opened again), and kills the final boss outright. Nothing can hurt its car. It buys nothing that changes how the car drives, because the autopilot does not brake for corners and a faster car loses it the path in Suburban.
 
 ```
 godot --headless --path . --fixed-fps 60 -s res://tools/drive_route.gd -- from=plains_path seed=7

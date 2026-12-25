@@ -112,7 +112,9 @@ func _at_outpost() -> bool:
 	_check(run.rounds_completed == _rounds, "Parked at %s after %.1f km, %d hits, %.0f s; %d points earned" % [run.outpost_id, _driven / 1000.0, _hits, float(_main._time), run.points_earned])
 	var saved := RunState.load_saved()
 	_check(saved != null and saved.outpost_id == run.outpost_id and saved.points_earned == run.points_earned, "and it is saved there")
-	for stat_id: String in Chassis.stat_ids():
+	# Nothing that changes how it drives: the autopilot does not brake for
+	# corners, and a faster car runs wide of Suburban's and loses the path.
+	for stat_id: String in [Chassis.MAX_HEALTH, Chassis.SCRAP_PULL]:
 		if run.buy_chassis(stat_id):
 			break
 	_drive_on()
