@@ -22,8 +22,8 @@ const CUTAWAY_KEPT := 0.25
 # What a kill pays, as the round goes on (scrap_pace): tuned with
 # tools/census.gd to the Desert's levelling curve. SCRAP_SHARE is the full
 # pay, SCRAP_PACE the part of it paid by then.
-const SCRAP_SHARE := 0.62
-const SCRAP_PACE := [[0.0, 0.226], [600.0, 0.371], [900.0, 0.677], [1500.0, 1.0]]
+const SCRAP_SHARE := 0.52
+const SCRAP_PACE := [[0.0, 0.25], [600.0, 0.37], [900.0, 0.54], [1200.0, 0.70], [1500.0, 1.0]]
 
 var _hoppers := SuburbHopper.new()
 var _clubhouse := SuburbClubhouse.new()

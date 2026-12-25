@@ -123,7 +123,7 @@ It can change:
 - the `traits` its base kind's script reads (`EnemyVariants.TRAITS` lists them: a camel's spit, a worm's timing, a bomber's fuse and blast)
 - its whole model: the look key `"model"`, a `func(kit: ModelKit) -> void` that builds the body in place of the stock one (wheels, riders and all; the Suburban zone's station wagon and removal van)
 - what a carrier drops: the trait `"pod"`, the id of the kind it drops
-- its look: a tint, exact colours swapped, the scale of model and body together, boxes, cylinders and blobs added, and glows after dusk
+- its look: a tint, exact colours swapped, the scale of model and body together, boxes, cylinders and blobs added, and glows after dusk (looks are made when the biome is taken up, by `EnemyVariants.warm_looks()`, about 20 ms each: not the first time one is spawned in a fight)
 - one habit, in `think`
 
 It cannot change:
