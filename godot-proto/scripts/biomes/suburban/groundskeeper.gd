@@ -34,9 +34,9 @@ const CHOKE := 3
 const JAM := 4
 const LEAVE := 5
 
-const HEALTH := 34000.0
+const HEALTH := 110000.0 # a car with every upgrade does about 20,000 in one clean jam, a typical one a hundred
 const HEALTH_STEP := 1.35
-const HEALTH_MOST := 260000.0
+const HEALTH_MOST := 600000.0
 const ROLES := 3
 const SPEED: Array[float] = [27.0, 29.0, 29.0]
 const BALES: Array[int] = [1, 3, 1]
@@ -649,6 +649,11 @@ func update(dt: float, ctx: BiomeContext) -> void:
 	_fly(dt, ctx)
 	if copies.is_empty():
 		return
+	for c in copies:
+		# A net or a seized engine would stop it dead: an enemy held by either
+		# is not steered at all. It cuts nets.
+		c.e.net_timer = 0.0
+		c.e.seize_timer = 0.0
 	_sweep -= dt
 	_rally_wait -= dt
 	if _sweep > 0.0:

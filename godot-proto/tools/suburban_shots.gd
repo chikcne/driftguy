@@ -11,12 +11,14 @@ extends "res://tools/drive_route.gd"
 #   shut        the same with every gap beside the car smoked
 #   checkpoint  up to a checkpoint, through its gate
 #   garage      slowly past a garage the Watch use
+#   hunted      drives the Parkway with the Groundskeeper and its copies about
 #   mower       the Groundskeeper: from the front, jammed, and from behind
 # It is drive_route with the car made unkillable, so the other arguments are
-# drive_route's. The scenes put the car where they need it: SKIP (metres of
+# drive_route's. BUILD=max gives the car every upgrade, BUILD=typical a round's
+# worth, for measuring what a jam costs the Groundskeeper. The scenes put the car where they need it: SKIP (metres of
 # path, in the environment) moves them.
 
-const START := {"corner": 7060.0, "hopper": 7900.0, "shut": 7900.0, "checkpoint": 9560.0, "garage": 13000.0, "mower": 13600.0}
+const START := {"corner": 7060.0, "hopper": 7900.0, "shut": 7900.0, "checkpoint": 9560.0, "garage": 13000.0, "mower": 13600.0, "hunted": 7060.0}
 
 var _scene := "corner"
 var _staged := false
@@ -30,7 +32,7 @@ func _initialize() -> void:
 		_scene = OS.get_environment("SCENE")
 	super._initialize()
 	_skip = float(OS.get_environment("SKIP")) if OS.has_environment("SKIP") else float(START[_scene])
-	_raiders = _scene == "corner"
+	_raiders = _scene == "corner" or _scene == "hunted"
 
 
 func _snap(name: String, most: int = 1) -> void:
@@ -41,8 +43,24 @@ func _snap(name: String, most: int = 1) -> void:
 	root.get_texture().get_image().save_png("%s/%s_%d.png" % [_shot_dir, name, n])
 
 
+func _build(name: String) -> void:
+	var levels: Dictionary = _main._levels
+	if name == "max":
+		for upgrade in Upgrades.all_upgrades():
+			levels[upgrade.id] = upgrade.max_level
+	else:
+		for id: String in ["rich", "fan", "linger", "ember", "toxic", "gun", "mines", "grenades"]:
+			levels[id] = 3
+	_main._stats = Upgrades.derive_stats(levels)
+	Upgrades.apply_to_car(_main._car, _main._stats)
+	_main._sync_car_attachments()
+	_main._level = 99
+
+
 func _stage(ctx: BiomeContext) -> void:
 	_staged = true
+	if OS.has_environment("BUILD"):
+		_build(OS.get_environment("BUILD"))
 	var car: CarBody = _main._car
 	match _scene:
 		"hopper", "shut":
@@ -130,6 +148,15 @@ func _pilot(dt: float) -> Vector3:
 				drive.y = 0.0
 		"mower":
 			drive = _bait(drive, car, ctx)
+		"hunted":
+			var mower: Groundskeeper = Biomes.named("suburban")._mower
+			var tally := "cuts %d, bites %d, jams %d, backfires %d" % [mower.cuts, mower.bitten, mower.jams, mower.backfires]
+			if tally != _mode:
+				_mode = tally
+				print("%.0f s: %s, %d bales" % [_main._time, tally, mower.bales.size()])
+			for c in mower.copies:
+				if c.state != Groundskeeper.ARRIVE and ctx.distance_to_car(c.e.x, c.e.z) < 38.0:
+					_snap("mower%d" % c.n, 6)
 	return drive
 
 
@@ -160,6 +187,8 @@ func _bait(_drive: Vector3, car: CarBody, ctx: BiomeContext) -> Vector3:
 		return Vector3(0.0, 0.0, 1.0 if car.speed > 0.5 else 0.0)
 	var c := mower.copies[0]
 	var e := c.e
+	if int(c.t) != int(c.t - ctx.dt):
+		print("  %s %.0f s: %.0f health" % [["arrive", "hunt", "turn", "choke", "JAM", "leave"][c.state], c.t, c.hp])
 	var fx := sin(e.heading)
 	var fz := cos(e.heading)
 	var off := ctx.distance_to_car(e.x, e.z)
