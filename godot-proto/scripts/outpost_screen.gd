@@ -605,12 +605,14 @@ func _build_ui() -> void:
 	_mini_name = OutpostUi.label("", 11)
 	_mini_name.position = Vector2(MINI_PORTRAIT.x + 8.0, MINI_PORTRAIT.y - 34.0)
 	_mini_name.add_theme_color_override("font_shadow_color", Color(Palette.INK, 0.8))
+	_outline(_mini_name)
 	_mini_name.add_theme_constant_override("shadow_offset_y", 1)
 	_mini.add_child(_mini_name)
 	add_child(_mini)
 
-	_hint = OutpostUi.label("Drag to look around  ·  pinch to zoom", 11, OutpostUi.MUTED)
+	_hint = OutpostUi.label("Drag to look around  ·  pinch to zoom", 11)
 	_hint.add_theme_color_override("font_shadow_color", Color(Palette.INK, 0.8))
+	_outline(_hint)
 	_hint.add_theme_constant_override("shadow_offset_y", 1)
 	add_child(_hint)
 
@@ -668,10 +670,12 @@ func _build_talk() -> void:
 
 	_name_label = OutpostUi.label("", 17)
 	_name_label.add_theme_color_override("font_shadow_color", Color(Palette.INK, 0.85))
+	_outline(_name_label)
 	_name_label.add_theme_constant_override("shadow_offset_y", 2)
 	_talk.add_child(_name_label)
 	_role_label = OutpostUi.label("", 11, Palette.SCRAP)
 	_role_label.add_theme_color_override("font_shadow_color", Color(Palette.INK, 0.85))
+	_outline(_role_label)
 	_role_label.add_theme_constant_override("shadow_offset_y", 1)
 	_talk.add_child(_role_label)
 
@@ -752,3 +756,9 @@ func _layout() -> void:
 	_mini.position = Vector2(side, size.y - EDGE_MARGIN - MINI_PORTRAIT.y)
 	_hint.reset_size()
 	_hint.position = Vector2((size.x - column_width - side - _hint.size.x) * 0.5, size.y - EDGE_MARGIN - _hint.size.y)
+
+
+# For words that lie on the garage itself, which may be as bright as they are.
+func _outline(label: Label) -> void:
+	label.add_theme_color_override("font_outline_color", Color(Palette.INK, 0.9))
+	label.add_theme_constant_override("outline_size", 5)
