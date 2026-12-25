@@ -340,7 +340,7 @@ func steer(e: EnemySystem.Enemy, _dt: float, _ctx: BiomeContext) -> void:
 func _share(c: Copy) -> float:
 	match c.state:
 		ARRIVE:
-			return 0.0
+			return HIGH_SHARE if _round_time >= c.due else 0.0
 		LOW, STALL:
 			return 1.0
 		DOWN:
@@ -349,6 +349,8 @@ func _share(c: Copy) -> float:
 
 
 func _settle(c: Copy, share: float) -> void:
+	if c.dying:
+		return # its health is spent, and is not to be given back
 	var lost := c.hp - c.e.hp
 	if lost > 0.0:
 		if c.e.wall_hit_cooldown > 0.3:
