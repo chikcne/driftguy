@@ -121,7 +121,7 @@ const JACKPOT_LEVELS := 4
 const JACKPOT_PIECES := 16
 const MOST := 6
 
-const BLACK := Color(0.13, 0.13, 0.16)
+const BLACK := Color(0.21, 0.21, 0.26)
 const EDGE := Color(0.3, 0.32, 0.4)
 const TRIM := Color(0.3, 0.34, 0.46) # its edges, drawn in their own light so that it is a shape at midnight
 const GLASS := Color(0.3, 0.42, 0.5)
@@ -1137,7 +1137,7 @@ func build(_ctx: BiomeContext) -> void:
 	disc.height = 0.05
 	disc.radial_segments = 20
 	disc.rings = 1
-	_discs = _haze(disc, Color(0.6, 0.7, 0.85, 0.07), MOST + 2, false)
+	_discs = _haze(disc, Color(0.6, 0.7, 0.85, 0.045), MOST + 2, false)
 	var beam := CylinderMesh.new()
 	beam.top_radius = 0.03
 	beam.bottom_radius = 1.0
@@ -1269,7 +1269,7 @@ func _draw_signs(c: Copy, time_s: float, ctx: BiomeContext) -> void:
 
 func _beam(from: Vector3, to: Vector2, found: float, heading: float, ctx: BiomeContext) -> void:
 	var colour := BEAM.lerp(FOUND, found)
-	UrbanGlow.pool(to.x, to.y, LIGHT_RADIUS, colour * (0.75 + 0.25 * found), 0.9)
+	UrbanGlow.pool(to.x, to.y, LIGHT_RADIUS, colour * (0.42 + 0.2 * found), 0.9)
 	var nose := Vector3(from.x + sin(heading) * 3.4, from.y + 0.2, -(from.z + cos(heading) * 3.4))
 	var foot := Vector3(to.x, ctx.ground(to.x, to.y), -to.y)
 	var down := nose - foot
