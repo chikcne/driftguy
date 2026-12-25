@@ -271,6 +271,10 @@ func _ride(e: EnemySystem.Enemy, b: Boiler, away: float, ctx: BiomeContext) -> v
 	ctx.drive_toward(e, tx, tz, want / top)
 
 
+func draw_rolls_dice() -> bool:
+	return true
+
+
 func draw_one(e: EnemySystem.Enemy, time_s: float, ctx: BiomeContext) -> void:
 	var b: Boiler = e.data
 	var y := ctx.ground(e.x, e.z)

@@ -51,6 +51,10 @@ static func keep_alive(main: Node) -> float:
 	return lost
 
 
+static func draw_only_if_seen(main: Node, asked_for: bool = false) -> void:
+	main.draws = asked_for or DisplayServer.get_name() != "headless"
+
+
 # The `biome=<id>` argument of a tool's command line, or "desert".
 static func biome_argument(args: PackedStringArray) -> String:
 	for arg in args:

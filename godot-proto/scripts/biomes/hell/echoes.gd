@@ -203,6 +203,10 @@ func _run_thorns(ctx: BiomeContext) -> void:
 			_trees.remove_at(n)
 
 
+func draw_rolls_dice() -> bool:
+	return true
+
+
 func draw(time_s: float, ctx: BiomeContext) -> void:
 	for e in _trees:
 		if e.life == EnemySystem.LIFE_ACTIVE and SimMath.in_view(e.x, e.z, 8.0):

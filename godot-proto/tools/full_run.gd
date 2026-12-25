@@ -60,6 +60,7 @@ func _setup_run() -> void:
 
 func _drive_on() -> void:
 	_main._drive_on()
+	RoundHarness.draw_only_if_seen(_main, _draw)
 	_main.autopilot = Callable(self, "_pilot")
 	var car: CarBody = _main._car
 	_start_time = _main._time

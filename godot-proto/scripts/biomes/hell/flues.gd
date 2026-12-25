@@ -316,6 +316,10 @@ func _sear(flue: Flue, ctx: BiomeContext) -> void:
 
 # --- drawing ---
 
+func draw_rolls_dice() -> bool:
+	return true
+
+
 func draw(time_s: float, ctx: BiomeContext) -> void:
 	for flue in _near:
 		_draw_one(flue, time_s, ctx)

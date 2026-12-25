@@ -2,7 +2,7 @@ extends SceneTree
 
 # Deterministic stress benchmark for the game loop.
 #
-#   godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds] [shot_dir] [enemies=N] [blasts=N] [gpuprobe=WxH] [loadout=max] [biome=<id>] [stage=<name>]
+#   godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- [frames] [seed] [start_seconds] [shot_dir] [enemies=N] [blasts=N] [gpuprobe=WxH] [loadout=max] [biome=<id>] [stage=<name>] [draw=off]
 #
 # biome=<id> (any position) plays a round of that biome in place of the
 # Desert: its wave sheet, variants, creatures and hazards, on its baseline.
@@ -11,6 +11,9 @@ extends SceneTree
 # for the run: once a second the bench calls the biome's
 # `bench_stage(name, ctx)` if it has one (the Plains keep a stampede beside
 # the car for stage=herd).
+#
+# draw=off (any position) skips the drawing, as headless censuses and test
+# drives do. Both digests must match those of the same run without it.
 #
 # loadout=max (any position) swaps the mid-game loadout for every weapon, mod
 # and evolution at its top level, so every weapon and combo runs at once.
@@ -81,6 +84,7 @@ var _blast_count := 0
 var _max_loadout := false
 var _biome := "desert"
 var _biome_stage := ""
+var _draw := true
 var _blast_frames := PackedFloat64Array() # frame ms in the BLAST_WINDOW after each burst
 var _blast_peak := 0.0
 var _blasts_fired := 0
@@ -120,6 +124,8 @@ func _initialize() -> void:
 			_biome = arg.get_slice("=", 1)
 		elif arg.begins_with("stage="):
 			_biome_stage = arg.get_slice("=", 1)
+		elif arg == "draw=off":
+			_draw = false
 		else:
 			args.append(arg)
 	if args.size() > 0:
@@ -145,6 +151,7 @@ func _initialize() -> void:
 
 func _setup_run() -> void:
 	RoundHarness.start_round(_main, _biome, _seed)
+	RoundHarness.draw_only_if_seen(_main, _draw)
 	var levels: Dictionary = _main._levels
 	if _max_loadout:
 		for upgrade in Upgrades.all_upgrades():

@@ -3,7 +3,7 @@ extends SceneTree
 # Drives the path from an outpost to the next one, on autopilot, and reports
 # how it went.
 #
-#   godot --path . --headless --fixed-fps 60 -s res://tools/drive_route.gd -- [from=desert_path] [along=rail] [seed=N] [skip=METRES] [minutes=N] [raiders=on] [clock=SECONDS] [shots=DIR] [every=SECONDS]
+#   godot --path . --headless --fixed-fps 60 -s res://tools/drive_route.gd -- [from=desert_path] [along=rail] [seed=N] [skip=METRES] [minutes=N] [raiders=on] [clock=SECONDS] [shots=DIR] [every=SECONDS] [draw=on]
 #
 #   from=ID       the outpost the round starts from (Route.all_outpost_ids()).
 #   along=rail    keep beside the track the whole way, instead of turning down
@@ -20,6 +20,8 @@ extends SceneTree
 #   shots=DIR     windowed runs only: save a screenshot into DIR every
 #   every=SECONDS `every` seconds of game time (default 20), named by the
 #                 time, the metres left and the biome.
+#   draw=on       run the drawing code in a headless run too. It is skipped
+#                 there by default, which changes nothing the run reports.
 #
 # The car cannot die and takes no upgrades. It follows the path at full
 # throttle without nitro, steers round whatever stands in its way, and parks
@@ -40,6 +42,8 @@ extends SceneTree
 # A windowed run needs `--display-driver x11 --disable-vsync` on a machine
 # whose desktop session is locked, and takes keyboard focus unless a
 # temporary override.cfg sets `[display] window/size/no_focus=true`.
+
+const RoundHarness := preload("res://tools/round_harness.gd")
 
 const CAR_RADIUS := 1.45
 const LOOK_AHEAD_SECONDS := 0.9
@@ -68,6 +72,7 @@ var _skip := 0.0
 var _minutes := 30.0
 var _raiders := false
 var _clock := 0.0
+var _draw := false
 var _shot_dir := ""
 var _shot_every := 20.0
 var _next_shot := 0.5 # the first frames of a run are not drawn yet
@@ -111,6 +116,8 @@ func _initialize() -> void:
 				_raiders = value == "on"
 			"clock":
 				_clock = float(value)
+			"draw":
+				_draw = value == "on"
 			"shots":
 				_shot_dir = value
 			"every":
@@ -135,6 +142,7 @@ func _setup_run() -> void:
 	run.transient = true
 	_main._run = run
 	_main._start_run()
+	RoundHarness.draw_only_if_seen(_main, _draw)
 	var at := Vector2.ZERO
 	if _skip > 0.0:
 		var skipped := Route.path_at(Route.path_along_at_x(0.0) + _skip)

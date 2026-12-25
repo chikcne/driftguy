@@ -715,6 +715,10 @@ func update(dt: float, ctx: BiomeContext) -> void:
 
 # --- drawing ---
 
+func draw_rolls_dice() -> bool:
+	return true
+
+
 func draw(time_s: float, ctx: BiomeContext) -> void:
 	for mine in _mines:
 		if not SimMath.in_view(mine.x, mine.z, 2.0):

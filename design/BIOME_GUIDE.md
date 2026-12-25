@@ -177,7 +177,7 @@ class Buffalo:
 
 and in `raiders()`: `creatures = [Buffalo.new()]`. The native update still moves it by its velocity, holds it off scenery and other enemies, and hurts the car when it rams. `steer()` runs in GDScript for every one alive, every frame: keep a creature to a few dozen at once and watch the benchmark.
 
-A creature is also a hazard, so `update()` and `draw()` are there for what is not one enemy: projectiles in flight, a warning on the ground. `ctx.dismiss(e)` takes one out without a kill; `ctx.shield(e, true)` makes one take no damage while it lasts.
+A creature is also a hazard, so `update()` and `draw()` are there for what is not one enemy: projectiles in flight, a warning on the ground. Headless censuses and test drives skip `draw()` and `draw_one()`, so nothing there may change the game. If one of them calls `randf()` or puts out smoke or sparks, which draw on the same random numbers as the game, also override `draw_rolls_dice()` to return true and it is always run. To check, `tools/bench.gd -- 900 1234 1200 biome=<id>` must print the same digests with `draw=off` added. `ctx.dismiss(e)` takes one out without a kill; `ctx.shield(e, true)` makes one take no damage while it lasts.
 
 ### A creature another biome can borrow
 

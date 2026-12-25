@@ -3,7 +3,7 @@ extends SceneTree
 # Fights Hell's final boss on autopilot, through the game's own systems, and
 # reports how it went.
 #
-#   godot --path . --headless --fixed-fps 60 -s res://tools/hell_fight.gd -- [level=N] [seed=N] [clock=SECONDS] [from=path|rail] [skip=METRES] [limit=MINUTES] [trace=SECONDS] [phase=N] [shots=DIR] [every=SECONDS]
+#   godot --path . --headless --fixed-fps 60 -s res://tools/hell_fight.gd -- [level=N] [seed=N] [clock=SECONDS] [from=path|rail] [skip=METRES] [limit=MINUTES] [trace=SECONDS] [phase=N] [shots=DIR] [every=SECONDS] [draw=on]
 #
 #   level=N    the car's level: N - 1 random cards, as the census takes them
 #              (default 32, what the census reaches at 20:00).
@@ -13,6 +13,8 @@ extends SceneTree
 #   skip=M     how far out to start (default 420 m).
 #   limit=M    give up after this many minutes of the fight (default 12).
 #   phase=N    go straight to that phase of the fight.
+#   draw=on    run the drawing code in a headless run too. It is skipped
+#              there otherwise, which changes nothing about the fight.
 #   trace=S    print where everything is every S seconds, and how thick the
 #              smoke is on the bells.
 #
@@ -58,6 +60,7 @@ var _smoky := 0.0
 var _tagged := 0.0
 var _struck_by := {}
 var _stall_at := 0.0
+var _draw := false
 
 
 func _initialize() -> void:
@@ -76,6 +79,7 @@ func _initialize() -> void:
 			"phase": _skip_to = int(value)
 			"trace": _trace = float(value)
 			"every": _shot_every = float(value)
+			"draw": _draw = value == "on"
 			_: push_error("hell_fight: unknown argument '%s'" % arg)
 	Input.emulate_touch_from_mouse = false
 	root.gui_disable_input = true
@@ -89,6 +93,7 @@ func _prime() -> PrimeMover:
 
 func _setup_run() -> void:
 	RoundHarness.start_round(_main, "hell", _seed)
+	RoundHarness.draw_only_if_seen(_main, _draw)
 	DevTuning.train_spawn_rate = 0.0
 	_main._advance_debug_time(_clock)
 	for _n in _level - 1:
