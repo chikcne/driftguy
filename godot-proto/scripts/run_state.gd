@@ -14,6 +14,7 @@ extends RefCounted
 const SAVE_PATH := "user://run_save.cfg"
 const SECTION := "run"
 const POINTS_PER_KNOWLEDGE := 10
+const FIRST_ROUND_SHARE := 0.5 # of a round's points, for a run that ends before its first outpost
 const MIDNIGHT_SECONDS := 30.0 * 60.0
 const NEAR_DEAD_HEALTH := 0.25 # arriving with this share of the hull or less
 
@@ -156,7 +157,9 @@ func arrive(parked_id: String, level: int, round_seconds: float, round_kills: in
 
 # Ends the run. Every point an outpost paid, spent or not, becomes Knowledge
 # at POINTS_PER_KNOWLEDGE to one; the grant for starting past the Desert does
-# not count. Winning also pays the last round's levels and a bonus. The
+# not count. Winning also pays the last round's levels and a bonus. A run that
+# never reached an outpost is worth FIRST_ROUND_SHARE of what one would have
+# paid for the round; later rounds that are lost pay nothing. The
 # Knowledge goes to `profile`, which is saved, and the run's save is deleted.
 # `level`, `round_seconds` and `round_kills` are the round the run ended in.
 # Returns what the game-over screen shows.
@@ -167,8 +170,11 @@ func finish(profile: Profile, reason: String, level: int, round_seconds: float, 
 		points_earned += final_payout
 		pending_bonus_points = 0
 		rounds_completed += 1
+	var lost_points := 0
+	if reason != END_WON and rounds_completed == 0:
+		lost_points = int((maxi(1, level) + pending_bonus_points) * FIRST_ROUND_SHARE)
 	_bank_round(level, round_seconds, round_kills)
-	var from_points := 0 if transient else knowledge_value()
+	var from_points := 0 if transient else (points_earned + lost_points) / POINTS_PER_KNOWLEDGE
 	var win_bonus := Chassis.WIN_KNOWLEDGE if reason == END_WON and not transient else 0
 	var result := {
 		"reason": reason,
@@ -177,6 +183,7 @@ func finish(profile: Profile, reason: String, level: int, round_seconds: float, 
 		"points_earned": points_earned,
 		"points_granted": points_granted,
 		"final_payout": final_payout,
+		"lost_points": lost_points, # counted towards Knowledge, though no outpost paid them
 		"knowledge_from_points": from_points,
 		"win_bonus": win_bonus,
 		"nemesis_knowledge": knowledge_bonus, # banked when the nemesis died

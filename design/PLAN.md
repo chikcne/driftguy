@@ -43,7 +43,7 @@ Biome design briefs are in `design/biomes/<id>.md` once written. The fifteen kee
 - Points are spent at outposts on the **chassis**: eight stats, five tiers each. Chassis tiers last for the run and multiply on top of whatever mods are picked up during a round.
   - top speed, acceleration, handling, max health, tyre heat capacity (more smoke), nitro tanks (start with more and carry more), nitro burn length, scrap pull range.
 - A full run earns enough for about half the tree.
-- When a run ends for any reason, every upgrade point earned in it, spent or not, converts to **Knowledge** at 10 to 1, rounded down. Winning adds a bonus.
+- When a run ends for any reason, every upgrade point earned in it, spent or not, converts to **Knowledge** at 10 to 1, rounded down. A run that ends before its first outpost counts the levels it reached at half. Winning adds a bonus.
 - **Knowledge** is permanent. It buys the same eight stats at one fifth the strength of a chassis tier (25% becomes 5%). Diegetically it is training for future drivers. Maxing the Knowledge tree should take roughly 30 runs.
 - A run may start from any unlocked outpost. One started past the Desert gets a grant of upgrade points, about 60% of what a typical player would have earned by then. The grant does not convert to Knowledge.
 - Numbers are tuned by simulation and will need balance passes after the user plays.

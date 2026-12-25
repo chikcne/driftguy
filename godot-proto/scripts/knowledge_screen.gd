@@ -25,7 +25,7 @@ func _init() -> void:
 	bar.add_child(_back_btn)
 
 	body.add_child(RunUi.note(
-		"What each driver learns is taught to the next. When a run ends, every %d upgrade points its outposts paid become 1 Knowledge. "
+		"What each driver learns is taught to the next. When a run ends, every %d upgrade points its outposts paid become 1 Knowledge. A run that never reaches an outpost counts its levels at half. "
 		% RunState.POINTS_PER_KNOWLEDGE
 		+ "A tier here is a fifth of a chassis tier, and it is kept for good."
 	))

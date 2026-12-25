@@ -46,7 +46,7 @@ The design is in `design/PLAN.md`. A **run** is a series of **rounds**, one biom
 
 - **A round** starts at an outpost with the clock at 0:00 and the car at level 1, nothing fitted, full health. It ends when `Route.outpost_parked_in()` says the car is inside an open outpost's gate and slow enough. The clock on the HUD is the round's, and it is also the time of day.
 - **Parking** pays 1 upgrade point per level the car reached, plus the bonus for any nemesis killed that round, saves the run, and opens the outpost's screen. Drive On starts the next round from that outpost, which is now the origin of the world.
-- **A run ends** when the car is destroyed, when it is abandoned from the pause screen, or when `win_run()` is called for the final boss. Every point its outposts paid, spent or not, becomes Knowledge at 10 to 1, rounded down. The round the car died in pays nothing, because it never reached an outpost. Winning pays the last round's levels and 10 Knowledge on top. The game-over screen lists what was earned.
+- **A run ends** when the car is destroyed, when it is abandoned from the pause screen, or when `win_run()` is called for the final boss. Every point its outposts paid, spent or not, becomes Knowledge at 10 to 1, rounded down. The round the car died in pays nothing, because it never reached an outpost, unless it was the run's first: then half of what the outpost would have paid counts (`FIRST_ROUND_SHARE`), so level 20 is worth 1 Knowledge. Winning pays the last round's levels and 10 Knowledge on top. The game-over screen lists what was earned.
 - **Quit to Title** on the pause screen leaves the run saved at its last outpost. Continue resumes there with that round started again.
 
 | File | What it holds |

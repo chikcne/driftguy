@@ -36,7 +36,7 @@ func _init() -> void:
 	_total = RunUi.heading("", 20)
 	_total.add_theme_color_override("font_color", Palette.NITRO_CYAN)
 	box.add_child(_total)
-	_hint = RunUi.note("Points are paid on parking in an outpost. This run never reached one.", 10)
+	_hint = RunUi.note("This run never reached an outpost, so its levels count for half.", 10)
 	box.add_child(_hint)
 
 
@@ -54,6 +54,8 @@ func show_result(result: Dictionary) -> void:
 	_add_row("Reached", RunUi.biome_title(int(result.get("furthest_biome", 0))))
 	var earned := int(result.get("points_earned", 0))
 	_add_row("Upgrade points paid by outposts", str(earned))
+	if int(result.get("lost_points", 0)) > 0:
+		_add_row("First round, at half pay", str(int(result["lost_points"])))
 	if int(result.get("points_granted", 0)) > 0:
 		_add_row("Starting grant (does not count)", str(int(result["points_granted"])))
 	_add_row("Knowledge, at %d points each" % RunState.POINTS_PER_KNOWLEDGE, "+%d" % int(result.get("knowledge_from_points", 0)))

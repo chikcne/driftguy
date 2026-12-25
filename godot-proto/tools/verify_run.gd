@@ -113,6 +113,13 @@ func _check_run_state() -> void:
 	_check(int(reward["points"]) == Chassis.nemesis_bonus(3) and Chassis.nemesis_bonus(3) > Chassis.nemesis_bonus(1), "Later copies of a nemesis pay more (%d, then %d)" % [Chassis.nemesis_bonus(1), Chassis.nemesis_bonus(3)])
 	_check(not profile.is_unlocked("rainforest_path"), "A test drive unlocks nothing")
 
+	for reason: String in [RunState.END_DIED, RunState.END_ABANDONED]:
+		var early := RunState.begin("desert_path")
+		var before := profile.knowledge
+		var result := early.finish(profile, reason, 45, 60.0, 0)
+		_check(int(result["points_earned"]) == 0 and int(result["knowledge"]) == 2 and profile.knowledge == before + 2, "A run %s at level 45 before its first outpost counts half its levels: 2 Knowledge" % reason)
+	_check(int(RunState.begin("desert_path").finish(profile, RunState.END_DIED, 19, 60.0, 0)["knowledge"]) == 0, "and at level 19 it is worth none")
+
 
 func _check_first_round() -> void:
 	_check(_main._phase == GamePhase.TITLE and _main._run == null, "The game opens on the title with no run")
