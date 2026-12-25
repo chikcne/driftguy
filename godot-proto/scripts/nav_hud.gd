@@ -44,8 +44,7 @@ func _init() -> void:
 
 	_banner = Label.new()
 	_banner.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_banner.offset_top = BANNER_TOP
-	_banner.offset_bottom = BANNER_TOP + 24.0
+	_place_banner(BANNER_TOP)
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.visible = false
@@ -58,10 +57,15 @@ func _init() -> void:
 
 # "OUTPOST 21.4 KM", then tens of metres: the last digit would only flicker
 # at speed.
-static func format_distance(metres: float) -> String:
+static func format_distance(metres: float, place: String = "OUTPOST") -> String:
 	if metres >= 1000.0:
-		return "OUTPOST %.1f KM" % (metres / 1000.0)
-	return "OUTPOST %d M" % (int(round(maxf(0.0, metres) / 10.0)) * 10)
+		return "%s %.1f KM" % [place, metres / 1000.0]
+	return "%s %d M" % [place, int(round(maxf(0.0, metres) / 10.0)) * 10]
+
+
+func _place_banner(top: float) -> void:
+	_banner.offset_top = top
+	_banner.offset_bottom = top + 24.0
 
 
 # Shows a line under the readouts for a few seconds of play.
@@ -90,7 +94,9 @@ func show_route(car: CarBody, camera: Camera3D) -> void:
 	var metres := int(round(Route.distance_to_outpost(car.x, car.z) / 10.0))
 	if metres != _shown_metres:
 		_shown_metres = metres
-		_distance.text = format_distance(float(metres) * 10.0)
+		var place := "TERMINUS" if Route.next_outpost_id(car.x, car.z).is_empty() else "OUTPOST"
+		_distance.text = format_distance(float(metres) * 10.0, place)
+	_place_banner(BossBar.CLEAR_BELOW if BossBar.on_screen else BANNER_TOP)
 	_point_at(Route.nearest_path_point(car.x, car.z), car, camera)
 
 

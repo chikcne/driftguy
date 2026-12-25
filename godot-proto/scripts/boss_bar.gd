@@ -6,12 +6,15 @@ extends Control
 # has one (a shield, a phase, a timer). BiomeDirector shows a nemesis or
 # final boss by itself; a biome shows anything else with ctx.boss_bar().
 
-const TOP_SHARE := 0.17 # of the screen's height, clear of the clock and the banner
+const TOP := 126.0 # under the clock, the distance and the path needle (NavHud), which stay readable in the fight
+const CLEAR_BELOW := 150.0 # the first line free of the bar and its second gauge
 const WIDTH_SHARE := 0.62
 const MAX_WIDTH := 520.0
 const BAR_HEIGHT := 12.0
 const SECOND_HEIGHT := 5.0
 const TITLE_SIZE := 15
+
+static var on_screen := false # NavHud moves its banner out of the way while it is
 
 var _title := ""
 var _share := 1.0
@@ -20,11 +23,13 @@ var _second := -1.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	on_screen = false
 	visible = false
 
 
 # `share` and `second` are 0 to 1; a `second` under 0 leaves the gauge out.
 func show_bar(title: String, share: float, second: float = -1.0) -> void:
+	on_screen = true
 	share = clampf(share, 0.0, 1.0)
 	if visible and title == _title and absf(share - _share) < 0.002 and absf(second - _second) < 0.002:
 		return
@@ -36,13 +41,14 @@ func show_bar(title: String, share: float, second: float = -1.0) -> void:
 
 
 func hide_bar() -> void:
+	on_screen = false
 	visible = false
 
 
 func _draw() -> void:
 	var width := minf(size.x * WIDTH_SHARE, MAX_WIDTH)
 	var left := (size.x - width) * 0.5
-	var top := size.y * TOP_SHARE
+	var top := TOP
 	var font := ThemeDB.fallback_font
 	var title := _title.to_upper()
 	var title_width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_SIZE).x

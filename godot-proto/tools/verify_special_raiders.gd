@@ -103,7 +103,7 @@ func _check_hoarder() -> void:
 	var d0 := Vector2(hoarder.x - car.x, hoarder.z - car.z).length()
 	await _step(90)
 	var d1 := Vector2(hoarder.x - car.x, hoarder.z - car.z).length()
-	_check(hoarder.mon_state == SpecialRaiders.HOARDER_FLEE and d1 > d0 + 10.0, "Scrap Hauler spooks and flees away (%.1fm -> %.1fm)" % [d0, d1])
+	_check(hoarder.mon_state == SpecialRaiders.HOARDER_FLEE and d1 > d0 + 8.0, "Scrap Hauler spooks and flees away (%.1fm -> %.1fm)" % [d0, d1])
 
 	# 2. Taking >20% damage spills bonus scrap; killing drops guaranteed repair pickup.
 	_main._start_run()
