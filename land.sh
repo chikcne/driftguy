@@ -2,14 +2,23 @@
 # Land this worktree's committed work on main.
 #
 # Rebases onto the latest origin/main, checks that the rebased game loads, and
-# pushes it to main. If another thread lands first, it starts over on top of
-# that thread's work. Never force-pushes. Safe to rerun at any point.
+# pushes it to main. The check is skipped when the game's files are the same as
+# on main or as already checked: a change to documents alone lands at once.
+# Landings on one machine take turns. If another thread still lands first, it
+# starts over on top of that thread's work. Never force-pushes. Safe to rerun
+# at any point.
 #
 # Usage: ./land.sh
 set -euo pipefail
 
 MAX_ATTEMPTS=5
+GODOT_ATTEMPTS=3
+SECONDS_FOR_MEMORY_TO_FREE=10
+KILLED_BY_SIGKILL=137
+KILLED_BY_SIGTERM=143
+CHECK_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/driftguy"
 CHECK_DIR=""
+CHECKED_GAME=""
 
 die() {
   echo "land: $*" >&2
@@ -39,6 +48,34 @@ require_landable_worktree() {
   fi
 }
 
+wait_for_turn() {
+  command -v flock >/dev/null || return 0
+  exec 9>"$(git rev-parse --git-common-dir)/land.lock"
+  flock --nonblock 9 && return
+  echo "land: waiting for another landing on this machine to finish." >&2
+  flock 9
+}
+
+game_files_of() {
+  git ls-tree -r "$1" -- godot-proto | grep -v '\.md$' | git hash-object --stdin
+}
+
+run_godot() {
+  local log="$1" attempt code
+  shift
+  for ((attempt = 1; attempt <= GODOT_ATTEMPTS; attempt++)); do
+    code=0
+    godot "$@" >"$log" 2>&1 9>&- || code=$?
+    case "$code" in
+      "$KILLED_BY_SIGTERM"|"$KILLED_BY_SIGKILL") ;;
+      *) return "$code" ;;
+    esac
+    echo "land: Godot was killed from outside, likely for memory ($attempt/$GODOT_ATTEMPTS)." >&2
+    sleep "$SECONDS_FOR_MEMORY_TO_FREE"
+  done
+  return "$code"
+}
+
 native_library_available() {
   local platform=linux
   [ "$(uname)" != Darwin ] || platform=macos
@@ -49,8 +86,15 @@ native_library_available() {
 # A separate checkout tests exactly what is committed and keeps Godot's
 # generated files out of the thread's worktree.
 check_game_loads() {
-  local project log
-  CHECK_DIR="$(mktemp -d)"
+  local project log game
+  game="$(game_files_of HEAD)"
+  if [ "$game" = "$(game_files_of origin/main)" ]; then
+    echo "land: load check skipped: no game file differs from main."
+    return
+  fi
+  [ "$game" != "$CHECKED_GAME" ] || return 0
+  mkdir -p "$CHECK_ROOT"
+  CHECK_DIR="$(mktemp -d "$CHECK_ROOT/land.XXXXXX")"
   git worktree add --quiet --detach "$CHECK_DIR/tree" HEAD
   project="$CHECK_DIR/tree/godot-proto"
   log="$CHECK_DIR/godot.log"
@@ -59,12 +103,13 @@ check_game_loads() {
     remove_check_dir
     return
   fi
-  godot --headless --path "$project" --import >"$log" 2>&1 || die "Godot import failed: $(tail -n 20 "$log")"
-  godot --headless --path "$project" --quit >"$log" 2>&1 || die "Godot failed to start: $(tail -n 20 "$log")"
+  run_godot "$log" --headless --path "$project" --import || die "Godot import failed: $(tail -n 20 "$log")"
+  run_godot "$log" --headless --path "$project" --quit || die "Godot failed to start: $(tail -n 20 "$log")"
   if grep -qE "SCRIPT ERROR|SHADER ERROR|Parse Error|Failed to load" "$log"; then
     grep -E -A1 "SCRIPT ERROR|SHADER ERROR|Parse Error|Failed to load" "$log" | head -n 30 >&2
     die "the game does not load on top of current main. Nothing was pushed. Fix, commit, rerun."
   fi
+  CHECKED_GAME="$game"
   remove_check_dir
 }
 
@@ -79,6 +124,7 @@ update_main_checkout() {
 
 cd "$(git rev-parse --show-toplevel)"
 require_landable_worktree
+wait_for_turn
 
 for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
   git fetch --quiet origin main
