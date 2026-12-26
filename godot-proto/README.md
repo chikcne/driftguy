@@ -500,6 +500,8 @@ It plays a Desert round unless `biome=<id>` names another: that biome's wave she
 godot --path . --headless --fixed-fps 60 -s res://tools/bench.gd -- 3000 1234 420 enemies=100 blasts=50
 ```
 
+`draw=off` skips the drawing, as headless censuses and test drives do, and must leave both digests as they are.
+
 It also prints two digests of the final game state. With the same arguments they only change when the simulation does, so a change meant purely as an optimisation should leave them untouched. The gameplay digest leaves out the purely visual smoke (dust, fire and soot), so a change that only alters how those look moves the state digest but not the gameplay one.
 
 `--headless` measures script cost only. A windowed run adds `gpuprobe=WxH` to time the GPU: after the measured frames it freezes the game and redraws the final scene repeatedly, giving the GPU's cost per frame at that resolution (`gpuprobe=828x1792` for an iPhone 11). The header of `tools/bench.gd` covers windowed runs and screenshot capture.
@@ -511,8 +513,10 @@ The editor binary runs GDScript on Godot's debug engine library. The release lib
 `tools/census.gd` plays a round with an unkillable car that takes a random upgrade at every level, and prints one line per minute of game time: the car's level and the scrap experience it collected, its average speed, how many enemies were alive, kills, damage taken, what share of arrivals came in ahead of, alongside and behind the way the car was travelling, what was spawned by kind, which events fired (war parties, bosses, worm breaches, camel spits, the nemesis) and how many molotovs were thrown. It ends with the level at minutes 5 to 30, the round's arrival shares, how far the car got, and when each nemesis arrived. Use it to check a change to a biome's sheet.
 
 ```
-godot --path . --headless --fixed-fps 60 -s res://tools/census.gd -- [minutes] [seed] [start_seconds] [biome=<id>] [magnet=<metres>] [driver=path|flat|circle]
+godot --path . --headless --fixed-fps 60 -s res://tools/census.gd -- [minutes] [seed] [start_seconds] [biome=<id>] [magnet=<metres>] [driver=path|flat|circle] [draw=on]
 ```
+
+Headless, the census, `drive_route.gd`, `full_run.gd` and `hell_fight.gd` skip the drawing nobody sees (`main.gd`'s `draws`). That takes about a quarter off a long run and changes nothing they report. `draw=on` puts it back, to run the drawing code as well.
 
 The default driver keeps to the path at the pace the plan is built round (about 15 m/s made good): it runs up the path for 5 s, weaving, then throws the car round one full drifting loop through whatever is chasing it and runs on, never turning back for scrap. `driver=flat` never loops and `driver=circle` never leaves where it started. A 35-minute round from the Desert's first outpost with seed 1234 reaches level 13 at 5:00, 22 at 10:00, 29 at 15:00, 35 at 20:00 and 45 at 30:00, with 47% of arrivals ahead, 41% alongside and 12% behind and 5 to 76 raiders alive. One seed is one build: the bot's random upgrades move its level at 20:00 by four either way, so judge a sheet on several. Seeds 7, 99, 2024 and 1234 average 11, 18, 25 and 32 at 5:00, 10:00, 15:00 and 20:00, against the Desert brief's 10, 18, 26 and 32. The other biomes' `SCRAP_PACE` is set to match; seeds 7, 99 and 2024 average:
 

@@ -2125,8 +2125,7 @@ func drive_toward(enemy: Enemy, dt: float, target_x: float, target_z: float, sta
 	enemy.vz = fz * forward - fx * side_slip
 
 
-func render_all(time_s: float) -> void:
-	_coats.render(active, time_s)
+func _render_native(time_s: float) -> int:
 	_fast.set_view(
 		SimMath.view_active,
 		SimMath.view_cx,
@@ -2136,7 +2135,22 @@ func render_all(time_s: float) -> void:
 		SimMath.view_half_u,
 		SimMath.view_half_v,
 	)
-	var mask := _fast.render_enemies(active, wrecks, time_s, _monsters_draw)
+	return _fast.render_enemies(active, wrecks, time_s, _monsters_draw)
+
+
+func render_only_what_rolls_dice(time_s: float) -> void:
+	_render_native(time_s)
+	director.begin_render()
+	for enemy: Enemy in _monsters_draw:
+		var driver := (enemy.spec as EnemySpec).driver
+		if driver != null and driver.draw_rolls_dice():
+			director.draw(driver, enemy, time_s)
+	director.draw_what_rolls_dice(time_s)
+
+
+func render_all(time_s: float) -> void:
+	_coats.render(active, time_s)
+	var mask := _render_native(time_s)
 	for s in VEHICLE_SLOTS:
 		_batch_nodes[s].visible = (mask & (1 << s)) != 0
 		_wreck_batch_nodes[s].visible = (mask & (1 << (8 + s))) != 0

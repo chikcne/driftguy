@@ -39,6 +39,10 @@ func exit(_ctx: BiomeContext) -> void:
 	pass
 
 
+func draw_rolls_dice() -> bool:
+	return false
+
+
 # A batch of up to `most` copies of `mesh`, drawn with push() from draw().
 # `glow` draws it unshaded, in its vertex colours, for fire and warnings;
 # otherwise it is shaded and outlined as the raiders are.

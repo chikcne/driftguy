@@ -243,6 +243,10 @@ var _rails: Rails
 # Set by tools that drive the car themselves (tools/drive_route.gd): called
 # every simulated step for (steer -1..1, throttle 0..1, brake 0..1).
 var autopilot: Callable
+var draws := true:
+	set(value):
+		draws = value
+		_hud.visible = value
 var _train: TrainSystem
 var _monsters: MonsterSystem
 var _specials: SpecialRaiders
@@ -942,7 +946,8 @@ func _process(delta: float) -> void:
 	_hud.set_rush(_nitro_view if driving else 0.0)
 	_look.follow(Route.look_blend_at(_car.x, _car.z))
 	_look.show_run_time(0.0 if _phase == GamePhase.TITLE else _time)
-	_vehicle_lights.show_lamps(_look.lamps_on, _car, _enemies.active)
+	if draws:
+		_vehicle_lights.show_lamps(_look.lamps_on, _car, _enemies.active)
 	if _prewarm_frames > 0:
 		_prewarm_frames -= 1
 		if _prewarm_frames == 0:
@@ -1503,23 +1508,45 @@ func _simulate(dt: float) -> void:
 	Perf.mark("gibs")
 	_update_smoke(dt)
 	Perf.mark("smoke.update")
-	_update_car_visuals(dt)
 	_update_camera(dt)
-	Perf.mark("car_visuals+camera")
+	Perf.mark("camera")
+	if draws:
+		_draw_frame(dt)
+	elif _biomes.draw_rolls_dice:
+		_enemies.render_only_what_rolls_dice(_clock)
+		Perf.mark("enemies.dice")
+
+	var needed := Upgrades.scrap_needed(_level)
+	var parked := _forced_park if not _forced_park.is_empty() else Route.outpost_parked_in(_car.x, _car.z, _car.speed)
+	if _hp <= 0.0:
+		_die()
+	elif not parked.is_empty():
+		_park(parked)
+	elif _scrap >= needed:
+		_scrap -= needed
+		_level += 1
+		_audio.level_up()
+		_hud.open_level_up(Upgrades.roll_choices(_levels, 3, _level), _levels)
+		_pick_guard = LEVEL_UP_PICK_GUARD
+		_set_phase(GamePhase.LEVELUP)
+
+
+func _draw_frame(dt: float) -> void:
 	_enemies.render_all(_clock)
-	_train.render(_clock)
 	Perf.mark("enemies.render")
+	_update_car_visuals(dt)
+	Perf.mark("car_visuals")
+	_train.render(_clock)
+	Perf.mark("train.render")
 	_combat.render_all(_clock)
 	Perf.mark("combat.render")
 	_tracks.flush()
 	_enemy_tracks.flush()
 	Perf.mark("tracks.flush")
-
-	var needed := Upgrades.scrap_needed(_level)
 	_hud.set_frame(
 		_hp,
 		_stats.max_hp,
-		_scrap / needed,
+		_scrap / Upgrades.scrap_needed(_level),
 		_level,
 		_time,
 		_kills,
@@ -1557,19 +1584,6 @@ func _simulate(dt: float) -> void:
 	_hud.set_reverse_dash(_dash_show(), _reverse_dash_cooldown, DevTuning.reverse_dash_cooldown)
 	_run_menus.show_route(_car, _camera)
 	Perf.mark("hud.threats+nitro")
-
-	var parked := _forced_park if not _forced_park.is_empty() else Route.outpost_parked_in(_car.x, _car.z, _car.speed)
-	if _hp <= 0.0:
-		_die()
-	elif not parked.is_empty():
-		_park(parked)
-	elif _scrap >= needed:
-		_scrap -= needed
-		_level += 1
-		_audio.level_up()
-		_hud.open_level_up(Upgrades.roll_choices(_levels, 3, _level), _levels)
-		_pick_guard = LEVEL_UP_PICK_GUARD
-		_set_phase(GamePhase.LEVELUP)
 
 
 func _steer_deadzone() -> float:
