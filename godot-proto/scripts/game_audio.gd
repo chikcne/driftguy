@@ -489,11 +489,16 @@ func _setup_buses() -> void:
 
 
 static func _make_ui_randomizer(stream: AudioStream, pitch_spread: float, vol_db: float) -> AudioStreamRandomizer:
+	return _make_ui_randomizer_pool([stream], pitch_spread, vol_db)
+
+
+static func _make_ui_randomizer_pool(streams: Array[AudioStream], pitch_spread: float, vol_db: float) -> AudioStreamRandomizer:
 	var sound := AudioStreamRandomizer.new()
 	sound.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
 	sound.random_pitch = pitch_spread
 	sound.random_volume_offset_db = vol_db
-	sound.add_stream(0, stream, 1.0)
+	for i in streams.size():
+		sound.add_stream(i, streams[i], 1.0)
 	return sound
 
 
@@ -515,7 +520,16 @@ func _build_ui_theme() -> void:
 	for control_type in [&"BaseButton", &"CheckBox", &"Slider", &"LineEdit", &"TabBar", &"SpinBox", &"ItemList"]:
 		_ui_theme.set_sound(&"focus_sound", control_type, focus)
 
-	for variation in [&"CtaButton", &"BackButton", &"UpgradeCard", &"ToggleButton"]:
+	for variation in [
+		&"CtaButton",
+		&"BackButton",
+		&"UpgradeCard",
+		&"ToggleButton",
+		&"GarageRow",
+		&"GarageSpendButton",
+		&"GarageMaxButton",
+		&"GarageLockedButton",
+	]:
 		_ui_theme.set_type_variation(variation, &"Button")
 	_ui_theme.set_sound(&"pressed_sound", &"CtaButton", _make_ui_randomizer(_streams["ui_cta"], 1.015, 0.4))
 	_ui_theme.set_sound(&"pressed_sound", &"BackButton", _make_ui_randomizer(_streams["ui_back"], 1.05, 0.6))
@@ -523,6 +537,34 @@ func _build_ui_theme() -> void:
 	_ui_theme.set_sound(&"hover_sound", &"UpgradeCard", focus)
 	_ui_theme.set_sound(&"focus_sound", &"UpgradeCard", focus)
 	_ui_theme.set_sound(&"pressed_sound", &"ToggleButton", toggle)
+
+	var garage_spend := _make_ui_randomizer_pool([
+		_streams["ui_garage_spend_0"],
+		_streams["ui_garage_spend_1"],
+		_streams["ui_garage_spend_2"],
+		_streams["ui_garage_spend_3"],
+	], 1.055, 0.8)
+	var garage_max := _make_ui_randomizer_pool([
+		_streams["ui_garage_max_0"],
+		_streams["ui_garage_max_1"],
+	], 1.035, 0.5)
+	_ui_theme.set_sound(&"pressed_sound", &"GarageRow", _make_ui_randomizer(_streams["ui_garage_select"], 1.07, 0.8))
+	_ui_theme.set_sound(&"hover_sound", &"GarageSpendButton", focus)
+	_ui_theme.set_sound(&"pressed_sound", &"GarageSpendButton", garage_spend)
+	_ui_theme.set_sound(&"hover_sound", &"GarageMaxButton", focus)
+	_ui_theme.set_sound(&"pressed_sound", &"GarageMaxButton", garage_max)
+	_ui_theme.set_sound(&"pressed_sound", &"GarageLockedButton", disabled)
+
+	_ui_theme.set_sound(&"point_spend_sound", &"OutpostScreen", _make_ui_randomizer_pool([
+		_streams["ui_point_spend_0"],
+		_streams["ui_point_spend_1"],
+		_streams["ui_point_spend_2"],
+	], 1.10, 1.2))
+	_ui_theme.set_sound(&"point_gain_sound", &"OutpostScreen", _make_ui_randomizer_pool([
+		_streams["ui_point_gain_0"],
+		_streams["ui_point_gain_1"],
+	], 1.09, 1.0))
+	_ui_theme.set_sound(&"weapon_unfit_sound", &"OutpostScreen", _make_ui_randomizer(_streams["ui_weapon_unfit"], 1.10, 1.0))
 
 	for control_type in [&"Slider", &"TabBar"]:
 		_ui_theme.set_sound(&"drag_started_sound", control_type, grab)
@@ -1011,6 +1053,79 @@ func _generate_ui_streams(rng: RandomNumberGenerator) -> void:
 	var submit := _ui_strike(0.075, 810.0, 250.0, 0.20, rng)
 	_mix_notes_into(submit, [[880.0, 0.005, 0.064, 0.14, 0], [1320.0, 0.025, 0.050, 0.10, 0]])
 	_streams["ui_submit"] = _make_ui_wav(submit)
+
+	# Garage upgrades: selecting a part, spending upgrade points (multi-variant
+	# for AudioStreamRandomizer), maxing a stat, and counter ticks.
+	var garage_select := _ui_strike(0.042, 920.0, 290.0, 0.24, rng)
+	_mix_notes_into(garage_select, [[1920.0, 0.009, 0.022, 0.11, 0]])
+	_streams["ui_garage_select"] = _make_ui_wav(garage_select)
+
+	var spend_specs: Array = [
+		{
+			"f0": 410.0, "f1": 105.0,
+			"clinks": [[2217.0, 0.008, 0.042, 0.16, 0], [2960.0, 0.028, 0.052, 0.14, 2]],
+			"notes": [[659.3, 0.022, 0.115, 0.18, 0], [987.8, 0.046, 0.115, 0.16, 0]],
+		},
+		{
+			"f0": 380.0, "f1": 92.0,
+			"clinks": [[2489.0, 0.006, 0.036, 0.15, 0], [3136.0, 0.024, 0.048, 0.13, 2]],
+			"notes": [[740.0, 0.020, 0.105, 0.17, 0], [1108.7, 0.044, 0.118, 0.15, 0]],
+		},
+		{
+			"f0": 440.0, "f1": 118.0,
+			"clinks": [[1976.0, 0.010, 0.044, 0.16, 0], [2637.0, 0.031, 0.054, 0.14, 2]],
+			"notes": [[659.3, 0.024, 0.105, 0.17, 0], [830.6, 0.046, 0.115, 0.16, 0], [1318.5, 0.068, 0.095, 0.10, 0]],
+		},
+		{
+			"f0": 355.0, "f1": 88.0,
+			"clinks": [[2093.0, 0.007, 0.038, 0.15, 0], [2794.0, 0.026, 0.050, 0.14, 2]],
+			"notes": [[587.3, 0.022, 0.100, 0.16, 0], [987.8, 0.045, 0.118, 0.16, 0]],
+		},
+	]
+	for i in spend_specs.size():
+		var spec: Dictionary = spend_specs[i]
+		var spend := _ui_strike(0.170, float(spec["f0"]), float(spec["f1"]), 0.36, rng)
+		_mix_clatter(spend, 0.002, 2, 0.018, 0.055, rng)
+		_mix_notes_into(spend, spec["clinks"])
+		_mix_notes_into(spend, spec["notes"])
+		_streams["ui_garage_spend_%d" % i] = _make_ui_wav(spend)
+
+	var max_specs: Array = [
+		{
+			"f0": 295.0, "f1": 74.0,
+			"clinks": [[2217.0, 0.007, 0.042, 0.16, 0], [2637.0, 0.022, 0.046, 0.15, 2], [3322.0, 0.040, 0.056, 0.13, 0]],
+			"notes": [[659.3, 0.020, 0.160, 0.18, 0], [830.6, 0.044, 0.150, 0.16, 0], [987.8, 0.068, 0.140, 0.16, 0], [1318.5, 0.092, 0.130, 0.13, 0]],
+		},
+		{
+			"f0": 275.0, "f1": 68.0,
+			"clinks": [[2093.0, 0.006, 0.040, 0.16, 0], [2794.0, 0.024, 0.048, 0.15, 2], [3520.0, 0.042, 0.054, 0.12, 0]],
+			"notes": [[659.3, 0.018, 0.165, 0.18, 0], [987.8, 0.044, 0.155, 0.16, 0], [1108.7, 0.068, 0.140, 0.14, 0], [1318.5, 0.094, 0.130, 0.13, 0]],
+		},
+	]
+	for i in max_specs.size():
+		var spec: Dictionary = max_specs[i]
+		var maxed := _ui_strike(0.240, float(spec["f0"]), float(spec["f1"]), 0.44, rng)
+		_mix_clatter(maxed, 0.003, 3, 0.026, 0.065, rng)
+		_mix_notes_into(maxed, spec["clinks"])
+		_mix_notes_into(maxed, spec["notes"])
+		_streams["ui_garage_max_%d" % i] = _make_ui_wav(maxed)
+
+	var spend_tick_freqs: Array[float] = [2349.0, 2637.0, 2794.0]
+	for i in spend_tick_freqs.size():
+		var tick := _ui_strike(0.026, 1680.0 + float(i) * 90.0, 840.0, 0.075, rng)
+		_mix_notes_into(tick, [[spend_tick_freqs[i], 0.002, 0.018, 0.095, 0]])
+		_streams["ui_point_spend_%d" % i] = _make_ui_wav(tick)
+
+	var gain_tick_freqs: Array[float] = [2637.0, 2960.0]
+	for i in gain_tick_freqs.size():
+		var tick := _zero_buf(0.028)
+		_mix_sine_drop(tick, 0.0, 0.026, 1280.0 + float(i) * 80.0, 1840.0 + float(i) * 100.0, 0.08)
+		_mix_notes_into(tick, [[gain_tick_freqs[i], 0.003, 0.020, 0.085, 0]])
+		_streams["ui_point_gain_%d" % i] = _make_ui_wav(tick)
+
+	var unfit := _ui_strike(0.055, 680.0, 210.0, 0.19, rng)
+	_mix_clatter(unfit, 0.003, 2, 0.020, 0.045, rng)
+	_streams["ui_weapon_unfit"] = _make_ui_wav(unfit)
 
 
 static func _ui_strike(dur_s: float, f0: float, f1: float, amp: float, rng: RandomNumberGenerator) -> PackedFloat32Array:

@@ -44,6 +44,7 @@ const TYPE_CHARS_PER_SECOND := 58.0
 const INPUT_GUARD_SECONDS := 0.35
 const SETTLE_SECONDS := 0.45
 const PAY_HOLD_SECONDS := 1.4
+const POINT_TICK_GAP := 0.048
 const FADE_SECONDS := 0.4
 const TAP_MAX_PIXELS := 12.0
 const TAP_MAX_SECONDS := 0.4
@@ -79,6 +80,8 @@ var _revealed := 0.0
 var _stage_left := 0.0 # seconds until the stage ends by itself; 0 when it waits for input
 var _guard := 0.0
 var _points_shown := 0.0
+var _points_displayed := 0
+var _last_point_tick := -1.0
 var _points_tween: Tween
 var _strip_levels := {}
 var _touches := {} # finger index -> {"at": Vector2, "moved": float, "since": float}
@@ -206,6 +209,8 @@ func _set_stage(next: Stage) -> void:
 			_say(_payout_line)
 			_start_payout()
 		Stage.SHOPPING:
+			if _points_tween != null:
+				_points_tween.kill()
 			view.bare_car()
 			view.frame_car(FRAME_SHOPPING)
 			_show_points(float(_run.points_available()))
@@ -329,21 +334,42 @@ func _start_payout() -> void:
 		beats.tween_interval(0.11)
 	stripping = maxf(stripping, 0.1 + 0.11 * float(unmounted.size()))
 
-	if _points_tween != null:
-		_points_tween.kill()
-	_points_tween = create_tween()
-	_points_tween.tween_method(_show_points, _points_shown, float(_run.points_available()), maxf(stripping, 0.6)).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	_last_point_tick = -1.0
+	_animate_points(float(_run.points_available()), maxf(stripping, 0.6), true)
 	_stage_left = maxf(stripping, 0.6) + PAY_HOLD_SECONDS
 
 
 func _unfit(upgrade_id: String) -> void:
 	_strip_levels[upgrade_id] = 0
 	_pay_strip.set_levels(_strip_levels)
+	if stage == Stage.PAYING:
+		play_theme_sound(get_theme_sound(&"weapon_unfit_sound", &"OutpostScreen"))
+
+
+func _animate_points(target: float, duration: float, ease_out: bool = false) -> void:
+	if _points_tween != null:
+		_points_tween.kill()
+	_points_tween = create_tween()
+	var tweener := _points_tween.tween_method(_tick_points, _points_shown, target, duration)
+	if ease_out:
+		tweener.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 
 
 func _show_points(points: float) -> void:
 	_points_shown = points
-	_points_label.text = str(int(round(points)))
+	_points_displayed = int(round(points))
+	_points_label.text = str(_points_displayed)
+
+
+func _tick_points(points: float) -> void:
+	var before := _points_displayed
+	_show_points(points)
+	var after := _points_displayed
+	if after == before or _clock - _last_point_tick < POINT_TICK_GAP:
+		return
+	_last_point_tick = _clock
+	var sound_name := &"point_spend_sound" if after < before else &"point_gain_sound"
+	play_theme_sound(get_theme_sound(sound_name, &"OutpostScreen"))
 
 
 # --- The shop --------------------------------------------------------------
@@ -352,10 +378,9 @@ func _on_bought(stat_id: String) -> void:
 	view.car.set_chassis(_run.chassis)
 	view.car.pop_part(stat_id)
 	view.look_from(ChassisParts.PARTS[stat_id]["view"], false, true)
-	if _points_tween != null:
-		_points_tween.kill()
-	_points_tween = create_tween()
-	_points_tween.tween_method(_show_points, _points_shown, float(_run.points_available()), 0.35)
+	# Let the purchase sound's attack land before the counter ticks trail in.
+	_last_point_tick = _clock
+	_animate_points(float(_run.points_available()), 0.35)
 
 
 func _on_picked(stat_id: String) -> void:
@@ -459,6 +484,7 @@ func _key_pressed(event: InputEventKey) -> bool:
 			if stage == Stage.SHOPPING:
 				return false
 			if not event.echo:
+				_skip.play_theme_sound(_skip.get_theme_sound(&"pressed_sound", &"BackButton"))
 				skip_exchange()
 		KEY_W, KEY_UP:
 			if stage == Stage.SHOPPING:
@@ -486,6 +512,7 @@ func _pad_pressed(button: JoyButton) -> bool:
 			if stage == Stage.SHOPPING:
 				return false
 			if _guard <= 0.0:
+				_skip.play_theme_sound(_skip.get_theme_sound(&"pressed_sound", &"BackButton"))
 				skip_exchange()
 		JOY_BUTTON_Y:
 			if stage == Stage.SHOPPING:

@@ -64,6 +64,13 @@ func refresh() -> void:
 			gain.text = "%s  >  %s" % [now.get_slice(" ", 0), next]
 			buy.text = "%s · %d" % ["FIT" if _mode == MODE_CHASSIS else "LEARN", cost]
 			buy.disabled = cost > _funds()
+		if _mode == MODE_CHASSIS:
+			if cost < 0 or cost > _funds():
+				buy.theme_type_variation = &"GarageLockedButton"
+			elif owned >= Chassis.MAX_TIER - 1:
+				buy.theme_type_variation = &"GarageMaxButton"
+			else:
+				buy.theme_type_variation = &"GarageSpendButton"
 		# A button that cannot be pressed stays reachable, so the grid keeps
 		# its shape under keyboard and gamepad.
 

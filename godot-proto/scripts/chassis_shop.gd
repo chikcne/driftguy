@@ -51,7 +51,7 @@ func _init() -> void:
 		row.pressed.connect(func() -> void: select(index))
 		row.buy.pressed.connect(func() -> void:
 			select(index, false)
-			confirm())
+			_attempt_buy(false))
 		column.add_child(row)
 		_rows.append(row)
 
@@ -98,7 +98,9 @@ func select(index: int, announce: bool = true) -> void:
 
 
 func select_drive_on() -> void:
-	select(_rows.size(), false)
+	if not on_drive_on():
+		select(_rows.size(), false)
+		_drive_on.play_theme_sound(_drive_on.get_theme_sound(&"focus_sound"))
 
 
 func move_selection(direction: int) -> void:
@@ -114,13 +116,21 @@ func confirm() -> void:
 		_drive_on.play_theme_sound(_drive_on.get_theme_sound(&"pressed_sound", &"CtaButton"))
 		drive_on_pressed.emit()
 		return
+	_attempt_buy(true)
+
+
+func _attempt_buy(play_sound: bool) -> void:
 	var row := _rows[_selected]
+	# Read before refresh() updates the button's variation for the next tier.
+	var spend_sound := row.buy.get_theme_sound(&"pressed_sound") if play_sound else null
 	if _run.buy_chassis(row.stat_id):
+		if spend_sound != null:
+			row.buy.play_theme_sound(spend_sound)
 		refresh()
 		row.celebrate()
 		bought.emit(row.stat_id)
 	else:
-		row.refuse()
+		row.refuse(play_sound)
 		refused.emit(row.stat_id)
 
 
@@ -182,6 +192,7 @@ class Row:
 
 	func build(id: String, title: String) -> void:
 		stat_id = id
+		theme_type_variation = &"GarageRow"
 		focus_mode = Control.FOCUS_NONE
 		custom_minimum_size = Vector2(0.0, ROW_HEIGHT)
 		clip_contents = true
@@ -209,6 +220,7 @@ class Row:
 		words.add_child(_effect)
 
 		buy = Button.new()
+		buy.theme_type_variation = &"GarageSpendButton"
 		buy.focus_mode = Control.FOCUS_NONE
 		buy.custom_minimum_size = Vector2(62.0, 32.0)
 		buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -226,6 +238,12 @@ class Row:
 		buy.text = "MAX" if maxed else str(cost)
 		buy.icon = null if maxed else OutpostUi.gem()
 		buy.disabled = maxed
+		if maxed or not affordable:
+			buy.theme_type_variation = &"GarageLockedButton"
+		elif tier >= Chassis.MAX_TIER - 1:
+			buy.theme_type_variation = &"GarageMaxButton"
+		else:
+			buy.theme_type_variation = &"GarageSpendButton"
 		var chip := StyleBoxFlat.new()
 		chip.set_corner_radius_all(7)
 		chip.set_content_margin_all(4)
@@ -249,9 +267,10 @@ class Row:
 	func celebrate() -> void:
 		_flash = 1.0
 
-	func refuse() -> void:
+	func refuse(play_sound: bool = true) -> void:
 		_shake = 1.0
-		buy.play_theme_sound(buy.get_theme_sound(&"pressed_disabled_sound"))
+		if play_sound:
+			buy.play_theme_sound(buy.get_theme_sound(&"pressed_disabled_sound"))
 
 	func _process(delta: float) -> void:
 		if _flash <= 0.0 and _shake <= 0.0:
