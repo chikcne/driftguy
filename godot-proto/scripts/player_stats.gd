@@ -141,19 +141,37 @@ static func _empty() -> Dictionary:
 	return d
 
 
+func reset_all_time() -> void:
+	all_time = _empty()
+	run = _empty()
+	new_records.clear()
+	_active = false
+	_reset_drift()
+	_smooth_angle = 0.0
+
+
+func read_from_config(cfg: ConfigFile, section: String = "all_time") -> void:
+	all_time = _empty()
+	for def in _all_defs():
+		all_time[def[0]] = float(cfg.get_value(section, def[0], 0.0))
+
+
+func write_to_config(cfg: ConfigFile, section: String = "all_time") -> void:
+	for def in _all_defs():
+		cfg.set_value(section, def[0], all_time[def[0]])
+
+
 func load_stats() -> void:
 	var path := Profile.resolve_path(save_path, SAVE_PATH)
 	var cfg := ConfigFile.new()
 	if path.is_empty() or cfg.load(path) != OK:
 		return
-	for def in _all_defs():
-		all_time[def[0]] = float(cfg.get_value("all_time", def[0], 0.0))
+	read_from_config(cfg, "all_time")
 
 
 func save_stats() -> void:
 	var cfg := ConfigFile.new()
-	for def in _all_defs():
-		cfg.set_value("all_time", def[0], all_time[def[0]])
+	write_to_config(cfg, "all_time")
 	Profile.write_config(cfg, Profile.resolve_path(save_path, SAVE_PATH))
 
 

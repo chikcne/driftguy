@@ -74,15 +74,54 @@ func unlock_outpost(outpost_id: String) -> void:
 		unlocked_outposts.append(outpost_id)
 
 
-func load_profile() -> void:
-	var path := resolve_path(save_path, SAVE_PATH)
-	var cfg := ConfigFile.new()
-	if path.is_empty() or cfg.load(path) != OK:
+func unlock_all_outposts() -> void:
+	for id: String in Route.all_outpost_ids():
+		unlock_outpost(id)
+
+
+func lock_all_outposts() -> void:
+	unlocked_outposts = [Route.all_outpost_ids()[0]]
+
+
+func set_biome_outposts_unlocked(biome_index: int, unlocked: bool) -> void:
+	if biome_index <= 0 or biome_index >= Route.BIOME_ORDER.size():
 		return
-	knowledge = maxi(0, int(cfg.get_value(SECTION, "knowledge", 0)))
-	runs_ended = maxi(0, int(cfg.get_value(SECTION, "runs_ended", 0)))
+	for kind: String in [Route.KIND_PATH, Route.KIND_RAIL]:
+		var id := Route.outpost_id(biome_index, kind)
+		if unlocked:
+			unlock_outpost(id)
+		else:
+			unlocked_outposts.erase(id)
+
+
+func total_knowledge_tiers() -> int:
+	var total := 0
+	for stat_id: String in Chassis.stat_ids():
+		total += knowledge_tier(stat_id)
+	return total
+
+
+func furthest_unlocked_biome() -> int:
+	var best := 0
+	for id: String in unlocked_outposts:
+		best = maxi(best, Route.outpost_biome(id))
+	return best
+
+
+func reset() -> void:
+	knowledge = 0
+	knowledge_tiers.clear()
+	unlocked_outposts = [Route.all_outpost_ids()[0]]
+	runs_ended = 0
+	last_run.clear()
+	dialogue.clear()
+
+
+func read_from_config(cfg: ConfigFile, section: String = SECTION) -> void:
+	knowledge = maxi(0, int(cfg.get_value(section, "knowledge", 0)))
+	runs_ended = maxi(0, int(cfg.get_value(section, "runs_ended", 0)))
 	last_run = {}
-	var last: Dictionary = cfg.get_value(SECTION, "last_run", {})
+	var last: Dictionary = cfg.get_value(section, "last_run", {})
 	if last.has("ending"):
 		last_run = {
 			"ending": str(last["ending"]),
@@ -91,27 +130,39 @@ func load_profile() -> void:
 			"rounds_completed": int(last.get("rounds_completed", 0)),
 		}
 	knowledge_tiers.clear()
-	var tiers: Dictionary = cfg.get_value(SECTION, "knowledge_tiers", {})
+	var tiers: Dictionary = cfg.get_value(section, "knowledge_tiers", {})
 	for stat_id: String in Chassis.stat_ids():
 		var tier := clampi(int(tiers.get(stat_id, 0)), 0, Chassis.MAX_TIER)
 		if tier > 0:
 			knowledge_tiers[stat_id] = tier
 	var known := Route.all_outpost_ids()
 	unlocked_outposts = [known[0]]
-	for id: Variant in cfg.get_value(SECTION, "unlocked_outposts", []):
+	for id: Variant in cfg.get_value(section, "unlocked_outposts", []):
 		if known.has(id):
 			unlock_outpost(id)
-	dialogue = (cfg.get_value(SECTION, "dialogue", {}) as Dictionary).duplicate(true)
+	dialogue = (cfg.get_value(section, "dialogue", {}) as Dictionary).duplicate(true)
+
+
+func write_to_config(cfg: ConfigFile, section: String = SECTION) -> void:
+	cfg.set_value(section, "knowledge", knowledge)
+	cfg.set_value(section, "knowledge_tiers", knowledge_tiers)
+	cfg.set_value(section, "unlocked_outposts", Array(unlocked_outposts))
+	cfg.set_value(section, "runs_ended", runs_ended)
+	cfg.set_value(section, "last_run", last_run)
+	cfg.set_value(section, "dialogue", dialogue)
+
+
+func load_profile() -> void:
+	var path := resolve_path(save_path, SAVE_PATH)
+	var cfg := ConfigFile.new()
+	if path.is_empty() or cfg.load(path) != OK:
+		return
+	read_from_config(cfg, SECTION)
 
 
 func save_profile() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value(SECTION, "knowledge", knowledge)
-	cfg.set_value(SECTION, "knowledge_tiers", knowledge_tiers)
-	cfg.set_value(SECTION, "unlocked_outposts", Array(unlocked_outposts))
-	cfg.set_value(SECTION, "runs_ended", runs_ended)
-	cfg.set_value(SECTION, "last_run", last_run)
-	cfg.set_value(SECTION, "dialogue", dialogue)
+	write_to_config(cfg, SECTION)
 	write_config(cfg, resolve_path(save_path, SAVE_PATH))
 
 

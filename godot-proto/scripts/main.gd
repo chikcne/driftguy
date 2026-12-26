@@ -506,6 +506,7 @@ func _ready() -> void:
 	_hud.setup()
 	_hud.apply_ui_theme(_audio.get_ui_theme())
 	_hud.set_player_stats(_player_stats)
+	_hud.set_profile(_profile)
 	_hud.set_dev_sync_url(_dev_sync.get_url())
 	_run_menus = RunMenus.new()
 	_run_menus.name = "RunMenus"
@@ -525,6 +526,15 @@ func _ready() -> void:
 	_hud.dev_sync_push_requested.connect(_on_dev_sync_push)
 	_hud.dev_sync_pull_requested.connect(_on_dev_sync_pull)
 	_hud.dev_tuning_changed.connect(func() -> void: _on_dev_tuning_changed("*"))
+	_hud.dev_knowledge_add_requested.connect(_on_dev_knowledge_add)
+	_hud.dev_knowledge_clear_requested.connect(_on_dev_knowledge_clear)
+	_hud.dev_unlock_all_outposts_requested.connect(_on_dev_unlock_all_outposts)
+	_hud.dev_lock_outposts_requested.connect(_on_dev_lock_outposts)
+	_hud.dev_toggle_biome_outposts_requested.connect(_on_dev_toggle_biome_outposts)
+	_hud.dev_reset_all_progress_requested.connect(_on_dev_reset_all_progress)
+	_hud.dev_snapshot_save_requested.connect(_on_dev_snapshot_save)
+	_hud.dev_snapshot_load_requested.connect(_on_dev_snapshot_load)
+	_hud.dev_snapshot_delete_requested.connect(_on_dev_snapshot_delete)
 	_hud.resume_pressed.connect(func() -> void: _set_phase(GamePhase.PLAYING))
 	_hud.mute_pressed.connect(_toggle_mute)
 	_hud.upgrade_picked.connect(_apply_upgrade)
@@ -688,6 +698,100 @@ func _on_dev_sync_completed(action: String, ok: bool, message: String, data: Dic
 		_hud.show_dev_sync_result(ok, message, data)
 	if _phase == GamePhase.CREATOR and _creator != null:
 		_creator.call("show_sync_toast", ok, message)
+
+
+func _on_dev_knowledge_add(amount: int) -> void:
+	_profile.knowledge = maxi(0, _profile.knowledge + amount)
+	_profile.save_profile()
+	_run_menus.show_title()
+	var sign_str := "+%d" % amount if amount >= 0 else str(amount)
+	_hud.show_dev_progress_status(true, "%s Knowledge (now %d unspent)." % [sign_str, _profile.knowledge])
+
+
+func _on_dev_knowledge_clear() -> void:
+	_profile.knowledge = 0
+	_profile.save_profile()
+	_run_menus.show_title()
+	_hud.show_dev_progress_status(true, "Cleared unspent Knowledge to 0.")
+
+
+func _on_dev_unlock_all_outposts() -> void:
+	_profile.unlock_all_outposts()
+	_profile.save_profile()
+	_run_menus.show_title()
+	_hud.show_dev_progress_status(true, "Unlocked all %d outposts." % _profile.unlocked_outposts.size())
+
+
+func _on_dev_lock_outposts() -> void:
+	_profile.lock_all_outposts()
+	_profile.save_profile()
+	_run_menus.show_title()
+	_hud.show_dev_progress_status(true, "Locked outposts back to Desert only.")
+
+
+func _on_dev_toggle_biome_outposts(biome_index: int) -> void:
+	var has_both := _profile.is_unlocked(Route.outpost_id(biome_index, Route.KIND_PATH)) and _profile.is_unlocked(Route.outpost_id(biome_index, Route.KIND_RAIL))
+	_profile.set_biome_outposts_unlocked(biome_index, not has_both)
+	_profile.save_profile()
+	_run_menus.show_title()
+	var action := "Locked" if has_both else "Unlocked"
+	_hud.show_dev_progress_status(true, "%s %s outposts." % [action, RunUi.biome_title(biome_index)])
+
+
+func _on_dev_reset_all_progress() -> void:
+	_profile.reset()
+	_profile.save_profile()
+	RunState.clear_save()
+	_player_stats.reset_all_time()
+	_player_stats.save_stats()
+	_apply_meta_stage_switch()
+	_hud.show_dev_progress_status(true, "Reset all progress to Driver #1. Saved snapshots were kept.", "__CLEAR__")
+
+
+func _on_dev_snapshot_save(snap_name: String, overwrite_id: String) -> void:
+	var res := MetaSnapshots.save_snapshot(snap_name, _profile, _player_stats, overwrite_id)
+	if res.get("ok", false):
+		var verb := "Updated" if not overwrite_id.is_empty() else "Saved"
+		_hud.show_dev_progress_status(
+			true,
+			"%s snapshot '%s' (%s)." % [verb, str(res["name"]), str(res["filename"])],
+			str(res["id"]),
+		)
+	else:
+		_hud.show_dev_progress_status(false, str(res.get("error", "Could not save snapshot.")))
+
+
+func _on_dev_snapshot_load(snap_id: String) -> void:
+	var res := MetaSnapshots.load_snapshot(snap_id, _profile, _player_stats)
+	if res.get("ok", false):
+		_apply_meta_stage_switch()
+		_hud.show_dev_progress_status(
+			true,
+			"Loaded snapshot '%s' (%s)." % [str(res["name"]), str(res["filename"])],
+			str(res["id"]),
+		)
+	else:
+		_hud.show_dev_progress_status(false, str(res.get("error", "Could not load snapshot.")))
+
+
+func _on_dev_snapshot_delete(snap_id: String) -> void:
+	var res := MetaSnapshots.delete_snapshot(snap_id)
+	if res.get("ok", false):
+		var clear_active := "__CLEAR__" if snap_id == _hud.get_dev_active_snapshot_id() else ""
+		_hud.show_dev_progress_status(true, "Deleted snapshot %s." % str(res["filename"]), clear_active)
+	else:
+		_hud.show_dev_progress_status(false, str(res.get("error", "Could not delete snapshot.")))
+
+
+func _apply_meta_stage_switch() -> void:
+	_run_menus.close_title_screens()
+	if _phase != GamePhase.TITLE:
+		_return_to_title()
+	else:
+		_run = null
+		_derive_stats()
+		_run_menus.show_title()
+	_hud.set_dev_mode_in_run(false)
 
 
 func _test_drive_from_creator(custom_levels: Dictionary) -> void:

@@ -6,6 +6,7 @@ extends ColorRect
 #   - One live parameter tuning subscreen per DevTuning section, with group tabs on the long ones
 #   - Smoke Creator launcher (returns back here on exit)
 #   - Run Debug launcher (returns back here on exit)
+#   - Progression & Saves (Knowledge, outposts, reset, meta snapshots)
 #   - Sync & Export over Tailscale HTTPS (push/pull directly to dev machine repo)
 
 signal close_requested
@@ -16,9 +17,19 @@ signal sync_test_requested(url: String)
 signal sync_push_requested(url: String)
 signal sync_pull_requested(url: String)
 signal tuning_changed
+signal progress_knowledge_add_requested(amount: int)
+signal progress_knowledge_clear_requested
+signal progress_unlock_all_outposts_requested
+signal progress_lock_outposts_requested
+signal progress_toggle_biome_outposts_requested(biome_index: int)
+signal progress_reset_all_requested
+signal progress_snapshot_save_requested(snap_name: String, overwrite_id: String)
+signal progress_snapshot_load_requested(snap_id: String)
+signal progress_snapshot_delete_requested(snap_id: String)
 
 const SCREEN_HUB := "hub"
 const SCREEN_SYNC := "sync"
+const SCREEN_PROGRESSION := "progression"
 const MAX_GROUPS_WITHOUT_TABS := 3
 
 const BG_BACKDROP := Color(0.105, 0.072, 0.066, 0.96)
@@ -49,10 +60,17 @@ var _sync_busy := false
 var _sync_status := "Ready. Run ./godot-proto/tools/start-dev-sync.sh on your dev Mac."
 var _sync_status_accent := MUTED
 
+var _profile: Profile = null
+var _player_stats: PlayerStats = null
+var _progress_status := ""
+var _progress_status_accent := MUTED
+var _active_snapshot_id := ""
+
 # Live references for the currently rendered subscreen
 var _url_edit: LineEdit
 var _sync_status_lbl: Label
 var _sync_buttons: Array[Button] = []
+var _snapshot_name_edit: LineEdit
 var _param_widgets: Dictionary = {} # id -> {slider, val_lbl, mod_lbl, reset_btn}
 var _syncing_ui := false
 
@@ -184,11 +202,44 @@ func show_sync_result(ok: bool, message: String, data: Dictionary = {}) -> void:
 		_refresh_param_widgets()
 
 
+func set_progress_sources(profile: Profile, stats: PlayerStats) -> void:
+	_profile = profile
+	_player_stats = stats
+
+
+func set_in_run(in_run: bool) -> void:
+	_in_run = in_run
+	if _drive_btn != null:
+		_drive_btn.text = "RESUME" if in_run else "DRIVE"
+
+
+func get_active_snapshot_id() -> String:
+	return _active_snapshot_id
+
+
+func show_progress_status(ok: bool, message: String, active_snapshot_id: String = "") -> void:
+	_progress_status = message
+	_progress_status_accent = Palette.REPAIR if ok else Palette.CAR_STRIPE_ALT
+	if active_snapshot_id == "__CLEAR__":
+		_active_snapshot_id = ""
+	elif not active_snapshot_id.is_empty():
+		_active_snapshot_id = active_snapshot_id
+	if _screen == SCREEN_PROGRESSION or _screen == SCREEN_HUB:
+		var saved_scroll := _scroll.scroll_vertical if _scroll != null else 0
+		_rebuild_body()
+		if _scroll != null:
+			_restore_scroll.call_deferred(saved_scroll)
+
+
+func _restore_scroll(y: int) -> void:
+	if _scroll != null and is_instance_valid(_scroll):
+		_scroll.scroll_vertical = y
+
+
 func open(in_run: bool, target_screen: String = "") -> void:
 	DevTuning.ensure_init()
 	SmokeMixtures.ensure_init()
-	_in_run = in_run
-	_drive_btn.text = "RESUME" if in_run else "DRIVE"
+	set_in_run(in_run)
 	var next := target_screen if target_screen != "" else _last_subscreen
 	if next == "":
 		next = SCREEN_HUB
@@ -232,6 +283,7 @@ func _rebuild_body() -> void:
 	_sync_buttons.clear()
 	_url_edit = null
 	_sync_status_lbl = null
+	_snapshot_name_edit = null
 	for child in _body.get_children():
 		child.queue_free()
 
@@ -246,6 +298,10 @@ func _rebuild_body() -> void:
 		_title_lbl.text = "DEV MODE"
 		_title_lbl.add_theme_color_override("font_color", Palette.NITRO_CYAN)
 		_build_hub()
+	elif _screen == SCREEN_PROGRESSION:
+		_title_lbl.text = "PROGRESSION & SAVES"
+		_title_lbl.add_theme_color_override("font_color", Palette.SCRAP)
+		_build_progression_screen()
 	elif _screen == SCREEN_SYNC:
 		_title_lbl.text = "SYNC & EXPORT"
 		_title_lbl.add_theme_color_override("font_color", Palette.NITRO_CYAN)
@@ -330,6 +386,25 @@ func _build_hub() -> void:
 		sync_tag,
 		Palette.REPAIR,
 		func() -> void: navigate(SCREEN_SYNC),
+	))
+
+	var know_count := _profile.knowledge if _profile != null else 0
+	var unlocked_count := _profile.unlocked_outposts.size() if _profile != null else 1
+	var total_outposts := Route.all_outpost_ids().size()
+	var snap_count := MetaSnapshots.list_snapshots().size()
+	var prog_tag := "%d K · %d/%d outposts · %d %s" % [
+		know_count,
+		unlocked_count,
+		total_outposts,
+		snap_count,
+		"save" if snap_count == 1 else "saves",
+	]
+	tools_grid.add_child(_hub_card(
+		"PROGRESSION & SAVES",
+		"Grant Knowledge, unlock outposts, reset progress & switch meta save snapshots",
+		prog_tag,
+		Palette.SCRAP,
+		func() -> void: navigate(SCREEN_PROGRESSION),
 	))
 
 
@@ -630,6 +705,394 @@ func _on_reset_section() -> void:
 		DevTuning.reset_section(_screen, true, _open_group())
 		_rebuild_body()
 		tuning_changed.emit()
+
+
+func _build_progression_screen() -> void:
+	var profile := _profile if _profile != null else Profile.new()
+	var total_outposts := Route.all_outpost_ids().size()
+	var max_tiers := Chassis.STATS.size() * Chassis.MAX_TIER
+	var bought_tiers := profile.total_knowledge_tiers()
+	var furthest_name := RunUi.biome_title(profile.furthest_unlocked_biome())
+	var saved_run := RunState.load_saved()
+
+	# --- Current status summary card ---
+	var summary_panel := PanelContainer.new()
+	summary_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	summary_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	summary_panel.add_theme_stylebox_override("panel", _card_style(BG_CARD, Palette.NITRO_CYAN, 4))
+	_body.add_child(summary_panel)
+
+	var summary_col := VBoxContainer.new()
+	summary_col.add_theme_constant_override("separation", 4)
+	summary_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	summary_panel.add_child(summary_col)
+
+	summary_col.add_child(_section_caption("CURRENT META PROGRESSION", Palette.NITRO_CYAN))
+
+	var stats_line := Label.new()
+	var run_part := " · Saved run at %s (Round %d)" % [RunUi.outpost_title(saved_run.outpost_id), saved_run.rounds_completed + 1] if saved_run != null else ""
+	stats_line.text = "Knowledge: %d unspent (%d/%d tiers)  ·  Outposts: %d/%d (up to %s)  ·  Driver #%d (%d runs ended, %d keepers)%s" % [
+		profile.knowledge,
+		bought_tiers,
+		max_tiers,
+		profile.unlocked_outposts.size(),
+		total_outposts,
+		furthest_name,
+		profile.driver_number(),
+		profile.runs_ended,
+		profile.dialogue.size(),
+		run_part,
+	]
+	stats_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stats_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stats_line.add_theme_font_size_override("font_size", 12)
+	stats_line.add_theme_color_override("font_color", Palette.PAPER)
+	summary_col.add_child(stats_line)
+
+	if not _progress_status.is_empty():
+		var msg := Label.new()
+		msg.text = _progress_status
+		msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		msg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		msg.add_theme_font_size_override("font_size", 12)
+		msg.add_theme_color_override("font_color", _progress_status_accent)
+		summary_col.add_child(msg)
+
+	# --- Knowledge Points card ---
+	var know_panel := PanelContainer.new()
+	know_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	know_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	know_panel.add_theme_stylebox_override("panel", _card_style(BG_CARD, Palette.NITRO_CYAN, 4))
+	_body.add_child(know_panel)
+
+	var know_col := VBoxContainer.new()
+	know_col.add_theme_constant_override("separation", 8)
+	know_col.mouse_filter = Control.MOUSE_FILTER_PASS
+	know_panel.add_child(know_col)
+
+	know_col.add_child(_section_caption("KNOWLEDGE POINTS", Palette.NITRO_CYAN))
+
+	var know_sub := Label.new()
+	know_sub.text = "Unspent: %d  ·  Permanent tiers bought: %d / %d (maxing the full Knowledge tree costs %d Knowledge)." % [
+		profile.knowledge,
+		bought_tiers,
+		max_tiers,
+		Chassis.knowledge_tree_cost(),
+	]
+	know_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	know_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	know_sub.add_theme_font_size_override("font_size", 11)
+	know_sub.add_theme_color_override("font_color", MUTED)
+	know_col.add_child(know_sub)
+
+	var know_row := HFlowContainer.new()
+	know_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	know_row.add_theme_constant_override("h_separation", 8)
+	know_row.add_theme_constant_override("v_separation", 8)
+	know_row.mouse_filter = Control.MOUSE_FILTER_PASS
+	know_col.add_child(know_row)
+
+	for amt: int in [10, 50, 100, 500]:
+		var bg := Palette.SCRAP if amt == 500 else Color("#1f4550")
+		var fg := Palette.INK if amt == 500 else Palette.NITRO_CYAN
+		var btn := _pill("+%d KNOWLEDGE" % amt, bg, fg, Vector2(118.0, 40.0))
+		btn.mouse_filter = Control.MOUSE_FILTER_PASS
+		btn.pressed.connect(func() -> void: progress_knowledge_add_requested.emit(amt))
+		know_row.add_child(btn)
+
+	var minus_k := _pill("-10", BG_CTRL, Palette.PAPER, Vector2(64.0, 40.0))
+	minus_k.mouse_filter = Control.MOUSE_FILTER_PASS
+	minus_k.disabled = profile.knowledge <= 0
+	minus_k.pressed.connect(func() -> void: progress_knowledge_add_requested.emit(-10))
+	know_row.add_child(minus_k)
+
+	var clear_k := _pill("SET 0", Color("#4e2d20"), Palette.PAPER, Vector2(78.0, 40.0))
+	clear_k.theme_type_variation = &"BackButton"
+	clear_k.mouse_filter = Control.MOUSE_FILTER_PASS
+	clear_k.disabled = profile.knowledge <= 0
+	clear_k.pressed.connect(func() -> void: progress_knowledge_clear_requested.emit())
+	know_row.add_child(clear_k)
+
+	# --- Outpost Unlocks card ---
+	var out_panel := PanelContainer.new()
+	out_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	out_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	out_panel.add_theme_stylebox_override("panel", _card_style(BG_CARD, Palette.SCRAP, 4))
+	_body.add_child(out_panel)
+
+	var out_col := VBoxContainer.new()
+	out_col.add_theme_constant_override("separation", 8)
+	out_col.mouse_filter = Control.MOUSE_FILTER_PASS
+	out_panel.add_child(out_col)
+
+	out_col.add_child(_section_caption("OUTPOST UNLOCKS (%d / %d)" % [profile.unlocked_outposts.size(), total_outposts], Palette.SCRAP))
+
+	var out_sub := Label.new()
+	out_sub.text = "Unlock all 15 starting outposts at once, or toggle individual biomes (Path & Railway) to build custom stage saves."
+	out_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	out_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	out_sub.add_theme_font_size_override("font_size", 11)
+	out_sub.add_theme_color_override("font_color", MUTED)
+	out_col.add_child(out_sub)
+
+	var out_actions := HBoxContainer.new()
+	out_actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	out_actions.add_theme_constant_override("separation", 10)
+	out_actions.mouse_filter = Control.MOUSE_FILTER_PASS
+	out_col.add_child(out_actions)
+
+	var all_unlocked := profile.unlocked_outposts.size() >= total_outposts
+	var unlock_all_btn := _pill(
+		"ALL 15 OUTPOSTS UNLOCKED" if all_unlocked else "UNLOCK ALL OUTPOSTS",
+		Palette.SCRAP,
+		Palette.INK,
+		Vector2(0.0, 44.0),
+	)
+	unlock_all_btn.theme_type_variation = &"CtaButton"
+	unlock_all_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	unlock_all_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	unlock_all_btn.disabled = all_unlocked
+	unlock_all_btn.pressed.connect(func() -> void: progress_unlock_all_outposts_requested.emit())
+	out_actions.add_child(unlock_all_btn)
+
+	var lock_btn := _pill("LOCK TO DESERT ONLY", Color("#4e2d20"), Palette.PAPER, Vector2(0.0, 44.0))
+	lock_btn.theme_type_variation = &"BackButton"
+	lock_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lock_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	lock_btn.disabled = profile.unlocked_outposts.size() <= 1
+	lock_btn.pressed.connect(func() -> void: progress_lock_outposts_requested.emit())
+	out_actions.add_child(lock_btn)
+
+	var biome_row := HFlowContainer.new()
+	biome_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	biome_row.add_theme_constant_override("h_separation", 6)
+	biome_row.add_theme_constant_override("v_separation", 6)
+	biome_row.mouse_filter = Control.MOUSE_FILTER_PASS
+	out_col.add_child(biome_row)
+
+	for b in range(1, Route.BIOME_ORDER.size()):
+		var has_path := profile.is_unlocked(Route.outpost_id(b, Route.KIND_PATH))
+		var has_rail := profile.is_unlocked(Route.outpost_id(b, Route.KIND_RAIL))
+		var b_title := RunUi.biome_title(b).to_upper()
+		var caption := ("✓ " + b_title) if (has_path and has_rail) else (("◐ " + b_title) if (has_path or has_rail) else b_title)
+		var bg := Color("#234935") if (has_path and has_rail) else (Color("#3f3522") if (has_path or has_rail) else BG_CTRL)
+		var fg := Palette.REPAIR if (has_path and has_rail) else (Palette.SCRAP if (has_path or has_rail) else MUTED)
+		var b_btn := _pill(caption, bg, fg, Vector2(0.0, 36.0))
+		b_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+		b_btn.pressed.connect(func() -> void: progress_toggle_biome_outposts_requested.emit(b))
+		biome_row.add_child(b_btn)
+
+	# --- Meta Progression Snapshots card ---
+	var snaps := MetaSnapshots.list_snapshots()
+	var snap_panel := PanelContainer.new()
+	snap_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	snap_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	snap_panel.add_theme_stylebox_override("panel", _card_style(BG_CARD, Palette.REPAIR, 4))
+	_body.add_child(snap_panel)
+
+	var snap_col := VBoxContainer.new()
+	snap_col.add_theme_constant_override("separation", 8)
+	snap_col.mouse_filter = Control.MOUSE_FILTER_PASS
+	snap_panel.add_child(snap_col)
+
+	snap_col.add_child(_section_caption(
+		"META PROGRESSION SNAPSHOTS (%d %s)" % [snaps.size(), "FILE" if snaps.size() == 1 else "FILES"],
+		Palette.REPAIR,
+	))
+
+	var snap_sub := Label.new()
+	snap_sub.text = "Store snapshots of Knowledge, permanent tiers, unlocked outposts, keeper dialogue & career stats as separate files in user://meta_snapshots/. Loading a snapshot switches to that stage and clears any active run."
+	snap_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	snap_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	snap_sub.add_theme_font_size_override("font_size", 11)
+	snap_sub.add_theme_color_override("font_color", MUTED)
+	snap_col.add_child(snap_sub)
+
+	var take_row := HBoxContainer.new()
+	take_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	take_row.add_theme_constant_override("separation", 8)
+	take_row.mouse_filter = Control.MOUSE_FILTER_PASS
+	snap_col.add_child(take_row)
+
+	_snapshot_name_edit = LineEdit.new()
+	_snapshot_name_edit.placeholder_text = "Snapshot name (blank = %s)" % MetaSnapshots.default_snapshot_name(profile)
+	_snapshot_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_snapshot_name_edit.custom_minimum_size.y = 42.0
+	_snapshot_name_edit.add_theme_font_size_override("font_size", 13)
+	var le_st := StyleBoxFlat.new()
+	le_st.bg_color = Palette.INK
+	le_st.border_color = BORDER_SOFT
+	le_st.set_border_width_all(1)
+	le_st.set_corner_radius_all(6)
+	le_st.content_margin_left = 10
+	le_st.content_margin_right = 10
+	_snapshot_name_edit.add_theme_stylebox_override("normal", le_st)
+	var le_foc: StyleBoxFlat = le_st.duplicate()
+	le_foc.border_color = Palette.REPAIR
+	_snapshot_name_edit.add_theme_stylebox_override("focus", le_foc)
+	var submit_snapshot := func() -> void:
+		var chosen := _snapshot_name_edit.text.strip_edges() if _snapshot_name_edit != null else ""
+		if _snapshot_name_edit != null:
+			_snapshot_name_edit.release_focus()
+		progress_snapshot_save_requested.emit(chosen, "")
+	_snapshot_name_edit.text_submitted.connect(func(_t: String) -> void: submit_snapshot.call())
+	take_row.add_child(_snapshot_name_edit)
+
+	var save_snap_btn := _pill("SAVE SNAPSHOT", Palette.REPAIR, Palette.INK, Vector2(146.0, 42.0))
+	save_snap_btn.theme_type_variation = &"CtaButton"
+	save_snap_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	save_snap_btn.pressed.connect(submit_snapshot)
+	take_row.add_child(save_snap_btn)
+
+	if snaps.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "No snapshots saved yet. Save one above to store your current stage of play."
+		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		empty_lbl.add_theme_font_size_override("font_size", 11)
+		empty_lbl.add_theme_color_override("font_color", MUTED)
+		snap_col.add_child(empty_lbl)
+	else:
+		for snap: Dictionary in snaps:
+			snap_col.add_child(_make_snapshot_row(snap, total_outposts, max_tiers))
+
+	# --- Reset All Progress card ---
+	var reset_panel := PanelContainer.new()
+	reset_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	reset_panel.add_theme_stylebox_override("panel", _card_style(BG_CARD, Palette.CAR_STRIPE_ALT, 4))
+	_body.add_child(reset_panel)
+
+	var reset_col := VBoxContainer.new()
+	reset_col.add_theme_constant_override("separation", 8)
+	reset_col.mouse_filter = Control.MOUSE_FILTER_PASS
+	reset_panel.add_child(reset_col)
+
+	reset_col.add_child(_section_caption("DANGER ZONE", Palette.CAR_STRIPE_ALT))
+
+	var reset_sub := Label.new()
+	reset_sub.text = "Resets Knowledge, permanent upgrades, unlocked outposts, keeper dialogue, career stats, and any saved run back to Driver #1. Saved snapshots are kept."
+	reset_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	reset_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	reset_sub.add_theme_font_size_override("font_size", 11)
+	reset_sub.add_theme_color_override("font_color", MUTED)
+	reset_col.add_child(reset_sub)
+
+	var reset_all_prog_btn := _pill("RESET ALL PROGRESS", Color("#5a241d"), Palette.PAPER, Vector2(0.0, 44.0))
+	reset_all_prog_btn.theme_type_variation = &"BackButton"
+	reset_all_prog_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset_all_prog_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	RunUi.ask_twice(reset_all_prog_btn, "TAP AGAIN TO WIPE ALL PROGRESS", func() -> void:
+		progress_reset_all_requested.emit()
+	)
+	reset_col.add_child(reset_all_prog_btn)
+
+
+func _make_snapshot_row(snap: Dictionary, total_outposts: int, max_tiers: int) -> PanelContainer:
+	var snap_id: String = str(snap["id"])
+	var is_active := snap_id == _active_snapshot_id
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
+	var st := _card_style(Color(0.14, 0.095, 0.085, 0.96), Palette.NITRO_CYAN if is_active else BORDER_SOFT, 3)
+	st.content_margin_left = 10
+	st.content_margin_right = 10
+	st.content_margin_top = 8
+	st.content_margin_bottom = 8
+	card.add_theme_stylebox_override("panel", st)
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 5)
+	col.mouse_filter = Control.MOUSE_FILTER_PASS
+	card.add_child(col)
+
+	var head := HBoxContainer.new()
+	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_theme_constant_override("separation", 8)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(head)
+
+	var name_lbl := Label.new()
+	name_lbl.text = str(snap["name"])
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_lbl.add_theme_font_size_override("font_size", 14)
+	name_lbl.add_theme_color_override("font_color", Palette.NITRO_CYAN if is_active else Palette.PAPER)
+	head.add_child(name_lbl)
+
+	var file_lbl := Label.new()
+	file_lbl.text = str(snap["filename"])
+	file_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	file_lbl.add_theme_font_size_override("font_size", 10)
+	file_lbl.add_theme_color_override("font_color", MUTED)
+	head.add_child(file_lbl)
+
+	if is_active:
+		var badge := Label.new()
+		badge.text = "ACTIVE"
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.add_theme_font_size_override("font_size", 10)
+		badge.add_theme_color_override("font_color", Palette.REPAIR)
+		head.add_child(badge)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(spacer)
+
+	var time_lbl := Label.new()
+	time_lbl.text = str(snap.get("saved_at", ""))
+	time_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	time_lbl.add_theme_font_size_override("font_size", 10)
+	time_lbl.add_theme_color_override("font_color", MUTED)
+	head.add_child(time_lbl)
+
+	var detail := Label.new()
+	detail.text = "%d Knowledge (%d/%d tiers)  ·  %d/%d outposts (%s)  ·  Driver #%d  ·  %d keepers" % [
+		int(snap["knowledge"]),
+		int(snap["knowledge_tiers"]),
+		max_tiers,
+		int(snap["unlocked_count"]),
+		total_outposts,
+		RunUi.biome_title(int(snap["furthest_biome"])),
+		int(snap["driver_number"]),
+		int(snap["dialogue_keepers"]),
+	]
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail.add_theme_font_size_override("font_size", 11)
+	detail.add_theme_color_override("font_color", MUTED)
+	col.add_child(detail)
+
+	var btns := HBoxContainer.new()
+	btns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btns.add_theme_constant_override("separation", 8)
+	btns.mouse_filter = Control.MOUSE_FILTER_PASS
+	col.add_child(btns)
+
+	var load_btn := _pill("LOAD", Color("#1f4550"), Palette.NITRO_CYAN, Vector2(96.0, 36.0))
+	load_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	load_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	load_btn.pressed.connect(func() -> void: progress_snapshot_load_requested.emit(snap_id))
+	btns.add_child(load_btn)
+
+	var update_btn := _pill("UPDATE", BG_CTRL, Palette.SCRAP, Vector2(96.0, 36.0))
+	update_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	update_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	RunUi.ask_twice(update_btn, "OVERWRITE?", func() -> void:
+		progress_snapshot_save_requested.emit(str(snap["name"]), snap_id)
+	)
+	btns.add_child(update_btn)
+
+	var del_btn := _pill("DELETE", Color("#5a241d"), Palette.PAPER, Vector2(88.0, 36.0))
+	del_btn.theme_type_variation = &"BackButton"
+	del_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	RunUi.ask_twice(del_btn, "CONFIRM?", func() -> void:
+		progress_snapshot_delete_requested.emit(snap_id)
+	)
+	btns.add_child(del_btn)
+
+	return card
 
 
 func _build_sync_screen() -> void:

@@ -17,6 +17,15 @@ signal dev_sync_test_requested(url: String)
 signal dev_sync_push_requested(url: String)
 signal dev_sync_pull_requested(url: String)
 signal dev_tuning_changed
+signal dev_knowledge_add_requested(amount: int)
+signal dev_knowledge_clear_requested
+signal dev_unlock_all_outposts_requested
+signal dev_lock_outposts_requested
+signal dev_toggle_biome_outposts_requested(biome_index: int)
+signal dev_reset_all_progress_requested
+signal dev_snapshot_save_requested(snap_name: String, overwrite_id: String)
+signal dev_snapshot_load_requested(snap_id: String)
+signal dev_snapshot_delete_requested(snap_id: String)
 signal mute_pressed
 signal upgrade_picked(upgrade: Upgrades.UpgradeDef)
 signal debug_upgrade_changed(upgrade: Upgrades.UpgradeDef, target_level: int)
@@ -209,6 +218,7 @@ var _debug_time_s := 0.0
 var _debug_time_value: Label
 var _debug_time_desc: Label
 var _player_stats: PlayerStats
+var _profile: Profile
 
 var _choices: Array[Upgrades.UpgradeDef] = []
 var _card_buttons: Array[UpgradeCard] = []
@@ -4487,6 +4497,16 @@ func _build_dev_mode_screen() -> void:
 		_sync_steer_tuning_ui()
 		dev_tuning_changed.emit()
 	)
+	_dev_mode_ui.progress_knowledge_add_requested.connect(func(amount: int) -> void: dev_knowledge_add_requested.emit(amount))
+	_dev_mode_ui.progress_knowledge_clear_requested.connect(func() -> void: dev_knowledge_clear_requested.emit())
+	_dev_mode_ui.progress_unlock_all_outposts_requested.connect(func() -> void: dev_unlock_all_outposts_requested.emit())
+	_dev_mode_ui.progress_lock_outposts_requested.connect(func() -> void: dev_lock_outposts_requested.emit())
+	_dev_mode_ui.progress_toggle_biome_outposts_requested.connect(func(b: int) -> void: dev_toggle_biome_outposts_requested.emit(b))
+	_dev_mode_ui.progress_reset_all_requested.connect(func() -> void: dev_reset_all_progress_requested.emit())
+	_dev_mode_ui.progress_snapshot_save_requested.connect(func(n: String, ow: String) -> void: dev_snapshot_save_requested.emit(n, ow))
+	_dev_mode_ui.progress_snapshot_load_requested.connect(func(id: String) -> void: dev_snapshot_load_requested.emit(id))
+	_dev_mode_ui.progress_snapshot_delete_requested.connect(func(id: String) -> void: dev_snapshot_delete_requested.emit(id))
+	_dev_mode_ui.set_progress_sources(_profile, _player_stats)
 
 
 func is_dev_mode_open() -> bool:
@@ -4527,6 +4547,20 @@ func set_dev_sync_busy(busy: bool, message: String = "") -> void:
 func show_dev_sync_result(ok: bool, message: String, data: Dictionary = {}) -> void:
 	if _dev_mode_ui != null:
 		_dev_mode_ui.show_sync_result(ok, message, data)
+
+
+func set_dev_mode_in_run(in_run: bool) -> void:
+	if _dev_mode_ui != null:
+		_dev_mode_ui.set_in_run(in_run)
+
+
+func show_dev_progress_status(ok: bool, message: String, active_snapshot_id: String = "") -> void:
+	if _dev_mode_ui != null:
+		_dev_mode_ui.show_progress_status(ok, message, active_snapshot_id)
+
+
+func get_dev_active_snapshot_id() -> String:
+	return _dev_mode_ui.get_active_snapshot_id() if _dev_mode_ui != null else ""
 
 
 # Everything on the car, each with its recording running. One row holds the
@@ -4674,6 +4708,14 @@ func refresh_debug_upgrades(levels: Dictionary) -> void:
 
 func set_player_stats(stats: PlayerStats) -> void:
 	_player_stats = stats
+	if _dev_mode_ui != null:
+		_dev_mode_ui.set_progress_sources(_profile, _player_stats)
+
+
+func set_profile(profile: Profile) -> void:
+	_profile = profile
+	if _dev_mode_ui != null:
+		_dev_mode_ui.set_progress_sources(_profile, _player_stats)
 
 
 func close_stats_screen() -> void:
