@@ -2614,7 +2614,7 @@ func is_overlay_open() -> bool:
 func focus_scope() -> Array:
 	match _current_phase:
 		GamePhase.TITLE:
-			return [title_menu, title_menu.default_button()]
+			return [_title_screen, title_menu.default_button()]
 		GamePhase.PAUSED:
 			return [_pause_screen, _resume_btn]
 		GamePhase.GAMEOVER:
@@ -2623,7 +2623,7 @@ func focus_scope() -> Array:
 
 
 func owns_focus_of(control: Control) -> bool:
-	return title_menu.is_ancestor_of(control) or _pause_screen.is_ancestor_of(control) or _gameover_screen.is_ancestor_of(control)
+	return _title_screen.is_ancestor_of(control) or _pause_screen.is_ancestor_of(control) or _gameover_screen.is_ancestor_of(control)
 
 
 # How the run ended and what it earned (RunState.finish()), for the game-over screen.
@@ -3343,6 +3343,7 @@ func _build_title_screen() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.follow_focus = true
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_title_margin.add_child(scroll)
@@ -3405,26 +3406,26 @@ func _build_title_screen() -> void:
 	move_row.add_theme_constant_override("v_separation", 8)
 	center.add_child(move_row)
 
-	_title_invert_btn = _make_pill_button("INVERT DRIFT: OFF", Color("#3c2823"), Palette.PAPER)
+	_title_invert_btn = RunUi.focusable(_make_pill_button("INVERT DRIFT: OFF", Color("#3c2823"), Palette.PAPER))
 	_title_invert_btn.theme_type_variation = &"ToggleButton"
 	_title_invert_btn.custom_minimum_size.y = 42.0
 	_title_invert_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	_title_invert_btn.pressed.connect(toggle_drift_inverted)
 	move_row.add_child(_title_invert_btn)
 
-	var move_btn := _make_pill_button("LAYOUT & STICK", Color("#3c2823"), Palette.PAPER)
+	var move_btn := RunUi.focusable(_make_pill_button("LAYOUT & STICK", Color("#3c2823"), Palette.PAPER))
 	move_btn.custom_minimum_size.y = 42.0
 	move_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	move_btn.pressed.connect(begin_layout_edit)
 	move_row.add_child(move_btn)
 
-	var stats_btn := _make_pill_button("STATS", Color("#4e2d20"), Palette.SCRAP)
+	var stats_btn := RunUi.focusable(_make_pill_button("STATS", Color("#4e2d20"), Palette.SCRAP))
 	stats_btn.custom_minimum_size.y = 42.0
 	stats_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	stats_btn.pressed.connect(open_stats_screen)
 	move_row.add_child(stats_btn)
 
-	var dev_btn := _make_pill_button("DEV MODE", Color("#1f4550"), Palette.NITRO_CYAN)
+	var dev_btn := RunUi.focusable(_make_pill_button("DEV MODE", Color("#1f4550"), Palette.NITRO_CYAN))
 	dev_btn.custom_minimum_size.y = 42.0
 	dev_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	dev_btn.pressed.connect(func() -> void: open_dev_mode_screen())
@@ -3497,6 +3498,7 @@ func _build_pause_screen() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.follow_focus = true
 	outer.add_child(scroll)
 
 	var center := VBoxContainer.new()
@@ -3851,6 +3853,7 @@ func _build_gameover_screen() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.follow_focus = true
 	outer.add_child(scroll)
 
 	var center := VBoxContainer.new()
