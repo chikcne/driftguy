@@ -8,6 +8,11 @@
 Runs are separated by "+". The command returns when all of them are done, prints
 a short report of each and leaves the full logs in .godot/runs/. It exits 1 if a
 run failed or printed a script error.
+
+Two runs that differ only by "draw=off" must print the same digests, or it exits
+1 too: then the drawing changes the round, and headless runs, which skip it, play
+another one. "checks" compares every biome that way and reads the scripts for
+drawing that rolls dice.
 """
 import argparse
 import contextlib
@@ -24,6 +29,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+import draw_dice
+
 PROJECT = Path(__file__).resolve().parent.parent
 CACHE = PROJECT / ".godot"
 RUN_LOGS = CACHE / "runs"
@@ -31,7 +39,7 @@ IMPORT_STAMP = CACHE / "run_import.stamp"
 CLASS_CACHE = CACHE / "global_script_class_cache.cfg"
 QUEUE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "driftguy" / "queue"
 
-CHECKS = [
+VERIFIERS = [
     ["verify_upgrades"],
     ["verify_run"],
     ["verify_route"],
@@ -40,6 +48,20 @@ CHECKS = [
     ["verify_music"],
     ["verify_biome", "biome=desert"],
 ]
+UNDRAWN = "draw=off"
+ROUND_AROUND_MIDNIGHT = ["bench", "300", "1234", "1795"]
+SCENES = [
+    ["biome=desert"],
+    ["biome=plains"],
+    ["biome=rainforest"],
+    ["biome=suburban"],
+    ["biome=urban"],
+    ["biome=subterranean"],
+    ["biome=magma"],
+    ["biome=hell", "stage=ghosts"],
+    ["biome=hell", "stage=boss"],
+]
+CHECKS = VERIFIERS + [[*ROUND_AROUND_MIDNIGHT, *scene, *drawing] for scene in SCENES for drawing in ([], [UNDRAWN])]
 
 NOT_IMPORTED = {".godot", "native", "build", "__pycache__"}
 
@@ -47,6 +69,7 @@ HEADLESS_FLAGS = ["--headless"]
 WINDOW_FLAGS = ["--audio-driver", "Dummy"] + (["--display-driver", "x11", "--disable-vsync"] if sys.platform == "linux" else [])
 DESKTOP_DISPLAY = ":0"
 SCRIPT_ERROR = "SCRIPT ERROR"
+DIGEST = re.compile(r"^(?:state|gameplay) digest +(\S+)$", re.MULTILINE)
 ENGINE_NOISE = re.compile(r"^(Godot Engine v|WARNING: \d+ ObjectDB|ERROR: \d+ resources still in use|\s+at: (cleanup|clear) \(|\s*$)")
 CLASS_LINE = re.compile(r"^(?:class_name|extends|@tool|@icon|@abstract)\b.*", re.MULTILINE)
 CLASS_NAME = re.compile(r"^class_name\s+(\w+)", re.MULTILINE)
@@ -79,6 +102,10 @@ class Run:
     @property
     def failed(self):
         return self.code != 0 or self.script_errors > 0 or bool(self.stopped_because)
+
+    @property
+    def digests(self):
+        return DIGEST.findall(self.log.read_text(errors="replace"))
 
 
 def default_slots():
@@ -288,10 +315,12 @@ def log_path(words, number):
     return RUN_LOGS / f"{time.strftime('%m%d_%H%M%S')}_{os.getpid()}_{number}_{name}.log"
 
 
-def report(run, lines_shown):
+def report(run, lines_shown, brief):
     result = "FAILED" if run.failed else "ok"
     waited = f", queued {run.waited:.0f} s" if run.waited >= 1.0 else ""
-    print(f"== {run.title}: {result}, exit {run.code}, {run.seconds:.0f} s{waited}, peak {run.peak_mb} MB, {run.script_errors} script errors")
+    print(f"== {run.title}: {result}, exit {run.code}, {run.seconds:.0f} s{waited}, peak {run.peak_mb} MB, {run.script_errors} script errors", flush=True)
+    if brief and not run.failed and not run.notes:
+        return
     print(f"   {run.log}")
     for note in run.notes:
         print(f"   {note}")
@@ -309,6 +338,34 @@ def report(run, lines_shown):
     sys.stdout.flush()
 
 
+def drawn_and_undrawn(runs):
+    by_words = {tuple(run.words): run for run in runs}
+    for undrawn in runs:
+        drawn = by_words.get(tuple(word for word in undrawn.words if word != UNDRAWN))
+        if drawn is not undrawn and drawn and not drawn.failed and not undrawn.failed and (drawn.digests or undrawn.digests):
+            yield drawn, undrawn
+
+
+def report_what_drawing_changes(runs):
+    pairs = list(drawn_and_undrawn(runs))
+    changed = [(drawn, undrawn) for drawn, undrawn in pairs if drawn.digests != undrawn.digests]
+    if len(pairs) > len(changed):
+        print(f"== drawn and undrawn: ok, the same digests in {len(pairs) - len(changed)} of {len(pairs)}")
+    for drawn, undrawn in changed:
+        print(f"== {drawn.title}: FAILED, its drawing changes the round")
+        print(f"   digests {' '.join(drawn.digests)} drawn, {' '.join(undrawn.digests)} with {UNDRAWN}")
+        print("   see draw_rolls_dice() in design/BIOME_GUIDE.md")
+    return bool(changed)
+
+
+def report_drawing_that_rolls_dice():
+    problems = list(draw_dice.problems(PROJECT))
+    print(f"== drawing that rolls dice: {'FAILED' if problems else 'ok, all of it says so'}", flush=True)
+    for problem in problems:
+        print(f"   {problem}", flush=True)
+    return bool(problems)
+
+
 def parse_arguments():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--window", action="store_true", help="draw for real, in a window, for tools that take screenshots")
@@ -323,6 +380,7 @@ def parse_arguments():
 
 def main():
     parser, limits = parse_arguments()
+    is_checks = limits.words == ["checks"]
     wanted = split_runs(limits.words)
     if not wanted:
         parser.error("name a tool, or 'checks'")
@@ -331,16 +389,18 @@ def main():
             parser.error(f"there is no tools/{tool}.gd")
     signal.signal(signal.SIGTERM, lambda *_: (CHILDREN.stop_all(), os._exit(143)))
     RUN_LOGS.mkdir(parents=True, exist_ok=True)
+    unsound = is_checks and report_drawing_that_rolls_dice()
     import_if_needed(limits.slots)
     runs = [Run(words, log_path(words, number)) for number, words in enumerate(wanted)]
     with ThreadPoolExecutor(max_workers=len(runs)) as pool:
         try:
             for run in pool.map(lambda run: carry_out(run, limits), runs):
-                report(run, limits.lines)
+                report(run, limits.lines, brief=is_checks)
         except KeyboardInterrupt:
             CHILDREN.stop_all()
             raise
-    sys.exit(1 if any(run.failed for run in runs) else 0)
+    unsound |= report_what_drawing_changes(runs)
+    sys.exit(1 if unsound or any(run.failed for run in runs) else 0)
 
 
 if __name__ == "__main__":

@@ -51,6 +51,7 @@ static var glow_material: Material # unshaded vertex colours
 var ctx := BiomeContext.new()
 
 var _biome: Biome = null
+var draw_rolls_dice := false
 var _actors: Array[BiomeHazard] = [] # every hazard and creature built so far
 var _creatures: Array[BiomeCreature] = [] # the creatures among them
 var _thinkers: Array[EnemySystem.Enemy] = [] # live enemies whose kind has a "think"
@@ -233,6 +234,7 @@ func update(dt: float, time_s: float) -> void:
 		for hazard: BiomeHazard in here.hazards:
 			_build(hazard)
 			hazard.enter(ctx)
+		_note_dice()
 
 	if _dismissed:
 		_sweep_dismissed()
@@ -271,6 +273,12 @@ func _build(actor: BiomeHazard) -> void:
 	_actors.append(actor)
 	if actor is BiomeCreature:
 		_creatures.append(actor)
+	_note_dice()
+
+
+func _note_dice() -> void:
+	var rolls := func(actor: BiomeHazard) -> bool: return actor.draw_rolls_dice()
+	draw_rolls_dice = _creatures.any(rolls) or (_biome != null and _biome.hazards.any(rolls))
 
 
 # --- called by EnemySystem ---
@@ -328,6 +336,16 @@ func note_shielded(e: EnemySystem.Enemy) -> void:
 func draw(driver: BiomeCreature, e: EnemySystem.Enemy, time_s: float) -> void:
 	if not e.gone:
 		driver.draw_one(e, time_s, ctx)
+
+
+func draw_what_rolls_dice(time_s: float) -> void:
+	for creature in _creatures:
+		if creature.draw_rolls_dice():
+			creature.draw(time_s, ctx)
+	if _biome != null:
+		for hazard: BiomeHazard in _biome.hazards:
+			if hazard.draw_rolls_dice():
+				hazard.draw(time_s, ctx)
 
 
 func finish_render(time_s: float) -> void:

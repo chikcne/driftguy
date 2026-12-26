@@ -847,6 +847,10 @@ func _draw_wake(m: Mind, time_s: float, ctx: BiomeContext) -> void:
 		_bodies.push(x, y - 2.6 + 0.5 * sin(time_s * 4.0 - float(n)), z, m.heading)
 
 
+func draw_rolls_dice() -> bool:
+	return true
+
+
 func draw(time_s: float, ctx: BiomeContext) -> void:
 	for g in _globs:
 		var t := SimMath.saturate(g.t / g.span)

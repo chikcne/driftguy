@@ -4,7 +4,7 @@ extends SceneTree
 # spawner fielded, where it arrived, how hard it pressed on the car and how
 # fast the car levelled.
 #
-#   godot --path . --headless --fixed-fps 60 -s res://tools/census.gd -- [minutes] [seed] [start_seconds] [biome=<id>] [magnet=<metres>] [driver=path|circle]
+#   godot --path . --headless --fixed-fps 60 -s res://tools/census.gd -- [minutes] [seed] [start_seconds] [biome=<id>] [magnet=<metres>] [driver=path|circle] [draw=on]
 #
 # biome=<id> plays a round of that biome (default desert). magnet=<metres>
 # sets the base scrap pickup range (default 15, the plan's figure).
@@ -18,6 +18,9 @@ extends SceneTree
 # never turns back for scrap. driver=flat never loops: flat out up the path,
 # the player who only runs. driver=circle is the old loop that stays where it
 # started: the player who stops and is surrounded.
+#
+# A headless run skips the drawing nobody sees, which changes none of the
+# figures; draw=on leaves it in, to run the drawing code as well.
 #
 # The car cannot die (its health is topped up every frame, and what was topped
 # up is the "dmg" column) and takes a random card at every level-up, so its
@@ -64,6 +67,7 @@ var _start_seconds := 0.0
 var _biome := "desert"
 var _magnet := 15.0
 var _driver := "path"
+var _draw := false
 var _frame := 0
 var _started := false
 var _seen: Dictionary = {} # Enemy instance id -> true
@@ -110,6 +114,8 @@ func _initialize() -> void:
 			_magnet = float(arg.get_slice("=", 1))
 		elif arg.begins_with("driver="):
 			_driver = arg.get_slice("=", 1)
+		elif arg == "draw=on":
+			_draw = true
 		else:
 			match positional:
 				0: _minutes = float(arg)
@@ -125,6 +131,7 @@ func _initialize() -> void:
 func _setup_run() -> void:
 	DevTuning.set_value("pickup_radius", _magnet, false)
 	RoundHarness.start_round(_main, _biome, _seed)
+	RoundHarness.draw_only_if_seen(_main, _draw)
 	if _start_seconds > 0.0:
 		_main._advance_debug_time(_start_seconds)
 	_forward_molotov = _main._cb_throw_molotov

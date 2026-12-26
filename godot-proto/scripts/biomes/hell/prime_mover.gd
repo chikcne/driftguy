@@ -1366,6 +1366,10 @@ func _fly(dt: float, ctx: BiomeContext) -> void:
 
 # --- drawing ---
 
+func draw_rolls_dice() -> bool:
+	return true
+
+
 func draw(time_s: float, ctx: BiomeContext) -> void:
 	if ctx.biome.id != "hell" or mode == WON:
 		return
