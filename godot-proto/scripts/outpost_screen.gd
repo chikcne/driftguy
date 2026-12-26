@@ -397,16 +397,17 @@ func _poll_held_keys(delta: float) -> void:
 
 
 func _poll_pad(delta: float) -> void:
-	if Input.get_connected_joypads().is_empty():
+	var pad := RunUi.active_joypad()
+	if pad < 0:
 		return
-	var look := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	var look := Vector2(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y))
 	if look.length() < STICK_DEAD_ZONE:
 		look = Vector2.ZERO
-	var zoom := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT) - Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT)
+	var zoom := Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT) - Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT)
 	_turn_camera(look.x * HELD_YAW_DEG_PER_SECOND * delta, -look.y * HELD_TILT_DEG_PER_SECOND * delta, zoom * delta)
 
 	# The buttons come as events (_input); the left stick is read here.
-	var stick_y := Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)
+	var stick_y := Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y)
 	if stage == Stage.SHOPPING:
 		if _pressed_now("down", stick_y > 0.5):
 			shop.move_selection(1)

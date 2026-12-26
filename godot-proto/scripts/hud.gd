@@ -181,6 +181,7 @@ var _pause_gyro_btn: Button
 var _pause_detents_btn: Button
 var _pause_pro_btn: Button
 var _pause_ctrl_mode_hint: Label
+var _pause_ctrl_bindings_lbl: Label
 var _pause_dz_val: Label
 var _pause_dz_slider: HSlider
 var _pause_dz_reset: Button
@@ -479,10 +480,12 @@ class TwinStickTouchLayer:
 	}
 
 	var edit_mode := false
+	var controller_mode := false
 	var show_action_buttons := true
 	var gyro_steering := false
 	var haptic_detents := false
 	var pro_controls := false
+	var controller_pro_controls := true
 	var drift_inverted := false
 	var drift_scale := DRIFT_SCALE_DEFAULT
 	var pad_opacity := PAD_OPACITY_DEFAULT
@@ -639,6 +642,7 @@ class TwinStickTouchLayer:
 		cfg.set_value("settings", "gyro_steering", gyro_steering)
 		cfg.set_value("settings", "haptic_detents", haptic_detents)
 		cfg.set_value("settings", "pro_controls", pro_controls)
+		cfg.set_value("settings", "controller_pro_controls", controller_pro_controls)
 		cfg.set_value("settings", "steer_deadzone", steer_deadzone)
 		cfg.set_value("settings", "steer_sensitivity", steer_sensitivity)
 		cfg.set_value("settings", "steer_expo", steer_expo)
@@ -679,6 +683,9 @@ class TwinStickTouchLayer:
 		var saved_pro: Variant = cfg.get_value("settings", "pro_controls", false)
 		if saved_pro is bool:
 			pro_controls = saved_pro
+		var saved_ctrl_pro: Variant = cfg.get_value("settings", "controller_pro_controls", true)
+		if saved_ctrl_pro is bool:
+			controller_pro_controls = saved_ctrl_pro
 		var saved_dz: Variant = cfg.get_value("settings", "steer_deadzone", STEER_DEADZONE_DEFAULT)
 		if saved_dz is float or saved_dz is int:
 			steer_deadzone = clampf(float(saved_dz), STEER_DEADZONE_MIN, STEER_DEADZONE_MAX)
@@ -738,6 +745,25 @@ class TwinStickTouchLayer:
 		haptic_detents = enabled
 		if save_now:
 			save_layout()
+
+	func effective_pro_controls() -> bool:
+		return controller_pro_controls if (controller_mode and not edit_mode) else pro_controls
+
+	func set_controller_mode(enabled: bool) -> void:
+		if controller_mode == enabled:
+			return
+		controller_mode = enabled
+		if controller_mode and not edit_mode:
+			release_all()
+		queue_redraw()
+
+	func set_controller_pro_controls(enabled: bool, save_now: bool = true) -> void:
+		if controller_pro_controls == enabled:
+			return
+		controller_pro_controls = enabled
+		if save_now:
+			save_layout()
+		queue_redraw()
 
 	func set_pro_controls(enabled: bool, save_now: bool = true) -> void:
 		if pro_controls == enabled:
@@ -938,6 +964,8 @@ class TwinStickTouchLayer:
 		return best
 
 	func _gui_input(event: InputEvent) -> void:
+		if controller_mode and not edit_mode:
+			return
 		if event is InputEventScreenTouch:
 			var touch := event as InputEventScreenTouch
 			if edit_mode:
@@ -1081,6 +1109,8 @@ class TwinStickTouchLayer:
 		queue_redraw()
 
 	func _draw() -> void:
+		if controller_mode and not edit_mode:
+			return
 		var font := ThemeDB.fallback_font
 
 		# 1. Floating right drift bar
@@ -2122,13 +2152,29 @@ func _sync_haptic_detents_ui() -> void:
 		_pause_detents_btn.text = "Haptic Detents: ON" if are_haptic_detents_enabled() else "Haptic Detents: OFF"
 
 
+func is_controller_mode() -> bool:
+	return _touch_layer.controller_mode if _touch_layer != null else false
+
+
+func set_controller_mode(enabled: bool) -> void:
+	if _touch_layer == null or _touch_layer.controller_mode == enabled:
+		return
+	_touch_layer.set_controller_mode(enabled)
+	_sync_pro_controls_ui()
+	_sync_drift_scale_ui()
+	_sync_steer_tuning_ui()
+
+
 func is_pro_controls() -> bool:
-	return _touch_layer.pro_controls if _touch_layer != null else false
+	return _touch_layer.effective_pro_controls() if _touch_layer != null else false
 
 
 func set_pro_controls(enabled: bool) -> void:
 	if _touch_layer != null:
-		_touch_layer.set_pro_controls(enabled, true)
+		if _touch_layer.controller_mode and not _touch_layer.edit_mode:
+			_touch_layer.set_controller_pro_controls(enabled, true)
+		else:
+			_touch_layer.set_pro_controls(enabled, true)
 	_sync_pro_controls_ui()
 	_sync_action_buttons_ui()
 	_sync_drift_scale_ui()
@@ -2141,6 +2187,7 @@ func toggle_pro_controls() -> void:
 
 func _sync_pro_controls_ui() -> void:
 	var pro := is_pro_controls()
+	var ctrl := is_controller_mode()
 	if _pause_pro_btn != null:
 		_pause_pro_btn.text = "Pro Controls: ON  (Manual Handbrake)" if pro else "Pro Controls: OFF  (Smart Drift)"
 		var bg := Color("#5c311b") if pro else Color("#3c2823")
@@ -2148,6 +2195,7 @@ func _sync_pro_controls_ui() -> void:
 		_pause_pro_btn.add_theme_color_override("font_color", fg)
 		_pause_pro_btn.add_theme_color_override("font_hover_color", fg)
 		_pause_pro_btn.add_theme_color_override("font_pressed_color", fg)
+		_pause_pro_btn.add_theme_color_override("font_focus_color", fg)
 		var st := StyleBoxFlat.new()
 		st.bg_color = Color(bg.r, bg.g, bg.b, 0.94)
 		st.set_corner_radius_all(10)
@@ -2164,13 +2212,23 @@ func _sync_pro_controls_ui() -> void:
 		_pause_pro_btn.add_theme_stylebox_override("pressed", pressed)
 		_pause_pro_btn.add_theme_stylebox_override("hover", pressed)
 	if _pause_ctrl_mode_hint != null:
-		_pause_ctrl_mode_hint.text = (
-			"Full-range pure steering + dedicated moveable HB button (drag in Layout & Controls)."
-			if pro
-			else "Dual-zone Drift Bar: inner zone steers, outer zone progressively ramps handbrake."
-		)
+		if ctrl:
+			_pause_ctrl_mode_hint.text = (
+				"Controller Pro Mode (default): full-range stick steering + separate Handbrake button (RB / B / X)."
+				if pro
+				else "Controller Smart Drift: inner stick steers, outer stick ramps handbrake (RB / B / X also works)."
+			)
+		else:
+			_pause_ctrl_mode_hint.text = (
+				"Full-range pure steering + dedicated moveable HB button (drag in Layout & Controls)."
+				if pro
+				else "Dual-zone Drift Bar: inner zone steers, outer zone progressively ramps handbrake."
+			)
+	if _pause_ctrl_bindings_lbl != null:
+		_pause_ctrl_bindings_lbl.visible = ctrl
 	if _edit_pro_btn != null:
-		_edit_pro_btn.text = "PRO HB: ON" if pro else "PRO HB: OFF"
+		var touch_pro := _touch_layer.pro_controls if _touch_layer != null else false
+		_edit_pro_btn.text = "PRO HB: ON" if touch_pro else "PRO HB: OFF"
 
 
 func get_steer_deadzone() -> float:
@@ -3503,7 +3561,7 @@ func _build_pause_screen() -> void:
 	move_btn.pressed.connect(begin_layout_edit)
 	run_grid.add_child(move_btn)
 
-	_pause_mute_btn = _make_pause_button("Audio: ON", Color("#3c2823"), Palette.PAPER)
+	_pause_mute_btn = RunUi.focusable(_make_pause_button("Audio: ON", Color("#3c2823"), Palette.PAPER))
 	_pause_mute_btn.theme_type_variation = &"ToggleButton"
 	_pause_mute_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	_pause_mute_btn.pressed.connect(func() -> void: mute_pressed.emit())
@@ -3527,17 +3585,26 @@ func _build_pause_screen() -> void:
 	abandon_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	RunUi.ask_twice(abandon_btn, "End the run? Press again", func() -> void: abandon_pressed.emit())
 	run_grid.add_child(abandon_btn)
-	RunUi.chain_focus([_resume_btn, quit_btn, abandon_btn])
 
-	var ctrl_lbl := _make_caption("TOUCH & STEERING")
+	var ctrl_lbl := _make_caption("CONTROLS & STEERING")
 	ctrl_lbl.add_theme_color_override("font_color", Palette.CAR_STRIPE_ALT)
 	center.add_child(ctrl_lbl)
 
-	_pause_pro_btn = _make_pause_button("Pro Controls: OFF  (Smart Drift)", Color("#3c2823"), Palette.PAPER)
+	_pause_ctrl_bindings_lbl = Label.new()
+	_pause_ctrl_bindings_lbl.text = "CONTROLLER · LS Steer · RT Gas · LT Brake · RB / B / X Handbrake · A Nitro · LB / Y Dash · Start Pause"
+	_pause_ctrl_bindings_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_pause_ctrl_bindings_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause_ctrl_bindings_lbl.add_theme_font_size_override("font_size", 11)
+	_pause_ctrl_bindings_lbl.add_theme_color_override("font_color", Palette.NITRO_CYAN)
+	_pause_ctrl_bindings_lbl.visible = false
+	center.add_child(_pause_ctrl_bindings_lbl)
+
+	_pause_pro_btn = RunUi.focusable(_make_pause_button("Pro Controls: OFF  (Smart Drift)", Color("#3c2823"), Palette.PAPER))
 	_pause_pro_btn.theme_type_variation = &"ToggleButton"
 	_pause_pro_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	_pause_pro_btn.pressed.connect(toggle_pro_controls)
 	center.add_child(_pause_pro_btn)
+	RunUi.chain_focus([_resume_btn, _pause_mute_btn, quit_btn, abandon_btn, _pause_pro_btn])
 
 	_pause_ctrl_mode_hint = Label.new()
 	_pause_ctrl_mode_hint.text = "Dual-zone Drift Bar: inner zone steers, outer zone progressively ramps handbrake."
@@ -4716,6 +4783,10 @@ func set_profile(profile: Profile) -> void:
 	_profile = profile
 	if _dev_mode_ui != null:
 		_dev_mode_ui.set_progress_sources(_profile, _player_stats)
+
+
+func is_stats_open() -> bool:
+	return _overlay == OVERLAY_STATS
 
 
 func close_stats_screen() -> void:

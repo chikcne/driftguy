@@ -4,7 +4,10 @@
 # template_debug godot-cpp library for the desktop editor/headless binary.
 env = SConscript("../godot_cpp_env.py")
 env.Append(CPPPATH=["src/"])
-env.Append(CXXFLAGS=["-O3", "-DNDEBUG"])
+if env.get("is_msvc", False):
+    env.Append(CXXFLAGS=["/O2", "/DNDEBUG"])
+else:
+    env.Append(CXXFLAGS=["-O3", "-DNDEBUG"])
 
 sources = Glob("src/*.cpp")
 

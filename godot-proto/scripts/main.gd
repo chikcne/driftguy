@@ -17,6 +17,10 @@ const CAMERA_DISTANCE_LANDSCAPE_SLOW := 78.0
 const CAMERA_DISTANCE_LANDSCAPE_FAST := 102.0
 const CAMERA_FOV_LANDSCAPE_SLOW_DEG := 33.5
 const CAMERA_FOV_LANDSCAPE_FAST_DEG := 35.5
+# Mobile landscape reference aspect ratio (iPhone ~19.5:9 / 996x460).
+# Keeping tan(v_fov/2)^2 * aspect constant matches the visible gameplay area
+# on 16:9, 16:10, and ultrawide PC displays to mobile regardless of resolution.
+const MOBILE_REF_ASPECT := 996.0 / 460.0
 const CAMERA_LOOK_AHEAD_LANDSCAPE := 0.36
 const CAMERA_TARGET_FOLLOW_RATE := 5.0
 const CAMERA_DRIFT_ZOOM_EXTRA := 7.0
@@ -361,6 +365,7 @@ var _prewarm_frames := 0
 var _prev_nitro_key := false
 var _prev_reverse_dash_input := false
 var _prev_confirm_pad := false
+var _prev_cancel_pad := false
 var _prev_pause_pad := false
 var _prev_menu_dir := 0
 
@@ -546,6 +551,9 @@ func _ready() -> void:
 	_hud.debug_special_requested.connect(_debug_spawn_special)
 	if OS.has_feature("mobile"):
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
+	elif DisplayServer.get_name() != "headless" and get_tree().current_scene == self:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+	_hud.set_controller_mode(_controller_connected())
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_sync_orientation_camera()
 
@@ -835,15 +843,26 @@ func _end_prewarm() -> void:
 	_smoke.set_prewarm(false)
 
 
+func _input(event: InputEvent) -> void:
+	RunUi.note_joypad_event(event)
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var code: Key = event.keycode
+	if not OS.has_feature("mobile") and (code == KEY_F11 or ((code == KEY_ENTER or code == KEY_KP_ENTER) and event.alt_pressed)):
+		var mode := DisplayServer.window_get_mode()
+		if mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+		else:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 		return
 	if _phase == GamePhase.CREATOR and _creator != null:
 		_creator.call("handle_key_input", event)
 		if _phase != GamePhase.CREATOR:
 			_hud.play_ui_back()
 		return
-	var code: Key = event.keycode
 	if code == KEY_F2 and is_desktop_creator_available() and _phase in [GamePhase.TITLE, GamePhase.PLAYING, GamePhase.PAUSED]:
 		_hud.play_ui_confirm()
 		_open_smoke_creator()
@@ -906,6 +925,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	var dt := minf(delta, MAX_FRAME_SECONDS)
 	_clock += dt
+	_hud.set_controller_mode(_controller_connected())
 	_poll_gamepad_menus()
 
 	match _phase:
@@ -949,12 +969,18 @@ func _process(delta: float) -> void:
 			_end_prewarm()
 
 
+func _active_joypad() -> int:
+	return RunUi.active_joypad()
+
+
 func _controller_connected() -> bool:
-	return not Input.get_connected_joypads().is_empty()
+	return _active_joypad() >= 0
 
 
 func _on_viewport_resized() -> void:
 	_sync_orientation_camera()
+	if _camera != null and _biomes != null:
+		_update_camera(0.0)
 
 
 func _sync_orientation_camera() -> void:
@@ -969,55 +995,68 @@ func _sync_orientation_camera() -> void:
 func _poll_gamepad_menus() -> void:
 	if _phase == GamePhase.CREATOR:
 		return
-	if not _controller_connected():
+	var pad := _active_joypad()
+	if pad < 0:
+		_prev_confirm_pad = false
+		_prev_cancel_pad = false
+		_prev_pause_pad = false
+		_prev_menu_dir = 0
 		return
-	var pad_confirm := Input.is_joy_button_pressed(0, JOY_BUTTON_A)
-	var pad_pause := Input.is_joy_button_pressed(0, JOY_BUTTON_START)
-	var stick_x := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
+	var pad_confirm := Input.is_joy_button_pressed(pad, JOY_BUTTON_A)
+	var pad_cancel := Input.is_joy_button_pressed(pad, JOY_BUTTON_B)
+	var pad_pause := Input.is_joy_button_pressed(pad, JOY_BUTTON_START)
+	var stick_x := Input.get_joy_axis(pad, JOY_AXIS_LEFT_X)
 	var dir := 0
-	if stick_x < -0.5 or Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_LEFT):
+	if stick_x < -0.5 or Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_LEFT):
 		dir = -1
-	elif stick_x > 0.5 or Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_RIGHT):
+	elif stick_x > 0.5 or Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_RIGHT):
 		dir = 1
 
 	var confirm_edge := pad_confirm and not _prev_confirm_pad
+	var cancel_edge := pad_cancel and not _prev_cancel_pad
 	var pause_edge := pad_pause and not _prev_pause_pad
 	var dir_edge := dir if dir != _prev_menu_dir else 0
 	_prev_confirm_pad = pad_confirm
+	_prev_cancel_pad = pad_cancel
 	_prev_pause_pad = pad_pause
 	_prev_menu_dir = dir
 
 	if _hud.is_editing_layout():
-		# The menus are hidden behind the editor. Start closes it, as Escape does.
-		if pause_edge:
+		# The menus are hidden behind the editor. Start or B closes it, as Escape does.
+		if pause_edge or cancel_edge:
 			_hud.play_ui_back()
 			_hud.end_layout_edit()
 		return
 	if _hud.is_dev_mode_open():
-		if pause_edge:
+		if pause_edge or cancel_edge:
 			_hud.play_ui_back()
 			_hud.handle_dev_mode_back()
 		return
 	if _hud.is_debug_open():
-		if pause_edge:
+		if pause_edge or cancel_edge:
 			_hud.play_ui_back()
 			_hud.close_debug_screen()
 		return
 	if _hud.is_build_open():
-		if pause_edge:
+		if pause_edge or cancel_edge:
 			_hud.play_ui_back()
 			_hud.close_build_screen()
 		return
+	if _hud.is_stats_open():
+		if pause_edge or cancel_edge:
+			_hud.play_ui_back()
+			_hud.close_stats_screen()
+		return
 
 	# A goes to whichever button has focus on the title, pause, outpost and
-	# game-over screens (RunMenus), so only Start is read here for those.
+	# game-over screens (RunMenus), so only Start / B are read here for those.
 	match _phase:
 		GamePhase.PLAYING:
 			if pause_edge:
 				_hud.play_ui_back()
 				_set_phase(GamePhase.PAUSED)
 		GamePhase.PAUSED:
-			if pause_edge:
+			if pause_edge or cancel_edge:
 				_hud.play_ui_confirm()
 				_set_phase(GamePhase.PLAYING)
 		GamePhase.LEVELUP:
@@ -1061,8 +1100,12 @@ func _set_phase(new_phase: int) -> void:
 		_touch_zone = GYRO_ZONE_CENTER
 		_touch_sign = 0.0
 		_hb_was_held = false
-	if new_phase != GamePhase.PLAYING and _dashing():
-		_end_reverse_dash()
+	if new_phase != GamePhase.PLAYING:
+		var pad := _active_joypad()
+		if pad >= 0:
+			Input.stop_joy_vibration(pad)
+		if _dashing():
+			_end_reverse_dash()
 	_hud.show_phase(new_phase)
 	if new_phase == GamePhase.GAMEOVER:
 		_hud.show_game_over_stats(float(_run_result.get("seconds", _time)), int(_run_result.get("kills", _kills)), int(_run_result.get("level", _level)))
@@ -1330,34 +1373,61 @@ func _simulate(dt: float) -> void:
 		_haptic_echo_timer -= dt
 		if _haptic_echo_timer <= 0.0:
 			_haptic(_haptic_echo_ms, _haptic_echo_amp)
-	var pad_connected := _controller_connected()
+	var pad_id := _active_joypad()
+	var pad_connected := pad_id >= 0
 	var pad_steer := 0.0
 	var pad_throttle := 0.0
 	var pad_brake := 0.0
 	var pad_handbrake := false
+	var pad_handbrake_amount := 0.0
 	var pad_nitro := false
 	var pad_dash := false
 	var pad_tail_drift_1d := 0.0
 	if pad_connected:
-		var sx := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
-		if absf(sx) > 0.12:
-			pad_steer = clampf((absf(sx) - 0.12) / 0.88, 0.0, 1.0) * signf(sx)
-		var rx := Input.get_joy_axis(0, JOY_AXIS_RIGHT_X)
+		var sx := Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_X)
+		var pad_dz := maxf(0.10, _steer_deadzone())
+		var abs_sx := absf(sx)
+		if _is_pro_controls():
+			# Controller Pro Mode (default): full-range pure steering + separate
+			# handbrake button (RB / B / X).
+			if abs_sx > pad_dz:
+				var steer_full := clampf(1.0 / maxf(0.1, _steer_sensitivity()), pad_dz + 0.08, 1.0)
+				var norm := clampf((abs_sx - pad_dz) / maxf(0.05, steer_full - pad_dz), 0.0, 1.0)
+				pad_steer = pow(norm, _steer_expo()) * signf(sx)
+		else:
+			# Smart Drift mode: inner stick steers, outer stick progressively ramps handbrake.
+			if abs_sx > pad_dz:
+				var steer_full := clampf(DevTuning.drift_pad_steer_full / maxf(0.1, _steer_sensitivity()), pad_dz + 0.08, 0.96)
+				var norm := clampf((abs_sx - pad_dz) / maxf(0.05, steer_full - pad_dz), 0.0, 1.0)
+				pad_steer = pow(norm, _steer_expo()) * signf(sx)
+			pad_handbrake_amount = _drift_bar_handbrake(abs_sx)
+		var rx := Input.get_joy_axis(pad_id, JOY_AXIS_RIGHT_X)
 		if absf(rx) > 0.14:
 			pad_tail_drift_1d = clampf((absf(rx) - 0.14) / 0.86, 0.0, 1.0) * signf(rx)
-		pad_throttle = maxf(0.0, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT))
-		pad_brake = maxf(0.0, Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT))
-		pad_handbrake = Input.is_joy_button_pressed(0, JOY_BUTTON_B) or Input.is_joy_button_pressed(0, JOY_BUTTON_X) or Input.is_joy_button_pressed(0, JOY_BUTTON_RIGHT_SHOULDER)
-		pad_nitro = Input.is_joy_button_pressed(0, JOY_BUTTON_A)
-		pad_dash = Input.is_joy_button_pressed(0, JOY_BUTTON_Y) or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER)
+		var rt := Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_RIGHT)
+		var lt := Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_LEFT)
+		pad_throttle = clampf((rt - 0.05) / 0.95, 0.0, 1.0) if rt > 0.05 else 0.0
+		pad_brake = clampf((lt - 0.05) / 0.95, 0.0, 1.0) if lt > 0.05 else 0.0
+		pad_handbrake = (
+			Input.is_joy_button_pressed(pad_id, JOY_BUTTON_B)
+			or Input.is_joy_button_pressed(pad_id, JOY_BUTTON_X)
+			or Input.is_joy_button_pressed(pad_id, JOY_BUTTON_RIGHT_SHOULDER)
+		)
+		if pad_handbrake:
+			pad_handbrake_amount = 1.0
+		pad_nitro = Input.is_joy_button_pressed(pad_id, JOY_BUTTON_A)
+		pad_dash = (
+			Input.is_joy_button_pressed(pad_id, JOY_BUTTON_Y)
+			or Input.is_joy_button_pressed(pad_id, JOY_BUTTON_LEFT_SHOULDER)
+		)
 
 	var brake := maxf(pad_brake, 1.0 if key_brake else 0.0)
 	var handbrake := key_handbrake or pad_handbrake
-	var handbrake_amount := 1.0 if handbrake else 0.0
+	var handbrake_amount := maxf(pad_handbrake_amount, 1.0 if handbrake else 0.0)
 	var steer := 0.0
 	var throttle := 0.0
 
-	var manual_drive := pad_connected or key_left or key_right or key_throttle or key_brake
+	var manual_drive := pad_connected or key_left or key_right or key_throttle or key_brake or key_handbrake
 	if manual_drive:
 		_left_in_brake_zone = false
 		_hb_was_held = false
@@ -3350,7 +3420,8 @@ func _update_camera(dt: float) -> void:
 	var dist := _cam_distance + DevTuning.nitrous_pullback * _nitro_pull
 
 	_cam_foreshortening = sin_p
-	_camera.fov = _cam_fov + NITROUS_FOV_DEG * _nitro_view + NITROUS_FOV_KICK_DEG * _nitro_kick * _nitro_kick
+	var base_fov := _cam_fov + NITROUS_FOV_DEG * _nitro_view + NITROUS_FOV_KICK_DEG * _nitro_kick * _nitro_kick
+	_camera.fov = _aspect_matched_fov(base_fov)
 	_camera.position = _cam_target + cam_dir * dist + shake_vec
 	_camera.look_at(_cam_target + shake_vec, Vector3.UP)
 	# Counter-rotate around the view axis so the desert stays level with gravity.
@@ -3359,6 +3430,15 @@ func _update_camera(dt: float) -> void:
 	SimMath.update_view(_camera)
 	if _hud != null:
 		_hud.set_view_roll(_view_roll)
+
+
+func _aspect_matched_fov(ref_fov_deg: float) -> float:
+	var vp := get_viewport().get_visible_rect().size
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		return ref_fov_deg
+	var aspect := clampf(vp.x / vp.y, 1.2, 3.6)
+	var half_tan := tan(deg_to_rad(ref_fov_deg) * 0.5) * sqrt(MOBILE_REF_ASPECT / aspect)
+	return rad_to_deg(2.0 * atan(half_tan))
 
 
 # A single tap with a chosen feel: Core Haptics when available, else a plain vibration.
@@ -3400,6 +3480,12 @@ func _haptic_train(
 func _haptic(ms: int, amplitude: float = -1.0) -> void:
 	if OS.has_feature("mobile"):
 		Input.vibrate_handheld(ms, amplitude)
+	else:
+		var pad := _active_joypad()
+		if pad >= 0 and ms > 0:
+			var amp := clampf(amplitude if amplitude >= 0.0 else 0.65, 0.0, 1.0)
+			var dur := clampf(float(ms) / 1000.0, 0.015, 0.25)
+			Input.start_joy_vibration(pad, amp * 0.7, amp, dur)
 
 
 func _setup_environment() -> void:

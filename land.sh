@@ -41,7 +41,10 @@ require_landable_worktree() {
 
 native_library_available() {
   local platform=linux
-  [ "$(uname)" != Darwin ] || platform=macos
+  case "$(uname)" in
+    Darwin) platform=macos ;;
+    MINGW*|MSYS*|CYGWIN*) platform=windows ;;
+  esac
   compgen -G "$1/addons/sim_accel/bin/*.$platform.*" >/dev/null
 }
 

@@ -22,6 +22,16 @@ if [ "$(uname)" = Linux ]; then
   exit 0
 fi
 
+case "$(uname)" in
+  MINGW*|MSYS*|CYGWIN*)
+    "$SCONS" -j"$JOBS" platform=windows arch=x86_64 target=template_debug use_mingw=yes
+    rm -f "$BIN"/liblib*.a
+    strip --strip-unneeded "$BIN/libhaptics.windows.template_debug.x86_64.dll"
+    echo "Built Windows x86_64 extension into $(cd "$BIN" && pwd)"
+    exit 0
+    ;;
+esac
+
 "$SCONS" -j"$JOBS" platform=ios arch=arm64 ios_simulator=no target=template_release
 "$SCONS" -j"$JOBS" platform=macos arch=arm64 target=template_debug
 

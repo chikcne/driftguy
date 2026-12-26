@@ -28,8 +28,8 @@ buses/gui_theme_bus="UI"
 
 window/size/viewport_width=590
 window/size/viewport_height=590
-window/size/window_width_override=996
-window/size/window_height_override=460
+window/size/window_width_override=1600
+window/size/window_height_override=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4

@@ -10,6 +10,30 @@ const DIM_TEXT := Color(0.98, 0.94, 0.87, 0.74)
 const PANEL_COLOR := Color(0.21, 0.145, 0.125, 0.94)
 const SIDE_MARGIN := 68 # clears the notch on a landscape phone, as the HUD's screens do
 
+static var _active_joypad := -1
+
+
+static func note_joypad_event(event: InputEvent) -> void:
+	if event is InputEventJoypadButton:
+		var jb := event as InputEventJoypadButton
+		if jb.pressed:
+			_active_joypad = jb.device
+	elif event is InputEventJoypadMotion:
+		var jm := event as InputEventJoypadMotion
+		if absf(jm.axis_value) > 0.35:
+			_active_joypad = jm.device
+
+
+static func active_joypad() -> int:
+	var pads := Input.get_connected_joypads()
+	if pads.is_empty():
+		_active_joypad = -1
+		return -1
+	if _active_joypad >= 0 and pads.has(_active_joypad):
+		return _active_joypad
+	_active_joypad = pads[0]
+	return _active_joypad
+
 
 # Lets keyboard and gamepad land on a button, and shows where they are.
 static func focusable(btn: Button) -> Button:
