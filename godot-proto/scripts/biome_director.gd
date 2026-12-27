@@ -35,6 +35,7 @@ const NEMESIS_JACKPOT := 400.0 # scrap a tier 1 nemesis drops; each tier above a
 const JACKPOT_PIECES := 24
 const FINAL_BOSS_WARNING := 6.0
 const FINAL_BOSS_REACH := 450.0 # metres of path left at which the final boss comes
+const STAGE_DISTANCE := 500.0
 const MAX_MARKS := 16
 const MARK_CLOSING_SCALE := 2.6
 const MAX_LANES := 8
@@ -51,8 +52,11 @@ static var glow_material: Material # unshaded vertex colours
 var ctx := BiomeContext.new()
 
 var _biome: Biome = null
-var _actors: Array[BiomeHazard] = [] # every hazard and creature built so far
+var _actors: Array[BiomeHazard] = [] # activated by entry or spawn, never by staging
 var _creatures: Array[BiomeCreature] = [] # the creatures among them
+var _drawn_actors := {}
+var _stage_progress := {}
+var _staging := false
 var _thinkers: Array[EnemySystem.Enemy] = [] # live enemies whose kind has a "think"
 var _dismissed := false
 var _nemesis_tier := 0
@@ -170,6 +174,15 @@ func setup(main: Node) -> void:
 		_patches.append(_ground_mesh("BiomePatch_%d" % i, disc, _patch_mats[i]))
 
 
+func _exit_tree() -> void:
+	# Scene teardown can bypass the normal biome exit.
+	if _biome is BiomeHell:
+		(_biome as BiomeHell).clear_callbacks()
+	# Even a staged actor can own nodes outside its batches (lights, audio).
+	# A replacement game scene needs fresh actors after those nodes are freed.
+	Biomes._by_id.clear()
+
+
 static func _ground_material(priority: int) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -234,6 +247,15 @@ func update(dt: float, time_s: float) -> void:
 			_build(hazard)
 			hazard.enter(ctx)
 
+	# A direct start or teleport can skip the approach. Finish any remaining
+	# looks one per frame while playing, with normal lazy binding on spawn.
+	if not stage_next(here):
+		var into := Route.into_biome(ctx.car.x)
+		if into >= Route.BIOME_SPAN - STAGE_DISTANCE:
+			stage_next(Biomes.at(ctx.car.x + STAGE_DISTANCE, ctx.car.z))
+		elif into <= STAGE_DISTANCE:
+			stage_next(Biomes.at(ctx.car.x - STAGE_DISTANCE, ctx.car.z))
+
 	if _dismissed:
 		_sweep_dismissed()
 	_biome.update(dt, ctx)
@@ -262,12 +284,46 @@ func _leave_biome() -> void:
 	ctx.camera_lean = Vector2.ZERO
 
 
+# One cache fill per frame. Keep declaration order as later hazards can use
+# earlier ones' materials. Only update() at the border calls enter().
+func stage_next(biome: Biome) -> bool:
+	var step: int = _stage_progress.get(biome, 0)
+	if step < 0:
+		return false
+	if step == 0:
+		BiomeProps.meshes_for(biome.id)
+		_stage_progress[biome] = 1
+		return true
+	var actors := biome.creatures.size() + biome.hazards.size()
+	while step <= actors:
+		var index := step - 1
+		step += 1
+		var actor: BiomeHazard = biome.creatures[index] if index < biome.creatures.size() else biome.hazards[index - biome.creatures.size()]
+		if actor._built:
+			continue
+		_staging = true
+		_build(actor)
+		_staging = false
+		_stage_progress[biome] = step
+		return true
+	var look := step - actors - 1
+	if look < biome.variants.size():
+		var spec: EnemySystem.EnemySpec = ctx.enemies.specs.get(biome.variants[look]["id"])
+		if spec != null:
+			ctx.enemies.variants.look_mesh(spec, "body")
+		_stage_progress[biome] = step + 1
+		return true
+	_stage_progress[biome] = -1
+	return false
+
+
 func _build(actor: BiomeHazard) -> void:
-	if actor._built:
+	if not actor._built:
+		actor._built = true
+		actor._stage = self
+		actor.build(ctx)
+	if _staging or _actors.has(actor):
 		return
-	actor._built = true
-	actor._stage = self
-	actor.build(ctx)
 	_actors.append(actor)
 	if actor is BiomeCreature:
 		_creatures.append(actor)
@@ -301,7 +357,7 @@ func clear_enemies() -> void:
 
 
 func begin_render() -> void:
-	for actor in _actors:
+	for actor: BiomeHazard in _drawn_actors:
 		for batch in actor._batches:
 			batch.begin()
 	_marks_used = 0
@@ -337,8 +393,19 @@ func finish_render(time_s: float) -> void:
 		for hazard: BiomeHazard in _biome.hazards:
 			hazard.draw(time_s, ctx)
 	for actor in _actors:
+		# A previously empty batch already starts at zero. Check after all
+		# draws since actors can also push into another actor's light batches.
+		var was_drawn := _drawn_actors.has(actor)
+		var drawn := false
 		for batch in actor._batches:
-			batch.commit()
+			if batch.count > 0:
+				drawn = true
+			if was_drawn or batch.count > 0:
+				batch.commit()
+		if drawn and not was_drawn:
+			_drawn_actors[actor] = true
+		elif was_drawn and not drawn:
+			_drawn_actors.erase(actor)
 	for fire in _fires:
 		var flicker := 0.75 + 0.25 * sin(time_s * 17.0 + fire.x)
 		mark_patch(fire.x, fire.z, fire.radius, Color(1.0, 0.42, 0.08, 0.34 * flicker * SimMath.saturate(fire.life / 0.6)))

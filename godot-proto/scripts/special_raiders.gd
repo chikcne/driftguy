@@ -101,9 +101,17 @@ var on_player_hit: Callable # (damage, kind: "bomber", x, z)
 var on_blast: Callable # (x, z, radius, enemy_damage, burn_seconds, delayed)
 var on_scrap_spill: Callable # (x, z, pieces, total_scrap)
 var on_hoarder_jackpot: Callable # (x, z)
-var on_fx: Callable # (name, x, z, size)
+var on_fx: Callable: # (name, x, z, size)
+	set(value):
+		on_fx = value
+		if _enemies != null:
+			_enemies.configure_bombers()
 
 var _enemies: EnemySystem
+var _specialists: Array[EnemySystem.Enemy] = []
+var _indices := PackedInt32Array()
+var _aura_sources: Array[EnemySystem.Enemy] = []
+var _rallied: Array[EnemySystem.Enemy] = []
 var _near: Array[EnemySystem.Enemy] = []
 
 var _bombers: SimMath.InstanceBatch
@@ -127,6 +135,7 @@ var _rings_used := 0
 func setup(enemies: EnemySystem) -> void:
 	_enemies = enemies
 	enemies.specials = self
+	enemies.configure_bombers()
 	var mat := enemies.enemy_material
 
 	var glow_mat := StandardMaterial3D.new()
@@ -189,6 +198,10 @@ static func _trait(e: EnemySystem.Enemy, key: String, fallback: float) -> float:
 
 
 func clear() -> void:
+	_specialists.clear()
+	_indices.clear()
+	_aura_sources.clear()
+	_rallied.clear()
 	_near.clear()
 	for ring in _ring_nodes:
 		ring.visible = false
@@ -196,6 +209,7 @@ func clear() -> void:
 
 
 func on_spawn(e: EnemySystem.Enemy) -> void:
+	_specialists.append(e)
 	match e.spec.kind:
 		"bomber":
 			e.mon_state = BOMBER_CHASE
@@ -254,15 +268,23 @@ func steer(
 
 func update(dt: float, time_s: float, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:
 	var active := _enemies.active
-	var hp_scale := EnemySystem.Spawner.hp_scale_at(time_s)
-	var drummers: Array[EnemySystem.Enemy] = []
-
-	for i in range(active.size() - 1, -1, -1):
+	if _specialists.is_empty() and _rallied.is_empty():
+		return
+	# Native sweeps swap-remove enemies. Recover the current indices with
+	# Array.find so simultaneous actions still run in reverse active order.
+	_indices.clear()
+	_aura_sources.clear()
+	for i in range(_specialists.size() - 1, -1, -1):
+		var index := active.find(_specialists[i])
+		if index < 0:
+			_specialists.remove_at(i)
+		else:
+			_indices.append(index)
+	_indices.sort()
+	for j in range(_indices.size() - 1, -1, -1):
+		var i := _indices[j]
 		var e := active[i]
-		var spec := e.spec as EnemySystem.EnemySpec
-		if not spec.custom_raider or spec.driver != null:
-			continue
-		var kind := spec.kind
+		var kind := e.spec.kind
 		# Primed bombers still tick their fuse when netted (but frost freeze holds it).
 		if kind == "bomber" and e.mon_state == BOMBER_PRIMED and e.net_timer > 0.0 and e.seize_timer <= 0.0:
 			e.mon_timer -= dt
@@ -273,7 +295,7 @@ func update(dt: float, time_s: float, car: CarBody, smoke: SmokeSystem, damage_s
 		elif kind == "hoarder":
 			_check_hoarder_spill(e, car, smoke)
 		elif kind == "drummer":
-			drummers.append(e)
+			_aura_sources.append(e)
 		elif kind == "carrier" and e.mon_phase > 0.5:
 			e.mon_phase = 0.0
 			_drop_pods(e, smoke)
@@ -289,7 +311,7 @@ func update(dt: float, time_s: float, car: CarBody, smoke: SmokeSystem, damage_s
 			active.pop_back()
 			_enemies._grid_valid = false
 			e.life = EnemySystem.LIFE_GONE
-			_hatch_pod(e, time_s, hp_scale, car, smoke)
+			_hatch_pod(e, time_s, EnemySystem.Spawner.hp_scale_at(time_s), car, smoke)
 		elif e.mon_state == SPECIAL_LEAVING:
 			active[i] = active[active.size() - 1]
 			active.pop_back()
@@ -300,7 +322,7 @@ func update(dt: float, time_s: float, car: CarBody, smoke: SmokeSystem, damage_s
 			if kind == "hoarder" and on_fx.is_valid():
 				on_fx.call("hoarder_escape", e.x, e.z, 1.0)
 
-	_update_drummer_auras(dt, drummers)
+	_update_drummer_auras(dt, _aura_sources)
 	_apply_rally_buffs(dt)
 
 
@@ -614,12 +636,23 @@ func _update_drummer_auras(dt: float, drummers: Array[EnemySystem.Enemy]) -> voi
 					ally.hp = minf(ally.max_hp, ally.hp + ally.max_hp * heal_frac)
 
 
+func note_rally(e: EnemySystem.Enemy) -> void:
+	if not _rallied.has(e):
+		_rallied.append(e)
+
+
 func _apply_rally_buffs(dt: float) -> void:
 	var bonus := DevTuning.drummer_speed_bonus
-	for e in _enemies.active:
-		if e.rally_timer <= 0.0:
+	for i in range(_rallied.size() - 1, -1, -1):
+		var e := _rallied[i]
+		if e.rally_timer <= 0.0 or e.life == EnemySystem.LIFE_GONE or e.life == EnemySystem.LIFE_WRECK:
+			_rallied.remove_at(i)
+			continue
+		if e.life != EnemySystem.LIFE_ACTIVE:
 			continue
 		e.rally_timer = maxf(0.0, e.rally_timer - dt)
+		if e.rally_timer <= 0.0:
+			_rallied.remove_at(i)
 		if bonus <= 0.0 or e.net_timer > 0.0 or e.seize_timer > 0.0 or e.spec.anchored or e.spec.speed <= 0.0:
 			continue
 		var fx := sin(e.heading)
@@ -825,8 +858,8 @@ func draw(e: EnemySystem.Enemy, time_s: float) -> void:
 
 func finish_render(time_s: float) -> void:
 	# Draw unmistakable pulsing crimson-gold rally markers over every buffed ally.
-	for e in _enemies.active:
-		if e.rally_timer <= 0.0:
+	for e in _rallied:
+		if e.life != EnemySystem.LIFE_ACTIVE or e.rally_timer <= 0.0:
 			continue
 		if not SimMath.in_view(e.x, e.z, 6.0):
 			continue

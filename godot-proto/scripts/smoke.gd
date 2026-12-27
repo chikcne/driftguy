@@ -143,6 +143,13 @@ var steam_flashes := PackedVector2Array()
 var static_surges := PackedVector2Array()
 var cloud_bolts := PackedVector2Array()
 
+var _shadow_mesh: MultiMesh
+var _sun: DirectionalLight3D
+var _sun_shadows := true
+var _can_shadow := _fast.has_method(&"set_dense_shadow_multimesh")
+var _can_lod := _fast.has_method(&"set_dense_lod_multimesh")
+var _dense_proxies: Array[MultiMesh] = []
+var _prewarming := false
 var _dense_mm: MultiMesh
 var _dense_mmi: MultiMeshInstance3D
 var _dense_mat: ShaderMaterial
@@ -151,7 +158,25 @@ var _dust_mmi: MultiMeshInstance3D
 
 
 func set_prewarm(active: bool, sim_x: float = 0.0, y: float = 0.0, sim_z: float = 0.0) -> void:
-	_fast.set_prewarm(active, Vector3(sim_x, y, -sim_z))
+	sync_sun_shadows()
+	var pos := Vector3(sim_x, y, -sim_z)
+	_fast.set_prewarm(active, pos)
+	_prewarming = active
+	# FastSmoke toggles a flag for its next update. Hide the temporary
+	# instances immediately if the title is paused before that update.
+	if not active and count == 0 and _dense_mm != null:
+		RenderingServer.multimesh_set_visible_instances(_dense_mm.get_rid(), 0)
+		RenderingServer.multimesh_set_visible_instances(_dust_mm.get_rid(), 0)
+		_dense_mmi.visible = false
+		_dust_mmi.visible = false
+	for mm in _dense_proxies:
+		if mm == _shadow_mesh and not _sun_shadows:
+			continue
+		if active:
+			mm.set_instance_transform(0, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001), pos))
+			mm.set_instance_color(0, Color.WHITE)
+			mm.set_instance_custom_data(0, Color(0, 1, 0, 1))
+		RenderingServer.multimesh_set_visible_instances(mm.get_rid(), 1 if active else 0)
 
 
 func _init_kind_tables() -> void:
@@ -239,15 +264,9 @@ func sync_mix_tables() -> void:
 	mix_table_rev += 1
 
 
-func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Vector3) -> void:
+func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Vector3, sun: DirectionalLight3D = null) -> void:
+	_sun = sun
 	_init_kind_tables()
-
-	# Dense cel-shaded clustered smoke sphere mesh
-	var sphere := SphereMesh.new()
-	sphere.radius = 1.0
-	sphere.height = 2.0
-	sphere.radial_segments = 12
-	sphere.rings = 6
 
 	var lump_shader: Shader = load("res://shaders/smoke_lump.gdshader")
 	_dense_mat = ShaderMaterial.new()
@@ -259,29 +278,9 @@ func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Ve
 	_dense_mat.set_shader_parameter("fog_color", fog_color)
 	_dense_mat.set_shader_parameter("fog_range", Vector2(fog_start, fog_end))
 
-	_dense_mm = MultiMesh.new()
-	_dense_mm.transform_format = MultiMesh.TRANSFORM_3D
-	_dense_mm.use_colors = true
-	_dense_mm.use_custom_data = true
-	_dense_mm.mesh = sphere
-	_dense_mm.instance_count = MAX_DENSE
-	_dense_mm.visible_instance_count = 0
-	_dense_mm.custom_aabb = SimMath.HUGE_AABB
-
-	_dense_mmi = MultiMeshInstance3D.new()
-	_dense_mmi.name = "SmokeClouds"
-	_dense_mmi.multimesh = _dense_mm
-	_dense_mmi.material_override = _dense_mat
-	_dense_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	_dense_mmi.visible = false
-	add_child(_dense_mmi)
-
-	# Translucent ground dust puffs
-	var dust_sphere := SphereMesh.new()
-	dust_sphere.radius = 1.0
-	dust_sphere.height = 2.0
-	dust_sphere.radial_segments = 8
-	dust_sphere.rings = 4
+	_dense_mmi = _make_batch("SmokeClouds", _puff_mesh(12, 6), MAX_DENSE, _dense_mat)
+	_dense_mm = _dense_mmi.multimesh
+	_dense_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if _can_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 	var dust_shader: Shader = load("res://shaders/smoke_dust.gdshader")
 	var dust_mat := ShaderMaterial.new()
@@ -289,24 +288,72 @@ func setup(fog_color: Color, fog_start: float, fog_end: float, sun_dir_godot: Ve
 	dust_mat.set_shader_parameter("fog_color", fog_color)
 	dust_mat.set_shader_parameter("fog_range", Vector2(fog_start, fog_end))
 
-	_dust_mm = MultiMesh.new()
-	_dust_mm.transform_format = MultiMesh.TRANSFORM_3D
-	_dust_mm.use_colors = true
-	_dust_mm.use_custom_data = true
-	_dust_mm.mesh = dust_sphere
-	_dust_mm.instance_count = MAX_DUST
-	_dust_mm.visible_instance_count = 0
-	_dust_mm.custom_aabb = SimMath.HUGE_AABB
-
-	_dust_mmi = MultiMeshInstance3D.new()
-	_dust_mmi.name = "SmokeDust"
-	_dust_mmi.multimesh = _dust_mm
-	_dust_mmi.material_override = dust_mat
-	_dust_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_dust_mmi.visible = false
-	add_child(_dust_mmi)
-
+	var small_mesh := _puff_mesh(6, 4)
+	_dust_mmi = _make_batch("SmokeDust", small_mesh, MAX_DUST, dust_mat)
+	_dust_mm = _dust_mmi.multimesh
 	_fast.setup(_dense_mm.get_rid(), _dust_mm.get_rid())
+
+	# FastSmoke controls these visible instance counts independently of the
+	# primary count. Both use the same animated deformation and drift uniform.
+	if _can_shadow:
+		var shadow := _make_batch("SmokeShadows", small_mesh, MAX_DENSE, _dense_mat)
+		shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		_fast.call(&"set_dense_shadow_multimesh", shadow.multimesh.get_rid())
+		_shadow_mesh = shadow.multimesh
+		_dense_proxies.append(_shadow_mesh)
+		shadow.visible = true
+	if _can_lod:
+		var lod := _make_batch("SmokeSmall", _puff_mesh(8, 5), MAX_DENSE, _dense_mat)
+		if not _can_shadow:
+			lod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		_fast.call(&"set_dense_lod_multimesh", lod.multimesh.get_rid(), 1.15)
+		_dense_proxies.append(lod.multimesh)
+		lod.visible = true
+
+
+# SphereMesh submits a collapsed triangle per segment at each pole. Drop
+# those once at setup, keeping exactly 2 * segments * rings faces per puff.
+static func _puff_mesh(segments: int, rings: int) -> ArrayMesh:
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.0
+	sphere.height = 2.0
+	sphere.radial_segments = segments
+	sphere.rings = rings
+	var arrays := sphere.get_mesh_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var faces := PackedInt32Array()
+	for i in range(0, indices.size(), 3):
+		var a := vertices[indices[i]]
+		var b := vertices[indices[i + 1]]
+		var c := vertices[indices[i + 2]]
+		if (b - a).cross(c - a).length_squared() > 1e-10:
+			faces.append(indices[i])
+			faces.append(indices[i + 1])
+			faces.append(indices[i + 2])
+	arrays[Mesh.ARRAY_INDEX] = faces
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func _make_batch(label: String, mesh: Mesh, capacity: int, mat: ShaderMaterial) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = capacity
+	mm.visible_instance_count = 0
+	mm.custom_aabb = SimMath.HUGE_AABB
+	var node := MultiMeshInstance3D.new()
+	node.name = label
+	node.multimesh = mm
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.visible = false
+	add_child(node)
+	return node
 
 
 static func _is_slick(k: int) -> bool:
@@ -314,7 +361,13 @@ static func _is_slick(k: int) -> bool:
 
 
 func clear() -> void:
-	_fast.clear()
+	reset()
+
+
+func reset() -> void:
+	if _prewarming:
+		set_prewarm(false)
+	_fast.clear() # Also resets both optional native batches.
 	steam_flashes.clear()
 	static_surges.clear()
 	cloud_bolts.clear()
@@ -367,6 +420,18 @@ func _sync_reactions() -> void:
 		cloud_bolts.append_array(dl)
 
 
+func sync_sun_shadows() -> void:
+	if _shadow_mesh == null or _sun == null:
+		return
+	var enabled := _sun.shadow_enabled and _sun.shadow_opacity > WorldLook.SHADOW_CUTOFF and _sun.is_visible_in_tree()
+	if _sun_shadows == enabled:
+		return
+	_sun_shadows = enabled
+	# Detaching clears the old RID once. Without a proxy older builds use
+	# the regular dense meshes, which the renderer culls with the light.
+	_fast.call(&"set_dense_shadow_multimesh", _shadow_mesh.get_rid() if enabled else RID())
+
+
 func update_smoke(
 	dt: float,
 	t: float,
@@ -379,6 +444,8 @@ func update_smoke(
 	fan_power: float,
 	fan_range: float,
 ) -> void:
+	# Both the game and the smoke creator drive this system.
+	sync_sun_shadows()
 	_fast.set_view(
 		SimMath.view_active,
 		SimMath.view_cx,
@@ -391,6 +458,12 @@ func update_smoke(
 	var counts := _fast.update_smoke(dt, t, car_x, car_z, car_vx, car_vz, car_fx, car_fz, fan_power, fan_range)
 	_sync_reactions()
 	_dense_mat.set_shader_parameter("drift", _fast.get_drift())
+	if _prewarming:
+		# The native update resets empty proxy counts on each title frame.
+		for mm in _dense_proxies:
+			if mm == _shadow_mesh and not _sun_shadows:
+				continue
+			RenderingServer.multimesh_set_visible_instances(mm.get_rid(), 1)
 	_dense_mmi.visible = counts.x > 0
 	_dust_mmi.visible = counts.y > 0
 

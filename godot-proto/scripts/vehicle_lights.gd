@@ -42,13 +42,17 @@ var _beam_material := ShaderMaterial.new()
 var _glow_material := ShaderMaterial.new()
 var _beam_buffer := PackedFloat32Array()
 var _glow_buffer := PackedFloat32Array()
+var _packer: FastEnemySystem
+var _unlit_ids := PackedStringArray()
 var _unlit_kinds := {}
 var _glow_kinds := {} # enemy id -> [[Vector3(right, up, forward), Color, metres], ...]
 
 
 # An enemy kind that carries no lamps, beyond KINDS_WITHOUT_LAMPS.
 func set_unlit(kind: String) -> void:
-	_unlit_kinds[kind] = true
+	if not _unlit_kinds.has(kind):
+		_unlit_kinds[kind] = true
+		_unlit_ids.append(kind)
 
 
 # Gives an enemy kind (by its id) glows of its own in place of the headlamp
@@ -59,9 +63,11 @@ func set_glows(id: String, glows: Array) -> void:
 	_glow_kinds[id] = glows
 
 
-func setup(player_car: Node3D) -> void:
+func setup(player_car: Node3D, fast: FastEnemySystem = null) -> void:
+	if fast != null and fast.has_method("pack_vehicle_lamps"):
+		_packer = fast
 	for kind in KINDS_WITHOUT_LAMPS:
-		_unlit_kinds[kind] = true
+		set_unlit(kind)
 
 	_headlamp = SpotLight3D.new()
 	_headlamp.name = "Headlamp"
@@ -104,7 +110,21 @@ func setup(player_car: Node3D) -> void:
 	_glow_buffer.resize((MAX_RAIDERS + 1) * GLOWS_PER_VEHICLE * FLOATS_PER_GLOW)
 
 
+func set_prewarm(on: bool, x := 0.0, y := 0.0, z := 0.0) -> void:
+	if on:
+		var tiny := Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3(x, y, -z))
+		_beams.set_instance_transform(0, tiny)
+		_glows.set_instance_transform(0, tiny)
+		_glows.set_instance_color(0, HEADLAMP_COLOR)
+	_beams.visible_instance_count = 1 if on else 0
+	_glows.visible_instance_count = 1 if on else 0
+	_beam_node.visible = on
+	_glow_node.visible = on
+
+
 func show_lamps(lamps_on: float, car: CarBody, raiders: Array) -> void:
+	if lamps_on <= 0.001 and not _beam_node.visible and not _glow_node.visible:
+		return
 	var lit := lamps_on > 0.01
 	_headlamp.visible = lit
 	_halo.visible = lit
@@ -117,6 +137,10 @@ func show_lamps(lamps_on: float, car: CarBody, raiders: Array) -> void:
 	_beam_material.set_shader_parameter("brightness", RAIDER_BEAM_BRIGHTNESS * lamps_on)
 	_glow_material.set_shader_parameter("brightness", GLOW_BRIGHTNESS * lamps_on)
 
+	if _packer != null:
+		_packer.call("pack_vehicle_lamps", _beams.get_rid(), _glows.get_rid(), lamps_on,
+			car.x, car.z, car.heading, PLAYER_HALF_LENGTH, PLAYER_HALF_WIDTH, _glow_kinds, _unlit_ids)
+		return
 	var glow_count := _write_glow_pair(0, car.x, car.z, car.heading, PLAYER_HALF_LENGTH, PLAYER_HALF_WIDTH)
 	var beam_count := 0
 	for raider: FastEnemy in raiders:

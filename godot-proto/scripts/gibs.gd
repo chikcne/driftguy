@@ -407,11 +407,17 @@ func clear() -> void:
 
 
 func prewarm(sim_x: float, y: float, sim_z: float) -> void:
-	_apply_visibility(_fast.prewarm(sim_x, y, sim_z))
+	for batch: SimMath.InstanceBatch in _batches.values():
+		batch.begin()
+		batch.push(sim_x, y, sim_z, 0.0, 0.0, 0.0, 0.001, 0.001, 0.001)
+		batch.tint(Color.WHITE)
+		batch.commit()
 
 
 func end_prewarm() -> void:
-	_apply_visibility(_fast.end_prewarm())
+	for batch: SimMath.InstanceBatch in _batches.values():
+		batch.begin()
+		batch.commit()
 
 
 func burst(

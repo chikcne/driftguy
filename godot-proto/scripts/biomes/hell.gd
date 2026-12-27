@@ -128,19 +128,28 @@ func scrap_pace(time_s: float) -> float:
 
 func enter(ctx: BiomeContext) -> void:
 	forerunner.reset()
-	pall.on_flashback = func(e: EnemySystem.Enemy) -> void:
-		var driver := (e.spec as EnemySystem.EnemySpec).driver
-		if driver is Stoker:
-			(driver as Stoker).flash_back(e, ctx)
-		elif driver is Forerunner:
-			(driver as Forerunner).flash_back(e, ctx)
-	pall.on_burnt = func(segment: Pall.Segment) -> void: prime.pall_burnt(segment, ctx)
+	pall.on_flashback = _flash_back.bind(ctx)
+	pall.on_burnt = prime.pall_burnt.bind(ctx)
 	prime.reset(ctx)
 	var west := Route.biome_x(index())
 	Lava.set_pool(west + SUMP_FROM, west + SUMP_TO, SUMP_LEVEL, 600.0)
 
 
+func _flash_back(e: EnemySystem.Enemy, ctx: BiomeContext) -> void:
+	var driver := (e.spec as EnemySystem.EnemySpec).driver
+	if driver is Stoker:
+		(driver as Stoker).flash_back(e, ctx)
+	elif driver is Forerunner:
+		(driver as Forerunner).flash_back(e, ctx)
+
+
+func clear_callbacks() -> void:
+	pall.on_flashback = Callable()
+	pall.on_burnt = Callable()
+
+
 func exit(ctx: BiomeContext) -> void:
+	clear_callbacks()
 	prime.reset(ctx)
 	Lava.set_pool(0.0, 0.0, Lava.NO_LAVA)
 	ctx.world.set_cutaway(Vector3.ZERO, 0.0)

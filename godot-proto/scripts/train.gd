@@ -39,6 +39,8 @@ extends Node3D
 
 const ST_HUNTING := 1
 const ST_DYING := 2
+const NO_HIT := {}
+const NO_EXCLUSIONS := []
 
 const ROLE_GUN := 0
 const ROLE_MOLOTOV := 1
@@ -429,7 +431,6 @@ var _shell_batch: SimMath.InstanceBatch
 var _target_rings: Array[MeshInstance3D] = []
 var _target_mats: Array[StandardMaterial3D] = []
 var _prewarm_active := false
-var _prewarm_pos := Vector3.ZERO
 
 
 func setup(base_material: StandardMaterial3D) -> void:
@@ -547,16 +548,31 @@ func set_trails_paused(paused: bool) -> void:
 
 func prewarm(sim_x: float, y: float, sim_z: float) -> void:
 	_prewarm_active = true
-	_prewarm_pos = Vector3(sim_x, y, sim_z)
-	render(0.0)
+	for batch: SimMath.InstanceBatch in [
+		_car_batches["loco"], _weak_batch, _crew_batch, _turret_batch,
+		_empty_turret_batch, _shot_batch, _molotov_batch, _shell_batch,
+	]:
+		batch.begin()
+		batch.push(sim_x, y, sim_z, 0.0, 0.0, 0.0, 0.001, 0.001, 0.001)
+		batch.tint(Color.WHITE)
+		batch.set_custom(Color(1.0, 0.5, 0.0, 0.5))
+		batch.commit()
+	_target_rings[0].position = Vector3(sim_x, y, -sim_z)
+	_target_rings[0].scale = Vector3.ONE * 0.001
+	_target_rings[0].visible = true
+	_molotov_trails.prewarm(sim_x, y, sim_z)
+	_shell_trails.prewarm(sim_x, y, sim_z)
 
 
 func end_prewarm() -> void:
+	_molotov_trails.end_prewarm()
+	_shell_trails.end_prewarm()
 	_prewarm_active = false
 	render(0.0)
 
 
 func clear() -> void:
+	_prewarm_active = false
 	_molotov_trails.clear_all()
 	_shell_trails.clear_all()
 	trains.clear()
@@ -1650,9 +1666,9 @@ func hurt_cone(
 
 # Finds the closest hunting train car (aiming at its weak band while alive)
 # within `max_range`, optionally skipping cars already struck by a discharge.
-func find_nearest_car(x: float, z: float, max_range: float, exclude_cars: Array = []) -> Dictionary:
+func find_nearest_car(x: float, z: float, max_range: float, exclude_cars: Array = NO_EXCLUSIONS) -> Dictionary:
 	if trains.is_empty():
-		return {}
+		return NO_HIT
 	var best_t: Train = null
 	var best_c: TrainCar = null
 	var best_x := 0.0
@@ -1683,7 +1699,7 @@ func find_nearest_car(x: float, z: float, max_range: float, exclude_cars: Array 
 			best_y = c.y + c.roof * 0.62
 			best_z = tz
 	if best_c == null:
-		return {}
+		return NO_HIT
 	return {
 		"train": best_t,
 		"car": best_c,
@@ -1717,7 +1733,7 @@ func strike_car(t: Train, c: TrainCar, damage: float, kind: int, hx: float = NAN
 # Checks if a moving projectile (e.g. Seeker Rocket) contacts any hunting train car.
 func check_projectile_hit(x: float, z: float, radius: float) -> Dictionary:
 	if trains.is_empty():
-		return {}
+		return NO_HIT
 	var pad := 10.0 + radius
 	for t in trains:
 		if t.state != ST_HUNTING:
@@ -1731,7 +1747,7 @@ func check_projectile_hit(x: float, z: float, radius: float) -> Dictionary:
 					"car": c,
 					"weak": c.alive and absf(_c_lf - c.weak_f) < WEAK_HALF + WEAK_HIT_PAD,
 				}
-	return {}
+	return NO_HIT
 
 
 # The player's bullets stop at any train; hits on a live weak band deal
@@ -2070,6 +2086,8 @@ func _blow_next_car(t: Train, gibs: GibSystem) -> bool:
 # --- drawing ---------------------------------------------------------------
 
 func render(time_s: float) -> void:
+	if _prewarm_active:
+		return
 	for batch: SimMath.InstanceBatch in _car_batches.values():
 		batch.begin()
 	_weak_batch.begin()
@@ -2168,16 +2186,6 @@ func render(time_s: float) -> void:
 					var rise := m.timer / CREW_CLIMB_SECONDS if m.state == CREW_CLIMBING else 0.0
 					_crew_batch.push(m.x, m.y - rise * rise * CREW_CLIMB_DROP, m.z, m.aim, 0.5 * m.anim + cough + 0.5 * rise, 0.0, 1.3, 1.3, 1.3)
 					_crew_batch.tint(Color(1.0, 0.72, 0.45) if m.role == ROLE_MOLOTOV else Color.WHITE)
-	if _prewarm_active:
-		var loco_batch: SimMath.InstanceBatch = _car_batches["loco"]
-		if loco_batch.count == 0:
-			loco_batch.push(_prewarm_pos.x, _prewarm_pos.y - 20.0, _prewarm_pos.z, 0.0, 0.0, 0.0, 0.01, 0.01, 0.01)
-			loco_batch.tint(Color.WHITE)
-			loco_batch.set_custom(Color(1.0, 0.5, 0.0, 0.0))
-		if _weak_batch.count == 0:
-			_weak_batch.push(_prewarm_pos.x, _prewarm_pos.y - 20.0, _prewarm_pos.z, 0.0, 0.0, 0.0, 0.01, 0.01, 0.01)
-			_weak_batch.tint(Color.WHITE)
-			_weak_batch.set_custom(Color(1.0, 0.5, 0.0, 0.5))
 	for batch: SimMath.InstanceBatch in _car_batches.values():
 		batch.commit()
 	_weak_batch.commit()

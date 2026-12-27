@@ -2,6 +2,7 @@ class_name WorldLook
 extends Node
 
 signal biome_dressed(biome_id: String)
+signal sun_shadows_changed
 
 const GROUND_SHADER := "res://shaders/look/ground_painted.gdshader"
 const SCENERY_SHADER := "res://shaders/look/scenery_painted.gdshader"
@@ -11,6 +12,8 @@ const DUST_TINT_GLOBAL := &"look_dust_tint"
 const NEVER_CULLED_MARGIN := 16384.0
 const MOVER_TOON_EDGE_SOFTNESS := 0.3
 const CRISP_SHADOW_BLUR := 0.35
+# Match Light3D's single-precision storage at the 0.001 boundary.
+const SHADOW_CUTOFF := Vector2(0.001, 0.0).x
 const SUN_DISTANCE := 60.0
 const MIDNIGHT_SECONDS := 1800.0
 const BIOME_CROSS_FADE_SECONDS := 2.5
@@ -448,6 +451,8 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 	},
 ]
 
+static var _paint_luts: Array[ImageTexture] = []
+
 var ground_material: ShaderMaterial
 var scenery_material: ShaderMaterial
 var mover_material: StandardMaterial3D
@@ -574,6 +579,129 @@ static func _ground_between(from: Dictionary, to: Dictionary, progress: float) -
 	return ground
 
 
+# Older native builds need the same periodic fields. Cache the lattice values
+# and wrap the corners before interpolation so even the warp tiles cleanly.
+class PaintNoise:
+	var width: int
+	var height: int
+	var values := PackedFloat32Array()
+
+	func _init(w: int, h: int, seed: float = 0.0) -> void:
+		width = w
+		height = h
+		values.resize(w * h)
+		for y in h:
+			for x in w:
+				var a := fposmod((x + seed) * 0.1031, 1.0)
+				var b := fposmod((y + seed) * 0.1031, 1.0)
+				var d := a * (b + 33.33) + b * (a + 33.33) + a * (a + 33.33)
+				values[y * w + x] = fposmod((a + b + 2.0 * d) * (a + d), 1.0)
+
+	func at(x: float, y: float) -> float:
+		var ix := floori(x)
+		var iy := floori(y)
+		var fx := smoothstep(0.0, 1.0, x - ix)
+		var fy := smoothstep(0.0, 1.0, y - iy)
+		var x0 := posmod(ix, width)
+		var x1 := (x0 + 1) % width
+		var y0 := posmod(iy, height) * width
+		var y1 := posmod(iy + 1, height) * width
+		return lerpf(lerpf(values[y0 + x0], values[y0 + x1], fx),
+				lerpf(values[y1 + x0], values[y1 + x1], fx), fy)
+
+
+static func _noise_image(size: int) -> Image:
+	var base := PaintNoise.new(32, 32)
+	var shifted := PaintNoise.new(32, 32, 71.0)
+	var image := Image.create_empty(size, size, false, Image.FORMAT_RG8)
+	for y in size:
+		var v := (y + 0.5) * 32.0 / size
+		for x in size:
+			var u := (x + 0.5) * 32.0 / size
+			image.set_pixel(x, y, Color(base.at(u, v), shifted.at(u, v), 0.0))
+	return image
+
+
+static func _brush_image(size: int) -> Image:
+	var warp := PaintNoise.new(14, 11)
+	var stagger := PaintNoise.new(32, 1)
+	var ends := PaintNoise.new(160, 32)
+	var value := PaintNoise.new(16, 32)
+	var hue := PaintNoise.new(16, 32, 71.0)
+	var bristles := PaintNoise.new(24, 288)
+	var image := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		var v := (y + 0.5) / size
+		for x in size:
+			var u := (x + 0.5) / size
+			var py := v * 32.0 + (warp.at(u * 14.0, v * 11.0) - 0.5) * 1.6
+			var row := posmod(floori(py), 32)
+			var px := u * 16.0 + stagger.values[row] * 7.0 + (ends.at(py * 5.0, row) - 0.5) * 0.45
+			var id := row * 16 + posmod(floori(px), 16)
+			image.set_pixel(x, y, Color(value.values[id], hue.values[id],
+					bristles.at(px * 1.5, py * 9.0), value.at(u * 16.0, v * 32.0)))
+	return image
+
+
+static func _fissure_image(size: int) -> Image:
+	var warp_x := PaintNoise.new(14, 14, 3.0)
+	var warp_y := PaintNoise.new(14, 14, 11.0)
+	var seeds := PaintNoise.new(8, 8, 113.0)
+	var sites := PackedVector2Array()
+	for y in 8:
+		for x in 8:
+			var p := Vector3(x * 0.1031, y * 0.1030, x * 0.0973)
+			p += Vector3.ONE * p.dot(Vector3(p.y, p.z, p.x) + Vector3.ONE * 33.33)
+			var site := Vector2((p.x + p.y) * p.z, (p.x + p.z) * p.y).posmod(1.0)
+			sites.append(Vector2(0.2, 0.2) + site * 0.6)
+	var image := Image.create_empty(size, size, false, Image.FORMAT_RG8)
+	for y in size:
+		var v := (y + 0.5) / size
+		for x in size:
+			var u := (x + 0.5) / size
+			var warp := Vector2(warp_x.at(u * 14.0, v * 14.0), warp_y.at(u * 14.0, v * 14.0))
+			var p := Vector2(u, v) * 8.0 + (warp - Vector2(0.5, 0.5)) * 0.55
+			var cell := Vector2i(p.floor())
+			var nearest := 8.0
+			var second := 8.0
+			var plate := 0
+			for cy in range(cell.y - 1, cell.y + 2):
+				for cx in range(cell.x - 1, cell.x + 2):
+					var id := posmod(cy, 8) * 8 + posmod(cx, 8)
+					var d := p.distance_squared_to(Vector2(cx, cy) + sites[id])
+					if d < nearest:
+						second = nearest
+						nearest = d
+						plate = id
+					elif d < second:
+						second = d
+			var gap := clampf(sqrt(second) - sqrt(nearest), 0.0, 1.0)
+			image.set_pixel(x, y, Color(gap, seeds.values[plate], 0.0))
+	return image
+
+
+static func _bind_paint_luts(material: ShaderMaterial) -> void:
+	if _paint_luts.is_empty():
+		var images: Array
+		if ClassDB.class_exists(&"FastHud") and ClassDB.class_has_method(&"FastHud", &"generate_paint_luts"):
+			images = ClassDB.class_call_static(&"FastHud", &"generate_paint_luts", 256, 512, 512)
+			if images.size() == 3 and images[0] is PackedByteArray and images[0].size() == 256 * 256 * 2 \
+					and images[1].size() == 512 * 512 * 4 and images[2].size() == 512 * 512 * 2:
+				images = [
+					Image.create_from_data(256, 256, false, Image.FORMAT_RG8, images[0]),
+					Image.create_from_data(512, 512, false, Image.FORMAT_RGBA8, images[1]),
+					Image.create_from_data(512, 512, false, Image.FORMAT_RG8, images[2]),
+				]
+		if images.size() != 3 or not images[0] is Image:
+			images = [_noise_image(128), _brush_image(256), _fissure_image(256)]
+		for image: Image in images:
+			_paint_luts.append(ImageTexture.create_from_image(image))
+	material.set_shader_parameter("paint_noise_tex", _paint_luts[0])
+	material.set_shader_parameter("paint_brush_tex", _paint_luts[1])
+	material.set_shader_parameter("paint_fissure_tex", _paint_luts[2])
+	material.set_shader_parameter("use_paint_luts", true)
+
+
 func setup(camera: Camera3D, sun: DirectionalLight3D, environment: Environment, classic_material: StandardMaterial3D) -> void:
 	_sun = sun
 	_environment = environment
@@ -583,6 +711,8 @@ func setup(camera: Camera3D, sun: DirectionalLight3D, environment: Environment, 
 
 	ground_material = _shader_material(GROUND_SHADER)
 	scenery_material = _shader_material(SCENERY_SHADER)
+	_bind_paint_luts(ground_material)
+	_bind_paint_luts(scenery_material)
 
 	mover_material = cel_shaded(classic_material)
 
@@ -603,14 +733,16 @@ func show_run_time(run_seconds: float) -> void:
 # toward them. "sun_heading" may be added: a Vector2 pointing at the light
 # in sim (x, z), which the sun and every shadow then turn to. Weight 0 gives
 # the sky back.
-func relight(mood: Dictionary, weight: float) -> void:
+func relight(mood: Dictionary, weight: float, with_run_clock: bool = false) -> void:
 	weight = clampf(weight, 0.0, 1.0)
 	if weight <= 0.0 and _relight_weight <= 0.0:
 		return
 	_relight = mood
 	_relight_weight = weight
 	_light_is_stale = true
-	_repaint()
+	# Biome clocks run just before show_run_time(), which repaints both changes.
+	if not with_run_clock:
+		_repaint()
 
 
 func show_biome(id: String, fade_seconds: float = BIOME_CROSS_FADE_SECONDS) -> void:
@@ -683,7 +815,8 @@ func _repaint() -> void:
 			for key: String in _relight:
 				if toward.has(key):
 					toward[key] = _relight[key]
-			mood = _between(mood, toward, _relight_weight)
+			# Keep exact endpoints, especially at the shadow opacity cutoff.
+			mood = toward if _relight_weight == 1.0 else _between(mood, toward, _relight_weight)
 			if _relight.has("sun_heading"):
 				# Sim +z is Godot -z.
 				var asked: Vector2 = _relight["sun_heading"]
@@ -700,7 +833,13 @@ func _light_with(mood: Dictionary, heading: Vector2 = _sun_heading) -> void:
 	_sun.look_at_from_position(to_sun * SUN_DISTANCE, Vector3.ZERO, Vector3.UP)
 	_sun.light_color = mood["sun_color"]
 	_sun.light_energy = mood["sun_energy"]
-	_sun.shadow_opacity = mood["shadow_opacity"]
+	var opacity: float = mood["shadow_opacity"]
+	_sun.shadow_opacity = opacity
+	var shadows := _sun.shadow_opacity > SHADOW_CUTOFF
+	if _sun.shadow_enabled != shadows:
+		_sun.shadow_enabled = shadows
+		# Lighting may change after smoke was drawn or while play is paused.
+		sun_shadows_changed.emit()
 
 	_environment.ambient_light_color = mood["ambient_color"]
 	_environment.ambient_light_energy = mood["ambient_energy"]

@@ -112,10 +112,12 @@ var _pause_strip: LoadoutStrip
 var _pause_strip_btn: Button
 var _enemy_health_bars: EnemyHealthBarsLayer
 var _boss_bar: BossBar
-var _enemy_arrows: Control
-var _arrow_pool: Array[IndicatorArrow] = []
-var _arrows_used := 0
-var _arrows_shown := 0
+var _enemy_arrows: ArrowLayer
+var _arrow := ArrowShape.new(16.0, 19.0, 2.2)
+var _pack_arrow := ArrowShape.new(12.0, 15.0, 2.0, -8.5)
+var _threat_arrow := ArrowShape.new(20.0, 22.0, 2.5)
+var _boss_arrow := ArrowShape.new(26.0, 30.0, 2.5)
+var _can_gather_hoarders := ClassDB.class_exists(&"FastHud") and ClassDB.class_has_method(&"FastHud", &"gather_indicators_with_hoarders")
 
 # Layout edit overlay banner
 var _layout_edit_bar: PanelContainer
@@ -129,20 +131,8 @@ var _edit_buttons_btn: Button
 var _edit_pro_btn: Button
 
 # Scratch buffers for set_enemy_indicators(), reused every frame.
-var _pts_scrap := PackedFloat64Array()
-var _pts_repair := PackedFloat64Array()
 var _pts_hoarder := PackedFloat64Array()
 var _pts_enemy := PackedFloat64Array()
-var _cand_key := PackedFloat64Array()
-var _cand_dist := PackedFloat64Array()
-var _cand_ux := PackedFloat64Array()
-var _cand_uy := PackedFloat64Array()
-var _cand_angle := PackedFloat64Array()
-var _cl_x := PackedFloat64Array()
-var _cl_y := PackedFloat64Array()
-var _cl_angle := PackedFloat64Array()
-var _cl_dist := PackedFloat64Array()
-var _cl_count := PackedInt32Array()
 
 # Cached HUD label values
 var _shown_seconds := -1
@@ -155,7 +145,8 @@ var _shown_nitro_state := -1
 var _shown_dash_show := -1
 var _rush_tinted := false
 var _prewarm_shaders := false
-var _threats_layer: Control
+var _warm_backdrop: ColorRect
+var _threats_layer: ArrowLayer
 var _threat_markers: Array[ThreatMarker] = []
 
 # Screens
@@ -230,6 +221,112 @@ const NARROW_SCREEN := 1000.0
 var _levelup_guard := 0.0
 
 
+# Each layer submits its coloured geometry in painter's order. Text and
+# textured icons stay on the normal CanvasItem path.
+class HudBatch:
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var _fast := FastHud.new()
+	var _can_arc := _fast.has_method(&"append_arc") and _fast.has_method(&"append_shape") and _fast.has_method(&"submit_geometry")
+	var _can_stroke := _can_arc and _fast.has_method(&"append_stroke")
+	var _has_geometry := false
+
+	func clear() -> void:
+		points.clear()
+		colors.clear()
+		indices.clear()
+
+	func submit(item: RID) -> void:
+		if _has_geometry:
+			_flush_shape()
+			_fast.call(&"submit_geometry", item)
+			_has_geometry = false
+		elif not indices.is_empty():
+			RenderingServer.canvas_item_add_triangle_array(item, indices, points, colors)
+
+	# Keep glyphs and ticks in the same draw, in their original order.
+	func _flush_shape() -> void:
+		if not indices.is_empty():
+			_fast.call(&"append_shape", points, colors, indices)
+			clear()
+
+	func face(a: int, b: int, c: int, d: int) -> void:
+		indices.append(a)
+		indices.append(b)
+		indices.append(c)
+		indices.append(a)
+		indices.append(c)
+		indices.append(d)
+
+	func rect(xf: Transform2D, box: Rect2, col: Color) -> void:
+		var i := points.size()
+		points.append(xf * box.position)
+		points.append(xf * Vector2(box.end.x, box.position.y))
+		points.append(xf * box.end)
+		points.append(xf * Vector2(box.position.x, box.end.y))
+		for k in 4:
+			colors.append(col)
+		face(i, i + 1, i + 2, i + 3)
+
+	func border(xf: Transform2D, box: Rect2, col: Color, width: float) -> void:
+		var outer := box.grow(width * 0.5)
+		var inner := box.grow(-width * 0.5)
+		rect(xf, Rect2(outer.position, Vector2(outer.size.x, width)), col)
+		rect(xf, Rect2(outer.position.x, inner.end.y, outer.size.x, width), col)
+		rect(xf, Rect2(outer.position.x, inner.position.y, width, inner.size.y), col)
+		rect(xf, Rect2(inner.end.x, inner.position.y, width, inner.size.y), col)
+
+	# Four vertices across a stroke give it a one-pixel alpha ramp on
+	# each edge. Adjacent sections share their vertices, including joins.
+	func _section(p: Vector2, normal: Vector2, half: float, col: Color, first: bool) -> void:
+		var i := points.size()
+		points.append(p - normal * (half + 0.5))
+		points.append(p - normal * (half - 0.5))
+		points.append(p + normal * (half - 0.5))
+		points.append(p + normal * (half + 0.5))
+		var edge := Color(col, 0.0)
+		colors.append(edge)
+		colors.append(col)
+		colors.append(col)
+		colors.append(edge)
+		if not first:
+			for j in range(i, i + 3):
+				face(j - 4, j - 3, j + 1, j)
+
+	func arc(center: Vector2, r: float, start: float, end: float, steps: int, col: Color, width: float) -> void:
+		if _can_arc:
+			_flush_shape()
+			_fast.call(&"append_arc", center, r, start, end, steps, col, width)
+			_has_geometry = true
+			return
+		var step := (end - start) / float(steps - 1)
+		for i in steps:
+			var dir := Vector2.from_angle(start + step * i)
+			_section(center + dir * r, dir, width * 0.5, col, i == 0)
+
+	func line(a: Vector2, b: Vector2, col: Color, width: float) -> void:
+		if _can_stroke:
+			_flush_shape()
+			_fast.call(&"append_stroke", a, b, col, width, false)
+			_has_geometry = true
+			return
+		var normal := (b - a).normalized().orthogonal()
+		_section(a, normal, width * 0.5, col, true)
+		_section(b, normal, width * 0.5, col, false)
+
+	func chevron(center: Vector2, half_size: Vector2, col: Color, width: float) -> void:
+		if _can_stroke:
+			_flush_shape()
+			_fast.call(&"append_stroke", center, half_size, col, width, true)
+			_has_geometry = true
+			return
+		var normal := Vector2(half_size.x, half_size.y * 2.0).normalized().orthogonal()
+		_section(center - half_size, normal, width * 0.5, col, true)
+		_section(center + Vector2(0, half_size.y), Vector2(0, 1.0 / normal.y), width * 0.5, col, false)
+		_section(center + Vector2(half_size.x, -half_size.y), Vector2(-normal.x, normal.y), width * 0.5, col, false)
+
+
 class EnemyHealthBarsLayer:
 	extends Control
 
@@ -242,172 +339,144 @@ class EnemyHealthBarsLayer:
 	const BOSS_BORDER_COLOR := Palette.SCRAP
 	const FLASH_COLOR := Palette.PAPER
 	const SCREEN_LIFT := 8.0
-	const OFFSCREEN_PAD := 40.0
-	const STYLE_ENEMY := 0
+	const STRIDE := 7 # x, y, width, height, fraction, flinch, style
 	const STYLE_BOSS := 1
 	const STYLE_WRECK := 2
 
-	var _xs := PackedFloat32Array()
-	var _ys := PackedFloat32Array()
-	var _ws := PackedFloat32Array()
-	var _hs := PackedFloat32Array()
-	var _fracs := PackedFloat32Array()
-	var _flinches := PackedFloat32Array()
-	var _styles := PackedByteArray()
-	var _count := 0
-	var _had_bars := false
-	# Gyro counter-rotation: each bar turns about its anchor to stay level with the world.
+	var _bars := PackedFloat32Array()
+	var _batch := HudBatch.new()
+	var _can_draw_bars := _batch._fast.has_method(&"draw_health_bars")
+	var _palette := PackedColorArray([BG_COLOR, FILL_COLOR, GOLD_FILL_COLOR, GOLD_FLASH_COLOR,
+		GOLD_TICK_COLOR, BORDER_COLOR, BOSS_BORDER_COLOR, FLASH_COLOR])
 	var view_roll := 0.0
 
 	func clear_bars() -> void:
-		_count = 0
-		if _had_bars:
-			_had_bars = false
+		if not _bars.is_empty():
+			_bars.clear()
 			queue_redraw()
-
-	func _push_bar(px: float, py: float, bar_w: float, bar_h: float, frac: float, flinch: float, style: int) -> void:
-		if _count >= _xs.size():
-			var next_cap := maxi(32, _xs.size() * 2)
-			_xs.resize(next_cap)
-			_ys.resize(next_cap)
-			_ws.resize(next_cap)
-			_hs.resize(next_cap)
-			_fracs.resize(next_cap)
-			_flinches.resize(next_cap)
-			_styles.resize(next_cap)
-		_xs[_count] = px
-		_ys[_count] = py
-		_ws[_count] = bar_w
-		_hs[_count] = bar_h
-		_fracs[_count] = frac
-		_flinches[_count] = flinch
-		_styles[_count] = style
-		_count += 1
 
 	func update_bars(enemies: Array, camera: Camera3D, vp_size: Vector2, loose_bodies: Array = []) -> void:
-		_count = 0
-		if camera != null and (not enemies.is_empty() or not loose_bodies.is_empty()):
-			var inv_cam := camera.global_transform.affine_inverse()
-			var cam_proj := camera.get_camera_projection()
-			var packed := FastHud.compute_health_bars(enemies, loose_bodies, inv_cam, cam_proj, vp_size)
-			var n := packed.size() / 7
-			if n > _xs.size():
-				var next_cap := maxi(32, n)
-				_xs.resize(next_cap)
-				_ys.resize(next_cap)
-				_ws.resize(next_cap)
-				_hs.resize(next_cap)
-				_fracs.resize(next_cap)
-				_flinches.resize(next_cap)
-				_styles.resize(next_cap)
-			for i in n:
-				var base := i * 7
-				_xs[i] = packed[base]
-				_ys[i] = packed[base + 1]
-				_ws[i] = packed[base + 2]
-				_hs[i] = packed[base + 3]
-				_fracs[i] = packed[base + 4]
-				_flinches[i] = packed[base + 5]
-				_styles[i] = int(packed[base + 6])
-			_count = n
-
-		if _count > 0 or _had_bars:
-			_had_bars = _count > 0
+		if camera == null or (enemies.is_empty() and loose_bodies.is_empty()):
+			clear_bars()
+			return
+		var had_bars := not _bars.is_empty()
+		_bars = FastHud.compute_health_bars(enemies, loose_bodies, camera.global_transform.affine_inverse(), camera.get_camera_projection(), vp_size)
+		if had_bars or not _bars.is_empty():
 			queue_redraw()
 
 	func _draw() -> void:
-		if _count <= 0:
+		if _bars.is_empty():
 			return
-		var rolled := absf(view_roll) > 0.0005
-		if not rolled:
-			draw_set_transform_matrix(Transform2D.IDENTITY)
-		var has_boss := false
-		for i in _count:
-			if _styles[i] == STYLE_BOSS:
-				has_boss = true
-				continue
-			_draw_bar(i, _styles[i], rolled)
-		if has_boss:
-			for i in _count:
-				if _styles[i] == STYLE_BOSS:
-					_draw_bar(i, STYLE_BOSS, rolled)
+		if _can_draw_bars:
+			_batch._fast.call(&"draw_health_bars", get_canvas_item(), _bars, view_roll, _palette, LooseSystem.WRECK_SCRAP_STEPS, SCREEN_LIFT)
+			return
+		_batch.clear()
+		# Counter-rotate each bar about its own anchor, drawing bosses last.
+		var xf := Transform2D(-view_roll if absf(view_roll) > 0.0005 else 0.0, Vector2.ZERO)
+		for boss_pass in [false, true]:
+			for i in range(0, _bars.size(), STRIDE):
+				var style := int(_bars[i + 6])
+				if (style == STYLE_BOSS) == boss_pass:
+					xf.origin = Vector2(_bars[i], _bars[i + 1])
+					_draw_bar(i, style, xf)
+		_batch.submit(get_canvas_item())
 
-	func _draw_bar(i: int, style: int, rolled: bool) -> void:
-		if rolled:
-			var anchor := Vector2(_xs[i], _ys[i])
-			draw_set_transform_matrix(Transform2D(-view_roll, anchor) * Transform2D(0.0, -anchor))
-		var w := _ws[i]
-		var h := _hs[i]
-		var x := _xs[i] - w * 0.5
-		var y := _ys[i] - SCREEN_LIFT - h
-		var rect := Rect2(x, y, w, h)
-		draw_rect(rect, BG_COLOR, true)
-		var fill_w := clampf(w * _fracs[i], 1.5, w)
+	func _draw_bar(i: int, style: int, xf: Transform2D) -> void:
+		var w := _bars[i + 2]
+		var h := _bars[i + 3]
+		var box := Rect2(-w * 0.5, -SCREEN_LIFT - h, w, h)
+		_batch.rect(xf, box, BG_COLOR)
+		var fill_w := clampf(w * _bars[i + 4], 1.5, w)
 		var base_col := GOLD_FILL_COLOR if style == STYLE_WRECK else FILL_COLOR
 		var flash_col := GOLD_FLASH_COLOR if style == STYLE_WRECK else FLASH_COLOR
-		var fill_col := base_col.lerp(flash_col, _flinches[i] * 0.45)
-		draw_rect(Rect2(x, y, fill_w, h), fill_col, true)
+		_batch.rect(xf, Rect2(box.position, Vector2(fill_w, h)), base_col.lerp(flash_col, _bars[i + 5] * 0.45))
 		if style == STYLE_WRECK:
-			for step_idx in range(1, LooseSystem.WRECK_SCRAP_STEPS):
-				var tx := x + w * (float(step_idx) / float(LooseSystem.WRECK_SCRAP_STEPS))
-				draw_line(Vector2(tx, y), Vector2(tx, y + h), GOLD_TICK_COLOR, 1.0)
-			draw_rect(rect, BORDER_COLOR, false, 1.2)
-		elif style == STYLE_BOSS:
-			draw_rect(rect.grow(1.5), BORDER_COLOR, false, 1.5)
-			draw_rect(rect, BOSS_BORDER_COLOR, false, 1.2)
-		else:
-			draw_rect(rect, BORDER_COLOR, false, 1.2)
+			for k in range(1, LooseSystem.WRECK_SCRAP_STEPS):
+				var tx := box.position.x + w * k / LooseSystem.WRECK_SCRAP_STEPS
+				_batch.rect(xf, Rect2(tx - 0.5, box.position.y, 1.0, h), GOLD_TICK_COLOR)
+		if style == STYLE_BOSS:
+			_batch.border(xf, box.grow(1.5), BORDER_COLOR, 1.5)
+		_batch.border(xf, box, BOSS_BORDER_COLOR if style == STYLE_BOSS else BORDER_COLOR, 1.2)
 
 
-class IndicatorArrow:
-	extends Node2D
-	var fill_color: Color = Palette.CAR_STRIPE
-	var pack: bool = false
+# Precompute the mitred ink outline and its antialiased edges once per
+# size. The notch splits each arrowhead into two triangles along tip–tail.
+class ArrowShape:
+	var vertices := PackedVector2Array()
 
-	func _draw() -> void:
-		var ink := Color(Palette.INK.r, Palette.INK.g, Palette.INK.b, 1.0)
-		if pack:
-			var pw := 12.0
-			var ph := 15.0
-			var ox := -8.5
-			var ppts := PackedVector2Array([
-				Vector2(ox - pw * 0.5, -ph * 0.5),
-				Vector2(ox + pw * 0.5, 0.0),
-				Vector2(ox - pw * 0.5, ph * 0.5),
-				Vector2(ox - pw * 0.16, 0.0),
-			])
-			var amber := Color(Palette.CAR_STRIPE_ALT.r, Palette.CAR_STRIPE_ALT.g, Palette.CAR_STRIPE_ALT.b, 1.0)
-			draw_colored_polygon(ppts, amber)
-			draw_polyline(PackedVector2Array([ppts[0], ppts[1], ppts[2], ppts[3], ppts[0]]), ink, 2.0, true)
-		var w := 16.0
-		var h := 19.0
-		var pts := PackedVector2Array([
-			Vector2(-w * 0.5, -h * 0.5),
-			Vector2(w * 0.5, 0.0),
-			Vector2(-w * 0.5, h * 0.5),
-			Vector2(-w * 0.16, 0.0),
+	func _init(w: float, h: float, stroke: float, offset: float = 0.0) -> void:
+		var corners := PackedVector2Array([
+			Vector2(-w * 0.5, -h * 0.5), Vector2(w * 0.5, 0.0),
+			Vector2(-w * 0.5, h * 0.5), Vector2(-w * 0.16, 0.0),
 		])
-		draw_colored_polygon(pts, Color(fill_color.r, fill_color.g, fill_color.b, 1.0))
-		draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), ink, 2.2, true)
+		for i in 4:
+			var a := (corners[i] - corners[i - 1]).normalized().orthogonal()
+			var b := (corners[(i + 1) % 4] - corners[i]).normalized().orthogonal()
+			var miter := (a + b) / (1.0 + a.dot(b))
+			var p := corners[i] + Vector2(offset, 0)
+			vertices.append(p - miter * (stroke * 0.5 + 0.5))
+			vertices.append(p - miter * (stroke * 0.5 - 0.5))
+			vertices.append(p + miter * (stroke * 0.5 - 0.5))
+			vertices.append(p + miter * (stroke * 0.5 + 0.5))
+
+	func append(batch: HudBatch, xf: Transform2D, col: Color, alpha: float) -> void:
+		var base := batch.points.size()
+		var ink := Color(Palette.INK, alpha)
+		batch.points.append_array(xf * vertices)
+		for i in 4:
+			batch.colors.append(Color(col, alpha))
+			batch.colors.append(ink)
+			batch.colors.append(ink)
+			batch.colors.append(Color(ink, 0.0))
+			var v := base + 4 * i
+			var next := base + 4 * ((i + 1) % 4)
+			for j in 3:
+				batch.face(v + j, next + j, next + j + 1, v + j + 1)
+		batch.face(base + 4, base + 8, base + 12, base)
 
 
-class ThreatArrow:
+class ArrowLayer:
 	extends Control
-	var arrow_color: Color = Palette.SCRAP
-	var is_boss: bool = false
+
+	var batch := HudBatch.new()
+	var can_draw_groups := batch._fast.has_method(&"append_arrows") and batch._fast.has_method(&"submit_geometry")
+	var pack: ArrowShape
+	var shapes: Array[ArrowShape] = []
+	var groups: Array[PackedFloat32Array] = []
+	var fills := PackedColorArray()
+
+	func begin(has_arrows: bool = true) -> void:
+		if has_arrows or not batch.points.is_empty() or not groups.is_empty():
+			batch.clear()
+			groups.clear()
+			shapes.clear()
+			fills.clear()
+			queue_redraw()
+
+	func add_group(arrows: PackedFloat32Array, shape: ArrowShape, color: Color) -> void:
+		if arrows.is_empty():
+			return
+		if can_draw_groups:
+			groups.append(arrows)
+			shapes.append(shape)
+			fills.append(color)
+			return
+		for base in range(0, arrows.size(), 6):
+			var pos := Vector2(arrows[base], arrows[base + 1])
+			var sc := arrows[base + 3]
+			var alpha := arrows[base + 4]
+			var xf := Transform2D(arrows[base + 2], Vector2(sc, sc), 0.0, pos)
+			if arrows[base + 5] > 0.5:
+				pack.append(batch, xf, Palette.CAR_STRIPE_ALT, alpha)
+			shape.append(batch, xf, color, alpha)
 
 	func _draw() -> void:
-		var w := 26.0 if is_boss else 20.0
-		var h := 30.0 if is_boss else 22.0
-		var pts := PackedVector2Array([
-			Vector2(-w * 0.5, -h * 0.5),
-			Vector2(w * 0.5, 0.0),
-			Vector2(-w * 0.5, h * 0.5),
-			Vector2(-w * 0.16, 0.0),
-		])
-		draw_colored_polygon(pts, arrow_color)
-		var outline := PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]])
-		draw_polyline(outline, Palette.INK, 2.5, true)
+		if groups.is_empty():
+			batch.submit(get_canvas_item())
+			return
+		for i in groups.size():
+			batch._fast.call(&"append_arrows", groups[i], shapes[i].vertices, pack.vertices, fills[i], Palette.CAR_STRIPE_ALT, Palette.INK)
+		batch._fast.call(&"submit_geometry", get_canvas_item())
 
 
 class ThreatIcon:
@@ -837,7 +906,8 @@ class TwinStickTouchLayer:
 	func set_nitro_visual(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
 		var clamped_max := maxi(1, max_tanks)
 		var clamped_fill := clampf(fill, 0.0, 1.0)
-		if tanks != _nitro_tanks or clamped_max != _nitro_max_tanks or burning != _nitro_burning or absf(clamped_fill - _nitro_fill_frac) > 0.01:
+		var shows_fill := not burning and tanks < clamped_max
+		if tanks != _nitro_tanks or clamped_max != _nitro_max_tanks or burning != _nitro_burning or (shows_fill and absf(clamped_fill - _nitro_fill_frac) > 0.01):
 			_nitro_tanks = tanks
 			_nitro_max_tanks = clamped_max
 			_nitro_fill_frac = clamped_fill
@@ -1122,11 +1192,13 @@ class TwinStickTouchLayer:
 
 		# 2. Moveable Minimal Transparent Action Buttons (NITRO, BRAKE, BACK DASH, + Pro HANDBRAKE)
 		if show_action_buttons:
+			_batch.clear()
 			_draw_nitro_button(get_button_center("nitro"), edit_mode and _edit_key == "nitro")
 			_draw_brake_button(get_button_center("brake"), edit_mode and _edit_key == "brake")
 			_draw_dash_button(get_button_center("dash"), edit_mode and _edit_key == "dash")
 			if pro_controls:
 				_draw_handbrake_button(get_button_center("handbrake"), edit_mode and _edit_key == "handbrake")
+			_batch.submit(get_canvas_item())
 
 	func _draw_edit_grid() -> void:
 		var side := _side_safe()
@@ -1277,6 +1349,8 @@ class TwinStickTouchLayer:
 		draw_line(Vector2(knob.x - 4.2, knob.y - 5.0), Vector2(knob.x - 4.2, knob.y + 5.0), ink_col, 1.8, true)
 		draw_line(Vector2(knob.x + 4.2, knob.y - 5.0), Vector2(knob.x + 4.2, knob.y + 5.0), ink_col, 1.8, true)
 
+	var _batch := HudBatch.new()
+
 	func _draw_nitro_button(center: Vector2, selected_edit: bool) -> void:
 		if button_opacity > 0.001:
 			var slots := maxi(1, _nitro_max_tanks)
@@ -1300,13 +1374,13 @@ class TwinStickTouchLayer:
 				var a0 := -PI * 0.5 + float(i) * seg_step + gap * 0.5
 				var a1 := a0 + arc_span
 				if i < filled:
-					draw_arc(center, BTN_RADIUS, a0, a1, pts_per_seg, blue_col, 4.2 if (nitro_held or _nitro_burning) else 4.0, true)
+					_batch.arc(center, BTN_RADIUS, a0, a1, pts_per_seg, blue_col, 4.2 if (nitro_held or _nitro_burning) else 4.0)
 				else:
-					draw_arc(center, BTN_RADIUS, a0, a1, pts_per_seg, grey_col, 3.2, true)
+					_batch.arc(center, BTN_RADIUS, a0, a1, pts_per_seg, grey_col, 3.2)
 					if i == filled and not _nitro_burning and _nitro_fill_frac > 0.01:
 						var fill_a1 := a0 + arc_span * _nitro_fill_frac
 						var fill_pts := maxi(4, int(ceil(float(pts_per_seg) * _nitro_fill_frac)))
-						draw_arc(center, BTN_RADIUS, a0, fill_a1, fill_pts, blue_col, 4.0, true)
+						_batch.arc(center, BTN_RADIUS, a0, fill_a1, fill_pts, blue_col, 4.0)
 
 			# Minimal geometric lightning bolt vector icon
 			var bolt := PackedVector2Array([
@@ -1320,7 +1394,7 @@ class TwinStickTouchLayer:
 			draw_colored_polygon(bolt, icon_col)
 
 		if edit_mode:
-			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
+			_batch.arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0)
 
 	func _draw_brake_button(center: Vector2, selected_edit: bool) -> void:
 		if button_opacity > 0.001:
@@ -1332,17 +1406,17 @@ class TwinStickTouchLayer:
 				draw_circle(center, BTN_RADIUS, Color(BTN_RED.r, BTN_RED.g, BTN_RED.b, (0.14 + 0.08 * fill_frac) * button_opacity))
 
 			# Circular outline matching Nitro & Back Dash + live pressure arc while held
-			draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, Color(BTN_RED.r, BTN_RED.g, BTN_RED.b, (0.55 if brake_held else 0.92) * button_opacity), 3.8, true)
+			_batch.arc(center, BTN_RADIUS, 0.0, TAU, 56, Color(BTN_RED.r, BTN_RED.g, BTN_RED.b, (0.55 if brake_held else 0.92) * button_opacity), 3.8)
 			if brake_held and fill_frac > 0.01:
-				draw_arc(center, BTN_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * fill_frac, 48, icon_col, 4.8, true)
+				_batch.arc(center, BTN_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * fill_frac, 48, icon_col, 4.8)
 
 			# Minimal geometric automotive brake symbol: ((O))
-			draw_arc(center, 10.5, 0.0, TAU, 28, icon_col, 3.4, true)
-			draw_arc(center, 17.5, -0.78, 0.78, 16, icon_col, 3.6, true)
-			draw_arc(center, 17.5, PI - 0.78, PI + 0.78, 16, icon_col, 3.6, true)
+			_batch.arc(center, 10.5, 0.0, TAU, 28, icon_col, 3.4)
+			_batch.arc(center, 17.5, -0.78, 0.78, 16, icon_col, 3.6)
+			_batch.arc(center, 17.5, PI - 0.78, PI + 0.78, 16, icon_col, 3.6)
 
 		if edit_mode:
-			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
+			_batch.arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0)
 
 	func _draw_dash_button(center: Vector2, selected_edit: bool) -> void:
 		if Time.get_ticks_msec() < _dash_urged_until:
@@ -1361,11 +1435,11 @@ class TwinStickTouchLayer:
 
 			# Circular outline: fully brown when ready; grey base + brown recharging arc while on cooldown
 			if ready:
-				draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, brown_col, 4.4 if dash_held else 3.8, true)
+				_batch.arc(center, BTN_RADIUS, 0.0, TAU, 56, brown_col, 4.4 if dash_held else 3.8)
 			else:
-				draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, grey_col, 3.4, true)
+				_batch.arc(center, BTN_RADIUS, 0.0, TAU, 56, grey_col, 3.4)
 				if _dash_show == DASH_SHOW_COOLING and _dash_cd_frac > 0.005:
-					draw_arc(center, BTN_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * _dash_cd_frac, 48, brown_col, 4.0, true)
+					_batch.arc(center, BTN_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * _dash_cd_frac, 48, brown_col, 4.0)
 
 			# Minimal geometric Back Dash icon: double downward chevrons + top launch bar
 			var stroke := 3.8
@@ -1384,7 +1458,7 @@ class TwinStickTouchLayer:
 			draw_polyline(c2, icon_col, stroke, true)
 
 		if edit_mode:
-			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
+			_batch.arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0)
 
 	func _draw_handbrake_button(center: Vector2, selected_edit: bool) -> void:
 		if button_opacity > 0.001:
@@ -1395,7 +1469,7 @@ class TwinStickTouchLayer:
 				draw_circle(center, BTN_RADIUS, Color(BTN_ORANGE.r, BTN_ORANGE.g, BTN_ORANGE.b, 0.20 * button_opacity))
 
 			# Circular outline matching Nitro, Brake & Back Dash
-			draw_arc(center, BTN_RADIUS, 0.0, TAU, 56, icon_col, 4.8 if handbrake_held else 3.8, true)
+			_batch.arc(center, BTN_RADIUS, 0.0, TAU, 56, icon_col, 4.8 if handbrake_held else 3.8)
 
 			# Minimal geometric drift handbrake lever icon: pivot + angled pull handle + upward pull arc
 			var pivot := center + Vector2(-10.5, 11.5)
@@ -1408,13 +1482,13 @@ class TwinStickTouchLayer:
 			draw_line(center + Vector2(-15.5, 16.5), center + Vector2(11.0, 16.5), icon_col, 2.8, true)
 
 			# Curved upward pull motion arc on the upper-left
-			draw_arc(pivot, 19.0, -PI * 0.54, -PI * 0.24, 14, icon_col, 2.6, true)
+			_batch.arc(pivot, 19.0, -PI * 0.54, -PI * 0.24, 14, icon_col, 2.6)
 			var arr_tip := pivot + Vector2(cos(-PI * 0.54), sin(-PI * 0.54)) * 19.0
 			draw_line(arr_tip, arr_tip + Vector2(-4.5, 4.2), icon_col, 2.4, true)
 			draw_line(arr_tip, arr_tip + Vector2(4.2, 4.5), icon_col, 2.4, true)
 
 		if edit_mode:
-			draw_arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0, true)
+			_batch.arc(center, BTN_RADIUS + 6.0, 0.0, TAU, 36, Palette.SCRAP if selected_edit else Color(0.984, 0.945, 0.875, 0.58), 2.0)
 
 
 class CarHugArcsLayer:
@@ -1468,30 +1542,54 @@ class CarHugArcsLayer:
 	var _dash_pop := 0.0
 	var _anim_clock := 0.0
 
+	# Keep canvas commands in local coordinates. Motion, sway and gyro roll
+	# only move the three anchors. Each dial still animates at full cadence.
+	var _visor := Node2D.new()
+	var _speed := Node2D.new()
+	var _health := Node2D.new()
+
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for layer in [_visor, _speed, _health]:
+			layer.hide()
+			add_child(layer)
+		_visor.draw.connect(_draw_visor)
+		_speed.draw.connect(_draw_speed)
+		_health.draw.connect(_draw_health)
+		resized.connect(_visor.queue_redraw)
+		resized.connect(_speed.queue_redraw)
+
+	func _place() -> void:
+		_visor.visible = _on_screen
+		_speed.visible = _on_screen
+		_health.visible = _on_screen
+		if not _on_screen:
+			return
+		var roll := -_view_roll if absf(_view_roll) > 0.0005 else 0.0
+		var pivot := Transform2D(roll, _car_screen)
+		_visor.transform = pivot.translated_local(_sway + _shake_offset)
+		_speed.position = _car_screen + _sway + _shake_offset
+		_health.transform = pivot
 
 	func reset_anchor(car_world: Vector3, camera: Camera3D) -> void:
 		_sway = Vector2.ZERO
 		_sway_vel = Vector2.ZERO
 		_shake_offset = Vector2.ZERO
 		_project(car_world, camera)
-		queue_redraw()
+		_place()
 
 	func clear_anchor() -> void:
 		_on_screen = false
 		_sway = Vector2.ZERO
 		_sway_vel = Vector2.ZERO
 		_shake_offset = Vector2.ZERO
-		queue_redraw()
+		_place()
 
 	func update_follow(dt: float, car_world: Vector3, camera: Camera3D, drifting: bool = false, lateral_slip: float = 0.0, shake: float = 0.0) -> void:
-		if camera == null:
-			_on_screen = false
-			return
 		var step_dt := clampf(dt, 0.001, 0.05)
 		_project(car_world, camera)
 		if not _on_screen:
+			_place()
 			return
 
 		var target_sway := Vector2.ZERO
@@ -1522,7 +1620,7 @@ class CarHugArcsLayer:
 			if _shake_offset.length_squared() < 0.02:
 				_shake_offset = Vector2.ZERO
 
-		queue_redraw()
+		_place()
 
 	func _project(world_pos: Vector3, camera: Camera3D) -> void:
 		if camera == null or camera.is_position_behind(world_pos):
@@ -1535,19 +1633,19 @@ class CarHugArcsLayer:
 		if kmh != _kmh:
 			_kmh = kmh
 			if _on_screen:
-				queue_redraw()
+				_speed.queue_redraw()
 
 	func set_view_roll(roll: float) -> void:
 		if absf(roll - _view_roll) > 0.0005:
 			_view_roll = roll
 			if _on_screen:
-				queue_redraw()
+				_place()
 
 	func set_rush_tinted(tinted: bool) -> void:
 		if tinted != _rush_tinted:
 			_rush_tinted = tinted
 			if _on_screen:
-				queue_redraw()
+				_speed.queue_redraw()
 
 	func set_nitro(tanks: int, max_tanks: int, fill: float, burning: bool) -> void:
 		var clamped_max := maxi(1, max_tanks)
@@ -1556,20 +1654,22 @@ class CarHugArcsLayer:
 			tanks != _nitro_tanks
 			or clamped_max != _nitro_max_tanks
 			or burning != _nitro_burning
-			or absf(clamped_fill - _nitro_fill) > 0.01
+			or (not burning and tanks < clamped_max and clamped_fill != _nitro_fill)
 		)
 		if tanks > _nitro_tanks or (burning and not _nitro_burning):
 			_nitro_pop = 1.0
+		if burning != _nitro_burning:
+			_speed.queue_redraw()
 		_nitro_tanks = tanks
 		_nitro_max_tanks = clamped_max
 		_nitro_fill = clamped_fill
 		_nitro_burning = burning
 		if changed and _on_screen:
-			queue_redraw()
+			_visor.queue_redraw()
 
 	func set_dash(dash_show: int, cooldown: float, max_cooldown: float) -> void:
 		var frac := 1.0 - clampf(cooldown / maxf(0.01, max_cooldown), 0.0, 1.0) if dash_show == DASH_SHOW_COOLING else 1.0
-		var changed := dash_show != _dash_show or absf(frac - _dash_cd_frac) > 0.005
+		var changed := dash_show != _dash_show or frac != _dash_cd_frac
 		# The arc pops as a dash starts and as the cooldown finishes.
 		var recharged := _dash_show == DASH_SHOW_COOLING and dash_show == DASH_SHOW_READY
 		var started := dash_show == DASH_SHOW_ACTIVE and _dash_show != DASH_SHOW_ACTIVE
@@ -1578,7 +1678,7 @@ class CarHugArcsLayer:
 		_dash_show = dash_show
 		_dash_cd_frac = frac
 		if changed and _on_screen:
-			queue_redraw()
+			_visor.queue_redraw()
 
 	func set_hp(hp: float, max_hp: float) -> void:
 		var clamped_max := maxf(1.0, max_hp)
@@ -1587,18 +1687,18 @@ class CarHugArcsLayer:
 			_hp = clamped_hp
 			_max_hp = clamped_max
 			if _on_screen:
-				queue_redraw()
+				_health.queue_redraw()
 
 	func flash_damage() -> void:
 		_hp_flash = 1.0
 		if _on_screen:
-			queue_redraw()
+			_health.queue_redraw()
 
 	func _process(delta: float) -> void:
 		var dirty := false
 		if _hp_flash > 0.0:
 			_hp_flash = maxf(0.0, _hp_flash - delta * 3.2)
-			dirty = true
+			_health.queue_redraw()
 		if _nitro_pop > 0.0:
 			_nitro_pop = maxf(0.0, _nitro_pop - delta * 2.6)
 			dirty = true
@@ -1609,55 +1709,47 @@ class CarHugArcsLayer:
 			_anim_clock += delta
 			dirty = true
 		if dirty and _on_screen:
-			queue_redraw()
+			_visor.queue_redraw()
+
+	var _batch := HudBatch.new()
 
 	func _draw_visor_tick(c: Vector2, r: float, angle: float, length: float, alpha: float) -> void:
 		var dir := Vector2(cos(angle), sin(angle))
 		var p0 := c + dir * (r - length * 0.5)
 		var p1 := c + dir * (r + length * 0.5)
-		draw_line(p0, p1, Color(TICK_COL.r, TICK_COL.g, TICK_COL.b, TICK_COL.a * alpha), 1.3, true)
+		_batch.line(p0, p1, Color(TICK_COL.r, TICK_COL.g, TICK_COL.b, TICK_COL.a * alpha), 1.3)
 
 	func _draw_chevron_glyph(center: Vector2, alpha: float, col: Color) -> void:
 		var shadow := Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * alpha)
 		var fg := Color(col.r, col.g, col.b, alpha)
 		for dy: float in [-2.0, 2.0]:
-			var pts := PackedVector2Array([
-				center + Vector2(-3.6, dy - 1.4),
-				center + Vector2(0.0, dy + 1.8),
-				center + Vector2(3.6, dy - 1.4),
-			])
-			draw_polyline(pts, shadow, 2.6, true)
-			draw_polyline(pts, fg, 1.4, true)
+			var at := center + Vector2(0.0, dy + 0.2)
+			_batch.chevron(at, Vector2(3.6, 1.6), shadow, 2.6)
+			_batch.chevron(at, Vector2(3.6, 1.6), fg, 1.4)
 
 	func _draw_bolt_glyph(center: Vector2, alpha: float, col: Color) -> void:
-		var bolt := PackedVector2Array([
+		var i := _batch.points.size()
+		_batch.points.append_array(PackedVector2Array([
 			center + Vector2(1.2, -5.2),
 			center + Vector2(-3.4, 0.4),
 			center + Vector2(-0.3, 0.4),
 			center + Vector2(-1.4, 5.2),
 			center + Vector2(3.4, -0.6),
 			center + Vector2(0.3, -0.6),
-		])
-		draw_colored_polygon(bolt, Color(col.r, col.g, col.b, alpha))
+		]))
+		for k in 6:
+			_batch.colors.append(Color(col, alpha))
+		_batch.face(i, i + 1, i + 2, i + 5)
+		_batch.face(i + 2, i + 3, i + 4, i + 5)
 
-	func _draw() -> void:
-		if not _on_screen:
-			return
+	func _radius() -> float:
 		var short_side := minf(size.x, size.y)
-		if short_side < 10.0:
-			short_side = 590.0
-		# Turn the arcs and health bar with the counter-rotated world (same
-		# sense as the threat markers), pivoting on the car. The speedometer
-		# stays upright on screen.
-		var roll_xf := Transform2D.IDENTITY
-		if absf(_view_roll) > 0.0005:
-			roll_xf = Transform2D(-_view_roll, _car_screen) * Transform2D(0.0, -_car_screen)
-		draw_set_transform_matrix(roll_xf)
+		return clampf((590.0 if short_side < 10.0 else short_side) * 0.115, 58.0, 74.0)
 
-		# Compact, sleek visor arcs closely framing the car
-		var radius := clampf(short_side * 0.115, 58.0, 74.0)
-		var c := _car_screen + _sway + _shake_offset
-
+	func _draw_visor() -> void:
+		_batch.clear()
+		var radius := _radius()
+		var c := Vector2.ZERO
 		var arc_span := 1.02 # ~58 deg clean visor bracket
 		var halo_w := 4.8
 		var track_w := 2.0
@@ -1683,25 +1775,25 @@ class CarHugArcsLayer:
 			var seg_top := seg_bot + seg_span
 			var seg_pts := maxi(5, int(ceil(24.0 / float(slots))))
 
-			draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * left_alpha), halo_w, true)
-			draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(TRACK_COL.r, TRACK_COL.g, TRACK_COL.b, TRACK_COL.a * left_alpha), track_w, true)
+			_batch.arc(c, radius, seg_bot, seg_top, seg_pts, Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * left_alpha), halo_w)
+			_batch.arc(c, radius, seg_bot, seg_top, seg_pts, Color(TRACK_COL.r, TRACK_COL.g, TRACK_COL.b, TRACK_COL.a * left_alpha), track_w)
 
 			if i < filled:
 				var n_col := Palette.NITRO_CORE if _nitro_burning else Palette.NITRO_CYAN
 				var w_arc := fill_w + 0.8 if _nitro_burning else fill_w
 				if _nitro_burning:
-					draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(Palette.NITRO_CYAN.r, Palette.NITRO_CYAN.g, Palette.NITRO_CYAN.b, 0.30 * burn_pulse), fill_w + 3.8, true)
-				draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(n_col.r, n_col.g, n_col.b, left_alpha), w_arc, true)
+					_batch.arc(c, radius, seg_bot, seg_top, seg_pts, Color(Palette.NITRO_CYAN.r, Palette.NITRO_CYAN.g, Palette.NITRO_CYAN.b, 0.30 * burn_pulse), fill_w + 3.8)
+				_batch.arc(c, radius, seg_bot, seg_top, seg_pts, Color(n_col.r, n_col.g, n_col.b, left_alpha), w_arc)
 			elif i == filled and _nitro_burning:
-				draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(Palette.NITRO_CYAN.r, Palette.NITRO_CYAN.g, Palette.NITRO_CYAN.b, 0.30 * burn_pulse), fill_w + 3.8, true)
-				draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(Palette.NITRO_CORE.r, Palette.NITRO_CORE.g, Palette.NITRO_CORE.b, burn_pulse), fill_w + 0.8, true)
+				_batch.arc(c, radius, seg_bot, seg_top, seg_pts, Color(Palette.NITRO_CYAN.r, Palette.NITRO_CYAN.g, Palette.NITRO_CYAN.b, 0.30 * burn_pulse), fill_w + 3.8)
+				_batch.arc(c, radius, seg_bot, seg_top, seg_pts, Color(Palette.NITRO_CORE.r, Palette.NITRO_CORE.g, Palette.NITRO_CORE.b, burn_pulse), fill_w + 0.8)
 			elif i == filled and not _nitro_burning and _nitro_fill > 0.01:
 				var fill_top := seg_bot + seg_span * _nitro_fill
 				var p_pts := maxi(3, int(ceil(float(seg_pts) * _nitro_fill)))
-				draw_arc(c, radius, seg_bot, fill_top, p_pts, Color(NITRO_CHARGE_COL.r, NITRO_CHARGE_COL.g, NITRO_CHARGE_COL.b, left_alpha), fill_w, true)
+				_batch.arc(c, radius, seg_bot, fill_top, p_pts, Color(NITRO_CHARGE_COL.r, NITRO_CHARGE_COL.g, NITRO_CHARGE_COL.b, left_alpha), fill_w)
 
 			if _nitro_pop > 0.02 and i <= filled:
-				draw_arc(c, radius, seg_bot, seg_top, seg_pts, Color(Palette.NITRO_CORE.r, Palette.NITRO_CORE.g, Palette.NITRO_CORE.b, _nitro_pop * 0.65), fill_w + 2.0, true)
+				_batch.arc(c, radius, seg_bot, seg_top, seg_pts, Color(Palette.NITRO_CORE.r, Palette.NITRO_CORE.g, Palette.NITRO_CORE.b, _nitro_pop * 0.65), fill_w + 2.0)
 
 		var l_glyph_a := left_bot - 0.16
 		var has_nitro := filled > 0 or _nitro_burning
@@ -1713,59 +1805,62 @@ class CarHugArcsLayer:
 		var dash_ready := _dash_show == DASH_SHOW_READY
 		var right_alpha := (0.46 + _dash_pop * 0.50) if dash_ready else 0.90
 
-		draw_arc(c, radius, right_top, right_bot, 24, Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * right_alpha), halo_w, true)
-		draw_arc(c, radius, right_top, right_bot, 24, Color(TRACK_COL.r, TRACK_COL.g, TRACK_COL.b, TRACK_COL.a * right_alpha), track_w, true)
+		_batch.arc(c, radius, right_top, right_bot, 24, Color(HALO_COL.r, HALO_COL.g, HALO_COL.b, HALO_COL.a * right_alpha), halo_w)
+		_batch.arc(c, radius, right_top, right_bot, 24, Color(TRACK_COL.r, TRACK_COL.g, TRACK_COL.b, TRACK_COL.a * right_alpha), track_w)
 		_draw_visor_tick(c, radius, right_bot, 5.5, right_alpha)
 		_draw_visor_tick(c, radius, right_top, 5.5, right_alpha)
 
 		if _dash_show == DASH_SHOW_ACTIVE:
 			var pulse := 0.72 + 0.28 * sin(_anim_clock * 24.0)
-			draw_arc(c, radius, right_top, right_bot, 24, Color(Palette.PAPER.r, Palette.PAPER.g, Palette.PAPER.b, pulse * 0.92), fill_w + 0.8, true)
+			_batch.arc(c, radius, right_top, right_bot, 24, Color(Palette.PAPER.r, Palette.PAPER.g, Palette.PAPER.b, pulse * 0.92), fill_w + 0.8)
 		elif _dash_cd_frac > 0.01:
 			var fill_top := right_bot - arc_span * _dash_cd_frac
 			var d_col := DASH_READY_COL if dash_ready else DASH_CHARGE_COL
 			var pts_d := maxi(4, int(ceil(24.0 * _dash_cd_frac)))
-			draw_arc(c, radius, fill_top, right_bot, pts_d, Color(d_col.r, d_col.g, d_col.b, right_alpha), fill_w, true)
+			_batch.arc(c, radius, fill_top, right_bot, pts_d, Color(d_col.r, d_col.g, d_col.b, right_alpha), fill_w)
 			if _dash_pop > 0.02:
-				draw_arc(c, radius, right_top, right_bot, 24, Color(Palette.PAPER.r, Palette.PAPER.g, Palette.PAPER.b, _dash_pop * 0.72), fill_w + 2.0, true)
+				_batch.arc(c, radius, right_top, right_bot, 24, Color(Palette.PAPER.r, Palette.PAPER.g, Palette.PAPER.b, _dash_pop * 0.72), fill_w + 2.0)
 
 		var r_glyph_a := right_bot + 0.16
 		_draw_chevron_glyph(c + Vector2(cos(r_glyph_a), sin(r_glyph_a)) * radius, right_alpha, DASH_READY_COL if dash_ready else Palette.PAPER)
 
-		# === TOP-RIGHT PROJECTED SPEEDOMETER: 30^KM/H (follows the visor, always upright) ===
-		draw_set_transform_matrix(Transform2D.IDENTITY)
+		_batch.submit(_visor.get_canvas_item())
+
+	func _draw_speed() -> void:
+		var radius := _radius()
 		var font := ThemeDB.fallback_font
 		var spd_txt := str(_kmh)
 		var font_sz := 19
 		var unit_sz := 8
-		var spd_pos := c + Vector2(radius * 0.72, -radius * 0.64)
+		var spd_pos := Vector2(radius * 0.72, -radius * 0.64)
 		var spd_alpha := 0.88 if (_nitro_burning or _rush_tinted) else 0.76
 		var base_col := Palette.NITRO_CYAN if _nitro_burning else (RUSH_SPEED_COLOR if _rush_tinted else Palette.PAPER)
 		var spd_col := Color(base_col.r, base_col.g, base_col.b, spd_alpha)
 		var unit_col := Color(base_col.r, base_col.g, base_col.b, spd_alpha * 0.78)
 		var spd_shadow := Color(0.14, 0.09, 0.08, 0.42)
 
-		draw_string(font, spd_pos + Vector2(0.0, 1.3), spd_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz, spd_shadow)
-		draw_string(font, spd_pos, spd_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz, spd_col)
+		_speed.draw_string(font, spd_pos + Vector2(0.0, 1.3), spd_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz, spd_shadow)
+		_speed.draw_string(font, spd_pos, spd_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz, spd_col)
 
 		var num_w := font.get_string_size(spd_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz).x
 		var unit_pos := spd_pos + Vector2(num_w + 1.5, -float(font_sz) * 0.44)
-		draw_string(font, unit_pos + Vector2(0.0, 1.0), "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_sz, spd_shadow)
-		draw_string(font, unit_pos, "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_sz, unit_col)
-		draw_set_transform_matrix(roll_xf)
+		_speed.draw_string(font, unit_pos + Vector2(0.0, 1.0), "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_sz, spd_shadow)
+		_speed.draw_string(font, unit_pos, "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, unit_sz, unit_col)
 
-		# === FLOATING PLAYER HEALTH BAR (shown only when damaged, matching enemy bars) ===
+	func _draw_health() -> void:
 		if _hp > 0.0 and _hp < _max_hp - 0.01:
 			var frac := clampf(_hp / maxf(1.0, _max_hp), 0.0, 1.0)
-			var bx := _car_screen.x - HP_BAR_W * 0.5
-			var by := _car_screen.y - HP_BAR_LIFT - HP_BAR_H
+			var bx := -HP_BAR_W * 0.5
+			var by := -HP_BAR_LIFT - HP_BAR_H
 			var rect := Rect2(bx, by, HP_BAR_W, HP_BAR_H)
-			draw_rect(rect, HP_BG_COL, true)
+			_batch.clear()
+			_batch.rect(Transform2D.IDENTITY, rect, HP_BG_COL)
 			var hp_fill_w := clampf(HP_BAR_W * frac, 1.5, HP_BAR_W)
 			var hp_base := Palette.REPAIR if frac > 0.30 else Palette.CAR_STRIPE
 			var fill_col := hp_base.lerp(Palette.PAPER, _hp_flash * 0.45)
-			draw_rect(Rect2(bx, by, hp_fill_w, HP_BAR_H), fill_col, true)
-			draw_rect(rect, HP_BORDER_COL, false, 1.2)
+			_batch.rect(Transform2D.IDENTITY, Rect2(bx, by, hp_fill_w, HP_BAR_H), fill_col)
+			_batch.border(Transform2D.IDENTITY, rect, HP_BORDER_COL, 1.2)
+			_batch.submit(_health.get_canvas_item())
 
 class XpPopupLayer:
 	extends Control
@@ -1870,7 +1965,6 @@ class XpPopupLayer:
 class ThreatMarker:
 	extends RefCounted
 	var root: Control
-	var arrow: ThreatArrow
 	var tag: PanelContainer
 	var icon: ThreatIcon
 	var detail_label: Label
@@ -2021,9 +2115,6 @@ func _apply_responsive_layout() -> void:
 	_layout_edit_bar.offset_bottom = top_safe + 8.0
 	if _touch_layer != null:
 		_touch_layer.set_edit_top_clearance(_layout_edit_bar.get_rect().end.y)
-
-	if _car_arcs != null:
-		_car_arcs.queue_redraw()
 
 	# Menu screens safe-area margins (clear iPhone notch / Dynamic Island & home indicator)
 	var menu_side := int(ceil(side_safe + 12.0))
@@ -2713,10 +2804,8 @@ func set_reverse_dash(dash_show: int, cooldown: float, max_cooldown: float) -> v
 
 func set_prewarm_shaders(active: bool) -> void:
 	_prewarm_shaders = active
-	if active:
-		_rush_rect.visible = true
-	else:
-		_rush_rect.visible = _rush_kick > 0.005
+	_warm_backdrop.visible = active
+	_rush_rect.visible = active or _rush_kick > 0.005 or float(_rush_mat.get_shader_parameter("intensity")) > 0.005
 
 
 func set_rush(amount: float) -> void:
@@ -2784,12 +2873,10 @@ func set_enemy_health_bars(enemies: Array, camera: Camera3D, loose_bodies: Array
 
 
 func clear_enemy_indicators() -> void:
-	for i in _arrows_shown:
-		_arrow_pool[i].visible = false
-	_arrows_shown = 0
+	_enemy_arrows.begin(false)
 
 
-func set_enemy_indicators(enemies: Array, threats: Array, pickups: Array, car: CarBody, camera: Camera3D) -> void:
+func set_enemy_indicators(enemies: Array, threats: Array, pickups: Combat.PickupIndicators, car: CarBody, camera: Camera3D) -> void:
 	if _enemy_arrows == null or camera == null:
 		return
 	var vp_size := _root.get_viewport_rect().size
@@ -2812,33 +2899,23 @@ func set_enemy_indicators(enemies: Array, threats: Array, pickups: Array, car: C
 	var inv_cam := camera.global_transform.affine_inverse()
 	var cam_proj := camera.get_camera_projection()
 
-	_pts_scrap.clear()
-	_pts_repair.clear()
-	_pts_hoarder.clear()
-	for item: Combat.Pickup in pickups:
-		if not item.spawned:
-			continue
-		if item.kind == "scrap":
-			_pts_scrap.append(item.x)
-			_pts_scrap.append(item.z)
-		else:
-			_pts_repair.append(item.x)
-			_pts_repair.append(item.z)
-	for enemy: EnemySystem.Enemy in enemies:
-		if enemy.spec.kind == "hoarder":
-			_pts_hoarder.append(enemy.x)
-			_pts_hoarder.append(enemy.z)
+	if _can_gather_hoarders:
+		var points: Array = ClassDB.class_call_static(&"FastHud", &"gather_indicators_with_hoarders", enemies, tracked_members)
+		_pts_enemy = points[0]
+		_pts_hoarder = points[1]
+	else:
+		_pts_hoarder.clear()
+		for enemy: EnemySystem.Enemy in enemies:
+			if enemy.spec.kind == "hoarder":
+				_pts_hoarder.append(enemy.x)
+				_pts_hoarder.append(enemy.z)
+		_pts_enemy = FastHud.gather_enemy_points(enemies, tracked_members)
 
-	_pts_enemy = FastHud.gather_enemy_points(enemies, tracked_members)
-
-	_arrows_used = 0
-	_append_indicator_arrows(_pts_scrap, false, Palette.SCRAP_PICKUP, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y, 0.80)
-	_append_indicator_arrows(_pts_repair, false, Palette.REPAIR, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y, 0.72)
+	_enemy_arrows.begin()
+	_append_indicator_arrows(pickups.scrap, false, Palette.SCRAP_PICKUP, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y, 0.80)
+	_append_indicator_arrows(pickups.repair, false, Palette.REPAIR, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y, 0.72)
 	_append_indicator_arrows(_pts_enemy, true, Palette.CAR_STRIPE, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y)
 	_append_indicator_arrows(_pts_hoarder, false, Palette.SCRAP_PICKUP, car, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y, 0.96)
-	for i in range(_arrows_used, _arrows_shown):
-		_arrow_pool[i].visible = false
-	_arrows_shown = _arrows_used
 
 
 func _append_indicator_arrows(
@@ -2860,35 +2937,7 @@ func _append_indicator_arrows(
 	var arrows := FastHud.compute_indicator_arrows(
 		points, allow_pack, car.x, car.z, inv_cam, cam_proj, vp_size, cx, cy, reach_x, reach_y, min_scale
 	)
-	var n := arrows.size() / 6
-	for i in n:
-		var base := i * 6
-		_place_arrow(
-			Vector2(arrows[base], arrows[base + 1]),
-			arrows[base + 2],
-			arrows[base + 3],
-			arrows[base + 4],
-			arrows[base + 5] > 0.5,
-			color,
-		)
-
-
-func _place_arrow(pos: Vector2, angle: float, sc: float, alpha: float, pack: bool, color: Color) -> void:
-	var arrow: IndicatorArrow
-	if _arrows_used < _arrow_pool.size():
-		arrow = _arrow_pool[_arrows_used]
-	else:
-		arrow = IndicatorArrow.new()
-		_enemy_arrows.add_child(arrow)
-		_arrow_pool.append(arrow)
-	_arrows_used += 1
-	if arrow.pack != pack or arrow.fill_color != color:
-		arrow.pack = pack
-		arrow.fill_color = color
-		arrow.queue_redraw()
-	arrow.transform = Transform2D(angle, Vector2(sc, sc), 0.0, pos)
-	arrow.modulate = Color(1.0, 1.0, 1.0, alpha)
-	arrow.visible = true
+	_enemy_arrows.add_group(arrows, _arrow, color)
 
 
 func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING, cam_yaw: float = 0.0, view_roll: float = 0.0) -> void:
@@ -2904,6 +2953,7 @@ func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING, 
 	var reach_x := maxf(1.0, vp_size.x * 0.5 - side_m)
 	var reach_y := maxf(1.0, (vp_size.y - top_m - bot_m) * 0.5)
 
+	_threats_layer.begin(not threats.is_empty())
 	for i in threats.size():
 		var threat: EnemySystem.Threat = threats[i]
 		while _threat_markers.size() <= i:
@@ -2923,22 +2973,21 @@ func set_threats(threats: Array, foreshortening: float = GROUND_FORESHORTENING, 
 
 		m.root.visible = true
 		m.root.position = Vector2(cx + dir_x * reach, cy + dir_y * reach)
-		m.arrow.rotation = atan2(dir_y, dir_x)
 		m.tag.position = Vector2(-dir_x * tag_off, -dir_y * tag_off) - m.tag.size * 0.5
-		m.arrow.modulate.a = (1.0 if fmod(_pulse_clock, 0.45) < 0.225 else 0.45) if incoming else 1.0
+		var alpha := (1.0 if fmod(_pulse_clock, 0.45) < 0.225 else 0.45) if incoming else 1.0
 
 		if threat.kind != m.shown_kind:
 			m.shown_kind = threat.kind
 			var is_boss := BOSS_THREATS.has(threat.kind)
 			var col := Palette.CAR_STRIPE if is_boss else Palette.SCRAP
-			m.arrow.is_boss = is_boss
-			m.arrow.arrow_color = col
-			m.arrow.queue_redraw()
 			m.icon.kind = threat.kind
 			m.icon.icon_color = col
 			m.icon.queue_redraw()
 			m.tag_style.border_color = col
 
+		var shape := _boss_arrow if BOSS_THREATS.has(threat.kind) else _threat_arrow
+		var arrow := PackedFloat32Array([m.root.position.x, m.root.position.y, atan2(dir_y, dir_x), 1.0, alpha, 0.0])
+		_threats_layer.add_group(arrow, shape, m.icon.icon_color)
 		m.detail_label.text = ("%.1f s" % threat.countdown) if incoming else ("%d m" % int(round(threat.distance)))
 
 	for i in range(threats.size(), _threat_markers.size()):
@@ -3004,6 +3053,14 @@ func _select_card(index: int) -> void:
 
 
 func _build_vignettes() -> void:
+	# A single transparent pixel exercises the actual menu material without
+	# displaying or changing the state of a menu. Both vignettes share a shader.
+	_warm_backdrop = HudLook.brushed_wash(Color.TRANSPARENT)
+	_warm_backdrop.size = Vector2.ONE
+	_warm_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_warm_backdrop.visible = false
+	_root.add_child(_warm_backdrop)
+
 	var vig_shader: Shader = load("res://shaders/vignette.gdshader")
 
 	_hit_mat = ShaderMaterial.new()
@@ -3074,12 +3131,14 @@ func _build_playing_hud() -> void:
 	_touch_layer.dash_triggered.connect(func() -> void: touch_reverse_dash_queued = true)
 	_hud_layer.add_child(_touch_layer)
 
-	_enemy_arrows = Control.new()
+	_enemy_arrows = ArrowLayer.new()
+	_enemy_arrows.pack = _pack_arrow
 	_enemy_arrows.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_enemy_arrows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_enemy_arrows)
 
-	_threats_layer = Control.new()
+	_threats_layer = ArrowLayer.new()
+	_threats_layer.pack = _pack_arrow
 	_threats_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_threats_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_threats_layer)
@@ -4857,10 +4916,6 @@ func _add_threat_marker() -> ThreatMarker:
 	root.visible = false
 	_threats_layer.add_child(root)
 
-	var arrow := ThreatArrow.new()
-	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(arrow)
-
 	var tag := PanelContainer.new()
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var st := StyleBoxFlat.new()
@@ -4893,7 +4948,6 @@ func _add_threat_marker() -> ThreatMarker:
 
 	var m := ThreatMarker.new()
 	m.root = root
-	m.arrow = arrow
 	m.tag = tag
 	m.icon = icon
 	m.detail_label = det_lbl

@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled, ambient_light_disabled;
 
+#define WORLD_PAINT_LUTS
 #include "res://shaders/look/paint_common.gdshaderinc"
 
 const float NO_CROSS_STREET_METRES = 100000.0;
@@ -163,8 +164,8 @@ float painted_line(float distance_from_line, float half_width) {
 }
 
 float grass_grown_at(vec2 surface, Stroke blades) {
-	float patch = value_noise(surface / grass_patch_metres + 17.0) * 0.65
-		+ value_noise(surface / (grass_patch_metres * 0.27) + 5.0) * 0.35;
+	float patch = paint_noise(surface / grass_patch_metres + 17.0) * 0.65
+		+ paint_noise(surface / (grass_patch_metres * 0.27) + 5.0) * 0.35;
 	float bare_below = 1.0 - grass_cover;
 	return smoothstep(bare_below - 0.1, bare_below + 0.1, patch + blades.value_shift * 0.22);
 }
@@ -174,12 +175,22 @@ vec3 grass_tone(Stroke blades) {
 }
 
 float canopy_shade_at(vec2 surface) {
-	float leaves = value_noise(surface / 5.5 + 31.0) * 0.6
-		+ value_noise(surface / 1.6 + vec2(9.0 + TIME * 0.12, 4.0)) * 0.4;
+	float leaves = paint_noise(surface / 5.5 + 31.0) * 0.6
+		+ paint_noise(surface / 1.6 + vec2(9.0 + TIME * 0.12, 4.0)) * 0.4;
 	return smoothstep(0.5, 0.66, leaves) * canopy_dapple;
 }
 
 Fissures fissures_at(vec2 surface) {
+	Fissures fissures;
+	if (use_paint_luts) {
+		vec2 uv = surface / (crack_cell_metres * 8.0);
+		fissures.gap = texture(paint_fissure_tex, uv).r;
+		// Each plate pulses as one. Only the distance may blend across an edge.
+		vec2 size = vec2(textureSize(paint_fissure_tex, 0));
+		ivec2 texel = ivec2(mod(floor(uv * size), size));
+		fissures.plate_seed = texelFetch(paint_fissure_tex, texel, 0).g;
+		return fissures;
+	}
 	vec2 p = surface / crack_cell_metres;
 	p += (vec2(value_noise(p * 1.7 + 3.0), value_noise(p * 1.7 + 11.0)) - 0.5) * 0.55;
 	vec2 cell = floor(p);
@@ -202,7 +213,6 @@ Fissures fissures_at(vec2 surface) {
 			}
 		}
 	}
-	Fissures fissures;
 	fissures.gap = sqrt(second) - sqrt(nearest);
 	fissures.plate_seed = hash21(nearest_cell + 113.0);
 	return fissures;
@@ -277,14 +287,14 @@ vec3 paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float across = on_avenue ? from_road.x : from_road.y;
 	float along = on_avenue ? plan.y : plan.x;
 
-	float worn_edge = to_road + (value_noise(surface * 0.45 + 70.0) - 0.5) * 2.0 * road_edge_wear;
+	float worn_edge = to_road + (paint_noise(surface * 0.45 + 70.0) - 0.5) * 2.0 * road_edge_wear;
 	float on_road = 1.0 - smoothstep(-0.12, 0.12, worn_edge - road_half_width_metres);
 	float on_verge = 1.0 - smoothstep(-0.15, 0.15, worn_edge - road_half_width_metres - verge_metres);
 
 	vec3 road = asphalt * (1.0 + broad.value_shift * 0.24 + fine.value_shift * 0.1 + fine.bristles * 0.1);
 	float junction_reach = road_half_width_metres + verge_metres;
 	float clear_of_junction = step(junction_reach + 1.6 + ZEBRA_LENGTH_METRES, to_crossing);
-	float paint_kept = smoothstep(0.22, 0.42, value_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
+	float paint_kept = smoothstep(0.22, 0.42, paint_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
 	vec2 lines = lane_lines(across, along, road_half_width_metres) * clear_of_junction * paint_kept;
 	float in_zebra = crosswalks * step(junction_reach + 0.8, to_crossing) * step(to_crossing, junction_reach + 0.8 + ZEBRA_LENGTH_METRES)
 		* step(abs(across), road_half_width_metres - 0.7);
@@ -324,7 +334,7 @@ vec3 city_paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float avenue_wall = avenue_road + city_roads.y;
 	float cross_road = city_roads.z;
 	float cross_wall = cross_road + city_roads.w;
-	float worn = (value_noise(surface * 0.45 + 70.0) - 0.5) * 2.0 * road_edge_wear;
+	float worn = (paint_noise(surface * 0.45 + 70.0) - 0.5) * 2.0 * road_edge_wear;
 	float to_avenue = abs(off.y) - avenue_road + worn;
 	float to_cross = abs(off.x) - cross_road + worn;
 	float inside = step(city_span.x, plan.x) * step(plan.x, city_span.y);
@@ -333,8 +343,8 @@ vec3 city_paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 
 	vec3 road = asphalt * (1.0 + broad.value_shift * 0.2 + fine.value_shift * 0.1 + fine.bristles * 0.08);
 	// Tyre-polished lanes and old patches.
-	road *= 0.94 + 0.12 * value_noise(surface * vec2(0.05, 0.05) + 9.0);
-	float paint_kept = smoothstep(0.24, 0.46, value_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
+	road *= 0.94 + 0.12 * paint_noise(surface * vec2(0.05, 0.05) + 9.0);
+	float paint_kept = smoothstep(0.24, 0.46, paint_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
 	bool in_avenue = to_avenue < 0.0 && abs(off.x) > cross_wall + 1.4 + ZEBRA_LENGTH_METRES;
 	bool in_cross = to_cross < 0.0 && abs(off.y) > avenue_wall + 1.4 + ZEBRA_LENGTH_METRES;
 	vec2 lines = vec2(0.0);
@@ -387,7 +397,7 @@ vec3 path_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float half_width = path_style.x;
 	float paved = path_style.y;
 	float off_centre = abs(path_at.x);
-	float ragged = (value_noise(surface * 0.45 + 70.0) - 0.5) * 2.0;
+	float ragged = (paint_noise(surface * 0.45 + 70.0) - 0.5) * 2.0;
 
 	// The path fades in where it starts.
 	float begun = smoothstep(0.0, PATH_FADE_IN_METRES, path_at.y);
@@ -395,7 +405,7 @@ vec3 path_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float on_track = (1.0 - smoothstep(-0.7, 0.7, worn_dirt - half_width)) * begun;
 	vec3 dirt = mix(natural * 0.82, path_dirt, path_dirt_cover)
 		* (1.0 + broad.value_shift * 0.16 + fine.value_shift * 0.1 + fine.bristles * 0.12);
-	float rut_wear = 0.45 + 0.55 * value_noise(vec2(path_at.y * 0.11, path_at.x * 0.6 + 3.0));
+	float rut_wear = 0.45 + 0.55 * paint_noise(vec2(path_at.y * 0.11, path_at.x * 0.6 + 3.0));
 	float ruts = (1.0 - smoothstep(0.25, 0.7, abs(off_centre - half_width * 0.44))) * rut_wear;
 	dirt *= 1.0 - 0.2 * ruts;
 	vec3 tracked = mix(natural, dirt, on_track * 0.9);
@@ -407,7 +417,7 @@ vec3 path_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float on_road = 1.0 - smoothstep(-0.12, 0.12, worn_edge - half_width);
 	float on_verge = 1.0 - smoothstep(-0.15, 0.15, worn_edge - half_width - verge_metres);
 	vec3 road = asphalt * (1.0 + broad.value_shift * 0.24 + fine.value_shift * 0.1 + fine.bristles * 0.1);
-	float paint_kept = smoothstep(0.22, 0.42, value_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
+	float paint_kept = smoothstep(0.22, 0.42, paint_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
 	vec2 lines = lane_lines(path_at.x, path_at.y, half_width) * paint_kept;
 	road = mix(road, lane_paint, lines.x * 0.9);
 	road = mix(road, centre_paint, lines.y * 0.9);
@@ -419,15 +429,15 @@ vec3 path_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 
 void fragment() {
 	vec2 surface = world_position.xz;
-	float height = clamp(world_position.y / height_range_metres + 0.5 + (value_noise(surface * 0.12) - 0.5) * 0.3, 0.0, 1.0);
+	float height = clamp(world_position.y / height_range_metres + 0.5 + (paint_noise(surface * 0.12) - 0.5) * 0.3, 0.0, 1.0);
 	vec3 tone = height < 0.5 ? mix(low_ground, mid_ground, height * 2.0) : mix(mid_ground, high_ground, height * 2.0 - 1.0);
 
-	Stroke broad = brush_stroke_at(surface, vec2(0.82, 0.57), 6.0, 1.7, 0.0);
-	Stroke fine = brush_stroke_at(surface, vec2(0.57, -0.82), 2.6, 0.75, 40.0);
+	Stroke broad = paint_stroke(surface, vec2(0.82, 0.57), 6.0, 1.7, 0.0, vec2(0.0));
+	Stroke fine = paint_stroke(surface, vec2(0.57, -0.82), 2.6, 0.75, 40.0, vec2(0.37, 0.61));
 
 	float bare = 1.0;
 	if (grass_cover > 0.0) {
-		Stroke blades = brush_stroke_at(surface, vec2(0.26, 0.97), 1.5, 0.17, 90.0);
+		Stroke blades = paint_stroke(surface, vec2(0.26, 0.97), 1.5, 0.17, 90.0, vec2(0.73, 0.19));
 		float grown = grass_grown_at(surface, blades);
 		tone = mix(tone, grass_tone(blades), grown);
 		bare = 1.0 - grown;
@@ -477,7 +487,7 @@ void fragment() {
 			float kept_cold = clamp(lava_field.z, 0.0, 1.0);
 			ground_heat = clamp((lava_bands.y - natural_depth) / (lava_bands.y - lava_bands.x), 0.0, 1.0) * (1.0 - kept_cold) * bare;
 			// Cold ground: frost-grey fused slag, with no cracks in it.
-			vec3 frosted = cold_ground * (0.86 + broad.value_shift * 0.2 + fine.bristles * 0.14 + 0.2 * value_noise(surface * 0.9 + 3.0));
+			vec3 frosted = cold_ground * (0.86 + broad.value_shift * 0.2 + fine.bristles * 0.14 + 0.2 * paint_noise(surface * 0.9 + 3.0));
 			ground = mix(ground, frosted, kept_cold * 0.85);
 			bare *= 1.0 - kept_cold;
 			// Hot ground darkens and reddens; skin is black plate.
@@ -497,7 +507,7 @@ void fragment() {
 		float warmth = exp(-fissures.gap / width_here * 0.9) * crack_heat_spread * cracks * bare;
 		float lit = 1.0;
 		if (crack_lit_reach < 1.0) {
-			float veins = value_noise(surface / 34.0 + 50.0) * 0.7 + value_noise(surface / 11.0 + 8.0) * 0.3;
+			float veins = paint_noise(surface / 34.0 + 50.0) * 0.7 + paint_noise(surface / 11.0 + 8.0) * 0.3;
 			float unlit_below = 1.0 - max(crack_lit_reach, lava_lit_reach);
 			lit = max(smoothstep(unlit_below - 0.1, unlit_below + 0.1, veins), max(molten, ground_heat));
 		}
@@ -516,12 +526,12 @@ void fragment() {
 		// Open lava: solid, bright, slowly flowing, with dark rafts of crust
 		// drifting on it and a white-hot line where it meets the shore.
 		vec2 drift = vec2(TIME * 0.35, TIME * 0.22);
-		float swell = value_noise((surface + drift) * 0.06);
-		float eddy = value_noise((surface - drift * 1.7) * 0.21 + 9.0);
+		float swell = paint_noise((surface + drift) * 0.06);
+		float eddy = paint_noise((surface - drift * 1.7) * 0.21 + 9.0);
 		// Bright threads where the crust has parted, winding as it flows.
-		float parted = 1.0 - abs(2.0 * value_noise((surface + drift + vec2(eddy, swell) * 5.0) * vec2(0.13, 0.19) + 21.0) - 1.0);
+		float parted = 1.0 - abs(2.0 * paint_noise((surface + drift + vec2(eddy, swell) * 5.0) * vec2(0.13, 0.19) + 21.0) - 1.0);
 		parted = smoothstep(0.8, 0.99, parted);
-		float rafts = smoothstep(0.5, 0.74, value_noise((surface + drift * 0.6) * 0.11 + 40.0) * 0.72 + eddy * 0.2 + fine.bristles * 0.1 + broad.value_shift * 0.16);
+		float rafts = smoothstep(0.5, 0.74, paint_noise((surface + drift * 0.6) * 0.11 + 40.0) * 0.72 + eddy * 0.2 + fine.bristles * 0.1 + broad.value_shift * 0.16);
 		rafts *= smoothstep(0.12, 0.7, -lava_depth);
 		float shore = 1.0 - smoothstep(0.0, 0.16, -lava_depth);
 		vec3 molten_rock = lava_glow * (0.55 + 0.5 * swell + 0.35 * eddy + broad.value_shift * 0.35) * (1.0 + 0.6 * lava_surge);

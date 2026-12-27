@@ -42,8 +42,8 @@ extends SceneTree
 #
 # --headless measures script cost only. Without it the game renders for real,
 # which adds draw-call and primitive counts and lets shot_dir collect a
-# screenshot every 300 frames for before/after comparison. A windowed run takes
-# keyboard focus, and real key presses would disturb it; a temporary
+# screenshot every 300 frames (or the last frame of a shorter run). A windowed
+# run takes keyboard focus, and real key presses would disturb it; a temporary
 # override.cfg with `[display] window/size/no_focus=true` avoids both. Mouse
 # and touch input are ignored either way.
 
@@ -56,6 +56,14 @@ const BLAST_OFFSET := 300
 const BLAST_WINDOW := 60
 const GPU_PROBE_FRAMES := 300
 const GPU_PROBE_SETTLE := 30
+const RESIZE_WAIT_FRAMES := 15
+const PIPELINE_MONITORS := [
+	Performance.PIPELINE_COMPILATIONS_CANVAS,
+	Performance.PIPELINE_COMPILATIONS_MESH,
+	Performance.PIPELINE_COMPILATIONS_SURFACE,
+	Performance.PIPELINE_COMPILATIONS_DRAW,
+	Performance.PIPELINE_COMPILATIONS_SPECIALIZATION,
+]
 
 # Where the run has got to (_stage). _frame counts the game frames played.
 #
@@ -87,12 +95,14 @@ var _blasts_fired := 0
 var _blast_acc: Dictionary = {} # section -> microseconds over the post-burst frames
 var _stage := STAGE_START
 var _probe_size := Vector2i.ZERO
+var _resize_frames := 0
 var _probe_frame := 0 # frozen frames drawn so far in PROBE
 var _probe_start := 0
 var _carry_usec := 0 # game work done inside this script, owed to the next frame
 var _frame := 0
 var _prev_tick := 0
 var _frame_ms := PackedFloat64Array()
+var _pipeline_start := PackedInt64Array()
 var _render_cpu := 0.0
 var _render_gpu := 0.0
 var _draw_calls := 0.0
@@ -136,8 +146,8 @@ func _initialize() -> void:
 	Input.emulate_touch_from_mouse = false
 	root.gui_disable_input = true
 
-	if _probe_size != Vector2i.ZERO and DisplayServer.get_name() != "headless":
-		root.size = _probe_size
+	if DisplayServer.get_name() == "headless":
+		_probe_size = Vector2i.ZERO
 	_main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(_main)
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
@@ -223,6 +233,14 @@ func _process(_delta: float) -> bool:
 	if _stage == STAGE_PROBE:
 		return _probe_step()
 	if _stage == STAGE_START:
+		# Attaching the native window overwrites sizes set in _initialize().
+		if _probe_size != Vector2i.ZERO:
+			if _resize_frames == 0:
+				DisplayServer.window_set_size(_probe_size)
+				root.size = _probe_size
+			if root.size != _probe_size and _resize_frames < RESIZE_WAIT_FRAMES:
+				_resize_frames += 1
+				return false
 		_setup_run()
 		_stage = STAGE_WARMUP
 	_frame += 1
@@ -252,6 +270,8 @@ func _process(_delta: float) -> bool:
 	var measured := _frame - WARMUP_FRAMES # frames recorded, counting this one
 	if _stage == STAGE_WARMUP:
 		if measured == 0:
+			for monitor in PIPELINE_MONITORS:
+				_pipeline_start.append(int(Performance.get_monitor(monitor)))
 			Perf.acc.clear()
 			Perf.peak.clear()
 			Perf.enabled = true
@@ -278,7 +298,7 @@ func _process(_delta: float) -> bool:
 		_sum_puffs += int(_main._smoke.count)
 		_peak_puffs = maxi(_peak_puffs, int(_main._smoke.count))
 		_sum_gibs += int(_main._gibs._live)
-		if _shot_dir != "" and measured % SHOT_INTERVAL == 0:
+		if _shot_dir != "" and measured % mini(SHOT_INTERVAL, _frames) == 0:
 			root.get_texture().get_image().save_png("%s/frame_%04d.png" % [_shot_dir, measured])
 
 	if _blast_count > 0 and measured >= BLAST_OFFSET and (measured - BLAST_OFFSET) % BLAST_INTERVAL == 0 and measured < _frames:
@@ -287,7 +307,7 @@ func _process(_delta: float) -> bool:
 	_prev_tick = Time.get_ticks_usec()
 	if measured >= _frames:
 		_report()
-		if _probe_size != Vector2i.ZERO and DisplayServer.get_name() != "headless":
+		if _probe_size != Vector2i.ZERO:
 			# Freeze the game where it stands and keep drawing it.
 			for key: Key in [KEY_W, KEY_A, KEY_D, KEY_SPACE, KEY_E]:
 				_key(key, false)
@@ -310,8 +330,21 @@ func _probe_step() -> bool:
 	for i in GPU_PROBE_FRAMES:
 		RenderingServer.force_draw(false)
 	var per_frame := float(Time.get_ticks_usec() - start) / 1000.0 / GPU_PROBE_FRAMES
-	print("gpu probe       %.3f ms per frozen frame at %dx%d  (%d draw calls, %d primitives)" % [
-		per_frame, root.size.x, root.size.y,
+	var texture := root.get_texture()
+	var texture_size := Vector2i(texture.get_size())
+	var framebuffer := texture_size
+	# With canvas_items stretch, Godot can report a scaled texture size.
+	# Verify the backing pixels after timing, so readback can't skew the probe.
+	if texture_size != root.size:
+		framebuffer = texture.get_image().get_size()
+		if framebuffer != texture_size:
+			push_warning("gpu probe viewport texture reports %s, pixel readback is %s" % [texture_size, framebuffer])
+	if framebuffer != _probe_size:
+		push_warning("gpu probe requested %dx%d but actual framebuffer is %dx%d" % [
+			_probe_size.x, _probe_size.y, framebuffer.x, framebuffer.y,
+		])
+	print("gpu probe       %.3f ms per frozen frame at %dx%d  (viewport texture %dx%d, %d draw calls, %d primitives)" % [
+		per_frame, framebuffer.x, framebuffer.y, texture_size.x, texture_size.y,
 		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
 	])
@@ -319,18 +352,29 @@ func _probe_step() -> bool:
 
 
 func _report() -> void:
+	var compilations := []
+	for i in PIPELINE_MONITORS.size():
+		compilations.append(int(Performance.get_monitor(PIPELINE_MONITORS[i])) - _pipeline_start[i])
 	var n := _frame_ms.size()
 	var sorted := _frame_ms.duplicate()
 	sorted.sort()
 	var total := 0.0
+	var over_120 := 0
+	var over_60 := 0
 	for v in sorted:
 		total += v
+		if v > 8.33:
+			over_120 += 1
+		if v > 16.67:
+			over_60 += 1
 	print("=== bench: %d frames, seed %d, %s round, start %.0fs, hold %d enemies ===" % [n, _seed, _biome, _start_seconds, _hold_enemies])
 	# Headless frames run back to back, so this is the cost of a frame; windowed
 	# frames are paced by vsync and only the breakdown below is meaningful.
 	print("frame ms        avg %.3f  p50 %.3f  p95 %.3f  p99 %.3f  max %.3f" % [
 		total / n, sorted[n / 2], sorted[int(n * 0.95)], sorted[int(n * 0.99)], sorted[n - 1],
 	])
+	print("over budget     > 8.33 ms %d  > 16.67 ms %d" % [over_120, over_60])
+	print("pipeline deltas canvas %d  mesh %d  surface %d  draw %d  specialization %d" % compilations)
 	print("render          cpu %.3f ms  gpu %.3f ms  draw calls %.0f  primitives %.0f  (zero when headless)" % [
 		_render_cpu / n, _render_gpu / n, _draw_calls / n, _prims / n,
 	])

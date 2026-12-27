@@ -37,6 +37,16 @@ var ruins_chance := 0.0
 var gate_chance := 0.0
 
 
+# Defer live side effects until a prepared chunk comes into range. If
+# another chunk changed an assumption since preparation, rebuild it.
+func on_activation(action: Callable, still_valid: Callable) -> void:
+	if world._preparing:
+		world._preparing.actions.append(action)
+		world._preparing.conditions.append(still_valid)
+	else:
+		action.call()
+
+
 func mid() -> Vector2:
 	return Vector2(x0 + size * 0.5, z0 + size * 0.5)
 

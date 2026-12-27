@@ -174,6 +174,15 @@ class FastHud : public RefCounted {
 	GDCLASS(FastHud, RefCounted)
 
 public:
+	// Preserve painter order when interleaving scripted glyphs and native arcs.
+	void append_arc(const Vector2 &center, double radius, double start, double end, int steps, const Color &color, double width);
+	void append_shape(const PackedVector2Array &vertices, const PackedColorArray &tints, const PackedInt32Array &faces);
+	void append_stroke(const Vector2 &a, const Vector2 &b, const Color &color, double width, bool chevron);
+	void append_arrows(const PackedFloat32Array &arrows, const PackedVector2Array &shape, const PackedVector2Array &pack,
+			const Color &fill, const Color &pack_fill, const Color &ink);
+	void submit_geometry(const RID &item);
+	void draw_health_bars(const RID &item, const PackedFloat32Array &bars, double roll, const PackedColorArray &palette, int ticks, double lift);
+
 	// Returns flat PackedFloat32Array with 7 floats per bar: (px, py, w, h, frac, flinch, style).
 	static PackedFloat32Array compute_health_bars(
 			const Array &enemies,
@@ -197,8 +206,18 @@ public:
 			double reach_y,
 			double min_scale);
 
-	// Extracts (x, z) pairs for all enemies not in skipped_set (empty fast-path skips dict check).
+	// Returns [untracked enemies, all hoarders] as packed float64 x,z pairs.
+	static Array gather_indicators_with_hoarders(const Array &enemies, const Array &tracked_members);
+	static PackedByteArray pack_wav_pcm16(const PackedFloat32Array &samples);
+	// Returns raw [noise RG8, brush RGBA8, fissure RG8] bytes, row-major.
+	static Array generate_paint_luts(int noise_size, int brush_size, int fissure_size);
+	// Untracked enemies only.
 	static PackedFloat64Array gather_enemy_points(const Array &enemies, const Array &tracked_members);
+
+private:
+	PackedVector2Array points;
+	PackedColorArray colors;
+	PackedInt32Array indices;
 
 protected:
 	static void _bind_methods();

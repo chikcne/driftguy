@@ -157,6 +157,8 @@ public:
 	Vector3 prewarm_pos = Vector3(0, 0, 0);
 
 	sim_fast::FastMultiMesh dense_mm;
+	sim_fast::FastMultiMesh dense_shadow, dense_lod;
+	float lod_radius_threshold = 0;
 	sim_fast::FastMultiMesh dust_mm;
 	sim_fast::FastView view;
 
@@ -168,6 +170,9 @@ public:
 	FastSmoke();
 
 	void setup(const RID &p_dense_mm, const RID &p_dust_mm);
+	// Both optional targets use the same 20-float layout as dense_mm.
+	void set_dense_shadow_multimesh(const RID &shadow_mm);
+	void set_dense_lod_multimesh(const RID &lod_mm, float lod_radius_threshold);
 	void set_kind_tables(
 		const PackedColorArray &p_colors,
 		const PackedFloat32Array &p_glows,

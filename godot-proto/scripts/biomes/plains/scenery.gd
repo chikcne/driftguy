@@ -53,7 +53,7 @@ const SLIDE_SHARE := 0.08 # of the most a drift gate pays: about what a wide one
 const SLIDE_SLIP := 5.0 # m/s sideways
 const SLIDE_SPEED := 12.0
 
-var biome: Biome
+var _biome_index: int
 var _pans := {} # n -> [x, z, half length, half width, heading]
 var _towns := {} # n -> PackedVector3Array of (x, z, scale)
 var _laid_for := Vector3.ZERO # the seed and round the caches above belong to
@@ -64,8 +64,8 @@ var _slide_paid := 0.0
 var _slide_gap := 0.0
 
 
-func set_up(owner: Biome) -> void:
-	biome = owner
+func set_up(biome: Biome) -> void:
+	_biome_index = biome.index()
 	biome.scatter = [["rockA", 2.0], ["deadTree", 2.0], ["cactus", 3.0], ["wreck", 0.6]]
 	biome.scatter_min = 0
 	biome.scatter_max = 1
@@ -226,7 +226,7 @@ func _pan(n: int) -> Array:
 	if _pans.has(n):
 		return _pans[n]
 	var rng := _rng("pan", n)
-	var on := Route.path_at(Route.biome_along(biome.index()) + PAN_FIRST + float(n) * PAN_EVERY)
+	var on := Route.path_at(Route.biome_along(_biome_index) + PAN_FIRST + float(n) * PAN_EVERY)
 	var across := (rng.next() * 2.0 - 1.0) * PAN_ACROSS
 	var half := lerpf(PAN_RADIUS.x, PAN_RADIUS.y, rng.next())
 	var pan := [on.x + cos(on.z) * across, on.y - sin(on.z) * across, half, half * lerpf(0.5, 0.7, rng.next()), rng.next() * PI]
@@ -259,6 +259,7 @@ func _lay_pans(layout: ChunkLayout) -> void:
 		var reach: float = float(pan[2]) + layout.size
 		if absf(mid.x - float(pan[0])) > reach or absf(mid.y - float(pan[1])) > reach:
 			continue
+		var by_rail := Route.rail_near_rect(layout.x0, layout.z0, layout.x0 + layout.size, layout.z0 + layout.size, 8.0)
 		var steps := int(layout.size / PAN_PLATE)
 		for ix in steps:
 			for iz in steps:
@@ -267,7 +268,7 @@ func _lay_pans(layout: ChunkLayout) -> void:
 				var size := PAN_PLATE * (1.7 + 0.4 * layout.rng.next())
 				var yaw := layout.rng.next() * TAU
 				# The edge breaks up: plates thin out towards it.
-				if _in_pan(pan, px, pz) < 0.12 * layout.rng.next() or Route.near_path(px, pz, 5.0) or Route.rail_distance(px, pz) < 8.0:
+				if _in_pan(pan, px, pz) < 0.12 * layout.rng.next() or Route.near_path(px, pz, 5.0) or (by_rail and Route.rail_distance(px, pz) < 8.0):
 					continue
 				layout.add_mesh("pan", SimMath.sim_transform(px, DesertTerrain.ground_height(px, pz) + 0.02 + 0.05 * layout.rng.next(), pz, yaw, 0.0, 0.0, size, 1.0, size))
 
@@ -277,7 +278,7 @@ func _lay_pans(layout: ChunkLayout) -> void:
 func update(dt: float, ctx: BiomeContext) -> void:
 	_check_caches()
 	var car := ctx.car
-	var into := Route.path_locate(car.x, car.z).x - Route.biome_along(biome.index())
+	var into := Route.path_locate(car.x, car.z).x - Route.biome_along(_biome_index)
 
 	# Hardpan: quicker, and looser under the tyres.
 	for pan: Array in _pans_near(into):
@@ -289,7 +290,7 @@ func update(dt: float, ctx: BiomeContext) -> void:
 	# Burrow towns: the nearest one's mounds, if the car is in among them.
 	var n := int(round((into - BURROWS_FIRST) / BURROWS_EVERY))
 	if n >= 0 and car.speed > MOUND_SPEED:
-		var on := Route.path_at(Route.biome_along(biome.index()) + BURROWS_FIRST + float(n) * BURROWS_EVERY)
+		var on := Route.path_at(Route.biome_along(_biome_index) + BURROWS_FIRST + float(n) * BURROWS_EVERY)
 		var across := BURROWS_ACROSS * (-1.0 if n % 2 == 1 else 1.0)
 		var tx := on.x + cos(on.z) * across
 		var tz := on.y - sin(on.z) * across

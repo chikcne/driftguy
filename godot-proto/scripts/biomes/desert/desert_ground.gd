@@ -57,8 +57,11 @@ const PLACE_RANGE := 400.0
 const WAKE_RANGE := 80.0
 const BEND_SPAN := 14.0
 
-var _spots := {} # "gate:3" or "block:1" -> Vector3(x, z, heading), or INF where there is none
-var _spots_for := [] # the run seed and round origin they were found for
+# Shared by chunk placement and the parked crews, even across biome instances.
+static var _spot_seed := 0
+static var _spot_origin := Vector2.INF
+static var _gate_spots: Dictionary[int, Vector3] = {}
+static var _block_spots: Dictionary[int, Vector3] = {}
 var _blocks: Array = [] # per roadblock: {"state": 0 unplaced / 1 asleep / 2 awake, "crew": [[enemy, x, z, heading], ...]}
 var _block_check := 0.0
 
@@ -149,7 +152,7 @@ func place_feature(layout: ChunkLayout, row: Dictionary, count: int, x: float, z
 			if spot.is_finite():
 				_build_gate(layout, count, spot.x, spot.y, spot.z)
 		"block":
-			var spot := _spot("block", count, x, z)
+			var spot := block_spot(count)
 			if spot.is_finite():
 				_build_block(layout, count, spot.x, spot.y, spot.z)
 		"railhead":
@@ -174,14 +177,20 @@ static func _bend_at(along: float) -> float:
 # names: a gate moves to the sharpest bend near by, a roadblock to the
 # straightest ground. Found once for a round and remembered, since every
 # chunk the piece could reach asks.
-func _spot(what: String, count: int, x: float, z: float) -> Vector3:
-	var found_for := [Route.run_seed, Route.round_origin()]
-	if _spots_for != found_for:
-		_spots_for = found_for
-		_spots.clear()
-	var key := "%s:%d" % [what, count]
-	if _spots.has(key):
-		return _spots[key]
+func _spot(what: String, count: int, x: float = 0.0, z: float = 0.0) -> Vector3:
+	var origin := Route.round_origin()
+	if _spot_seed != Route.run_seed or _spot_origin != origin:
+		_spot_seed = Route.run_seed
+		_spot_origin = origin
+		_gate_spots.clear()
+		_block_spots.clear()
+	var spots := _gate_spots if what == "gate" else _block_spots
+	if spots.has(count):
+		return spots[count]
+	if what == "block":
+		var on_path := Route.path_at(Route.biome_along(0) + BLOCK_AT[count])
+		x = on_path.x
+		z = on_path.y
 	var nominal := Route.path_locate(x, z).x
 	var best := nominal
 	if what == "gate":
@@ -197,7 +206,12 @@ func _spot(what: String, count: int, x: float, z: float) -> Vector3:
 		var straightest := INF
 		var d := -BLOCK_SEARCH
 		while d <= BLOCK_SEARCH:
-			var bend := maxf(_bend_at(nominal + d), maxf(_bend_at(nominal + d - 36.0), _bend_at(nominal + d + 36.0)))
+			# The maximum can only increase. Stop once this site cannot win.
+			var bend := _bend_at(nominal + d)
+			if bend < straightest:
+				bend = maxf(bend, _bend_at(nominal + d - 36.0))
+			if bend < straightest:
+				bend = maxf(bend, _bend_at(nominal + d + 36.0))
 			if bend < straightest:
 				straightest = bend
 				best = nominal + d
@@ -206,14 +220,13 @@ func _spot(what: String, count: int, x: float, z: float) -> Vector3:
 	var spot := at
 	if Route.near_outpost(at.x, at.y, 90.0) or Rails.near_depot(at.x, at.y, 40.0) or Rails.near_track(at.x, at.y, 30.0):
 		spot = Vector3.INF
-	_spots[key] = spot
+	spots[count] = spot
 	return spot
 
 
 # The roadblocks of the round, for the raiders that wait behind them.
 func block_spot(index: int) -> Vector3:
-	var nominal := Route.path_at(Route.biome_along(0) + BLOCK_AT[index])
-	return _spot("block", index, nominal.x, nominal.y)
+	return _spot("block", index)
 
 
 # --- a drift gate on the path ---

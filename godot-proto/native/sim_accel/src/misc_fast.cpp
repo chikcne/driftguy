@@ -715,7 +715,7 @@ PackedFloat32Array FastHud::compute_indicator_arrows(
 	return res;
 }
 
-PackedFloat64Array FastHud::gather_enemy_points(const Array &enemies, const Array &tracked_members) {
+static PackedFloat64Array gather_points(const Array &enemies, const Array &tracked_members, PackedFloat64Array *hoarders) {
 	const int en = enemies.size();
 	if (en == 0) return PackedFloat64Array();
 	std::unordered_set<const Object *> skip;
@@ -732,9 +732,13 @@ PackedFloat64Array FastHud::gather_enemy_points(const Array &enemies, const Arra
 	int k = 0;
 	for (int i = 0; i < en; ++i) {
 		Object *obj = static_cast<Object *>(enemies[i]);
-		if (tn > 0 && skip.find(obj) != skip.end()) continue;
 		FastEnemy *e = Object::cast_to<FastEnemy>(obj);
 		if (!e) continue;
+		if (hoarders && e->spec_ptr && e->spec_ptr->kind == "hoarder") {
+			hoarders->push_back(e->x);
+			hoarders->push_back(e->z);
+		}
+		if (tn > 0 && skip.find(obj) != skip.end()) continue;
 		dst[k++] = e->x;
 		dst[k++] = e->z;
 	}
@@ -742,7 +746,344 @@ PackedFloat64Array FastHud::gather_enemy_points(const Array &enemies, const Arra
 	return out;
 }
 
+PackedFloat64Array FastHud::gather_enemy_points(const Array &enemies, const Array &tracked_members) {
+	return gather_points(enemies, tracked_members, nullptr);
+}
+
+Array FastHud::gather_indicators_with_hoarders(const Array &enemies, const Array &tracked_members) {
+	PackedFloat64Array hoarders;
+	const auto enemies_out = gather_points(enemies, tracked_members, &hoarders);
+	return Array::make(enemies_out, hoarders);
+}
+
+PackedByteArray FastHud::pack_wav_pcm16(const PackedFloat32Array &samples) {
+	PackedByteArray bytes;
+	const int64_t n = samples.size();
+	if (bytes.resize(n * 2) != OK) return {};
+	uint8_t *dst = bytes.ptrw();
+	const float *src = samples.ptr();
+	for (int64_t i = 0; i < n; ++i) {
+		// GameAudio._make_wav applies its soft limiter before truncating.
+		const double v = std::tanh(double(src[i]));
+		const uint16_t pcm = int(std::isnan(v) ? 0.0 : clampd(v, -1, 1) * 32767.0);
+		*dst++ = uint8_t(pcm);
+		*dst++ = uint8_t(pcm >> 8);
+	}
+	return bytes;
+}
+
+namespace {
+// Match paint_common's float hashes. Wrap the integer lattice before adding
+// seed offsets, never the local coordinates of a neighbouring Voronoi site.
+inline float fract(float x) { return x - std::floor(x); }
+inline int wrap_cell(int i, int period) {
+	const int r = i % period;
+	return r < 0 ? r + period : r;
+}
+
+inline Vector2 paint_hash(float x, float y, bool pair) {
+	float a = fract(x * 0.1031f);
+	float b = fract(y * (pair ? 0.1030f : 0.1031f));
+	float c = pair ? fract(x * 0.0973f) : a;
+	const float dot = a * (b + 33.33f) + b * (c + 33.33f) + c * (a + 33.33f);
+	a += dot;
+	b += dot;
+	c += dot;
+	return Vector2(fract((a + b) * c), pair ? fract((a + c) * b) : 0.0f);
+}
+
+inline float hash21(float x, float y, float seed = 0) {
+	return paint_hash(x + seed, y + seed, false).x;
+}
+
+float periodic_noise(float x, float y, int period_x, int period_y, float seed = 0) {
+	const int ix = int(std::floor(x)), iy = int(std::floor(y));
+	const int x0 = wrap_cell(ix, period_x), x1 = wrap_cell(ix + 1, period_x);
+	const int y0 = wrap_cell(iy, period_y), y1 = wrap_cell(iy + 1, period_y);
+	const float u = x - ix, v = y - iy;
+	const float fx = u * u * (3 - 2 * u), fy = v * v * (3 - 2 * v);
+	return lerpf(lerpf(hash21(x0, y0, seed), hash21(x1, y0, seed), fx),
+			lerpf(hash21(x0, y1, seed), hash21(x1, y1, seed), fx), fy);
+}
+
+inline uint8_t unorm8(float v) {
+	return uint8_t(clampf(v, 0, 1) * 255 + 0.5f);
+}
+
+template <typename Sample>
+PackedByteArray paint_lut(int size, int channels, Sample sample) {
+	PackedByteArray bytes;
+	if (size <= 0 || size > 512 || bytes.resize(int64_t(size) * size * channels) != OK) return bytes;
+	uint8_t *dst = bytes.ptrw();
+	// Sample texel centres. Linear filtering wraps between the two edge texels.
+	for (int y = 0; y < size; ++y) {
+		const float v = (y + 0.5f) / size;
+		for (int x = 0; x < size; ++x, dst += channels) {
+			sample((x + 0.5f) / size, v, dst);
+		}
+	}
+	return bytes;
+}
+} // namespace
+
+Array FastHud::generate_paint_luts(int noise_size, int brush_size, int fissure_size) {
+	auto noise = paint_lut(noise_size, 2, [](float u, float v, uint8_t *dst) {
+		dst[0] = unorm8(periodic_noise(u * 32, v * 32, 32, 32));
+		dst[1] = unorm8(periodic_noise(u * 32, v * 32, 32, 32, 71));
+	});
+	auto brush = paint_lut(brush_size, 4, [](float u, float v, uint8_t *dst) {
+		// Nearest whole cycles to 16*0.9 and 32*0.35 keep the warp periodic.
+		float x = u * 16, y = v * 32;
+		y += (periodic_noise(u * 14, v * 11, 14, 11) - 0.5f) * 1.6f;
+		const int row = wrap_cell(int(std::floor(y)), 32);
+		x += hash21(row, 0) * 7 + (periodic_noise(y * 5, row, 160, 32) - 0.5f) * 0.45f;
+		const int column = wrap_cell(int(std::floor(x)), 16);
+		dst[0] = unorm8(hash21(column, row));
+		dst[1] = unorm8(hash21(column, row, 71));
+		dst[2] = unorm8(periodic_noise(x * 1.5f, y * 9, 24, 288));
+		dst[3] = unorm8(periodic_noise(u * 8, v * 8, 8, 8));
+	});
+	auto fissure = paint_lut(fissure_size, 2, [](float u, float v, uint8_t *dst) {
+		// 14 complete warp cycles over eight cells (shader frequency 1.7).
+		const float x = u * 8 + (periodic_noise(u * 14, v * 14, 14, 14, 3) - 0.5f) * 0.55f;
+		const float y = v * 8 + (periodic_noise(u * 14, v * 14, 14, 14, 11) - 0.5f) * 0.55f;
+		const int cx = int(std::floor(x)), cy = int(std::floor(y));
+		float nearest = 8, second = 8;
+		int nx = 0, ny = 0;
+		for (int j = -1; j <= 1; ++j) {
+			for (int i = -1; i <= 1; ++i) {
+				const int sx = wrap_cell(cx + i, 8), sy = wrap_cell(cy + j, 8);
+				const Vector2 site = Vector2(0.2f, 0.2f) + paint_hash(sx, sy, true) * 0.6f;
+				const float dx = i + site.x - (x - cx), dy = j + site.y - (y - cy);
+				const float d = dx * dx + dy * dy;
+				if (d < nearest) {
+					second = nearest;
+					nearest = d;
+					nx = sx;
+					ny = sy;
+				} else if (d < second) {
+					second = d;
+				}
+			}
+		}
+		dst[0] = unorm8(std::sqrt(second) - std::sqrt(nearest));
+		dst[1] = unorm8(hash21(nx, ny, 113));
+	});
+	return Array::make(noise, brush, fissure);
+}
+
+static bool finite_color(const Color &c) {
+	return std::isfinite(c.r) && std::isfinite(c.g) && std::isfinite(c.b) && std::isfinite(c.a);
+}
+
+static bool grow_geometry(PackedVector2Array &points, PackedColorArray &colors, PackedInt32Array &indices,
+		int64_t vertices, int64_t faces) {
+	const int64_t base = points.size(), first = indices.size();
+	if (vertices <= 0 || faces <= 0 || base + vertices > (1 << 20) || first + faces > (1 << 22)) return false;
+	if (points.resize(base + vertices) == OK && colors.resize(base + vertices) == OK &&
+			indices.resize(first + faces) == OK) return true;
+	points.resize(base);
+	colors.resize(base);
+	indices.resize(first);
+	return false;
+}
+
+// HudBatch's antialiased strokes and rectangles, built directly into the
+// three canvas buffers. Grow once per arc or bar instead of per vertex.
+template <class Section>
+static void append_strip(PackedVector2Array &points, PackedColorArray &colors, PackedInt32Array &indices,
+		int steps, const Color &color, double width, Section section) {
+	const int base = points.size(), first = indices.size();
+	if (!finite_color(color) || !std::isfinite(width) ||
+			!grow_geometry(points, colors, indices, 4LL * steps, 18LL * (steps - 1))) return;
+	auto *p = points.ptrw() + base;
+	auto *c = colors.ptrw() + base;
+	auto *idx = indices.ptrw() + first;
+	const float outer = width * 0.5 + 0.5, inner = width * 0.5 - 0.5;
+	const Color edge(color, 0);
+	for (int i = 0; i < steps; ++i) {
+		Vector2 at, dir;
+		section(i, at, dir);
+		*p++ = at - dir * outer;
+		*p++ = at - dir * inner;
+		*p++ = at + dir * inner;
+		*p++ = at + dir * outer;
+		*c++ = edge;
+		*c++ = color;
+		*c++ = color;
+		*c++ = edge;
+		if (i == 0) continue;
+		for (int j = base + 4 * i; j < base + 4 * i + 3; ++j) {
+			*idx++ = j - 4; *idx++ = j - 3; *idx++ = j + 1;
+			*idx++ = j - 4; *idx++ = j + 1; *idx++ = j;
+		}
+	}
+}
+
+void FastHud::append_arc(const Vector2 &center, double radius, double start, double end, int steps, const Color &color, double width) {
+	if (steps < 2 || steps > 4096 || !center.is_finite() || !std::isfinite(radius) ||
+			!std::isfinite(start) || !std::isfinite(end) || !std::isfinite(end - start)) return;
+	const double step = (end - start) / (steps - 1);
+	append_strip(points, colors, indices, steps, color, width, [&](int i, Vector2 &at, Vector2 &dir) {
+		dir = Vector2::from_angle(start + step * i);
+		at = center + dir * radius;
+	});
+}
+
+// A line takes its endpoints. A chevron takes its center and half-size.
+void FastHud::append_stroke(const Vector2 &a, const Vector2 &b, const Color &color, double width, bool chevron) {
+	if (!a.is_finite() || !b.is_finite()) return;
+	const Vector2 normal = (chevron ? Vector2(b.x, b.y * 2) : b - a).normalized().orthogonal();
+	if (chevron && normal.y == 0) return;
+	append_strip(points, colors, indices, chevron ? 3 : 2, color, width, [&](int i, Vector2 &at, Vector2 &dir) {
+		if (!chevron) {
+			at = i ? b : a;
+			dir = normal;
+		} else {
+			at = a + Vector2((i - 1) * b.x, i == 1 ? b.y : -b.y);
+			dir = i == 1 ? Vector2(0, 1.0 / normal.y) : Vector2((1 - i) * normal.x, normal.y);
+		}
+	});
+}
+
+void FastHud::append_shape(const PackedVector2Array &vertices, const PackedColorArray &tints, const PackedInt32Array &faces) {
+	if (vertices.size() != tints.size() || faces.is_empty() || faces.size() % 3) return;
+	for (int32_t face : faces) if (face < 0 || face >= vertices.size()) return;
+	for (const auto &v : vertices) if (!v.is_finite()) return;
+	for (const auto &t : tints) if (!finite_color(t)) return;
+	const int base = points.size(), first = indices.size();
+	if (!grow_geometry(points, colors, indices, vertices.size(), faces.size())) return;
+	std::copy_n(vertices.ptr(), vertices.size(), points.ptrw() + base);
+	std::copy_n(tints.ptr(), tints.size(), colors.ptrw() + base);
+	auto *dst = indices.ptrw() + first;
+	const auto *src = faces.ptr();
+	for (int i = 0; i < faces.size(); ++i) dst[i] = base + src[i];
+}
+
+// Same four antialiased corners as ArrowShape.append. Reserve the whole
+// group before transforming the template, with pack markers drawn first.
+void FastHud::append_arrows(const PackedFloat32Array &arrows, const PackedVector2Array &shape, const PackedVector2Array &pack,
+		const Color &fill, const Color &pack_fill, const Color &ink) {
+	if (shape.size() != 16 || pack.size() != 16 || arrows.is_empty() || arrows.size() % 6 ||
+			arrows.size() > 4096 * 6 || !finite_color(fill) || !finite_color(pack_fill) || !finite_color(ink)) return;
+	for (float f : arrows) if (!std::isfinite(f)) return;
+	for (const auto &v : shape) if (!v.is_finite()) return;
+	for (const auto &v : pack) if (!v.is_finite()) return;
+	const float *data = arrows.ptr();
+	const int count = arrows.size() / 6;
+	int heads = count;
+	for (int i = 0; i < count; ++i) heads += data[6 * i + 5] > 0.5f;
+	int base = points.size(), first = indices.size();
+	if (!grow_geometry(points, colors, indices, 16LL * heads, 78LL * heads)) return;
+	auto *p = points.ptrw() + base;
+	auto *c = colors.ptrw() + base;
+	auto *dst = indices.ptrw() + first;
+	auto quad = [&](int a, int b, int d, int e) {
+		*dst++ = a; *dst++ = b; *dst++ = d;
+		*dst++ = a; *dst++ = d; *dst++ = e;
+	};
+	for (int i = 0; i < count; ++i, data += 6) {
+		const Transform2D xf(data[2], Vector2(data[3], data[3]), 0, Vector2(data[0], data[1]));
+		for (int back = data[5] > 0.5f; back >= 0; --back) {
+			const auto *src = back ? pack.ptr() : shape.ptr();
+			for (int k = 0; k < 16; ++k) *p++ = xf.xform(src[k]);
+			for (int k = 0; k < 4; ++k) {
+				*c++ = Color(back ? pack_fill : fill, data[4]);
+				*c++ = Color(ink, data[4]);
+				*c++ = Color(ink, data[4]);
+				*c++ = Color(ink, 0);
+				const int v = base + 4 * k, next = base + 4 * ((k + 1) % 4);
+				for (int j = 0; j < 3; ++j) quad(v + j, next + j, next + j + 1, v + j + 1);
+			}
+			quad(base + 4, base + 8, base + 12, base);
+			base += 16;
+		}
+	}
+}
+
+void FastHud::submit_geometry(const RID &item) {
+	if (!indices.is_empty()) {
+		RenderingServer::get_singleton()->canvas_item_add_triangle_array(item, indices, points, colors);
+	}
+	points.clear();
+	colors.clear();
+	indices.clear();
+}
+
+void FastHud::draw_health_bars(const RID &item, const PackedFloat32Array &bars, double roll,
+		const PackedColorArray &palette, int ticks, double lift) {
+	if (bars.is_empty() || bars.size() % 7 || bars.size() > 4096 * 7 || palette.size() < 8 ||
+			ticks < 1 || ticks > 256 || !std::isfinite(roll) || !std::isfinite(lift)) return;
+	for (float f : bars) if (!std::isfinite(f)) return;
+	for (const auto &c : palette) if (!finite_color(c)) return;
+	const auto *data = bars.ptr();
+	const auto *pal = palette.ptr();
+	constexpr int stride = 7, boss = 1, wreck = 2;
+	int64_t quads = 0;
+	for (int i = 0; i + stride <= bars.size(); i += stride) {
+		if (data[i + 6] < 0 || data[i + 6] > 2) return;
+		const int style = int(data[i + 6]);
+		quads += 6 + (style == boss ? 4 : style == wreck ? ticks - 1 : 0);
+	}
+	if (!quads) return;
+	points.clear();
+	colors.clear();
+	indices.clear();
+	if (!grow_geometry(points, colors, indices, quads * 4, quads * 6)) return;
+	auto *p = points.ptrw();
+	auto *c = colors.ptrw();
+	auto *idx = indices.ptrw();
+	Transform2D xf(std::abs(roll) > 0.0005 ? -roll : 0, Vector2());
+	int v = 0;
+	auto rect = [&](const Rect2 &box, const Color &col) {
+		const Vector2 end = box.get_end();
+		*p++ = xf.xform(box.position);
+		*p++ = xf.xform(Vector2(end.x, box.position.y));
+		*p++ = xf.xform(end);
+		*p++ = xf.xform(Vector2(box.position.x, end.y));
+		for (int j = 0; j < 4; ++j) *c++ = col;
+		*idx++ = v; *idx++ = v + 1; *idx++ = v + 2;
+		*idx++ = v; *idx++ = v + 2; *idx++ = v + 3;
+		v += 4;
+	};
+	auto border = [&](const Rect2 &box, const Color &col, float width) {
+		const Rect2 outer = box.grow(width * 0.5f), inner = box.grow(-width * 0.5f);
+		rect(Rect2(outer.position, Vector2(outer.size.x, width)), col);
+		rect(Rect2(outer.position.x, inner.get_end().y, outer.size.x, width), col);
+		rect(Rect2(outer.position.x, inner.position.y, width, inner.size.y), col);
+		rect(Rect2(inner.get_end().x, inner.position.y, width, inner.size.y), col);
+	};
+	for (int pass = 0; pass < 2; ++pass) {
+		for (int i = 0; i + stride <= bars.size(); i += stride) {
+			const auto *b = data + i;
+			const int style = int(b[6]);
+			if ((style == boss) != bool(pass)) continue;
+			xf.set_origin(Vector2(b[0], b[1]));
+			const double w = b[2], h = b[3];
+			const Rect2 box(-w * 0.5, -lift - h, w, h);
+			rect(box, pal[0]);
+			const Color fill = style == wreck ? pal[2].lerp(pal[3], b[5] * 0.45) : pal[1].lerp(pal[7], b[5] * 0.45);
+			rect(Rect2(box.position, Vector2(clampd(w * b[4], 1.5, w), h)), fill);
+			if (style == wreck) {
+				for (int k = 1; k < ticks; ++k) rect(Rect2(box.position.x + w * k / ticks - 0.5, box.position.y, 1, h), pal[4]);
+			}
+			if (style == boss) border(box.grow(1.5), pal[5], 1.5);
+			border(box, style == boss ? pal[6] : pal[5], 1.2);
+		}
+	}
+	submit_geometry(item);
+}
+
 void FastHud::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("append_stroke", "a", "b", "color", "width", "chevron"), &FastHud::append_stroke);
+	ClassDB::bind_method(D_METHOD("append_arrows", "arrows", "shape", "pack", "fill", "pack_fill", "ink"), &FastHud::append_arrows);
+	ClassDB::bind_method(D_METHOD("append_arc", "center", "radius", "start", "end", "steps", "color", "width"), &FastHud::append_arc);
+	ClassDB::bind_method(D_METHOD("append_shape", "vertices", "tints", "faces"), &FastHud::append_shape);
+	ClassDB::bind_method(D_METHOD("submit_geometry", "item"), &FastHud::submit_geometry);
+	ClassDB::bind_method(D_METHOD("draw_health_bars", "item", "bars", "roll", "palette", "ticks", "lift"), &FastHud::draw_health_bars);
+	ClassDB::bind_static_method("FastHud", D_METHOD("gather_indicators_with_hoarders", "enemies", "tracked_members"), &FastHud::gather_indicators_with_hoarders);
+	ClassDB::bind_static_method("FastHud", D_METHOD("pack_wav_pcm16", "samples"), &FastHud::pack_wav_pcm16);
+	ClassDB::bind_static_method("FastHud", D_METHOD("generate_paint_luts", "noise_size", "brush_size", "fissure_size"), &FastHud::generate_paint_luts);
 	ClassDB::bind_static_method("FastHud", D_METHOD("compute_health_bars", "enemies", "loose_bodies", "inv_cam", "cam_proj", "vp_size"), &FastHud::compute_health_bars);
 	ClassDB::bind_static_method("FastHud", D_METHOD("compute_indicator_arrows", "points", "allow_pack", "car_x", "car_z", "inv_cam", "cam_proj", "vp_size", "cx", "cy", "reach_x", "reach_y", "min_scale"), &FastHud::compute_indicator_arrows);
 	ClassDB::bind_static_method("FastHud", D_METHOD("gather_enemy_points", "enemies", "tracked_members"), &FastHud::gather_enemy_points);

@@ -132,36 +132,32 @@ const NET_MODE_GROUND := 2
 const MODE_AIR := 0
 const MODE_GROUND := 1
 
-# Scrap and repair pickups (Pickup.state).
+# Scrap and repair pickups.
 #
 #   LOOSE --the car comes within magnet range--> HOMING --reaches the car--> collected
 #
 # HOMING is one-way: a pickup keeps chasing even if the car outruns the magnet.
-var _drops := PackedFloat64Array()
-var _dropped_pieces := 0
-var _drop_cursor := 0
+# Older extensions cannot inspect or remove an individual piece. Keep
+# their fallback pool authoritative, including scatter and collection,
+# so a partially collected drop can never leave a stale site behind.
+class Pickup:
+	var repair: bool
+	var spawned: bool
+	var x: float
+	var z: float
+	var vx := 0.0
+	var vz := 0.0
+	var value: float
+	var phase: float
+	var homing := false
 
-const PICKUP_LOOSE := 0
-const PICKUP_HOMING := 1
+
+var _drops: Array[Pickup] = []
 
 const MAX_PICKUPS := 500
-
-# Scrap left behind. The native pool holds MAX_PICKUPS and nothing in it ever
-# expires: once it is full, every further drop is added to the value of the
-# pool's first pickup, wherever that lies, and a car that keeps moving stops
-# levelling. So every drop is noted here (_drops: x, z, pieces), the scrap
-# caches and depot hoards the world lays out included, and one the car has
-# left ABANDON_DISTANCE behind is taken out of the pool. With more
-# than ABANDON_BUDGET pieces noted, the oldest out of sight go too. A piece
-# comes to rest within SCATTER_REACH of where it dropped (it flies off at up
-# to 9 m/s against a friction of 3.5) and never moves again unless it is
-# homing on the car, so collecting at seven points round the drop, with no
-# one to pay, removes exactly what was left of it.
 const ABANDON_DISTANCE := 200.0
 const ABANDON_BUDGET := 400
 const ABANDON_OUT_OF_SIGHT := 75.0
-const ABANDON_CHECKS_PER_FRAME := 12
-const SCATTER_SWEEP_RING := 1.6
 # Off-screen pickups are not drawn. Halo and beacon reach about 2.5 m out, and
 # the beacons cast no shadow, so this is generous.
 const PICKUP_VIEW_PAD := 6.0
@@ -312,17 +308,11 @@ class Rocket:
 	var ignite: bool = false
 
 
-class Pickup:
-	extends RefCounted
-	var kind: String # "scrap" or "repair"
-	var x: float
-	var z: float
-	var vx: float
-	var vz: float
-	var value: float
-	var phase: float
-	var state: int = PICKUP_LOOSE
-	var spawned: bool = false # Placed in the world rather than dropped; the HUD points at these
+# Only placed pickups have HUD arrows. Keep their x,z pairs in the format
+# the projection pass consumes, grouped once per spawned pickup revision.
+class PickupIndicators:
+	var scrap := PackedFloat64Array()
+	var repair := PackedFloat64Array()
 
 
 # How fast weapons cycle this frame (1 = normal). Set by the caller before the
@@ -373,7 +363,14 @@ var _net_cord_batch: SimMath.InstanceBatch
 var _net_weight_batch: SimMath.InstanceBatch
 var _net_knot_batch: SimMath.InstanceBatch
 var _saw_batch: SimMath.InstanceBatch
-var _bolt_batch: SimMath.InstanceBatch
+var _bolt_sheath: SimMath.InstanceBatch
+var _bolt_core: SimMath.InstanceBatch
+var _bolt_starts := PackedVector3Array()
+var _bolt_ends := PackedVector3Array()
+var _bolt_radii := PackedFloat32Array()
+var _bolt_colors := PackedColorArray()
+var _struck_indices := PackedInt32Array()
+var _nearest_index := -1
 var _rocket_batch: SimMath.InstanceBatch
 var _rocket_flame_batch: SimMath.InstanceBatch
 
@@ -409,11 +406,20 @@ var _cord_hit_y: PackedFloat32Array = PackedFloat32Array()
 var _cord_breaks: PackedFloat32Array = PackedFloat32Array()
 
 var _fast: FastCombat = FastCombat.new()
+# Older platform binaries may expose only the original FastCombat API.
+var _can_abandon := (
+	_fast.has_method(&"take_pickup_at") and _fast.has_method(&"abandon_far_pickups")
+	and _fast.has_method(&"get_live_pickups_near") and _fast.has_method(&"get_live_pickup_count")
+)
+var _can_pack_bolts := _fast.has_method(&"pack_bolt_segments")
+var _can_find_unstruck := _fast.has_method(&"find_nearest_unstruck_f64")
+var _can_select_rockets := _fast.has_method(&"select_rocket_targets_f64")
+var _can_query_flame := _fast.has_method(&"query_flame_cone_f64")
+var _prewarm_batches: Array[MultiMeshInstance3D] = []
 var _batch_nodes_16: Array[MultiMeshInstance3D] = []
-var _spawned_pickups_cache: Array[Pickup] = []
+var _indicators := PickupIndicators.new()
 var _spawned_cache_rev := -1
 
-var _pickups: Array[Pickup] = []
 var _scrap_batch: SimMath.InstanceBatch
 var _scrap_halo_batch: SimMath.InstanceBatch
 var _scrap_beacon_batch: SimMath.InstanceBatch
@@ -487,7 +493,16 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	saw_mat.emission_energy_multiplier = 0.22
 	_saw_batch = SimMath.InstanceBatch.new(self, Models.build_saw_model(), saw_mat, MAX_SAWS, false, true, "SawBlades")
 
-	_bolt_batch = SimMath.InstanceBatch.new(self, Models.build_net_cord_model(), beacon_mat, MAX_BOLT_SEGMENTS, true, false, "CoilBolts")
+	var cord_mesh := Models.build_net_cord_model()
+	_bolt_sheath = SimMath.InstanceBatch.new(self, cord_mesh, beacon_mat, MAX_BOLT_SEGMENTS, true, false, "CoilBolts")
+	if _can_pack_bolts:
+		_bolt_core = SimMath.InstanceBatch.new(self, cord_mesh, beacon_mat, MAX_BOLT_SEGMENTS, true, false, "CoilCores")
+		_bolt_starts.resize(MAX_BOLT_SEGMENTS)
+		_bolt_ends.resize(MAX_BOLT_SEGMENTS)
+		_bolt_colors.resize(MAX_BOLT_SEGMENTS * 2)
+		for i in MAX_BOLT_SEGMENTS:
+			_bolt_colors[i * 2] = BOLT_SHEATH_COLOR
+			_bolt_colors[i * 2 + 1] = BOLT_CORE_COLOR
 
 	var rocket_mat := _make_outlined_material(shared_material, outline_shader, 1.0, 0.08)
 	_rocket_batch = SimMath.InstanceBatch.new(self, Models.build_rocket_model(), rocket_mat, MAX_ROCKETS, false, true, "Rockets")
@@ -501,6 +516,7 @@ func setup(shared_material: StandardMaterial3D) -> void:
 			Color(0.43, 0.34, 0.29, 0.38), Color(0.28, 0.26, 0.25, 0.0),
 		]),
 		TrailPool.make_taper_curve(1.0, 0.65, 0.0),
+		LineBase3D.MATERIAL_MODE_MIX, LineBase3D.MESH_ALIGNMENT_BILLBOARD, Color.WHITE, 32,
 	)
 	add_child(_rocket_trails)
 	_grenade_trails = TrailPool.new()
@@ -510,6 +526,7 @@ func setup(shared_material: StandardMaterial3D) -> void:
 			Color(1.0, 0.86, 0.32), Color(1.0, 0.32, 0.06, 0.82), Color(0.16, 0.12, 0.1, 0.0),
 		]),
 		TrailPool.make_taper_curve(1.0, 0.6, 0.0),
+		LineBase3D.MATERIAL_MODE_MIX, LineBase3D.MESH_ALIGNMENT_BILLBOARD, Color.WHITE, 32,
 	)
 	add_child(_grenade_trails)
 	_saw_trails = TrailPool.new()
@@ -668,23 +685,27 @@ func setup(shared_material: StandardMaterial3D) -> void:
 	)
 
 
-func get_pickups() -> Array[Pickup]:
+func pickup_indicators() -> PickupIndicators:
+	if not _can_abandon:
+		_indicators.scrap.clear()
+		_indicators.repair.clear()
+		for p in _drops:
+			if p.spawned:
+				var points := _indicators.repair if p.repair else _indicators.scrap
+				points.append(p.x)
+				points.append(p.z)
+		return _indicators
 	var rev := _fast.get_spawned_revision()
 	if rev != _spawned_cache_rev:
 		_spawned_cache_rev = rev
-		_spawned_pickups_cache.clear()
+		_indicators.scrap.clear()
+		_indicators.repair.clear()
 		var packed := _fast.get_spawned_pickups_packed()
-		var n := packed.size()
-		var i := 0
-		while i + 2 < n:
-			var p := Pickup.new()
-			p.kind = "repair" if packed[i] > 0.5 else "scrap"
-			p.x = packed[i + 1]
-			p.z = packed[i + 2]
-			p.spawned = true
-			_spawned_pickups_cache.append(p)
-			i += 3
-	return _spawned_pickups_cache
+		for i in range(0, packed.size(), 3):
+			var points := _indicators.repair if packed[i] > 0.5 else _indicators.scrap
+			points.append(packed[i + 1])
+			points.append(packed[i + 2])
+	return _indicators
 
 
 func set_trails_paused(paused: bool) -> void:
@@ -697,18 +718,34 @@ func prewarm_trails(sim_x: float, y: float, sim_z: float) -> void:
 	_rocket_trails.prewarm(sim_x, y, sim_z)
 	_grenade_trails.prewarm(sim_x, y, sim_z)
 	_saw_trails.prewarm(sim_x, y, sim_z)
+	_prewarm_batches.assign(_batch_nodes_16)
+	_prewarm_batches.append_array([_saw_batch.node, _bolt_sheath.node, _rocket_batch.node, _rocket_flame_batch.node])
+	if _bolt_core != null:
+		_prewarm_batches.append(_bolt_core.node)
+	var xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001), Vector3(sim_x, y, -sim_z))
+	for node in _prewarm_batches:
+		var mm := node.multimesh
+		mm.set_instance_transform(0, xf)
+		if mm.use_colors:
+			mm.set_instance_color(0, Color.WHITE)
+		mm.visible_instance_count = 1
+		node.visible = true
 
 
 func end_prewarm_trails() -> void:
 	_rocket_trails.end_prewarm()
 	_grenade_trails.end_prewarm()
 	_saw_trails.end_prewarm()
+	for node in _prewarm_batches:
+		node.multimesh.visible_instance_count = 0
+		node.visible = false
+	_prewarm_batches.clear()
 
 
 func clear() -> void:
+	if not _prewarm_batches.is_empty():
+		end_prewarm_trails()
 	_drops.clear()
-	_dropped_pieces = 0
-	_drop_cursor = 0
 	_rocket_trails.clear_all()
 	_grenade_trails.clear_all()
 	_saw_trails.clear_all()
@@ -739,7 +776,6 @@ func clear() -> void:
 	net_aim_angle = 0.0
 	flame_aim_angle = 0.0
 	flame_firing = 0.0
-	_pickups.clear()
 	_fast.clear()
 	_spawned_cache_rev = -1
 	render_all(0.0)
@@ -907,8 +943,29 @@ func update_flamethrower(
 			_flame_spark_timer = FLAME_SPARK_INTERVAL
 			gibs.sparks(nx, ny, nz, 2, 14.0, car.vx * 0.5 + aim_x * 16.0, car.vz * 0.5 + aim_z * 16.0)
 
-	# Roast & ignite all enemies inside the flame cone
-	for enemy in enemies.active:
+	# Keep damage and falloff in simulation precision for both query paths.
+	var hits: PackedInt32Array
+	if _can_query_flame:
+		hits = _fast.call(&"query_flame_cone_f64", enemies._fast, mx, mz, flame_aim_angle, max_range, stats.flame_arc)
+	else:
+		hits = _flame_hits(enemies, mx, mz, max_range, stats.flame_arc)
+	for i in hits:
+		var enemy := enemies.active[i]
+		var dx := enemy.x - mx
+		var dz := enemy.z - mz
+		var dist := sqrt(dx * dx + dz * dz)
+		var falloff := lerpf(1.0, 0.72, clampf(dist / maxf(1.0, max_range), 0.0, 1.0))
+		enemies.hurt(enemy, stats.flame_dps * falloff * dt)
+		enemies.ignite_enemy(enemy, FLAME_BURN_LINGER)
+		enemy.flinch = maxf(enemy.flinch, 0.55)
+	if train != null:
+		train.hurt_cone(mx, mz, flame_aim_angle, stats.flame_arc, max_range, stats.flame_dps * dt, TrainSystem.DMG_FIRE)
+
+
+func _flame_hits(enemies: EnemySystem, mx: float, mz: float, max_range: float, arc: float) -> PackedInt32Array:
+	var hits := PackedInt32Array()
+	for i in enemies.active.size():
+		var enemy := enemies.active[i]
 		var dx := enemy.x - mx
 		var dz := enemy.z - mz
 		var reach := max_range + enemy.spec.radius
@@ -916,19 +973,10 @@ func update_flamethrower(
 		if dist_sq > reach * reach:
 			continue
 		var dist := sqrt(dist_sq)
-		var in_cone := dist < 2.2
-		if not in_cone:
-			var bearing := atan2(dx, dz)
-			var half_cone := stats.flame_arc + atan2(enemy.spec.radius, maxf(1.0, dist))
-			in_cone = absf(SimMath.wrap_angle(bearing - flame_aim_angle)) <= half_cone
-		if not in_cone:
-			continue
-		var falloff := lerpf(1.0, 0.72, clampf(dist / maxf(1.0, max_range), 0.0, 1.0))
-		enemies.hurt(enemy, stats.flame_dps * falloff * dt)
-		enemies.ignite_enemy(enemy, FLAME_BURN_LINGER)
-		enemy.flinch = maxf(enemy.flinch, 0.55)
-	if train != null:
-		train.hurt_cone(mx, mz, flame_aim_angle, stats.flame_arc, max_range, stats.flame_dps * dt, TrainSystem.DMG_FIRE)
+		var half_cone := arc + atan2(enemy.spec.radius, maxf(1.0, dist))
+		if dist < 2.2 or absf(SimMath.wrap_angle(atan2(dx, dz) - flame_aim_angle)) <= half_cone:
+			hits.append(i)
+	return hits
 
 
 func update_explosives(
@@ -1082,6 +1130,7 @@ func update_coil(
 
 	_struck.clear()
 	_struck_cars.clear()
+	_struck_indices.clear()
 	var raider := _nearest_unstruck(enemies, car.x, car.z, stats.coil_range)
 	var train_hit := train.find_nearest_car(car.x, car.z, stats.coil_range, _struck_cars) if train != null else {}
 	if raider == null and train_hit.is_empty():
@@ -1117,6 +1166,8 @@ func update_coil(
 			cur_x = at.x
 			cur_z = at.z
 		else:
+			if _can_find_unstruck:
+				_struck_indices.append(_nearest_index)
 			from = _strike(raider, from, stats, enemies, on_arc)
 			cur_x = raider.x
 			cur_z = raider.z
@@ -1152,6 +1203,9 @@ static func _within(enemy: EnemySystem.Enemy, x: float, z: float, reach: float) 
 
 # The closest active enemy within `reach` of the point that is not in _struck.
 func _nearest_unstruck(enemies: EnemySystem, x: float, z: float, reach: float) -> EnemySystem.Enemy:
+	if _can_find_unstruck:
+		_nearest_index = _fast.call(&"find_nearest_unstruck_f64", enemies._fast, x, z, reach, _struck_indices)
+		return enemies.active[_nearest_index] if _nearest_index >= 0 else null
 	var best: EnemySystem.Enemy = null
 	var best_sq := INF
 	for enemy in enemies.active:
@@ -1312,9 +1366,29 @@ func update_rockets(
 		_rocket_trails.move(r.trail, r.x - sin(r.heading) * 1.15, r.y, r.z - cos(r.heading) * 1.15)
 
 
-# Picks a target for each rocket of the volley, toughest first (including live
-# train weak points), and fires. Returns false when nothing is in range.
-func _launch_rockets(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem, train: TrainSystem = null) -> bool:
+# Toughest first, including train weak points. Native selection cycles
+# through a short list here, the fallback cycles when firing the volley.
+func _rocket_targets(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem, train: TrainSystem) -> Array[Dictionary]:
+	if _can_select_rockets:
+		var extras := PackedFloat64Array()
+		var cars: Array[Dictionary] = []
+		if train != null:
+			for t in train.trains:
+				if t.state != TrainSystem.ST_HUNTING:
+					continue
+				for c in t.cars:
+					var tx := c.bar.x if c.alive else c.x
+					var tz := c.bar.z if c.alive else c.z
+					extras.append(tx)
+					extras.append(tz)
+					extras.append(c.weak_hp * 2.2 if c.alive else t.hp * 0.35)
+					cars.append({ "train": t, "car": c })
+		var indices: PackedInt32Array = _fast.call(&"select_rocket_targets_f64", enemies._fast, car.x, car.z, ROCKET_RANGE, stats.rocket_count, extras)
+		var selected: Array[Dictionary] = []
+		for index in indices:
+			selected.append({ "enemy": enemies.active[index] } if index >= 0 else cars[-1 - index])
+		return selected
+
 	_struck.clear()
 	_struck_cars.clear()
 	var targets: Array[Dictionary] = []
@@ -1356,6 +1430,11 @@ func _launch_rockets(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem, 
 			targets.append({ "train": best_train, "car": best_car })
 		else:
 			break
+	return targets
+
+
+func _launch_rockets(car: CarBody, stats: Upgrades.Stats, enemies: EnemySystem, train: TrainSystem = null) -> bool:
+	var targets := _rocket_targets(car, stats, enemies, train)
 	if targets.is_empty():
 		return false
 
@@ -1590,77 +1669,187 @@ func update_nets(
 
 
 func drop_pickup(kind: String, x: float, z: float, pieces: int, value_each: float) -> void:
-	_fast.drop_pickup(kind != "scrap", x, z, pieces, value_each)
-	_drops.append(x)
-	_drops.append(z)
-	_drops.append(float(pieces))
-	_dropped_pieces += pieces
+	if _can_abandon:
+		_fast.drop_pickup(kind != "scrap", x, z, pieces, value_each)
+		return
+	for i in pieces:
+		if _drops.size() >= MAX_PICKUPS:
+			for p in _drops:
+				if p.repair == (kind != "scrap"):
+					p.value += value_each
+					break
+			continue
+		var angle := randf() * TAU
+		var speed := randf_range(2.0, 9.0)
+		place_pickup(kind, x, z, value_each, false)
+		_drops[-1].vx = sin(angle) * speed
+		_drops[-1].vz = cos(angle) * speed
 
 
 func place_pickup(kind: String, x: float, z: float, value: float, spawned: bool = true) -> void:
-	_fast.place_pickup(kind != "scrap", x, z, value, spawned)
-	_drops.append(x)
-	_drops.append(z)
-	_drops.append(1.0)
-	_dropped_pieces += 1
+	if _can_abandon:
+		_fast.place_pickup(kind != "scrap", x, z, value, spawned)
+		return
+	if _drops.size() < MAX_PICKUPS:
+		var p := Pickup.new()
+		p.repair = kind != "scrap"
+		p.spawned = spawned
+		p.x = x
+		p.z = z
+		p.value = value
+		p.phase = randf() * TAU
+		_drops.append(p)
 
 
 func place_pickup_cluster(kind: String, x: float, z: float, pieces: int, value_each: float) -> void:
-	_fast.place_pickup_cluster(kind != "scrap", x, z, pieces, value_each)
+	if _can_abandon:
+		_fast.place_pickup_cluster(kind != "scrap", x, z, pieces, value_each)
+	elif pieces <= 1:
+		place_pickup(kind, x, z, value_each)
+	else:
+		var base := randf() * TAU
+		for i in pieces:
+			var angle := base + float(i) / pieces * TAU + randf_range(-0.2, 0.2)
+			var dist := 2.45 * randf_range(0.8, 1.15)
+			place_pickup(kind, x + sin(angle) * dist, z + cos(angle) * dist, value_each)
 
 
 func update_pickups(dt: float, car: CarBody, magnet_radius: float, on_collect: Callable) -> void:
-	_fast.update_pickups(dt, car.x, car.z, car.speed, magnet_radius, on_collect)
+	if _can_abandon:
+		_fast.update_pickups(dt, car.x, car.z, car.speed, magnet_radius, on_collect)
+	else:
+		_step_script_pickups(dt, car, magnet_radius, on_collect)
 	_abandon_drops(car)
 
 
-# Takes drops the car has left behind out of the pickup pool: see _drops.
-func _abandon_drops(car: CarBody) -> void:
-	@warning_ignore("integer_division")
-	var count := _drops.size() / 3
-	for _i in mini(ABANDON_CHECKS_PER_FRAME, count):
-		_drop_cursor = _drop_cursor % count
-		var at := _drop_cursor * 3
-		var x := _drops[at]
-		var z := _drops[at + 1]
-		var away := maxf(absf(x - car.x), absf(z - car.z))
-		if away < ABANDON_DISTANCE and (_dropped_pieces <= ABANDON_BUDGET or away < ABANDON_OUT_OF_SIGHT):
-			_drop_cursor += 1
+func _step_script_pickups(dt: float, car: CarBody, magnet_radius: float, on_collect: Callable) -> void:
+	var friction := exp(-SCATTER_FRICTION * dt)
+	var steer := minf(1.0, 6.0 * dt)
+	var top := MAGNET_TOP_SPEED + car.speed
+	for i in range(_drops.size() - 1, -1, -1):
+		var p := _drops[i]
+		var dx := car.x - p.x
+		var dz := car.z - p.z
+		var dist := sqrt(dx * dx + dz * dz)
+		if dist < COLLECT_RADIUS:
+			take_drop(i)
+			if on_collect.is_valid():
+				on_collect.call("repair" if p.repair else "scrap", p.value)
 			continue
-		take_drop(_drop_cursor)
-		count -= 1
-		if count == 0:
+		p.homing = p.homing or dist < magnet_radius
+		if p.homing:
+			var inv := 1.0 / dist
+			var nx := dx * inv
+			var nz := dz * inv
+			p.vx += nx * MAGNET_ACCEL * dt
+			p.vz += nz * MAGNET_ACCEL * dt
+			var speed := sqrt(p.vx * p.vx + p.vz * p.vz)
+			var target := maxf((p.vx * dx + p.vz * dz) * inv, speed)
+			p.vx += (nx * target - p.vx) * steer
+			p.vz += (nz * target - p.vz) * steer
+			if speed > top:
+				p.vx *= top / speed
+				p.vz *= top / speed
+		else:
+			p.vx *= friction
+			p.vz *= friction
+		p.x += p.vx * dt
+		p.z += p.vz * dt
+
+
+func _abandon_drops(car: CarBody) -> void:
+	if _can_abandon:
+		_fast.call(&"abandon_far_pickups", car.x, car.z, ABANDON_DISTANCE, ABANDON_OUT_OF_SIGHT, ABANDON_BUDGET)
+		return
+	for i in range(_drops.size() - 1, -1, -1):
+		var p := _drops[i]
+		if maxf(absf(p.x - car.x), absf(p.z - car.z)) >= ABANDON_DISTANCE:
+			take_drop(i)
+	for i in range(_drops.size() - 1, -1, -1):
+		if _drops.size() <= ABANDON_BUDGET:
 			break
+		var p := _drops[i]
+		if not p.spawned and maxf(absf(p.x - car.x), absf(p.z - car.z)) >= ABANDON_OUT_OF_SIGHT:
+			take_drop(i)
 
 
-# Drops still lying where they fell, as (x, z) by index, and one of them taken
-# off the ground uncollected: scrap that has sunk in lava.
+# Ascending (x, z, slot) triples. Consume in reverse when removing pieces.
+func live_drops_near(x: float, z: float, radius: float) -> PackedFloat32Array:
+	if _can_abandon:
+		return _fast.call(&"get_live_pickups_near", x, z, radius)
+	var near := PackedFloat32Array()
+	for i in _drops.size():
+		var dx := _drops[i].x - x
+		var dz := _drops[i].z - z
+		if dx * dx + dz * dz <= radius * radius:
+			near.append(_drops[i].x)
+			near.append(_drops[i].z)
+			near.append(i)
+	return near
+
+
 func drop_count() -> int:
-	@warning_ignore("integer_division")
-	return _drops.size() / 3
+	return _fast.call(&"get_live_pickup_count") if _can_abandon else _drops.size()
 
 
 func drop_at(index: int) -> Vector2:
-	return Vector2(_drops[index * 3], _drops[index * 3 + 1])
+	var live := live_drops_near(0.0, 0.0, INF)
+	return Vector2(live[index * 3], live[index * 3 + 1])
 
 
 func take_drop(index: int) -> void:
-	var at := index * 3
-	var x := _drops[at]
-	var z := _drops[at + 1]
-	_fast.update_pickups(0.0, x, z, 0.0, 0.0, Callable())
-	for k in 6:
-		var a := float(k) * TAU / 6.0
-		_fast.update_pickups(0.0, x + sin(a) * SCATTER_SWEEP_RING, z + cos(a) * SCATTER_SWEEP_RING, 0.0, 0.0, Callable())
-	_dropped_pieces -= int(_drops[at + 2])
-	var last := _drops.size() - 3
-	_drops[at] = _drops[last]
-	_drops[at + 1] = _drops[last + 1]
-	_drops[at + 2] = _drops[last + 2]
-	_drops.resize(last)
+	if _can_abandon:
+		_fast.call(&"take_pickup_at", index)
+	elif index >= 0 and index < _drops.size():
+		_drops[index] = _drops[-1]
+		_drops.pop_back()
+
+
+func _draw_script_pickups(t: float) -> void:
+	var batches := [_scrap_batch, _scrap_halo_batch, _scrap_beacon_batch, _repair_batch, _repair_halo_batch, _repair_beacon_batch]
+	for batch: SimMath.InstanceBatch in batches:
+		batch.begin()
+	for p in _drops:
+		if SimMath.view_active and not SimMath.in_view(p.x, p.z, PICKUP_VIEW_PAD):
+			continue
+		var ground := DesertTerrain.ground_height(p.x, p.z)
+		var body := _repair_batch if p.repair else _scrap_batch
+		var halo := _repair_halo_batch if p.repair else _scrap_halo_batch
+		var beam := _repair_beacon_batch if p.repair else _scrap_beacon_batch
+		if body.count >= body.capacity:
+			continue
+		var base := SCRAP_RENDER_SCALE * (1.55 if p.value >= 5.0 else 1.25 if p.value >= 2.0 else 1.0)
+		var height := 9.2 if p.value >= 5.0 else 7.0 if p.value >= 2.0 else 5.4
+		var intensity := 1.0 if p.value >= 5.0 else 0.9 if p.value >= 2.0 else 0.82
+		var y := SCRAP_HOVER_HEIGHT + sin(t * 3.6 + p.phase) * 0.24
+		var spin := 7.2 if p.homing else 2.6
+		var tilt := 0.44 + 0.16 * sin(t * 2.8 + p.phase)
+		var size := base * (1.0 + 0.08 * sin(t * 5.2 + p.phase)) * (1.12 if p.homing else 1.0)
+		if p.repair:
+			var crate := p.value > 20.0
+			base = 2.0 if crate else 1.35
+			height = 8.8 if crate else 6.2
+			intensity = 0.96 if crate else 0.84
+			y = HOVER_HEIGHT + 0.55 * base + sin(t * 3.2 + p.phase) * 0.20
+			spin = 6.5 if p.homing else 2.4
+			tilt = 0.40 + 0.14 * sin(t * 2.4 + p.phase)
+			size = base * (1.0 + 0.07 * sin(t * 4.6 + p.phase)) * (1.10 if p.homing else 1.0)
+		body.push(p.x, ground + y, p.z, t * spin + p.phase, tilt, 0.0, size, size, size)
+		var diam := base * (2.85 if p.repair else 2.45)
+		halo.push(p.x, ground + 0.36, p.z, 0.0, 0.0, 0.0, diam, 1.0, diam)
+		halo.tint(Color(p.phase / TAU, 0.45 if p.homing else 1.0, 0.0))
+		var width := base * (0.82 if p.repair else 0.72)
+		beam.push(p.x, ground + 0.35, p.z, 0.0, 0.0, 0.0, width, height * (0.45 if p.homing else 1.0), width)
+		beam.tint(Color(p.phase / TAU, 0.22 if p.homing else intensity, 0.0))
+	for batch: SimMath.InstanceBatch in batches:
+		batch.commit()
 
 
 func render_all(time_s: float) -> void:
+	# Title frames still call render_all. Preserve the warmup instances until
+	# end_prewarm_trails() so they actually reach the renderer.
+	if not _prewarm_batches.is_empty():
+		return
 	_fast.set_view(
 		SimMath.view_active,
 		SimMath.view_cx,
@@ -1674,19 +1863,25 @@ func render_all(time_s: float) -> void:
 	for idx in _batch_nodes_16.size():
 		_batch_nodes_16[idx].visible = (mask & (1 << idx)) != 0
 
+	if not _can_abandon:
+		_draw_script_pickups(time_s)
+
 	_saw_batch.begin()
 	for i in _saw_live:
 		var saw_y := DesertTerrain.ground_height(_saw_x[i], _saw_z[i]) + SAW_HEIGHT
 		_saw_batch.push(_saw_x[i], saw_y, _saw_z[i], time_s * SAW_SPIN + float(i) * 1.3, 0.0, 0.0, 1.0, 1.0, 1.0)
 	_saw_batch.commit()
 
-	_bolt_batch.begin()
-	for bolt in _bolts:
-		var thick := BOLT_THICKNESS * (0.3 + 0.7 * clampf(bolt.life / BOLT_SECONDS, 0.0, 1.0))
-		for k in bolt.points.size() - 1:
-			_push_cord_seg(_bolt_batch, bolt.points[k], bolt.points[k + 1], thick, BOLT_SHEATH_COLOR)
-			_push_cord_seg(_bolt_batch, bolt.points[k], bolt.points[k + 1], thick * BOLT_CORE, BOLT_CORE_COLOR)
-	_bolt_batch.commit()
+	if _can_pack_bolts:
+		_pack_bolts()
+	else:
+		_bolt_sheath.begin()
+		for bolt in _bolts:
+			var thick := _bolt_thickness(bolt)
+			for k in bolt.points.size() - 1:
+				_push_cord_seg(_bolt_sheath, bolt.points[k], bolt.points[k + 1], thick, BOLT_SHEATH_COLOR)
+				_push_cord_seg(_bolt_sheath, bolt.points[k], bolt.points[k + 1], thick * BOLT_CORE, BOLT_CORE_COLOR)
+		_bolt_sheath.commit()
 
 	_rocket_batch.begin()
 	_rocket_flame_batch.begin()
@@ -1700,6 +1895,35 @@ func render_all(time_s: float) -> void:
 		_rocket_flame_batch.tint(Color(1.0, 0.48, 0.10).lerp(Color(1.0, 0.98, 0.72), flicker))
 	_rocket_batch.commit()
 	_rocket_flame_batch.commit()
+
+
+static func _bolt_thickness(bolt: Bolt) -> float:
+	return BOLT_THICKNESS * (0.3 + 0.7 * clampf(bolt.life / BOLT_SECONDS, 0.0, 1.0))
+
+
+func _pack_bolts() -> void:
+	if _bolts.is_empty() and not _bolt_sheath.node.visible:
+		return
+	# Native code reads the shortest array. Only radii need to change size
+	# when a bolt appears or expires. Points and colours retain capacity.
+	var count := 0
+	for bolt in _bolts:
+		count += bolt.points.size() - 1
+	count = mini(count, MAX_BOLT_SEGMENTS)
+	if _bolt_radii.size() != count:
+		_bolt_radii.resize(count)
+	var i := 0
+	for bolt in _bolts:
+		var thick := _bolt_thickness(bolt)
+		for k in mini(bolt.points.size() - 1, count - i):
+			_bolt_starts[i] = bolt.points[k]
+			_bolt_ends[i] = bolt.points[k + 1]
+			_bolt_radii[i] = thick
+			i += 1
+	_fast.call(&"pack_bolt_segments", _bolt_starts, _bolt_ends, _bolt_radii, _bolt_colors,
+		_bolt_sheath.multimesh.get_rid(), _bolt_core.multimesh.get_rid())
+	_bolt_sheath.node.visible = count > 0
+	_bolt_core.node.visible = count > 0
 
 
 static func _push_cord_seg(batch: SimMath.InstanceBatch, p0: Vector3, p1: Vector3, thick: float, col: Color) -> void:

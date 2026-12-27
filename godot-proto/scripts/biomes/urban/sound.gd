@@ -12,6 +12,34 @@ static var _players := {} # name -> AudioStreamPlayer
 static var _wanted := {}
 static var _level := {}
 
+static var _streams: Dictionary[String, AudioStreamWAV] = {}
+static var _task_id := -1
+
+
+# Only the worker touches the bank until the main thread joins it. Even a
+# completed task must be collected if this biome is never visited.
+static func prewarm_async() -> void:
+	if _task_id != -1 or not _streams.is_empty():
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null or not tree.root.is_inside_tree():
+		return
+	tree.root.tree_exiting.connect(finish_prewarm, CONNECT_ONE_SHOT)
+	_task_id = WorkerThreadPool.add_task(_synthesize)
+
+
+static func finish_prewarm() -> void:
+	if _task_id != -1:
+		WorkerThreadPool.wait_for_task_completion(_task_id)
+		_task_id = -1
+
+
+static func _synthesize() -> void:
+	_streams["siren"] = GameAudio._make_wav(_siren(), false)
+	_streams["rotor"] = GameAudio._make_wav(_rotor(), true)
+	_streams["bells"] = GameAudio._make_wav(_bells(), true)
+	_streams["brushes"] = GameAudio._make_wav(_brushes(), true)
+
 
 static func siren(gain: float) -> void:
 	var player: AudioStreamPlayer = _players.get("siren")
@@ -25,18 +53,19 @@ static func loop(name: String, gain: float) -> void:
 
 
 func build(_ctx: BiomeContext) -> void:
+	finish_prewarm()
+	if _streams.is_empty():
+		_synthesize()
 	_players.clear()
 	_level.clear()
-	_make("siren", _siren(), false)
-	_make("rotor", _rotor(), true)
-	_make("bells", _bells(), true)
-	_make("brushes", _brushes(), true)
+	for name in _streams:
+		_make(name)
 
 
-func _make(name: String, samples: PackedFloat32Array, loops: bool) -> void:
+func _make(name: String) -> void:
 	var player := AudioStreamPlayer.new()
 	player.name = "Urban_" + name
-	player.stream = GameAudio._make_wav(samples, loops)
+	player.stream = _streams[name]
 	player.bus = "Impacts"
 	player.volume_db = -80.0
 	_stage.add_child(player)

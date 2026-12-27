@@ -49,11 +49,13 @@ static func lay_out(layout: ChunkLayout) -> void:
 class Site:
 	extends RefCounted
 	var layout: ChunkLayout
+	var base: Vector2
 	var by_track := false
 	var by_outpost := false
 
 	func _init(p_layout: ChunkLayout) -> void:
 		layout = p_layout
+		base = SuburbPlan.world(0.0, 0.0)
 		var mid := layout.mid()
 		by_track = Rails.near_track(mid.x, mid.y, 70.0) or Rails.near_depot(mid.x, mid.y, 70.0)
 		by_outpost = Route.near_outpost(mid.x, mid.y, 60.0)
@@ -61,7 +63,7 @@ class Site:
 	# The round position of (bx, bz), or INF when it is outside the chunk or
 	# `pad` metres from it is the railway's, a depot's or an outpost's.
 	func at(bx: float, bz: float, pad: float) -> Vector2:
-		var w := SuburbPlan.world(bx, bz)
+		var w := Vector2(bx + base.x, bz + base.y)
 		if not layout.inside(w.x, w.y):
 			return Vector2.INF
 		if by_track and (Rails.near_track(w.x, w.y, pad + Rails.TRACK_CLEARANCE + 3.0) or Rails.near_depot(w.x, w.y, pad)):
@@ -251,11 +253,22 @@ static func _truck(site: Site, road: Road, rng: SimMath.SeededRng, tanker: bool)
 	site.wreck(stray.x, stray.y, road.heading + (rng.next() - 0.5) * 0.6)
 	if tanker:
 		var from := tail + lie * 4.0 + road.along * 3.0
-		var found := false
-		for spill in spills:
-			found = found or (absf(spill.x - from.x) < 1.0)
-		if not found:
-			spills.append(Vector4(from.x, from.y, road.heading, lerpf(18.0, 30.0, rng.next())))
+		if _new_spill(from.x):
+			# Only the first chunk consumes the length draw before placing
+			# strays. Recheck the claim when a staged chunk becomes live.
+			var spill := Vector4(from.x, from.y, road.heading, lerpf(18.0, 30.0, rng.next()))
+			site.layout.on_activation(_add_spill.bind(spill), _new_spill.bind(from.x))
+
+
+static func _new_spill(x: float) -> bool:
+	for spill in spills:
+		if absf(spill.x - x) < 1.0:
+			return false
+	return true
+
+
+static func _add_spill(spill: Vector4) -> void:
+	spills.append(spill)
 
 
 # Ninety metres of stopped traffic: three lanes full, a gap, the other three.
@@ -416,6 +429,9 @@ static func _row(site: Site, plan: SuburbPlan.Row, at: Vector2, size: float) -> 
 	var edge := SuburbPlan.PARKWAY_EDGE if on_parkway else SuburbPlan.EDGE
 	var half_road := SuburbPlan.PARKWAY_HALF if on_parkway else SuburbPlan.ROAD_HALF
 	var yaw := 0.0 if plan.facing > 0.0 else PI
+	var kerb := street_bz - plan.facing * (edge - 0.7)
+	var yard := plan.house_bz - plan.facing * (SuburbPlan.HOUSE_DEEP * 0.5 + 9.0)
+	var alley := float(plan.j) * SuburbPlan.BLOCK_Z + SuburbPlan.EDGE + SuburbPlan.ALLEY_V
 	var mix: Dictionary = SuburbPlan.MIX[plan.district]
 	for k in SuburbPlan.LOTS:
 		var bx := plan.lot_bx(k)
@@ -429,11 +445,12 @@ static func _row(site: Site, plan: SuburbPlan.Row, at: Vector2, size: float) -> 
 				if kind == SuburbPlan.LOT_HOUSE:
 					model = "houseC" if plan.garage == k else ("houseA" if roll < 0.45 else ("houseB" if roll < 0.85 else "houseC"))
 				# Both halves of a house stand or neither does.
-				var whole := SuburbPlan.world(bx, plan.house_bz)
-				if site.by_track and Rails.near_track(whole.x, whole.y, 12.0 + Rails.TRACK_CLEARANCE):
-					continue
-				if site.by_outpost and Route.near_outpost(whole.x, whole.y, 8.0):
-					continue
+				if site.by_track or site.by_outpost:
+					var whole := Vector2(bx + site.base.x, plan.house_bz + site.base.y)
+					if site.by_track and Rails.near_track(whole.x, whole.y, 12.0 + Rails.TRACK_CLEARANCE):
+						continue
+					if site.by_outpost and Route.near_outpost(whole.x, whole.y, 8.0):
+						continue
 				site.mesh(model, bx, plan.house_bz, yaw, 5.0)
 				site.solid(bx - SuburbProps.HOUSE_SPREAD, plan.house_bz, SuburbProps.HOUSE_RADIUS)
 				site.solid(bx + SuburbProps.HOUSE_SPREAD, plan.house_bz, SuburbProps.HOUSE_RADIUS)
@@ -448,7 +465,6 @@ static func _row(site: Site, plan: SuburbPlan.Row, at: Vector2, size: float) -> 
 		if kind == SuburbPlan.LOT_OPEN:
 			continue
 		# Street furniture along the lot's front.
-		var kerb := street_bz - plan.facing * (edge - 0.7)
 		if SuburbPlan._dice(plan.i, plan.j, plan.row, k, 12) < 0.6:
 			site.brush(bx + 6.4, kerb, 1.0, yaw)
 		if plan.solid(k) and SuburbPlan._dice(plan.i, plan.j, plan.row, k, 13) < 0.25 and not SuburbPlan._forced_lots.has(SuburbPlan.lot_key(plan.i, plan.j, plan.row, k)):
@@ -462,16 +478,15 @@ static func _row(site: Site, plan: SuburbPlan.Row, at: Vector2, size: float) -> 
 			# Street trees stand on the north side only, where they hide nothing.
 			site.prop("deadTree", bx - 7.6, street_bz - plan.facing * (edge + 2.6), roll * TAU, 1.0, 1.0)
 		# The back yard.
-		var yard := plan.house_bz - plan.facing * (SuburbPlan.HOUSE_DEEP * 0.5 + 9.0)
 		var yard_roll := SuburbPlan._dice(plan.i, plan.j, plan.row, k, 16)
 		if yard_roll < 0.5:
-			var shed_bz := float(plan.j) * SuburbPlan.BLOCK_Z + SuburbPlan.EDGE + SuburbPlan.ALLEY_V + plan.facing * (SuburbPlan.ALLEY_HALF + 2.0)
+			var shed_bz := alley + plan.facing * (SuburbPlan.ALLEY_HALF + 2.0)
 			if site.mesh("shed", bx + 4.6, shed_bz, yaw):
 				site.solid(bx + 4.6, shed_bz, SuburbProps.SHED_RADIUS)
 		# What is left of the garden fences: along the alley, and between yards.
 		var fence_roll := SuburbPlan._dice(plan.i, plan.j, plan.row, k, 17)
 		if fence_roll < 0.6:
-			site.prop("fence", bx - 3.4, float(plan.j) * SuburbPlan.BLOCK_Z + SuburbPlan.EDGE + SuburbPlan.ALLEY_V + plan.facing * (SuburbPlan.ALLEY_HALF + 0.3), 0.0)
+			site.prop("fence", bx - 3.4, alley + plan.facing * (SuburbPlan.ALLEY_HALF + 0.3), 0.0)
 		if fence_roll > 0.35 and k > 0:
 			site.prop("fence", bx - SuburbPlan.LOT * 0.5, yard + plan.facing * 1.5, PI * 0.5)
 		if yard_roll >= 0.5 and yard_roll < 0.83 and plan.facing > 0.0:

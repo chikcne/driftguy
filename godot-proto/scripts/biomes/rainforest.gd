@@ -85,6 +85,12 @@ func own_props() -> Dictionary:
 # --- the ground ---
 
 func lay_out_chunk(layout: ChunkLayout) -> void:
+	lay_out_rows(layout, 0, Cover.SIDE)
+
+
+# Each row continues the same chunk-local RNG stream. The cover grid is
+# cached by chunk and seed, so resuming needs only the next row number.
+func lay_out_rows(layout: ChunkLayout, first: int, end: int) -> void:
 	cover.biome_index = layout.biome_index
 	var cx := int(floor(layout.x0 / Cover.CHUNK))
 	var cz := int(floor(layout.z0 / Cover.CHUNK))
@@ -94,19 +100,17 @@ func lay_out_chunk(layout: ChunkLayout) -> void:
 	var cleared := cover.logged_out(layout.x0 + layout.size * 0.5)
 	var cell := Cover.CELL
 	var area := cell * cell
-	var any_forest := false
 	var has_trail := grid.has(Cover.TRAIL)
-	for iz in Cover.SIDE:
+	for iz in range(first, end):
+		var row := iz * Cover.SIDE
+		var z := layout.z0 + float(iz) * cell
 		for ix in Cover.SIDE:
-			var kind: int = grid[iz * Cover.SIDE + ix]
+			var kind: int = grid[row + ix]
 			if kind == Cover.PATH or kind == Cover.CUT or kind == Cover.CAMP or kind == Cover.TRAIL:
 				continue
 			var x := layout.x0 + float(ix) * cell
-			var z := layout.z0 + float(iz) * cell
-			var off: float = south[iz * Cover.SIDE + ix]
 			var thick := kind == Cover.THICKET
 			var wooded := thick or kind == Cover.OPEN
-			any_forest = any_forest or wooded
 
 			var bushes := BRUSH_VERGE
 			var ferns := 0.004
@@ -126,6 +130,7 @@ func lay_out_chunk(layout: ChunkLayout) -> void:
 			if not wooded:
 				continue
 			# Trees. A game trail has them right at its edges.
+			var off: float = south[row + ix]
 			var by_trail := has_trail and _beside_trail(grid, ix, iz)
 			var canopy := CANOPY_BY_TRAIL if by_trail else (CANOPY_THICKET if thick else CANOPY_OPEN)
 			if rng.next() < canopy * area and (absf(off) > CANOPY_CLEAR_SOUTH or (off < 0.0 and -off > CANOPY_CLEAR)):
@@ -136,16 +141,17 @@ func lay_out_chunk(layout: ChunkLayout) -> void:
 					layout.place("stump", x + rng.next() * cell, z + rng.next() * cell, rng.next() * TAU, 2.6)
 				else:
 					layout.place("spire", x + rng.next() * cell, z + rng.next() * cell, rng.next() * TAU, lerpf(GIANT_SCALE.x, GIANT_SCALE.y, rng.next()))
-	if not any_forest:
+	if end == Cover.SIDE and not grid.has(Cover.THICKET) and not grid.has(Cover.OPEN):
 		layout.scatter_max = 1
 
 
 func _beside_trail(grid: PackedByteArray, ix: int, iz: int) -> bool:
-	for dz in range(-1, 2):
-		for dx in range(-1, 2):
-			var jx := ix + dx
-			var jz := iz + dz
-			if jx >= 0 and jx < Cover.SIDE and jz >= 0 and jz < Cover.SIDE and grid[jz * Cover.SIDE + jx] == Cover.TRAIL:
+	var first_x := maxi(0, ix - 1)
+	var end_x := mini(Cover.SIDE, ix + 2)
+	for jz in range(maxi(0, iz - 1), mini(Cover.SIDE, iz + 2)):
+		var row := jz * Cover.SIDE
+		for jx in range(first_x, end_x):
+			if grid[row + jx] == Cover.TRAIL:
 				return true
 	return false
 

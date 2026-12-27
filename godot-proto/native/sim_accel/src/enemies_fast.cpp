@@ -450,8 +450,7 @@ void FastEnemySystem::set_view(bool active, double cx, double cz, double ux, dou
 }
 
 void FastEnemySystem::clear_state() {
-	grid_valid = false;
-	active_count = 0;
+	set_active(Array());
 	flashovers.clear();
 	static_jolts.clear();
 	shatters.clear();
@@ -579,12 +578,43 @@ void FastEnemySystem::stagger_fast(FastEnemy *e, double strength) {
 	end_akira_slide(e);
 }
 
+void FastEnemySystem::set_active(const Array &active) {
+	grid_valid = false;
+	sync_active_cache(active);
+}
+
+void FastEnemySystem::refresh_active() {
+	// Script can replace an element or clear its spec without resizing.
+	sync_active_cache(active_source);
+}
+
 void FastEnemySystem::sync_active_cache(const Array &active) {
-	const int n = std::min(static_cast<int>(active.size()), MAX_ENEMIES);
-	active_count = n;
+	if (&active != &active_source) active_source = active;
+	FastEnemy *next[MAX_ENEMIES];
+	int n = active.size() <= MAX_ENEMIES ? int(active.size()) : 0;
+	bool changed = n != active_count;
 	for (int i = 0; i < n; ++i) {
-		active_ptrs[i] = Object::cast_to<FastEnemy>(static_cast<Object *>(active[i]));
+		Object *obj = active[i].get_type() == Variant::OBJECT ? static_cast<Object *>(active[i]) : nullptr;
+		next[i] = obj == active_ptrs[i] ? active_ptrs[i] : Object::cast_to<FastEnemy>(obj);
+		if (!next[i] || !next[i]->spec_ptr) {
+			// Reject the entire snapshot. Skipping a slot would shift every
+			// subsequent index returned to the caller.
+			n = 0;
+			changed = true;
+			break;
+		}
+		changed |= next[i] != active_ptrs[i];
 	}
+	if (!changed) return;
+	grid_valid = false;
+	for (int i = 0; i < std::max(active_count, n); ++i) {
+		FastEnemy *e = i < n ? next[i] : nullptr;
+		if (active_ptrs[i] != e) {
+			active_refs[i] = Ref<FastEnemy>(e);
+			active_ptrs[i] = e;
+		}
+	}
+	active_count = n;
 }
 
 void FastEnemySystem::rebuild_grid_from_cache(double center_x, double center_z) {
@@ -608,8 +638,8 @@ void FastEnemySystem::rebuild_grid_from_cache(double center_x, double center_z) 
 }
 
 void FastEnemySystem::ensure_grid(const Array &active, double center_x, double center_z) {
-	if (!grid_valid || static_cast<int>(active.size()) != active_count) {
-		sync_active_cache(active);
+	sync_active_cache(active);
+	if (!grid_valid) {
 		rebuild_grid_from_cache(center_x, center_z);
 	}
 }
@@ -746,10 +776,20 @@ Array FastEnemySystem::all_within(const Array &active, double x, double z, doubl
 	return out;
 }
 
+// all_within_fast walks a padded square of 4 m cells and sorts matches.
+// A 15 m blast (+ 4.2 m max radius + 2 m slack) visits 121-144 cells
+// before following links. With ~100 enemies scan the cached grid pointers
+// directly, in active order, avoiding both Variant casts and a second pass.
 void FastEnemySystem::hurt_area(const Array &active, double x, double z, double radius, double damage) {
 	const int n = active.size();
+	const bool cached = n <= MAX_ENEMIES && UtilityFunctions::is_same(active_source, active);
+	if (cached) {
+		refresh_active();
+		if (active_count != n) return;
+	}
 	for (int i = 0; i < n; ++i) {
-		FastEnemy *e = Object::cast_to<FastEnemy>(static_cast<Object *>(active[i]));
+		FastEnemy *e = cached ? active_ptrs[i] : Object::cast_to<FastEnemy>(static_cast<Object *>(active[i]));
+		if (!e || !e->spec_ptr) continue;
 		const double reach = radius + e->spec_ptr->radius;
 		const double dx = e->x - x;
 		const double dz = e->z - z;
@@ -769,8 +809,14 @@ void FastEnemySystem::hurt_area(const Array &active, double x, double z, double 
 void FastEnemySystem::ignite_area(const Array &active, double x, double z, double radius, double duration) {
 	if (duration <= 0.0) return;
 	const int n = active.size();
+	const bool cached = n <= MAX_ENEMIES && UtilityFunctions::is_same(active_source, active);
+	if (cached) {
+		refresh_active();
+		if (active_count != n) return;
+	}
 	for (int i = 0; i < n; ++i) {
-		FastEnemy *e = Object::cast_to<FastEnemy>(static_cast<Object *>(active[i]));
+		FastEnemy *e = cached ? active_ptrs[i] : Object::cast_to<FastEnemy>(static_cast<Object *>(active[i]));
+		if (!e || !e->spec_ptr) continue;
 		const double reach = radius + e->spec_ptr->radius;
 		const double dx = e->x - x;
 		const double dz = e->z - z;
@@ -803,7 +849,7 @@ void FastEnemySystem::sweep_dead(Array active, Array wrecks, const Callable &on_
 		const int last = static_cast<int>(active.size()) - 1;
 		active[i] = active[last];
 		active.pop_back();
-		grid_valid = false;
+		invalidate_grid();
 		if (e->spec_ptr->monster || (e->blind_timer <= 0.0 && e->oil_slip < 0.4)) {
 			e->life = FastEnemy::LIFE_GONE;
 			if (on_kill.is_valid()) on_kill.call(v);
@@ -1081,9 +1127,70 @@ void FastEnemySystem::_steer_bike(FastEnemy *e, double dt, const CarState &car, 
 	_drive_toward(e, dt, target_x, target_z, st, world, speed_mult, false);
 }
 
+void FastEnemySystem::configure_bombers(const Dictionary &fuse_by_id, double prime_range, double hurt_frac,
+		double prime_speed_mult, const Callable &on_fx) {
+	bomber_fuses = fuse_by_id;
+	bomber_range = prime_range;
+	bomber_hurt_frac = hurt_frac;
+	bomber_speed_mult = prime_speed_mult;
+	bomber_fx = on_fx;
+}
+
+void FastEnemySystem::drive_toward_one(Ref<FastEnemy> e, double tx, double tz, double desired_dist, double dt,
+		Object *world_fast_obj, double speed_mult, double coolant_chill, double oil_slip) {
+	if (e.is_null() || !e->spec_ptr) return;
+	FastEnemyStats st;
+	st.coolant_chill = coolant_chill;
+	st.oil_slip = oil_slip;
+	_drive_toward(e.ptr(), dt, tx, tz, st, Object::cast_to<FastWorld>(world_fast_obj),
+			speed_mult, false, true, desired_dist);
+}
+
+void FastEnemySystem::_steer_bomber(FastEnemy *e, double dt, const CarState &car, const FastEnemyStats &st,
+		const FastWorld *world, double fuse) {
+#ifdef __clang__
+#pragma clang fp contract(off)
+#endif
+	constexpr int CHASE = 0, PRIMED = 1, DETONATE = 10;
+	const bool frozen = e->seize_timer > 0;
+	if (e->mon_state == CHASE) {
+		const double dx = car.x - e->x, dz = car.z - e->z;
+		const double dist = std::sqrt(dx * dx + dz * dz) + 0.001;
+		e->mon_phase += dt * 5;
+		const bool hurt = bomber_hurt_frac > 0 && e->hp <= e->max_hp * bomber_hurt_frac
+				&& dist <= maxd(22, bomber_range * 1.9);
+		if (!frozen && (dist <= bomber_range || e->burn_timer > 0 || hurt)) {
+			e->mon_state = PRIMED;
+			e->mon_timer = fuse;
+			if (bomber_fx.is_valid()) bomber_fx.call("prime", e->x, e->z, 1.0);
+		}
+		const double lead = clampd(dist / maxd(14, e->spec_ptr->speed), 0.05, 0.55);
+		_drive_toward(e, dt, car.x + car.vx * lead, car.z + car.vz * lead, st, world, 1, false, true);
+		return;
+	}
+	fuse = maxd(0.15, fuse);
+	e->mon_timer = mind(e->mon_timer, fuse);
+	if (!frozen) e->mon_timer -= dt;
+	e->mon_phase += dt * (10 + 18 * e->mon_anim);
+	e->mon_anim = clampd(1 - e->mon_timer / fuse, 0, 1);
+	if (e->mon_timer <= 0) {
+		e->mon_state = DETONATE;
+		return;
+	}
+	double tx = car.x + car.vx * 0.2, tz = car.z + car.vz * 0.2;
+	if (e->blind >= BLIND_WILD_THROW) {
+		const double wild = e->heading + std::sin(e->sway_phase * 1.4) * 1.15;
+		tx = e->x + std::sin(wild) * 20;
+		tz = e->z + std::cos(wild) * 20;
+	}
+	_drive_toward(e, dt, tx, tz, st, world, bomber_speed_mult, false, true);
+}
+
 void FastEnemySystem::_drive_toward(FastEnemy *e, double dt, double target_x, double target_z,
-		const FastEnemyStats &st, const FastWorld *world, double speed_mult, bool charging_target) {
+		const FastEnemyStats &st, const FastWorld *world, double speed_mult, bool charging_target,
+		bool special, double desired_dist) {
 	const FastEnemySpec *spec = e->spec_ptr;
+	const SteeringMath madd{special};
 	const double loose = maxd(e->blind, e->reel) * spec->sway;
 	const double tdx = target_x - e->x;
 	const double tdz = target_z - e->z;
@@ -1092,10 +1199,10 @@ void FastEnemySystem::_drive_toward(FastEnemy *e, double dt, double target_x, do
 	double avoid_speed = 1.0;
 	bool is_avoiding = false;
 
-	const double sight = clampd(1.0 - e->blind * BLIND_SIGHT_LOSS, 0.0, 1.0);
+	const double sight = clampd(madd(-e->blind, BLIND_SIGHT_LOSS, 1.0), 0.0, 1.0);
 	if (sight > SIGHT_MIN) {
-		const double cur_spd = std::sqrt(e->vx * e->vx + e->vz * e->vz);
-		const double look_cap = charging_target ? (target_dist + 1.0) : 999.0;
+		const double cur_spd = std::sqrt(madd(e->vx, e->vx, e->vz * e->vz));
+		const double look_cap = charging_target ? (target_dist + 1.0) : desired_dist;
 		if (!e->avoid_cached || ((e->avoid_phase + frame) & 1) == 0) {
 			const double prev_side = e->avoid_state == FastEnemy::AVOID_COMMITTED ? e->avoid_side : 0.0;
 			double ah = base_desired, aspd = 1.0, abias = prev_side;
@@ -1104,7 +1211,7 @@ void FastEnemySystem::_drive_toward(FastEnemy *e, double dt, double target_x, do
 				world->steer_around_obstacles_fast(
 					e->x, e->z, e->heading, base_desired, spec->radius,
 					maxd(cur_spd, spec->speed * 0.6), spec->mass, spec->turn,
-					look_cap, prev_side, ah, aspd, abias, ahit
+					look_cap, prev_side, ah, aspd, abias, ahit, special
 				);
 			}
 			e->avoid_cached = true;
@@ -1115,7 +1222,7 @@ void FastEnemySystem::_drive_toward(FastEnemy *e, double dt, double target_x, do
 		}
 		if (e->avoid_hit) {
 			is_avoiding = true;
-			base_desired = wrap_angle(base_desired + e->avoid_delta * sight);
+			base_desired = wrap_angle(madd(e->avoid_delta, sight, base_desired));
 			avoid_speed = lerpd(1.0, e->avoid_speed, sight);
 			e->avoid_side = e->avoid_bias;
 			commit_avoid(e, AVOID_SIGHT_SECONDS);
@@ -1130,46 +1237,49 @@ void FastEnemySystem::_drive_toward(FastEnemy *e, double dt, double target_x, do
 		e->avoid_cached = false;
 	}
 
-	double desired = base_desired + std::sin(e->sway_phase) * SWAY_ANGLE * loose;
-	if (e->brimstone_timer > 0.0 && st.brimstone_sway > 0.0) {
+	double desired = madd(std::sin(e->sway_phase) * SWAY_ANGLE, loose, base_desired);
+	if (!special && e->brimstone_timer > 0.0 && st.brimstone_sway > 0.0) {
 		desired += std::sin(e->sway_phase * 1.9) * 0.42 * st.brimstone_sway;
 	}
-	if (e->mix_timer > 0.0 && e->mix_sway > 0.0) {
-		desired += std::sin(e->sway_phase * 2.3) * 0.36 * e->mix_sway;
+	if (e->mix_timer > 0.0 && (special || e->mix_sway > 0.0)) {
+		desired = madd(std::sin(e->sway_phase * 2.3) * 0.36, e->mix_sway, desired);
 	}
 	const double err = wrap_angle(desired - e->heading);
 	const double turn_boost = (is_avoiding && sight > SIGHT_SHARP) ? 1.25 : 1.0;
 	const double chill_factor = e->chill_timer > 0.0 ? (1.0 - st.coolant_chill) : 1.0;
 	const double turn = e->seize_timer > 0.0 ? 0.0
-		: spec->turn * turn_boost * dt * (1.0 - REEL_STEER_LOSS * e->reel) * (1.0 - 0.55 * e->oil_slip) * chill_factor;
+		: spec->turn * turn_boost * dt * madd(-REEL_STEER_LOSS, e->reel, 1.0) * madd(-0.55, e->oil_slip, 1.0) * chill_factor;
 	e->heading += clampd(err, -turn, turn);
 
 	const double fx = std::sin(e->heading);
 	const double fz = std::cos(e->heading);
 	double cap = spec->speed * speed_mult * avoid_speed;
 	if (e->blind_timer > 0.0) cap *= BLINDED_SPEED_FACTOR;
-	if (e->slow_timer > 0.0) cap *= 1.0 - st.ash_slow;
-	if (e->ferro_timer > 0.0) cap *= 1.0 - st.ferro_drag;
+	if (!special && e->slow_timer > 0.0) cap *= 1.0 - st.ash_slow;
+	if (!special && e->ferro_timer > 0.0) cap *= 1.0 - st.ferro_drag;
 	if (e->mix_timer > 0.0 && e->mix_drag > 0.0) cap *= 1.0 - mind(0.45, e->mix_drag);
 	if (e->pitch_timer > 0.0) cap *= 0.45;
 	if (std::abs(err) > 1.2) cap *= 0.65;
 
-	double eff_accel = spec->accel * (1.0 - OIL_ACCEL_LOSS * e->oil_slip) * chill_factor;
-	if (e->vapor_timer > 0.0) eff_accel *= 0.75;
-	if (e->resin_timer > 0.0) eff_accel *= 1.0 - st.resin_drag;
+	double eff_accel = spec->accel * madd(-OIL_ACCEL_LOSS, e->oil_slip, 1.0) * chill_factor;
+	if (!special && e->vapor_timer > 0.0) eff_accel *= 0.75;
+	if (!special && e->resin_timer > 0.0) eff_accel *= 1.0 - st.resin_drag;
 	if (e->seize_timer > 0.0) eff_accel *= 0.15;
 
-	const double forward = move_toward_d(e->vx * fx + e->vz * fz, cap, eff_accel * dt);
-	const double oil_grip_loss = e->black_ice_timer > 0.0 ? 0.96 : maxd(st.oil_slip, 0.8) * e->oil_slip;
-	const double grip = spec->grip * (1.0 - SWAY_GRIP_LOSS * loose) * (1.0 - oil_grip_loss);
-	const double oil_kick = e->oil_spin_dir * OIL_SIDE_KICK * e->oil_slip * (0.4 + 0.6 * spec->sway) * dt;
-	const double side_slip = (e->vx * fz - e->vz * fx + std::cos(e->sway_phase) * SWAY_KICK * loose * dt + oil_kick) * std::exp(-grip * dt);
-	e->vx = fx * forward + fz * side_slip;
-	e->vz = fz * forward - fx * side_slip;
+	const double forward = move_toward_d(madd(e->vx, fx, e->vz * fz), cap, eff_accel * dt);
+	const double oil_grip_loss = !special && e->black_ice_timer > 0.0 ? 0.96 : maxd(st.oil_slip, 0.8) * e->oil_slip;
+	const double grip = spec->grip * madd(-SWAY_GRIP_LOSS, loose, 1.0) * (1.0 - oil_grip_loss);
+	const double oil_kick = e->oil_spin_dir * OIL_SIDE_KICK * e->oil_slip * (madd(0.6, spec->sway, 0.4));
+	const double sway_kick = std::cos(e->sway_phase) * SWAY_KICK * loose;
+	const double lateral = madd(e->vx, fz, -e->vz * fx);
+	const double side_slip = (special ? madd(sway_kick + oil_kick, dt, lateral)
+			: lateral + sway_kick * dt + oil_kick * dt) * std::exp(-grip * dt);
+	e->vx = madd(fx, forward, fz * side_slip);
+	e->vz = madd(fz, forward, -fx * side_slip);
 }
 
 void FastEnemySystem::_collide_with_car(FastEnemy *e, CarState &car, Object *car_obj, const FastEnemyStats &st,
-		double damage_scale, const Callable &on_player_hit, const Callable &on_bump, bool wrecked) {
+		double damage_scale, const Callable &on_player_hit, const Callable &on_bump, bool wrecked, CarState *steering_car) {
 	const FastEnemySpec *spec = e->spec_ptr;
 	const double p_hl = PLAYER_HALF_LENGTH + (st.ram_front_armor > 0.0 ? PLAYER_PLOW_EXTRA_LENGTH : 0.0);
 	const double p_hw = PLAYER_HALF_WIDTH;
@@ -1343,6 +1453,12 @@ void FastEnemySystem::_collide_with_car(FastEnemy *e, CarState &car, Object *car
 			car_obj->set("yaw_rate", car.yaw_rate);
 		}
 		on_player_hit.call(e, dmg_to_player, closing, plow_hit);
+		if (steering_car && car_obj) {
+			steering_car->x = car_obj->get("x");
+			steering_car->z = car_obj->get("z");
+			steering_car->vx = car_obj->get("vx");
+			steering_car->vz = car_obj->get("vz");
+		}
 	}
 
 	end_akira_slide(e);
@@ -1883,6 +1999,8 @@ bool FastEnemySystem::update_enemies(
 	car.dash_hit = sa[43] > 0.5;
 	car.dirty = false;
 
+	// Script steering sees only collisions published to the car for callbacks.
+	CarState steering_car = car;
 	net_vuln = st.net_vuln;
 	brimstone_vuln = st.brimstone_vuln;
 	vapor_vuln = st.vapor_vuln;
@@ -2147,7 +2265,9 @@ bool FastEnemySystem::update_enemies(
 			e->vz *= net_drag;
 			e->spin *= net_drag;
 		} else if (spec->monster) {
-			if (on_monster_steer.is_valid()) {
+			if (!bomber_fuses.is_empty() && spec->kind == "bomber" && bomber_fuses.has(spec->id)) {
+				_steer_bomber(e, dt, steering_car, st, world, bomber_fuses[spec->id]);
+			} else if (on_monster_steer.is_valid()) {
 				on_monster_steer.call(e);
 			}
 		} else if (spec->kind_code == FastEnemySpec::KIND_BIKE) {
@@ -2205,7 +2325,7 @@ bool FastEnemySystem::update_enemies(
 			}
 		}
 
-		_collide_with_car(e, car, car_obj, st, damage_scale, on_player_hit, on_bump, false);
+		_collide_with_car(e, car, car_obj, st, damage_scale, on_player_hit, on_bump, false, &steering_car);
 
 		if (spec->kind_code == FastEnemySpec::KIND_BIKE) {
 			_update_biker_pipe(e, dt, car, smoke, damage_scale, on_throw_pipe, on_throw_molotov);
@@ -2297,7 +2417,7 @@ bool FastEnemySystem::update_enemies(
 			}
 		}
 
-		_collide_with_car(e, car, car_obj, st, damage_scale, on_player_hit, on_bump, true);
+		_collide_with_car(e, car, car_obj, st, damage_scale, on_player_hit, on_bump, true, nullptr);
 		_bump_into_fast(e, on_bump);
 		if (has_tracks) {
 			_update_enemy_tracks(e, car, track_min_step, track_time, true);
@@ -2344,6 +2464,18 @@ bool FastEnemySystem::update_enemies(
 		e->life = FastEnemy::LIFE_GONE;
 		if (on_kill.is_valid()) {
 			on_kill.call(wv);
+		}
+	}
+
+	if (freeze_braking > 0) {
+		const double hold = std::exp(-freeze_braking * dt);
+		refresh_active();
+		for (int i = 0; i < active_count; ++i) {
+			auto *e = active_ptrs[i];
+			if (e->seize_timer <= 0 || e->spec_ptr->anchored) continue;
+			e->chill_buildup = 0;
+			e->vx *= hold;
+			e->vz *= hold;
 		}
 	}
 
@@ -2620,7 +2752,146 @@ PackedFloat64Array FastEnemySystem::drain_track_segments() {
 	return out;
 }
 
+void FastEnemySystem::pack_raider_coats(const RID &clumps_mm, const RID &ice_mm, float time_s,
+		const Color &ember_col, const Color &toxic_col, const Color &static_col, float freeze_buildup, float min_ice) {
+	static constexpr double clumps[][3] = {
+		{-0.70, 0.55, 0.34}, {0.70, 0.10, 0.38}, {-0.40, -0.65, 0.36},
+		{0.45, 0.85, 0.28}, {0.05, -0.15, 0.30}
+	};
+	coat_clumps.begin_for(clumps_mm, true);
+	coat_ice.begin_for(ice_mm, false);
+	refresh_active();
+	const int tick = int(time_s * 16.0);
+	for (int i = 0; i < active_count; ++i) {
+		const auto *e = active_ptrs[i];
+		const bool ember = e->ember_timer > 0, toxic = e->toxic_timer > 0;
+		const double ice = e->seize_timer > 0 ? 1.0 : e->chill_buildup / maxd(freeze_buildup, 0.0001);
+		if (!(ember || toxic || e->static_charge > 0 || ice > min_ice) || !view.in_view(e->x, e->z, 6)) continue;
+		const auto *spec = e->spec_ptr;
+		const double ground = FastTerrain::ground_height(e->x, e->z);
+		if (ember || toxic) {
+			const double fx = std::sin(e->heading), fz = std::cos(e->heading);
+			const double throb = 1.0 + 0.22 * std::sin(time_s * 9.0 + i);
+			for (int c = 0; c < 5; ++c) {
+				const bool red = ember && (!toxic || c % 2 == 0);
+				const Color &tint = red ? ember_col : toxic_col;
+				const double across = clumps[c][0] * spec->half_width, along = clumps[c][1] * spec->half_length;
+				const double rad = clumps[c][2] * mind(spec->height, 2.4) * (red ? throb : 1);
+				coat_clumps.push_ypr_color(e->x + fx * along + fz * across, ground + spec->height * 0.92,
+						e->z + fz * along - fx * across, e->heading, 0, 0, rad, rad * 0.7, rad,
+						tint.r, tint.g, tint.b, tint.a);
+			}
+		}
+		for (int f = 0; f < std::ceil(e->static_charge * 5.0); ++f) {
+			const double roll = hash2(tick + f * 13, i), turn = roll * kTau;
+			const double out = 1 + 0.4 * hash2(f, tick);
+			const Color tint = f % 2 ? Color(1, 1, 1) : static_col;
+			coat_clumps.push_ypr_color(e->x + std::sin(turn) * spec->half_width * out,
+					ground + spec->height * (0.5 + 0.7 * std::fmod(roll * 7, 1.0)),
+					e->z + std::cos(turn) * spec->half_length * out, turn, roll * 3, 0, 0.12, 0.12, 0.75,
+					tint.r, tint.g, tint.b, tint.a);
+		}
+		if (ice > min_ice) {
+			const double tall = spec->height * 1.25 * mind(ice, 1);
+			coat_ice.push_ypr(e->x, ground + tall * 0.5, e->z, e->heading, 0, 0,
+					spec->half_width * 2.5, tall, spec->half_length * 2.3);
+		}
+	}
+	coat_clumps.commit();
+	coat_ice.commit();
+}
+
+void FastEnemySystem::pack_vehicle_lamps(const RID &beam_mm, const RID &glow_mm, float lamps_on,
+		float car_x, float car_z, float car_heading, float car_hl, float car_hw,
+		const Dictionary &own_glows, const PackedStringArray &unlit_kinds) {
+	lamp_beams.begin_for(beam_mm, false);
+	lamp_glows.begin_for(glow_mm, true);
+	auto glow = [&](double x, double y, double z, double w, double h, const Color &c) {
+		lamp_glows.push_ypr_color(x, y, z, 0, 0, 0, w, h, 1, c.r, c.g, c.b, 1);
+	};
+	auto pair = [&](double x, double z, double fx, double fz, double hl, double hw) {
+		const double y = FastTerrain::ground_height(x, z) + 0.8;
+		glow(x + fx * hl, y, z + fz * hl, hw * 2 + 1.5, 1.5, Color(1, 0.93, 0.76));
+		glow(x - fx * hl, y, z - fz * hl, hw * 2 + 1.1, 1.1, Color(1, 0.16, 0.1));
+	};
+	if (lamps_on > 0.01f) {
+		refresh_active();
+		pair(car_x, car_z, std::sin(double(car_heading)), std::cos(double(car_heading)), car_hl, car_hw);
+		for (int i = 0; i < active_count && lamp_beams.count < lamp_beams.capacity; ++i) {
+			const auto *e = active_ptrs[i];
+			if (e->life != FastEnemy::LIFE_ACTIVE) continue;
+			const auto *spec = e->spec_ptr;
+			const double fx = std::sin(e->heading), fz = std::cos(e->heading);
+			if (own_glows.has(spec->id)) {
+				const Array glows = own_glows[spec->id];
+				const double ground = FastTerrain::ground_height(e->x, e->z);
+				for (int j = 0; j < glows.size() && lamp_glows.count < lamp_glows.capacity; ++j) {
+					const Array g = glows[j];
+					if (g.size() < 3) continue;
+					const Vector3 at = g[0];
+					const double metres = g[2];
+					glow(e->x + fx * at.z + fz * at.x, ground + at.y, e->z + fz * at.z - fx * at.x,
+							metres, metres, g[1]);
+				}
+				continue;
+			}
+			if (unlit_kinds.has(spec->kind)) continue;
+			const double reach = 6 + spec->half_length * 2.2, width = 2.2 + spec->half_width * 2.6;
+			const double ahead = spec->half_length + reach * 0.5;
+			const double x = e->x + fx * ahead, z = e->z + fz * ahead;
+			float *dst = lamp_beams.alloc_slot();
+			dst[0] = fz * width; dst[1] = 0; dst[2] = -fx * reach; dst[3] = x;
+			dst[4] = 0;          dst[5] = 8; dst[6] = 0;           dst[7] = FastTerrain::ground_height(x, z);
+			dst[8] = fx * width; dst[9] = 0; dst[10] = fz * reach; dst[11] = -z;
+			pair(e->x, e->z, fx, fz, spec->half_length, spec->half_width);
+		}
+	}
+	lamp_beams.commit();
+	lamp_glows.commit();
+}
+
+PackedInt32Array FastEnemySystem::evict_farthest_for_room(int count, float car_x, float car_z,
+		const PackedStringArray &keep_kinds) {
+	PackedInt32Array result;
+	if (count <= 0) return result;
+	refresh_active();
+	double distances[MAX_ENEMIES] = {};
+	for (int i = 0; i < active_count; ++i) {
+		const auto *e = active_ptrs[i];
+		const auto *s = e->spec_ptr;
+		if (s->monster || !s->recycles || s->kind_code == FastEnemySpec::KIND_RIG || keep_kinds.has(s->kind)) continue;
+		const double dx = e->x - car_x, dz = e->z - car_z, d2 = dx * dx + dz * dz;
+		if (d2 <= 55 * 55 || (view.active && view.in_view(e->x, e->z, 8))) continue;
+		// These properties belong to the Enemy script subclass.
+		if (bool(e->get("keep")) || int(e->get("tier")) > 0 || bool(e->get("final_boss"))) continue;
+		distances[i] = d2;
+	}
+	for (int n = active_count; n > 0 && result.size() < count; --n) {
+		const int index = std::max_element(distances, distances + n) - distances;
+		if (distances[index] == 0) break;
+		result.push_back(index);
+		distances[index] = distances[n - 1];
+	}
+	return result;
+}
+
+bool FastEnemySystem::has_monster_state(int state) {
+	refresh_active();
+	for (int i = 0; i < active_count; ++i) {
+		if (active_ptrs[i]->mon_state == state) return true;
+	}
+	return false;
+}
+
 void FastEnemySystem::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("has_monster_state", "state"), &FastEnemySystem::has_monster_state);
+	ClassDB::bind_method(D_METHOD("set_active", "active"), &FastEnemySystem::set_active);
+	ClassDB::bind_method(D_METHOD("set_freeze_braking", "rate"), &FastEnemySystem::set_freeze_braking);
+	ClassDB::bind_method(D_METHOD("configure_bombers", "fuse_by_id", "prime_range", "hurt_frac", "prime_speed_mult", "on_fx"), &FastEnemySystem::configure_bombers);
+	ClassDB::bind_method(D_METHOD("drive_toward_one", "e", "tx", "tz", "desired_dist", "dt", "world_fast_obj", "speed_mult", "coolant_chill", "oil_slip"), &FastEnemySystem::drive_toward_one);
+	ClassDB::bind_method(D_METHOD("pack_raider_coats", "clumps_mm", "ice_mm", "time_s", "ember_col", "toxic_col", "static_col", "freeze_buildup", "min_ice"), &FastEnemySystem::pack_raider_coats);
+	ClassDB::bind_method(D_METHOD("pack_vehicle_lamps", "beam_mm", "glow_mm", "lamps_on", "car_x", "car_z", "car_heading", "car_hl", "car_hw", "own_glows", "unlit_kinds"), &FastEnemySystem::pack_vehicle_lamps);
+	ClassDB::bind_method(D_METHOD("evict_farthest_for_room", "count", "car_x", "car_z", "keep_kinds"), &FastEnemySystem::evict_farthest_for_room);
 	ClassDB::bind_method(D_METHOD("setup_vehicle_batch", "slot", "active_mm", "wreck_mm", "spec_obj"), &FastEnemySystem::setup_vehicle_batch);
 	ClassDB::bind_method(D_METHOD("setup_rider_batches", "riders_mm", "legs_mm", "arms_mm", "pipes_mm", "bottles_mm"), &FastEnemySystem::setup_rider_batches);
 	ClassDB::bind_method(D_METHOD("set_mix_table", "valid", "damage_mult", "linger_mult", "blind_mult",

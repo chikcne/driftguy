@@ -326,7 +326,7 @@ func show(ctx: BiomeContext, weight: float) -> void:
 	# The swell lifts the whole scene a little as it passes over the car.
 	var swell := swell_at(ctx.car.x, ctx)
 	mood["ambient_energy"] = float(mood["ambient_energy"]) * (1.0 + 0.1 * minf(swell, 2.0))
-	look.relight(mood, weight)
+	look.relight(mood, weight, true)
 	var stock := WorldLook.biome_named("hell")["ground"] as Dictionary
 	var ground := look.ground_material
 	if weight >= 1.0:

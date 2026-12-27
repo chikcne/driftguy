@@ -12,10 +12,18 @@ const IGNITE_EVERY := 0.4
 const LIGHT_EVERY := 0.12
 const PUFFS_PER_SQUARE_METRE := 0.12 # a second
 const TONGUES := 3
+const FIRE_STRIDE := 7 # x, z, radius, life, light timer, ignite timer, fractional puffs
+const EXPIRED := 1
+const LIGHT := 2
+const IGNITE := 4
+const TOUCHING := 8
 
 var lights: HellLights
 var pall: Pall
 var _fires: Array[Fire] = []
+var _timers := PackedFloat64Array()
+var _fast := FastWorld.new()
+var _can_step := _fast.has_method(&"step_ground_fires")
 var _tongues: SimMath.InstanceBatch
 
 
@@ -24,12 +32,8 @@ class Fire:
 	var x := 0.0
 	var z := 0.0
 	var radius := 2.0
-	var life := 0.0
 	var damage := 0.0 # to the car, a second, before the clock
 	var tag := "fire"
-	var ignite := 0.0
-	var light := 0.0
-	var puffs := 0.0
 	var seed_at := 0.0
 	var flat := false # does not grow with the clock
 	var y := 0.0
@@ -39,11 +43,11 @@ class Fire:
 func add(x: float, z: float, radius: float, seconds: float, damage: float, tag: String = "fire", flat: bool = false) -> void:
 	if _fires.size() >= MOST:
 		_fires.pop_front()
+		_timers = _timers.slice(FIRE_STRIDE)
 	var fire := Fire.new()
 	fire.x = x
 	fire.z = z
 	fire.radius = radius
-	fire.life = seconds
 	fire.damage = damage
 	fire.tag = tag
 	fire.flat = flat
@@ -51,6 +55,7 @@ func add(x: float, z: float, radius: float, seconds: float, damage: float, tag: 
 	fire.y = DesertTerrain.ground_height(x, z)
 	fire.lies = HellLights.lie(x, z, radius * 1.45)
 	_fires.append(fire)
+	_timers.append_array(PackedFloat64Array([x, z, radius, seconds, 0.0, 0.0, 0.0]))
 
 
 # Whether anything burns within `pad` of a point; `tag` narrows it to one kind.
@@ -65,6 +70,7 @@ func at(x: float, z: float, pad: float = 0.0, tag: String = "") -> bool:
 
 func clear() -> void:
 	_fires.clear()
+	_timers.clear()
 
 
 func build(_ctx: BiomeContext) -> void:
@@ -80,53 +86,97 @@ func build(_ctx: BiomeContext) -> void:
 
 
 func enter(_ctx: BiomeContext) -> void:
-	_fires.clear()
+	clear()
 
 
 func exit(_ctx: BiomeContext) -> void:
-	_fires.clear()
+	clear()
+
+
+# Emit sparse triples (original index, actions, smoke count). All effects
+# still run newest first, including the tie break for damage to the car.
+func _step(dt: float, ctx: BiomeContext) -> PackedInt32Array:
+	if _can_step:
+		var result: Array = _fast.call(&"step_ground_fires", _timers, dt, LIGHT_EVERY, IGNITE_EVERY,
+			PUFFS_PER_SQUARE_METRE * PI, ctx.car.x, ctx.car.z, SimMath.view_active, SimMath.view_cx,
+			SimMath.view_cz, SimMath.view_ux, SimMath.view_uz, SimMath.view_half_u, SimMath.view_half_v)
+		_timers = result[0]
+		return result[1]
+	var events := PackedInt32Array()
+	var kept := 0
+	for i in _fires.size():
+		var fire := _fires[i]
+		var row := i * FIRE_STRIDE
+		var flags := 0
+		var puffs := 0
+		_timers[row + 3] -= dt
+		if _timers[row + 3] <= 0.0:
+			flags = EXPIRED
+		else:
+			_timers[row + 4] -= dt
+			if _timers[row + 4] <= 0.0:
+				_timers[row + 4] = LIGHT_EVERY
+				flags |= LIGHT
+			_timers[row + 5] -= dt
+			if _timers[row + 5] <= 0.0:
+				_timers[row + 5] = IGNITE_EVERY
+				flags |= IGNITE
+			if ctx.distance_to_car(fire.x, fire.z) < fire.radius + 0.6:
+				flags |= TOUCHING
+			if SimMath.in_view(fire.x, fire.z, fire.radius + 3.0):
+				_timers[row + 6] += PUFFS_PER_SQUARE_METRE * PI * fire.radius * fire.radius * dt
+				puffs = int(_timers[row + 6])
+				_timers[row + 6] -= puffs
+			if kept != i:
+				for j in FIRE_STRIDE:
+					_timers[kept * FIRE_STRIDE + j] = _timers[row + j]
+			kept += 1
+		if flags or puffs:
+			events.append(i)
+			events.append(flags)
+			events.append(puffs)
+	_timers.resize(kept * FIRE_STRIDE)
+	return events
 
 
 func update(dt: float, ctx: BiomeContext) -> void:
+	if _fires.is_empty():
+		return
+	var events := _step(dt, ctx)
 	var worst: Fire = null
-	for i in range(_fires.size() - 1, -1, -1):
-		var fire := _fires[i]
-		fire.life -= dt
-		if fire.life <= 0.0:
+	for j in range(events.size() - 3, -1, -3):
+		var i := events[j]
+		var flags := events[j + 1]
+		if flags & EXPIRED:
 			_fires.remove_at(i)
 			continue
-		fire.light -= dt
-		if fire.light <= 0.0:
-			fire.light = LIGHT_EVERY
+		var fire := _fires[i]
+		if flags & LIGHT:
 			pall.light_at(fire.x, fire.z, fire.radius)
-		fire.ignite -= dt
-		if fire.ignite <= 0.0:
-			fire.ignite = IGNITE_EVERY
+		if flags & IGNITE:
 			ctx.enemies.ignite_area(fire.x, fire.z, fire.radius, 1.2)
-		if fire.damage > 0.0 and ctx.distance_to_car(fire.x, fire.z) < fire.radius + 0.6:
+		if flags & TOUCHING and fire.damage > 0.0:
 			if worst == null or fire.damage > worst.damage:
 				worst = fire
-		if SimMath.in_view(fire.x, fire.z, fire.radius + 3.0):
-			fire.puffs += PUFFS_PER_SQUARE_METRE * PI * fire.radius * fire.radius * dt
-			while fire.puffs >= 1.0:
-				fire.puffs -= 1.0
-				var a := randf() * TAU
-				var r := sqrt(randf()) * fire.radius
-				ctx.smoke.emit(
-					SmokeSystem.PUFF_FIRE if randf() < 0.7 else SmokeSystem.PUFF_SOOT,
-					fire.x + sin(a) * r, fire.y + 0.3, fire.z + cos(a) * r,
-					SimMath.rand_signed(0.8), randf_range(0.8, 2.4), SimMath.rand_signed(0.8),
-					randf_range(0.5, 0.85), 1.3, randf_range(0.4, 0.7), 0.85, 2.0,
-				)
+		for _n in events[j + 2]:
+			var a := randf() * TAU
+			var r := sqrt(randf()) * fire.radius
+			ctx.smoke.emit(
+				SmokeSystem.PUFF_FIRE if randf() < 0.7 else SmokeSystem.PUFF_SOOT,
+				fire.x + sin(a) * r, fire.y + 0.3, fire.z + cos(a) * r,
+				SimMath.rand_signed(0.8), randf_range(0.8, 2.4), SimMath.rand_signed(0.8),
+				randf_range(0.5, 0.85), 1.3, randf_range(0.4, 0.7), 0.85, 2.0,
+			)
 	if worst != null:
 		ctx.burn_car(worst.damage * dt, worst.tag, worst.flat)
 
 
 func draw(time_s: float, _ctx: BiomeContext) -> void:
-	for fire in _fires:
+	for i in _fires.size():
+		var fire := _fires[i]
 		if not SimMath.in_view(fire.x, fire.z, fire.radius + 2.0):
 			continue
-		var share := SimMath.saturate(fire.life / 0.5)
+		var share := SimMath.saturate(_timers[i * FIRE_STRIDE + 3] / 0.5)
 		var flicker := 0.8 + 0.2 * sin(time_s * 17.0 + fire.seed_at * 5.0)
 		lights.pool_on(fire.lies, Color(1.0, 0.36, 0.06) * (0.85 * flicker * share))
 		var wide := fire.radius * 0.5

@@ -203,17 +203,55 @@ static func depth_rock(x: float, z: float) -> float:
 			if tunnel > best:
 				best = tunnel
 	var mask := _room_mask[i]
-	if mask != 0:
-		for r in _rooms.size():
-			if mask & (1 << r) == 0:
-				continue
-			var room := _rooms[r]
-			var ax := maxf(absf(gx - room.x) - room.z, 0.0)
-			var az := gz - room.y
-			var inside := room.w - sqrt(ax * ax + az * az)
-			if inside > best:
-				best = inside
+	return _room_depth(gx, gz, mask, best) if mask != 0 else best
+
+
+static func _room_depth(gx: float, gz: float, mask: int, best: float) -> float:
+	for r in _rooms.size():
+		if mask & (1 << r) == 0:
+			continue
+		var room := _rooms[r]
+		var ax := maxf(absf(gx - room.x) - room.z, 0.0)
+		var az := gz - room.y
+		var inside := room.w - sqrt(ax * ax + az * az)
+		if inside > best:
+			best = inside
 	return best
+
+
+# depth_rock for a chunk's lattice. Interpolate both frames once per x,
+# keeping the order of operations in the projection onto each frame.
+static func rock_grid(x0: float, z0: float, cell: float, side: int) -> PackedFloat32Array:
+	var grid := PackedFloat32Array()
+	grid.resize(side * side)
+	for col in side:
+		var gx := x0 + col * cell + _ox
+		var f := (gx - _gx0) / STEP
+		if not valid or f < 0.0 or f >= float(_n - 1):
+			for row in side:
+				grid[row * side + col] = ROCK if valid else 1.0
+			continue
+		var i := int(f)
+		var t := f - float(i)
+		var c := _pc[i] + (_pc[i + 1] - _pc[i]) * t
+		var pz := _pz[i] + (_pz[i + 1] - _pz[i]) * t
+		var pu := _pu[i] + (_pu[i + 1] - _pu[i]) * t
+		var pm := _pm[i] + (_pm[i + 1] - _pm[i]) * t
+		var rail_c := _rc[i] + (_rc[i + 1] - _rc[i]) * t
+		var rz := _rz[i] + (_rz[i + 1] - _rz[i]) * t
+		var rs := _rs[i] + (_rs[i + 1] - _rs[i]) * t
+		var rm := _rm[i] + (_rm[i + 1] - _rm[i]) * t
+		var rail_ok := _rail_ok[i] != 0
+		var mask := _room_mask[i]
+		for row in side:
+			var gz := z0 + row * cell + _oz
+			var off := gz - pz
+			var best := _workings(pu + off * pm * c, -off * c)
+			var rail_off := gz - rz
+			if rail_ok and absf(rail_off) * rail_c < RAIL_REACH:
+				best = maxf(best, _tunnel(rs + rail_off * rm * rail_c, -rail_off * rail_c))
+			grid[row * side + col] = _room_depth(gx, gz, mask, best) if mask != 0 else best
+	return grid
 
 
 # The path's own workings, in the path's frame.

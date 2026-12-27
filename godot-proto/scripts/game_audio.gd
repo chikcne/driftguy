@@ -22,6 +22,8 @@ const TRAIN_WEAK_HIT_GAP := 0.055
 const TRAIN_HULL_HIT_GAP := 0.065
 const SFX_POOL_SIZE := 18
 
+static var _native_pcm := ClassDB.class_exists("FastHud") and ClassDB.class_has_method("FastHud", "pack_wav_pcm16")
+
 var muted := false
 
 var _engine_player: AudioStreamPlayer
@@ -67,6 +69,9 @@ var _flame_cutoff := 560.0
 
 
 func setup() -> void:
+	# Overlap the two expensive biome banks with the rest of startup.
+	UrbanSound.prewarm_async()
+	HellSounds.prewarm_async()
 	_setup_buses()
 	_generate_all_streams()
 	_build_ui_theme()
@@ -1280,10 +1285,13 @@ static func _mix_notes_into(buf: PackedFloat32Array, notes: Array) -> void:
 
 static func _make_wav(samples: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
 	var bytes := PackedByteArray()
-	bytes.resize(samples.size() * 2)
-	for i in samples.size():
-		var v := int(clampf(tanh(samples[i]), -1.0, 1.0) * 32767.0)
-		bytes.encode_s16(i * 2, v)
+	if _native_pcm:
+		bytes = ClassDB.class_call_static("FastHud", "pack_wav_pcm16", samples)
+	else:
+		bytes.resize(samples.size() * 2)
+		for i in samples.size():
+			var v := int(clampf(tanh(samples[i]), -1.0, 1.0) * 32767.0)
+			bytes.encode_s16(i * 2, v)
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = SAMPLE_RATE

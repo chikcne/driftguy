@@ -10,6 +10,8 @@
 
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
@@ -323,7 +325,8 @@ public:
 	int grid_oz = -GRID_HALF;
 	bool grid_valid = false;
 	double grid_max_radius = 0.0;
-	FastEnemy *active_ptrs[MAX_ENEMIES];
+	Ref<FastEnemy> active_refs[MAX_ENEMIES];
+	FastEnemy *active_ptrs[MAX_ENEMIES] = {};
 	int active_count = 0;
 	int frame = 0;
 
@@ -378,6 +381,25 @@ public:
 	void stagger_fast(FastEnemy *e, double strength);
 
 	void sync_active_cache(const Array &active);
+	// Retain the live script Array. Call set_active once before the first
+	// update, then invalidate_grid after swap-removals as usual.
+	void set_active(const Array &active);
+	void refresh_active();
+	bool has_monster_state(int state);
+	void set_freeze_braking(float rate) { freeze_braking = rate; }
+	// Only ids in fuse_by_id use native steering. Supply resolved fuse_seconds
+	// for driverless bomber specs, including variants, and specials.on_fx.
+	void configure_bombers(const Dictionary &fuse_by_id, double prime_range, double hurt_frac,
+			double prime_speed_mult, const Callable &on_fx);
+	void drive_toward_one(Ref<FastEnemy> e, double tx, double tz, double desired_dist, double dt,
+			Object *world_fast_obj, double speed_mult, double coolant_chill, double oil_slip);
+	void pack_raider_coats(const RID &clumps_mm, const RID &ice_mm, float time_s, const Color &ember_col,
+			const Color &toxic_col, const Color &static_col, float freeze_buildup, float min_ice);
+	void pack_vehicle_lamps(const RID &beam_mm, const RID &glow_mm, float lamps_on, float car_x, float car_z,
+			float car_heading, float car_hl, float car_hw, const Dictionary &own_glows, const PackedStringArray &unlit_kinds);
+	// Selector only. Dismiss active[index] for each result in order. Indices
+	// already account for each preceding swap-removal.
+	PackedInt32Array evict_farthest_for_room(int count, float car_x, float car_z, const PackedStringArray &keep_kinds);
 	void rebuild_grid_from_cache(double center_x, double center_z);
 	void ensure_grid(const Array &active, double center_x, double center_z);
 	FastEnemy *first_within_fast(double x, double z, double pad);
@@ -437,6 +459,15 @@ protected:
 	static void _bind_methods();
 
 private:
+	// A weapon query can refresh the pointer list without rebuilding the
+	// spatial grid. Subsequent coil jumps reuse the refreshed list.
+	Array active_source;
+	float freeze_braking = 0;
+	Dictionary bomber_fuses;
+	double bomber_range = 0, bomber_hurt_frac = 0, bomber_speed_mult = 1;
+	Callable bomber_fx;
+	sim_fast::FastMultiMesh coat_clumps, coat_ice, lamp_beams, lamp_glows;
+
 	struct CarState {
 		double x = 0.0;
 		double z = 0.0;
@@ -463,9 +494,12 @@ private:
 	void _begin_akira_slide(FastEnemy *e, double dir, const Callable &on_akira);
 	void _step_akira_slide(FastEnemy *e, double dt, const FastEnemyStats &st);
 	void _drive_toward(FastEnemy *e, double dt, double target_x, double target_z,
-			const FastEnemyStats &st, const FastWorld *world, double speed_mult, bool charging_target);
+			const FastEnemyStats &st, const FastWorld *world, double speed_mult, bool charging_target,
+			bool special = false, double desired_dist = 999.0);
+	void _steer_bomber(FastEnemy *e, double dt, const CarState &car, const FastEnemyStats &st,
+			const FastWorld *world, double fuse);
 	void _collide_with_car(FastEnemy *e, CarState &car, Object *car_obj, const FastEnemyStats &st,
-			double damage_scale, const Callable &on_player_hit, const Callable &on_bump, bool wrecked);
+			double damage_scale, const Callable &on_player_hit, const Callable &on_bump, bool wrecked, CarState *steering_car);
 	void _update_biker_pipe(FastEnemy *e, double dt, const CarState &car, FastSmoke *smoke,
 			double damage_scale, const Callable &on_throw_pipe, const Callable &on_throw_molotov);
 	void _release_biker_pipe(FastEnemy *e, const CarState &car, FastSmoke *smoke,

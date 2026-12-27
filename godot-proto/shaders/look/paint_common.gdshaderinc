@@ -53,3 +53,34 @@ Stroke brush_stroke_at(vec2 surface, vec2 direction, float length_metres, float 
 vec3 warmer_or_cooler(vec3 color, float hue_shift) {
 	return color * vec3(1.0 + hue_shift, 1.0, 1.0 - hue_shift * 1.6);
 }
+
+// Only world materials bind these. Other users of this include keep their
+// original sampler layout, and standalone ground materials stay procedural.
+#ifdef WORLD_PAINT_LUTS
+uniform bool use_paint_luts = false;
+uniform sampler2D paint_noise_tex : repeat_enable, filter_linear;
+uniform sampler2D paint_brush_tex : repeat_enable, filter_linear;
+uniform sampler2D paint_fissure_tex : repeat_enable, filter_linear;
+
+float paint_noise(vec2 p) {
+	if (use_paint_luts) {
+		return texture(paint_noise_tex, p / 32.0).r;
+	}
+	return value_noise(p);
+}
+
+Stroke paint_stroke(vec2 surface, vec2 direction, float length_metres, float width_metres, float seed, vec2 offset) {
+	if (!use_paint_luts) {
+		return brush_stroke_at(surface, direction, length_metres, width_metres, seed);
+	}
+	vec2 across = vec2(-direction.y, direction.x);
+	vec2 uv = vec2(dot(surface, direction), dot(surface, across))
+		/ vec2(length_metres * 16.0, width_metres * 32.0) + offset;
+	vec3 shifts = texture(paint_brush_tex, uv).rgb - 0.5;
+	Stroke stroke;
+	stroke.value_shift = shifts.r;
+	stroke.hue_shift = shifts.g;
+	stroke.bristles = shifts.b;
+	return stroke;
+}
+#endif

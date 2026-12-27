@@ -137,6 +137,8 @@ var flues: Flues
 var bolts: HellBolts
 var terminus: HellTerminus
 
+var _fast := FastWorld.new()
+var _can_check_box := _fast.has_method(&"any_enemy_in_box")
 var mode := WAITING
 var phase := 1
 var x := 0.0
@@ -1091,6 +1093,12 @@ func _vent(dt: float, ctx: BiomeContext) -> void:
 
 # Holds the car and the raiders out of the block, and finds the rams.
 func _keep_clear(_dt: float, ctx: BiomeContext) -> void:
+	# While waiting at the Terminus the block is usually kilometres away.
+	# Check the actual raider positions, since some can be far from the car.
+	var car := ctx.car
+	var car_near := absf(car.x - x) <= 17.0 and absf(car.z - z) <= 17.0
+	if not car_near and _can_check_box and not _fast.call(&"any_enemy_in_box", ctx.enemies.active, x, z, 16.0):
+		return
 	for e in ctx.enemies.active:
 		if e == core or absf(e.x - x) > 16.0 or absf(e.z - z) > 16.0:
 			continue
@@ -1098,8 +1106,7 @@ func _keep_clear(_dt: float, ctx: BiomeContext) -> void:
 		if out != Vector2.INF:
 			e.x = out.x
 			e.z = out.y
-	var car := ctx.car
-	if absf(car.x - x) > 17.0 or absf(car.z - z) > 17.0:
+	if not car_near:
 		return
 	var local := to_local(car.x, car.z)
 	var side := absf(local.x) - (HALF_WIDTH + CAR_PAD)

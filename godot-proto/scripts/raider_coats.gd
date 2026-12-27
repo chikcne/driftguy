@@ -22,9 +22,12 @@ const CLUMPS := [
 
 var _clumps: SimMath.InstanceBatch
 var _ice: SimMath.InstanceBatch
+var _packer: FastEnemySystem
 
 
-func setup() -> void:
+func setup(fast: FastEnemySystem = null) -> void:
+	if fast != null and fast.has_method("pack_raider_coats"):
+		_packer = fast
 	var clump_mat := StandardMaterial3D.new()
 	clump_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	clump_mat.vertex_color_use_as_albedo = true
@@ -51,6 +54,13 @@ func setup() -> void:
 
 
 func render(enemies: Array, time_s: float) -> void:
+	if _packer != null:
+		# Native packing sets the visible instance counts directly on the RIDs.
+		_clumps.node.visible = true
+		_ice.node.visible = true
+		_packer.call("pack_raider_coats", _clumps.multimesh.get_rid(), _ice.multimesh.get_rid(), time_s,
+			_color(SmokeMixtures.BIT_EMBER), _color(SmokeMixtures.BIT_TOXIC), _color(SmokeMixtures.BIT_STATIC), FREEZE_BUILDUP, MIN_ICE)
+		return
 	_clumps.begin()
 	_ice.begin()
 	var tick := int(time_s * 16.0)

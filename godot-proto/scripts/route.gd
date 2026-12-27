@@ -38,6 +38,9 @@ const DEFAULT_SEED := 20261224 # the corridor laid out when generate() was never
 
 # The path and the railway are stored as samples this many metres of X apart.
 const STEP := 8.0
+const RAIL_BIN_SEGMENTS := 32
+const RAIL_BIN_WIDTH := STEP * RAIL_BIN_SEGMENTS
+const RAIL_EXACT_RANGE := 200.0 # largest clearance in use is 150 m (Plains sites)
 # Wander, as (metres of swing, metres of X per radian). A wave is at full
 # swing once it is STRAIGHT_NEAR_WAYPOINT + swing * RAMP_PER_SWING from the
 # nearest waypoint; closer than STRAIGHT_NEAR_WAYPOINT the line runs straight.
@@ -105,6 +108,7 @@ const FAR_FROM_PATH := 1000.0 # path_coords_grid() gives this for ground far fro
 static var round_biome := 0 # index into BIOME_ORDER of the biome that starts at the origin
 static var round_kind := KIND_PATH # which of that border's two outposts the round started from
 static var run_seed := DEFAULT_SEED
+static var generation := 0 # invalidates lazy per-round terrain caches
 
 static var _laid_out := false
 static var _origin := Vector2.ZERO # the round's start outpost, in corridor coordinates
@@ -119,9 +123,13 @@ static var _path_phase := PackedFloat64Array()
 static var _rail_phase := PackedFloat64Array()
 static var _path := Line.new() # the path and the track, stored in corridor coordinates
 static var _rail := Line.new()
+static var _rail_min_z := PackedFloat64Array()
+static var _rail_max_z := PackedFloat64Array()
 static var _crossings := PackedFloat64Array() # where the path crosses the track, as path distances
 static var _outposts: Array[Dictionary] = []
 static var _depots: Array[Vector3] = [] # (x, z, 1 when empty) in round coordinates
+static var _fast_world: RefCounted = _grid_accelerator()
+static var _can_nearest := _fast_world != null and _fast_world.has_method(&"nearest_path_sample")
 static var _segments := PackedFloat64Array() # scratch for path_coords_grid()
 
 
@@ -139,6 +147,7 @@ static func generate(seed_value: int, outpost_id: String) -> void:
 	_list_outposts()
 	_list_depots()
 	_laid_out = true
+	generation += 1
 
 
 # "plains_rail" for (1, KIND_RAIL). The start of the Desert is "desert_path".
@@ -367,9 +376,10 @@ static func outpost_parked_in(x: float, z: float, speed: float) -> String:
 
 # The next open path outpost along the path from a point, as its id, or ""
 # past the last one (the end of Hell).
-static func next_outpost_id(x: float, z: float) -> String:
-	_ensure()
-	var border := _next_border(_path.x_at(_path.nearest(x + _origin.x, z + _origin.y)))
+static func next_outpost_id(x: float, z: float, at: float = -1.0) -> String:
+	if at < 0.0:
+		at = nearest_path_sample(x, z)
+	var border := _next_border(_path.x_at(at))
 	if border > _last_biome + 1 or border >= BIOME_ORDER.size():
 		return ""
 	return outpost_id(border, KIND_PATH)
@@ -388,11 +398,11 @@ static func terminus() -> Vector3:
 
 # Metres still to drive along the path to the next open path outpost (to the
 # end of the path, past the last one), counting the way back to the path.
-static func distance_to_outpost(x: float, z: float) -> float:
-	_ensure()
+static func distance_to_outpost(x: float, z: float, at: float = -1.0) -> float:
+	if at < 0.0:
+		at = nearest_path_sample(x, z)
 	var gx := x + _origin.x
 	var gz := z + _origin.y
-	var at := _path.nearest(gx, gz)
 	var path_x := _path.x_at(at)
 	var goal_x := float(_next_border(path_x)) * BIOME_SPAN - OUTPOST_EXIT
 	if _has_terminus() and goal_x > _world_east() - BIOME_SPAN * 0.5:
@@ -426,10 +436,16 @@ static func near_outpost(x: float, z: float, pad: float) -> bool:
 
 # --- the path ----------------------------------------------------------------
 
-# The nearest point on the dirt path, for the HUD's arrow back to it.
-static func nearest_path_point(x: float, z: float) -> Vector2:
+# Reuse the fractional sample for multiple queries at the same point this frame.
+static func nearest_path_sample(x: float, z: float) -> float:
 	_ensure()
-	var at := _path.nearest(x + _origin.x, z + _origin.y)
+	return _path.nearest(x + _origin.x, z + _origin.y)
+
+
+# The nearest point on the dirt path, for the HUD's arrow back to it.
+static func nearest_path_point(x: float, z: float, at: float = -1.0) -> Vector2:
+	if at < 0.0:
+		at = nearest_path_sample(x, z)
 	return Vector2(_path.x_at(at) - _origin.x, _path.z_at(at) - _origin.y)
 
 
@@ -545,6 +561,12 @@ static func path_wrecks_per_km_at(x: float) -> float:
 	return zone.path_wrecks_per_km
 
 
+static func _grid_accelerator() -> RefCounted:
+	if ClassDB.class_exists("FastWorld") and ClassDB.class_has_method("FastWorld", "path_coords_grid"):
+		return ClassDB.instantiate("FastWorld")
+	return null
+
+
 # For painting the path on a square of ground: for each corner of a grid of
 # `side` x `side` corners `cell` metres apart, starting at (x0, z0) and laid
 # out row by row along +Z, (metres to the right of the path's centre line when
@@ -552,10 +574,12 @@ static func path_wrecks_per_km_at(x: float) -> float:
 # come within `reach` of the square.
 static func path_coords_grid(x0: float, z0: float, cell: float, side: int, reach: float) -> PackedVector2Array:
 	_ensure()
-	var out := PackedVector2Array()
-	var span := cell * float(side - 1)
 	var gx0 := x0 + _origin.x
 	var gz0 := z0 + _origin.y
+	if _fast_world != null:
+		return _fast_world.call("path_coords_grid", _path.z, _path.s, _path.x0, STEP, gx0, gz0, cell, side, reach)
+	var out := PackedVector2Array()
+	var span := cell * float(side - 1)
 	var first := maxi(0, int(floor((gx0 - reach - _path.x0) / STEP)))
 	var last := mini(_path.z.size() - 2, int(floor((gx0 + span + reach - _path.x0) / STEP)))
 	_segments.clear()
@@ -632,8 +656,49 @@ static func rail_locate(x: float, z: float) -> Vector2:
 	return _rail.locate(x + _origin.x, z + _origin.y)
 
 
-static func rail_distance(x: float, z: float) -> float:
+# Include both endpoints of each segment, sharing the boundary sample between
+# bins. Linear interpolation cannot escape these z bounds.
+static func _store_rail_bounds() -> void:
+	_rail_min_z.clear()
+	_rail_max_z.clear()
+	for first in range(0, _rail.z.size() - 1, RAIL_BIN_SEGMENTS):
+		var low := _rail.z[first]
+		var high := low
+		for i in range(first + 1, mini(first + RAIL_BIN_SEGMENTS + 1, _rail.z.size())):
+			low = minf(low, _rail.z[i])
+			high = maxf(high, _rail.z[i])
+		_rail_min_z.append(low)
+		_rail_max_z.append(high)
+
+
+# Conservative overlap with the sampled track. A chunk or clearance query
+# spans at most three bins. A true result still needs a point test.
+static func rail_near_rect(x0: float, z0: float, x1: float, z1: float, margin: float) -> bool:
 	_ensure()
+	var left := x0 + _origin.x - margin - _rail.x0
+	var right := x1 + _origin.x + margin - _rail.x0
+	if right < 0.0 or left > float(_rail.z.size() - 1) * STEP:
+		return false
+	var last := _rail_min_z.size() - 1
+	var first_bin := clampi(floori(left / RAIL_BIN_WIDTH), 0, last)
+	var last_bin := mini(last, floori(right / RAIL_BIN_WIDTH))
+	var low := z0 + _origin.y - margin
+	var high := z1 + _origin.y + margin
+	for i in range(first_bin, last_bin + 1):
+		if low <= _rail_max_z[i] and high >= _rail_min_z[i]:
+			return true
+	return false
+
+
+# Exact within RAIL_EXACT_RANGE. Farther away the distance to a point on
+# the track is a sufficient upper bound for scenery clearance checks.
+static func rail_distance(x: float, z: float) -> float:
+	if not rail_near_rect(x, z, x, z, RAIL_EXACT_RANGE):
+		var gx := x + _origin.x
+		var at := clampf(_rail.sample_at_x(gx), 0.0, _rail.last())
+		var dx := gx - _rail.x_at(at)
+		var dz := z + _origin.y - _rail.z_at(at)
+		return sqrt(dx * dx + dz * dz)
 	return absf(_rail.locate(x + _origin.x, z + _origin.y).y)
 
 
@@ -787,6 +852,7 @@ static func _store_lines() -> void:
 	_path.zero = _path.s_at(_path.sample_at_x(west))
 	_rail.store(_rail_west(), _rail_east(), true)
 	_rail.zero = 0.0
+	_store_rail_bounds()
 	# Where the two cross: a change of side from one path sample to the next.
 	_crossings.clear()
 	var side_before := 0.0
@@ -988,6 +1054,8 @@ class Line:
 
 	# The sample (fractional) nearest a corridor point.
 	func nearest(gx: float, gz: float) -> float:
+		if Route._can_nearest:
+			return Route._fast_world.call(&"nearest_path_sample", z, x0, STEP, gx, gz)
 		var end := last()
 		var here := clampf((gx - x0) / STEP, 0.0, end)
 		# The line is a z over x, so its nearest point is no further along x

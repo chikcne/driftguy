@@ -1,7 +1,8 @@
 class_name TrailPool
 extends Node3D
 
-# Released trails keep their slots until the last section has faded.
+# Membership in _free means clean and non-emitting. Only creation and
+# _recycle() put trails here, never release() while sections are fading.
 var _free: Array[Trail3D] = []
 var _active: Array[Trail3D] = []
 var _fading: Array[Trail3D] = []
@@ -25,6 +26,7 @@ func setup(
 	material_mode: LineBase3D.MaterialMode = LineBase3D.MATERIAL_MODE_MIX,
 	mesh_alignment: LineBase3D.MeshAlignment = LineBase3D.MESH_ALIGNMENT_BILLBOARD,
 	base_color: Color = Color.WHITE,
+	prealloc: int = -1,
 ) -> void:
 	name = p_name
 	_max_pool = max_pool
@@ -36,7 +38,7 @@ func setup(
 	_material_mode = material_mode
 	_mesh_alignment = mesh_alignment
 	_base_color = base_color
-	if _max_pool > 0:
+	for i in mini(_max_pool, 24 if prealloc < 0 else prealloc):
 		_free.append(_create_trail())
 
 
@@ -87,10 +89,11 @@ func acquire(sim_x: float, y: float, sim_z: float, width_scale: float = 1.0) -> 
 		trail = _create_trail()
 	else:
 		return null
-	trail.emitting = false
-	trail.clear()
+	# Move the clean trail before enabling emission at its new launch point.
 	trail.position = sim_to_world(sim_x, y, sim_z)
-	trail.width = _width * width_scale
+	var target_w := _width * width_scale
+	if absf(trail.width - target_w) > 0.001:
+		trail.width = target_w
 	trail.visible = true
 	trail.process_mode = Node.PROCESS_MODE_INHERIT
 	trail.emitting = true

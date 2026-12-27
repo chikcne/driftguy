@@ -173,6 +173,7 @@ var on_fx: Callable # (name: "rumble" | "breach" | "dive" | "spit" | "splat", x,
 var burrowed: Array[EnemySystem.Enemy] = []
 
 var _enemies: EnemySystem
+var _can_check_leaving := false
 var _spits: Array[Spit] = []
 var _spit_trails: TrailPool
 var _pools: Array[Pool] = []
@@ -197,6 +198,7 @@ var _marks_used := 0
 
 func setup(base_material: StandardMaterial3D, enemies: EnemySystem) -> void:
 	_enemies = enemies
+	_can_check_leaving = enemies._can_set_active and enemies._fast.has_method(&"has_monster_state")
 	enemies.monsters = self
 	var hide_mat := enemies.enemy_material
 
@@ -343,21 +345,22 @@ func steer(
 
 func update(dt: float, car: CarBody, smoke: SmokeSystem, damage_scale: float) -> void:
 	_spit_trails.step(dt)
-	var active := _enemies.active
-	for i in range(active.size() - 1, -1, -1):
-		var e := active[i]
-		var spec := e.spec as EnemySystem.EnemySpec
-		if not spec.monster or spec.custom_raider or spec.driver != null or e.mon_state != MON_LEAVING:
-			continue
-		active[i] = active[active.size() - 1]
-		active.pop_back()
-		_enemies._grid_valid = false
-		if e.spec.anchored:
-			_go_under(e)
-		else:
-			e.life = EnemySystem.LIFE_GONE
-			if SimMath.in_view(e.x, e.z, 3.0):
-				_puff_dust(smoke, e.x, e.z, 0.8, 3, 2.0)
+	if not _can_check_leaving or _enemies._fast.call(&"has_monster_state", MON_LEAVING):
+		var active := _enemies.active
+		for i in range(active.size() - 1, -1, -1):
+			var e := active[i]
+			var spec := e.spec as EnemySystem.EnemySpec
+			if not spec.monster or spec.custom_raider or spec.driver != null or e.mon_state != MON_LEAVING:
+				continue
+			active[i] = active[active.size() - 1]
+			active.pop_back()
+			_enemies._grid_valid = false
+			if e.spec.anchored:
+				_go_under(e)
+			else:
+				e.life = EnemySystem.LIFE_GONE
+				if SimMath.in_view(e.x, e.z, 3.0):
+					_puff_dust(smoke, e.x, e.z, 0.8, 3, 2.0)
 
 	for i in range(burrowed.size() - 1, -1, -1):
 		_update_burrowed(burrowed[i], i, dt, car, smoke, damage_scale)

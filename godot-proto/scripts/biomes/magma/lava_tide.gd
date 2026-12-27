@@ -139,7 +139,17 @@ static func _white(primitive: PrimitiveMesh) -> ArrayMesh:
 	return mesh
 
 
+func _reset_melting() -> void:
+	_melting.clear()
+	_melt_tick = 0.0
+
+
+func exit(_ctx: BiomeContext) -> void:
+	_reset_melting()
+
+
 func enter(ctx: BiomeContext) -> void:
+	_reset_melting()
 	Lava.ensure()
 	Lava.push_constants()
 	if ctx.time < 1.0:
@@ -257,7 +267,12 @@ func _update_car(dt: float, ctx: BiomeContext) -> void:
 		var close := 1.0 - SimMath.saturate((speed - Lava.SKIN_HOLD_SPEED) / 4.0)
 		_splash(car.x, car.z, car.vx, car.vz, dt * (5.0 + 16.0 * close), ctx)
 
-	ground_heat = 1.0 if in_lava else Lava.heat(car.x, car.z)
+	if in_lava or puddle != null:
+		ground_heat = 1.0
+	elif frost != null:
+		ground_heat = 0.3
+	else:
+		ground_heat = Lava.ground_heat(car.x, car.z)
 	var g := ground_heat
 	var chill := 0.0 if g > 0.0 else Lava.cold(car.x, car.z)
 	var own := DevTuning.tyre_max_heat * car.tyre_heat_capacity
@@ -443,7 +458,7 @@ func _update_raiders(dt: float, ctx: BiomeContext) -> void:
 		if immune[e] <= 0.0 or e.life != EnemySystem.LIFE_ACTIVE:
 			immune.erase(e)
 	var active := ctx.enemies.active
-	for i in range(active.size() - 1, -1, -1):
+	for i in Lava.raider_candidates(active):
 		var e := active[i]
 		if e.life != EnemySystem.LIFE_ACTIVE or e.gone:
 			continue
@@ -516,21 +531,27 @@ func _update_patches(dt: float, ctx: BiomeContext) -> void:
 # Scrap that comes to rest on open lava melts in MELT_SECONDS, smoking.
 func _melt_scrap(ctx: BiomeContext) -> void:
 	var still := {}
-	for i in range(ctx.combat.drop_count() - 1, -1, -1):
-		var at := ctx.combat.drop_at(i)
-		if ctx.distance_to_car(at.x, at.y) > 90.0 or not Lava.is_open(at.x, at.y) or Lava.frost_at(at.x, at.y) != null:
-			continue
-		var key := Vector2i((at * 10.0).round())
-		var spent: float = _melting.get(key, 0.0) + MELT_TICK
-		if spent >= MELT_SECONDS:
-			ctx.combat.take_drop(i)
-			if SimMath.in_view(at.x, at.y, 3.0):
-				_splash(at.x, at.y, 0.0, 0.0, 3.0, ctx)
-			continue
-		still[key] = spent
-		if SimMath.in_view(at.x, at.y, 3.0):
-			ctx.smoke.emit(SmokeSystem.PUFF_SOOT, at.x, ctx.ground(at.x, at.y) + 0.5, at.y, 0.0, 1.6, 0.0, 0.5, 1.0, 0.8, 0.6, 1.0)
+	# Filtering preserves slot order. Descending removals only swap in a
+	# piece we have already visited, never a pending slot on the dry side.
+	var drops := Lava.drop_candidates(ctx.combat.live_drops_near(ctx.car.x, ctx.car.z, 90.0))
+	for i in range(drops.size() - 3, -1, -3):
+		_melt_drop(ctx, Vector2(drops[i], drops[i + 1]), still, int(drops[i + 2]))
 	_melting = still
+
+
+func _melt_drop(ctx: BiomeContext, at: Vector2, still: Dictionary, index: int) -> void:
+	if not Lava.is_open(at.x, at.y) or Lava.frost_at(at.x, at.y) != null:
+		return
+	var key := Vector2i((at * 10.0).round())
+	var spent: float = _melting.get(key, 0.0) + MELT_TICK
+	if spent >= MELT_SECONDS:
+		ctx.combat.take_drop(index)
+		if SimMath.in_view(at.x, at.y, 3.0):
+			_splash(at.x, at.y, 0.0, 0.0, 3.0, ctx)
+		return
+	still[key] = spent
+	if SimMath.in_view(at.x, at.y, 3.0):
+		ctx.smoke.emit(SmokeSystem.PUFF_SOOT, at.x, ctx.ground(at.x, at.y) + 0.5, at.y, 0.0, 1.6, 0.0, 0.5, 1.0, 0.8, 0.6, 1.0)
 
 
 func draw(time_s: float, ctx: BiomeContext) -> void:

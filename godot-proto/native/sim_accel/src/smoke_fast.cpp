@@ -80,6 +80,27 @@ void FastSmoke::setup(const RID &p_dense_mm, const RID &p_dust_mm) {
 	dust_mm.init(p_dust_mm, MAX_DUST, true, true);
 }
 
+void FastSmoke::set_dense_shadow_multimesh(const RID &shadow_mm) {
+	if (dense_shadow.rid == shadow_mm) return;
+	dense_shadow.begin();
+	dense_shadow.commit();
+	if (!shadow_mm.is_valid()) {
+		// Keep the buffer for sunrise. An empty RID skips packing and upload.
+		dense_shadow.rid = RID();
+		return;
+	}
+	dense_shadow.begin_for(shadow_mm, true, true);
+	dense_shadow.commit();
+}
+
+void FastSmoke::set_dense_lod_multimesh(const RID &lod_mm, float threshold) {
+	dense_lod.begin();
+	dense_lod.commit();
+	dense_lod.begin_for(lod_mm, true, true);
+	dense_lod.commit();
+	lod_radius_threshold = threshold;
+}
+
 void FastSmoke::set_kind_tables(
 	const PackedColorArray &p_colors,
 	const PackedFloat32Array &p_glows,
@@ -166,6 +187,10 @@ void FastSmoke::clear() {
 	}
 	dense_mm.begin();
 	dense_mm.commit();
+	dense_shadow.begin();
+	dense_shadow.commit();
+	dense_lod.begin();
+	dense_lod.commit();
 	dust_mm.begin();
 	dust_mm.commit();
 }
@@ -309,6 +334,11 @@ Vector2i FastSmoke::update_smoke(double dt, double t, double car_x, double car_z
 
 	dense_mm.begin();
 	dust_mm.begin();
+	dense_shadow.begin();
+	dense_lod.begin();
+	const bool shadows = dense_shadow.rid.is_valid();
+	const bool lod = dense_lod.rid.is_valid();
+	constexpr double SHADOW_PAD = 3.0;
 	float *dense_ptr = dense_mm.buf.ptrw();
 	float *dust_ptr = dust_mm.buf.ptrw();
 	int dense_count = 0;
@@ -349,12 +379,16 @@ Vector2i FastSmoke::update_smoke(double dt, double t, double car_x, double car_z
 		heat[i] = static_cast<float>(warmth);
 
 		const bool visual = k >= DAMAGING_KINDS;
+		bool coast = false;
 		if (cull && visual) {
 			const double reach = rad + h + VIEW_SLACK;
 			const double vdx = x - view_cx;
 			const double vdz = z - view_cz;
-			if (std::abs(vdx * view_ux + vdz * view_uz) > view_half_u + reach
-					|| std::abs(vdx * view_uz - vdz * view_ux) > view_half_v + reach) {
+			const double u = std::abs(vdx * view_ux + vdz * view_uz);
+			const double v = std::abs(vdx * view_uz - vdz * view_ux);
+			coast = u > view_half_u + reach || v > view_half_v + reach;
+			if (coast && (!shadows || k == PUFF_DUST || rad <= 0.65
+					|| u > view_half_u + reach + SHADOW_PAD || v > view_half_v + reach + SHADOW_PAD)) {
 				vigor[i] = static_cast<float>(vig);
 				radius[i] = static_cast<float>(rad);
 				px[i] = static_cast<float>(x + static_cast<double>(vx[i]) * dt);
@@ -368,7 +402,13 @@ Vector2i FastSmoke::update_smoke(double dt, double t, double car_x, double car_z
 		double y;
 		const double ph = rad / (1.0 + rad / SQUASH_RADIUS);
 		double oil_settle = 0.0;
-		if (is_oil) {
+		if (coast) {
+			// The extra shadow margin only changes drawing, never the puff trajectory.
+			x += static_cast<double>(vx[i]) * dt;
+			z += static_cast<double>(vz[i]) * dt;
+			y = mind(static_cast<double>(py[i]) + static_cast<double>(vy[i]) * dt, fl + CEILING_HEIGHT);
+			vigor[i] = static_cast<float>(vig);
+		} else if (is_oil) {
 			const double st = clampd(a / OIL_SETTLE_SECONDS, 0.0, 1.0);
 			oil_settle = st * st * (3.0 - 2.0 * st);
 			if (oil_settle < 0.999) {
@@ -549,12 +589,16 @@ Vector2i FastSmoke::update_smoke(double dt, double t, double car_x, double car_z
 		py[i] = static_cast<float>(y);
 		pz[i] = static_cast<float>(z);
 
+		bool shadow_only = false;
 		if (cull) {
 			const double reach = rad + (y - fl) + VIEW_SLACK;
 			const double vdx = x - view_cx;
 			const double vdz = z - view_cz;
-			if (std::abs(vdx * view_ux + vdz * view_uz) > view_half_u + reach
-					|| std::abs(vdx * view_uz - vdz * view_ux) > view_half_v + reach) {
+			const double u = std::abs(vdx * view_ux + vdz * view_uz);
+			const double v = std::abs(vdx * view_uz - vdz * view_ux);
+			shadow_only = u > view_half_u + reach || v > view_half_v + reach;
+			if (shadow_only && (!shadows || k == PUFF_DUST || rad <= 0.65
+					|| u > view_half_u + reach + SHADOW_PAD || v > view_half_v + reach + SHADOW_PAD)) {
 				i--;
 				continue;
 			}
@@ -574,14 +618,17 @@ Vector2i FastSmoke::update_smoke(double dt, double t, double car_x, double car_z
 				dust_count++;
 			}
 		} else {
-			if (dense_count < MAX_DENSE && str_val > 0.015) {
+			if ((shadow_only || dense_count + dense_lod.count < MAX_DENSE) && str_val > 0.015) {
 				const double vis = clampd(str_val * 2.4, 0.0, 1.0);
 				const double s_vis = std::sqrt(vis);
 				const float sd = seed_arr[i];
 				const double yaw = static_cast<double>(sd) * kTau;
 				const float c_y = static_cast<float>(std::cos(yaw));
 				const float s_y = static_cast<float>(std::sin(yaw));
-				float *dst = dense_ptr + static_cast<size_t>(dense_count) * 20;
+				const bool low = !shadow_only && lod && rad < lod_radius_threshold && dense_lod.count < dense_lod.capacity;
+				float shadow_data[20];
+				float *dst = shadow_only ? shadow_data : low ? dense_lod.alloc_slot()
+						: dense_ptr + static_cast<size_t>(dense_count++) * 20;
 				if (is_oil) {
 					const float rx = static_cast<float>(rad * lerpd(0.72, 1.12, oil_settle) * s_vis);
 					const float ry = static_cast<float>(lerpd(0.28, OIL_SLICK_HEIGHT, oil_settle) * s_vis);
@@ -634,7 +681,9 @@ Vector2i FastSmoke::update_smoke(double dt, double t, double car_x, double car_z
 					dst[18] = sd;
 					dst[19] = 1.0f;
 				}
-				dense_count++;
+				if (shadows && rad > 0.65 && dst[15] > 0.25f) {
+					if (float *slot = dense_shadow.alloc_slot()) std::memcpy(slot, dst, 20 * sizeof(float));
+				}
 			}
 		}
 		i--;
@@ -674,6 +723,8 @@ Vector2i FastSmoke::update_smoke(double dt, double t, double car_x, double car_z
 	dust_mm.count = dust_count;
 	dense_mm.commit();
 	dust_mm.commit();
+	if (shadows) dense_shadow.commit();
+	if (lod) dense_lod.commit();
 	return Vector2i(dense_count, dust_count);
 }
 
@@ -859,14 +910,15 @@ void FastSmoke::shockwave(double x, double z, double reach, double spd) {
 	const double reach_sq = reach * reach;
 	const double inv_reach = 1.0 / reach;
 	const float settle_cut = static_cast<float>(OIL_SETTLE_SECONDS * 0.6);
+	// The damage grid omits visual puffs and emissions since the last tick.
+	// Reject on X before touching the other arrays, including for overwritten slots.
 	for (int i = 0; i < count; ++i) {
-		if (is_slick(kind[i]) && age[i] >= settle_cut) {
-			continue;
-		}
 		const double dx = static_cast<double>(px[i]) - x;
+		const double dx_sq = dx * dx;
+		if (dx_sq > reach_sq) continue;
 		const double dz = static_cast<double>(pz[i]) - z;
-		const double dist_sq = dx * dx + dz * dz;
-		if (dist_sq > reach_sq || dist_sq < 0.01) {
+		const double dist_sq = dx_sq + dz * dz;
+		if (dist_sq > reach_sq || dist_sq < 0.01 || (is_slick(kind[i]) && age[i] >= settle_cut)) {
 			continue;
 		}
 		const double dist = std::sqrt(dist_sq);
@@ -1476,6 +1528,8 @@ void FastSmoke::emit_kill_puffs(double x, double y, double z, double evx, double
 }
 
 void FastSmoke::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_dense_shadow_multimesh", "shadow_mm"), &FastSmoke::set_dense_shadow_multimesh);
+	ClassDB::bind_method(D_METHOD("set_dense_lod_multimesh", "lod_mm", "lod_radius_threshold"), &FastSmoke::set_dense_lod_multimesh);
 	ClassDB::bind_method(D_METHOD("setup", "dense_mm", "dust_mm"), &FastSmoke::setup);
 	ClassDB::bind_method(D_METHOD("set_kind_tables", "colors", "glows", "sec_colors", "sec_mix", "color_mode", "mask", "spark_interval", "pull_force", "turbulence", "ambient_fx", "ambient_fx_rate"), &FastSmoke::set_kind_tables);
 	ClassDB::bind_method(D_METHOD("set_mix_flags", "dry_lightning", "black_ice", "blister_cloud", "pitch_pit"), &FastSmoke::set_mix_flags);

@@ -19,25 +19,25 @@ static var _waiting: Array[Dictionary] = [] # blocks whose mesh is still to be b
 static func lay_out(layout: ChunkLayout) -> void:
 	if layout.biome_index != UrbanPlan.BIOME:
 		return
-	var at := UrbanPlan.local(layout.x0, layout.z0)
 	var site := Site.new(layout)
+	var at := site.low
 	var size := layout.size
 	var c0 := int(floor((at.x - UrbanPlan.GRID_FROM) / UrbanPlan.PITCH_X))
 	var c1 := int(floor((at.x + size - UrbanPlan.GRID_FROM) / UrbanPlan.PITCH_X))
 	var r0 := int(floor(at.y / UrbanPlan.PITCH_Z))
 	var r1 := int(floor((at.y + size) / UrbanPlan.PITCH_Z))
 	for c in range(c0, c1 + 1):
-		for r in range(r0, r1 + 1):
-			if UrbanPlan.has_block(c):
+		if UrbanPlan.has_block(c):
+			for r in range(r0, r1 + 1):
 				_block(site, UrbanPlan.block(c, r))
 	for c in range(c0 - 1, c1 + 2):
 		if c < 0 or c > UrbanPlan.COLUMNS:
 			continue
+		var x := UrbanPlan.column_bx(c)
+		var by_x := x + 32.0 > at.x and x - 32.0 < at.x + size
 		for r in range(r0 - 1, r1 + 2):
 			# Only what reaches into the chunk: asking is what takes the time.
-			var x := UrbanPlan.column_bx(c)
 			var z := UrbanPlan.row_bz(r)
-			var by_x := x + 32.0 > at.x and x - 32.0 < at.x + size
 			var by_z := z + 32.0 > at.y and z - 32.0 < at.y + size
 			if c < UrbanPlan.COLUMNS:
 				if by_z and x < at.x + size and x + UrbanPlan.PITCH_X > at.x:
@@ -46,8 +46,9 @@ static func lay_out(layout: ChunkLayout) -> void:
 					_street(site, UrbanPlan.street(false, c, r))
 			if by_x and by_z:
 				_junction(site, c, r)
-		if UrbanPlan.path_turn(c).is_finite():
-			_turn_signs(site, c)
+		var turn := UrbanPlan.path_turn(c)
+		if turn.is_finite():
+			_turn_signs(site, x, turn)
 	if at.x + size > UrbanPlan.WALL_AT - 4.0:
 		_institute(site, at)
 
@@ -56,19 +57,27 @@ static func lay_out(layout: ChunkLayout) -> void:
 class Site:
 	extends RefCounted
 	var layout: ChunkLayout
+	var low: Vector2
+	var base: Vector2
 	var by_depot := false
 	var by_outpost := false
 
 	func _init(p_layout: ChunkLayout) -> void:
 		layout = p_layout
+		low = UrbanPlan.local(layout.x0, layout.z0)
+		base = UrbanPlan.world(0.0, 0.0)
 		var mid := layout.mid()
 		by_depot = Rails.near_depot(mid.x, mid.y, 60.0)
 		by_outpost = Route.near_outpost(mid.x, mid.y, 60.0)
 
+	# The plan's translation is fixed throughout layout of a chunk.
+	func world(bx: float, bz: float) -> Vector2:
+		return Vector2(bx + base.x, bz + base.y)
+
 	# The round position of (bx, bz), or INF when it is outside the chunk or
 	# within `pad` of a depot or an outpost.
 	func at(bx: float, bz: float, pad: float) -> Vector2:
-		var w := UrbanPlan.world(bx, bz)
+		var w := world(bx, bz)
 		if not layout.inside(w.x, w.y):
 			return Vector2.INF
 		if by_depot and Rails.near_depot(w.x, w.y, pad):
@@ -110,8 +119,10 @@ class Site:
 		var reach := apart * float(circles - 1) * 0.5
 		var front := w + along * reach
 		var back := w - along * reach
-		var rise := DesertTerrain.ground_height(front.x, front.y) - DesertTerrain.ground_height(back.x, back.y)
-		var y := (DesertTerrain.ground_height(front.x, front.y) + DesertTerrain.ground_height(back.x, back.y)) * 0.5
+		var front_y := DesertTerrain.ground_height(front.x, front.y)
+		var back_y := DesertTerrain.ground_height(back.x, back.y)
+		var rise := front_y - back_y
+		var y := (front_y + back_y) * 0.5
 		layout.add_mesh(prop, SimMath.sim_transform(w.x, y - 0.05, w.y, heading, -atan2(rise, maxf(0.1, reach * 2.0)), 0.0, 1.0, 1.0, 1.0))
 		var solid := PackedVector3Array()
 		for n in circles:
@@ -125,7 +136,7 @@ class Site:
 static func _block(site: Site, b: UrbanPlan.Block) -> void:
 	for slab in b.slabs:
 		_wall_colliders(site, slab)
-		var mid := UrbanPlan.world(slab.bx, slab.bz)
+		var mid := site.world(slab.bx, slab.bz)
 		if not site.layout.inside(mid.x, mid.y):
 			continue
 		_raise(site, slab, mid, b.c, b.r, UrbanPlan.is_approach(b.c, b.r) or UrbanPlan.is_approach(b.c, b.r + 1))
@@ -171,7 +182,7 @@ static func _build(work: Dictionary) -> bool:
 # Circles round the inside of a slab's walls, for raiders to steer by.
 static func _wall_colliders(site: Site, slab: UrbanPlan.Slab) -> void:
 	var layout := site.layout
-	var low := UrbanPlan.local(layout.x0, layout.z0)
+	var low := site.low
 	var radius := minf(WALL_ROUND, minf(slab.hx, slab.hz))
 	if slab.bx + slab.hx < low.x or slab.bx - slab.hx > low.x + layout.size or slab.bz + slab.hz < low.y or slab.bz - slab.hz > low.y + layout.size:
 		return
@@ -186,13 +197,13 @@ static func _wall_colliders(site: Site, slab: UrbanPlan.Slab) -> void:
 		var count := maxi(1, int(ceil(length / step)))
 		for n in count:
 			var p := a.lerp(b, float(n) / float(count))
-			var w := UrbanPlan.world(slab.bx + p.x, slab.bz + p.y)
+			var w := site.world(slab.bx + p.x, slab.bz + p.y)
 			layout.add_wall_collider(w.x, w.y, radius)
 
 
 static func _on_the_roof(site: Site, slab: UrbanPlan.Slab, c: int, r: int) -> void:
 	if slab.tower > 0:
-		var w := UrbanPlan.world(slab.bx, slab.bz)
+		var w := site.world(slab.bx, slab.bz)
 		var turned := PI if UrbanPlan.dice(c, r, 61) < 0.5 else 0.0
 		site.layout.add_mesh("tower%d" % slab.tower, SimMath.sim_transform(w.x, DesertTerrain.ground_height(w.x, w.y) + slab.high, w.y, turned))
 	if slab.hx < 14.0 or slab.hz < 12.0:
@@ -204,7 +215,7 @@ static func _on_the_roof(site: Site, slab: UrbanPlan.Slab, c: int, r: int) -> vo
 		# Clear of the tower and of the painted number.
 		if absf(z - slab.bz) < 9.5 and (slab.hx < 20.0 or x < slab.bx + 14.0):
 			continue
-		var w := UrbanPlan.world(x, z)
+		var w := site.world(x, z)
 		site.layout.add_mesh("vent" if roll < 0.5 else ("skylight" if roll < 0.75 else "roofTank"), SimMath.sim_transform(w.x, DesertTerrain.ground_height(w.x, w.y) + slab.high, w.y, PI * 0.5 if roll * 10.0 - floorf(roll * 10.0) < 0.5 else 0.0))
 
 
@@ -212,7 +223,7 @@ static func _on_the_roof(site: Site, slab: UrbanPlan.Slab, c: int, r: int) -> vo
 static func _square(site: Site, b: UrbanPlan.Block) -> void:
 	var mid := Vector2((b.west + b.east) * 0.5, (b.south + b.north) * 0.5)
 	if site.mesh("fountain", mid.x, mid.y, 0.0):
-		var w := UrbanPlan.world_of(mid)
+		var w := site.world(mid.x, mid.y)
 		site.layout.add_collider(w.x, w.y, 5.1)
 	var wide := b.east - b.west
 	var deep := b.north - b.south
@@ -337,7 +348,7 @@ static func _street(site: Site, s: UrbanPlan.Street) -> void:
 			for side: float in [-1.0, 1.0]:
 				var p := s.at(16.0 + 32.0 * float(n), side * 19.5)
 				if site.mesh("floodlight", p.x, p.y, PI * 0.5 if side > 0.0 else -PI * 0.5):
-					var w := UrbanPlan.world_of(p)
+					var w := site.world(p.x, p.y)
 					site.layout.add_collider(w.x, w.y, 0.5)
 		return
 	for lamp in lamps_of(s):
@@ -346,7 +357,7 @@ static func _street(site: Site, s: UrbanPlan.Street) -> void:
 		for n in 4:
 			var p := s.at(16.0 + 32.0 * float(n), 3.6)
 			if site.mesh("catenary", p.x, p.y, 0.0, 0.0, 2.0):
-				var w := UrbanPlan.world_of(p)
+				var w := site.world(p.x, p.y)
 				site.layout.add_collider(w.x, w.y, 0.4, false)
 		return
 	# Crates and scrap left on the pavement, and the culvert's grates.
@@ -433,7 +444,7 @@ static func _junction(site: Site, c: int, r: int) -> void:
 		return
 	if UrbanPlan.is_circus(c, r):
 		if site.mesh("plinth", bx, bz, UrbanPlan.dice(c, r, 58) * TAU):
-			var w := UrbanPlan.world(bx, bz)
+			var w := site.world(bx, bz)
 			site.layout.add_collider(w.x, w.y, UrbanPlan.ISLAND, true, true)
 		for sx: float in [-1.0, 1.0]:
 			for sz: float in [-1.0, 1.0]:
@@ -461,9 +472,7 @@ static func _junction(site: Site, c: int, r: int) -> void:
 
 # Each turn of the path is told twice: arrows painted on the road before it,
 # and boards of chevrons on the far side of it.
-static func _turn_signs(site: Site, c: int) -> void:
-	var turn := UrbanPlan.path_turn(c)
-	var bx := UrbanPlan.column_bx(c)
+static func _turn_signs(site: Site, bx: float, turn: Vector2) -> void:
 	var up := 1.0 if turn.y > turn.x else -1.0
 	var large := Vector3(1.25, 1.25, 1.25)
 	# Every board leans toward the camera, which looks north whichever way the

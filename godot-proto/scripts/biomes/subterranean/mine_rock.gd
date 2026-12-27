@@ -45,6 +45,7 @@ static var _instance: MineRock = null
 static var _top_material: StandardMaterial3D = null
 
 var _jobs: Array[Job] = []
+var _initializing := false
 var _verts := PackedVector3Array()
 var _normals := PackedVector3Array()
 var _colors := PackedColorArray()
@@ -56,6 +57,7 @@ var _ground := PackedFloat32Array()
 class Job:
 	extends RefCounted
 	var node: MeshInstance3D
+	var key: Vector2i
 	var depth: PackedFloat32Array
 	var x0 := 0.0
 	var z0 := 0.0
@@ -69,11 +71,16 @@ static func lay_out(layout: ChunkLayout) -> void:
 	MinePlan.ensure()
 	if not MinePlan.valid:
 		return
-	if _instance == null or not is_instance_valid(_instance):
+	if not is_instance_valid(_instance) or _instance.get_parent() != layout.world:
 		_instance = MineRock.new()
 		_instance.name = "MineRock"
 		layout.world.add_child(_instance)
+	# World supplies ground immediately only for the initial batch. The
+	# first mine chunks may also arrive mid-round from a neighbouring biome.
+	if layout.chunk.ground != null:
+		_instance._initializing = true
 	var job := Job.new()
+	job.key = Vector2i(layout.chunk.cx, layout.chunk.cz)
 	job.x0 = layout.x0
 	job.z0 = layout.z0
 	job.material = layout.world._material
@@ -88,14 +95,7 @@ static func lay_out(layout: ChunkLayout) -> void:
 		_instance._jobs.append(job)
 		return
 
-	var depth := PackedFloat32Array()
-	depth.resize(ROW * ROW)
-	var n := 0
-	for j in range(-MARGIN, SIDE + MARGIN + 1):
-		var z := layout.z0 + float(j) * CELL
-		for i in range(-MARGIN, SIDE + MARGIN + 1):
-			depth[n] = MinePlan.depth_rock(layout.x0 + float(i) * CELL, z)
-			n += 1
+	var depth := MinePlan.rock_grid(layout.x0 - MARGIN * CELL, layout.z0 - MARGIN * CELL, CELL, ROW)
 	job.depth = depth
 
 	for j in SIDE:
@@ -132,11 +132,15 @@ func _process(_delta: float) -> void:
 		return
 	# A fresh world is drawn whole on its first frame; after that a chunk
 	# streams in off screen and one a frame is plenty.
-	var count := _jobs.size() if _jobs.size() > 8 else 1
-	for _i in count:
+	var world := get_parent() as World
+	while not _jobs.is_empty():
 		var job: Job = _jobs.pop_front()
-		if is_instance_valid(job.node):
-			_build(job)
+		if not is_instance_valid(job.node) or job.node.is_queued_for_deletion() or not world._chunks.has(job.key):
+			continue
+		_build(job)
+		if not _initializing:
+			break
+	_initializing = false
 
 
 static func _top() -> StandardMaterial3D:

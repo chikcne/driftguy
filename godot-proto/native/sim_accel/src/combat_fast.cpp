@@ -1394,9 +1394,7 @@ void FastCombat::update_pickups(double dt, double car_x, double car_z, double ca
 		if (dist < COLLECT_RADIUS) {
 			const bool is_rep = item.is_repair;
 			const double val = item.value;
-			const bool was_spawned = item.spawned;
-			pickups[i] = pickups[--pickup_count];
-			if (was_spawned) spawned_revision++;
+			remove_pickup_at(i);
 			if (on_collect.is_valid()) {
 				on_collect.call(is_rep ? repair_str : scrap_str, val);
 			}
@@ -1406,6 +1404,7 @@ void FastCombat::update_pickups(double dt, double car_x, double car_z, double ca
 			item.state = PICKUP_HOMING;
 		}
 		if (item.state == PICKUP_HOMING) {
+			if (item.spawned) ++spawned_revision;
 			const double inv_d = 1.0 / dist;
 			const double ndx = dx * inv_d;
 			const double ndz = dz * inv_d;
@@ -1428,6 +1427,145 @@ void FastCombat::update_pickups(double dt, double car_x, double car_z, double ca
 		item.x += item.vx * dt;
 		item.z += item.vz * dt;
 	}
+}
+
+void FastCombat::remove_pickup_at(int index) {
+	// Swapping a placed cache into a loose piece's slot can reorder HUD arrows.
+	if (pickups[index].spawned || pickups[pickup_count - 1].spawned) ++spawned_revision;
+	pickups[index] = pickups[--pickup_count];
+}
+
+void FastCombat::take_pickup_at(int index) {
+	if (index >= 0 && index < pickup_count) remove_pickup_at(index);
+}
+
+int FastCombat::abandon_far_pickups(double car_x, double car_z, double abandon_dist, double oos_dist, int budget) {
+	const int before = pickup_count;
+	// Retire genuinely distant pieces before spending the soft budget.
+	// World caches stay until the hard distance even under drop pressure.
+	for (int i = before - 1; i >= 0; --i) {
+		const double away = maxd(std::abs(pickups[i].x - car_x), std::abs(pickups[i].z - car_z));
+		if (away >= abandon_dist) remove_pickup_at(i);
+	}
+	for (int i = pickup_count - 1; i >= 0 && pickup_count > budget; --i) {
+		const auto &p = pickups[i];
+		if (!p.spawned && maxd(std::abs(p.x - car_x), std::abs(p.z - car_z)) >= oos_dist) remove_pickup_at(i);
+	}
+	return before - pickup_count;
+}
+
+PackedFloat32Array FastCombat::get_live_pickups_near(double x, double z, double radius) const {
+	PackedFloat32Array result;
+	const double rr = double(radius) * radius;
+	if (result.resize(pickup_count * 3) != OK) return {};
+	float *out = result.ptrw();
+	int n = 0;
+	for (int i = 0; i < pickup_count; ++i) {
+		const double dx = pickups[i].x - x, dz = pickups[i].z - z;
+		if (dx * dx + dz * dz > rr) continue;
+		out[n++] = pickups[i].x;
+		out[n++] = pickups[i].z;
+		out[n++] = i;
+	}
+	result.resize(n);
+	return result;
+}
+
+void FastCombat::pack_bolt_segments(const PackedVector3Array &seg_starts, const PackedVector3Array &seg_ends,
+		const PackedFloat32Array &radii, const PackedColorArray &colors, const RID &sheath_mm, const RID &core_mm) {
+	bolt_sheath.begin_for(sheath_mm, true);
+	bolt_core.begin_for(core_mm, true);
+	const int n = std::min({seg_starts.size(), seg_ends.size(), radii.size()});
+	const bool pairs = colors.size() >= 2 * n;
+	for (int i = 0; i < n; ++i) {
+		const Vector3 delta = seg_ends[i] - seg_starts[i];
+		const double length = delta.length();
+		if (length < 0.01) continue;
+		const Vector3 mid = (seg_starts[i] + seg_ends[i]) * 0.5f;
+		const double dx = delta.x, dz = delta.z;
+		const double yaw = std::atan2(dx, dz);
+		const double pitch = -std::atan2(delta.y, std::sqrt(dx * dx + dz * dz));
+		const Basis basis = Basis::from_euler(Vector3(-pitch, -yaw, 0), EulerOrder::EULER_ORDER_YXZ);
+		auto push = [&](FastMultiMesh &batch, float r, const Color &tint) {
+			const Transform3D xf(basis.scaled_local(Vector3(r, r, length)), Vector3(mid.x, mid.y, -mid.z));
+			batch.push_transform_color(xf, tint.r, tint.g, tint.b, tint.a);
+		};
+		push(bolt_sheath, radii[i], i < colors.size() ? colors[pairs ? 2 * i : i] : Color(0.08, 0.58, 1));
+		push(bolt_core, radii[i] * 0.48, pairs ? colors[2 * i + 1] : Color(0.96, 0.99, 1));
+	}
+	bolt_sheath.commit();
+	bolt_core.commit();
+}
+
+int FastCombat::find_nearest_unstruck(Object *enemies_fast_obj, double x, double z, double max_dist,
+		const PackedInt32Array &struck_indices) const {
+	auto *system = Object::cast_to<FastEnemySystem>(enemies_fast_obj);
+	if (!system) return -1;
+	system->refresh_active();
+	int best = -1;
+	double best_sq = std::numeric_limits<double>::infinity();
+	for (int i = 0; i < system->active_count; ++i) {
+		const auto *e = system->active_ptrs[i];
+		const double dx = e->x - x, dz = e->z - z, reach = max_dist + e->spec_ptr->radius;
+		const double d = dx * dx + dz * dz;
+		if (d >= best_sq || d > reach * reach || struck_indices.has(i)) continue;
+		best = i;
+		best_sq = d;
+	}
+	return best;
+}
+
+PackedInt32Array FastCombat::select_rocket_targets(Object *enemies_fast_obj, double car_x, double car_z,
+		double max_range, int count, const PackedFloat64Array &extra_targets) const {
+	PackedInt32Array out;
+	if (count <= 0 || count > 1024 || extra_targets.size() % 3) return out;
+	auto *system = Object::cast_to<FastEnemySystem>(enemies_fast_obj);
+	if (system) system->refresh_active();
+	struct Target { double score; int index; };
+	std::vector<Target> top;
+	const int n = system ? system->active_count : 0;
+	top.reserve(std::min(count, n + int(extra_targets.size() / 3)));
+	auto consider = [&](double x, double z, double reach, double score, int index) {
+		if (score <= -1.0 || (int(top.size()) == count && score <= top.back().score)) return;
+		const double dx = x - car_x, dz = z - car_z;
+		if (dx * dx + dz * dz > reach * reach) return;
+		// Insert after ties, including enemy/train ties. Keep at most count entries.
+		if (int(top.size()) == count) top.pop_back();
+		auto pos = std::upper_bound(top.begin(), top.end(), score,
+				[](double s, const Target &t) { return s > t.score; });
+		top.insert(pos, {score, index});
+	};
+	for (int i = 0; i < n; ++i) {
+		const auto *e = system->active_ptrs[i];
+		consider(e->x, e->z, max_range + e->spec_ptr->radius, e->hp, i);
+	}
+	for (int i = 0; i < extra_targets.size(); i += 3) {
+		consider(extra_targets[i], extra_targets[i + 1], max_range + 1.55, extra_targets[i + 2], -1 - i / 3); // TrainSystem.HALF_WIDTH
+	}
+	if (top.empty()) return out;
+	if (out.resize(count) != OK) return {};
+	int32_t *dst = out.ptrw();
+	for (int i = 0; i < count; ++i) dst[i] = top[i % top.size()].index;
+	return out;
+}
+
+PackedInt32Array FastCombat::query_flame_cone(Object *enemies_fast_obj, double origin_x, double origin_z,
+		double aim, double cone_len, double arc) const {
+	PackedInt32Array result;
+	auto *system = Object::cast_to<FastEnemySystem>(enemies_fast_obj);
+	if (!system) return result;
+	system->refresh_active();
+	for (int i = 0; i < system->active_count; ++i) {
+		const auto *e = system->active_ptrs[i];
+		const double dx = e->x - origin_x, dz = e->z - origin_z, r = e->spec_ptr->radius;
+		const double reach = cone_len + r, d2 = dx * dx + dz * dz;
+		if (d2 > reach * reach) continue;
+		const double dist = std::sqrt(d2);
+		if (dist < 2.2 || std::abs(wrap_angle(std::atan2(dx, dz) - aim)) <= arc + std::atan2(r, maxd(1, dist))) {
+			result.push_back(i);
+		}
+	}
+	return result;
 }
 
 PackedFloat64Array FastCombat::get_spawned_pickups_packed() const {
@@ -1853,6 +1991,14 @@ int FastCombat::render_all(double time_s) {
 }
 
 void FastCombat::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_live_pickup_count"), &FastCombat::get_live_pickup_count);
+	ClassDB::bind_method(D_METHOD("take_pickup_at", "index"), &FastCombat::take_pickup_at);
+	ClassDB::bind_method(D_METHOD("abandon_far_pickups", "car_x", "car_z", "abandon_dist", "oos_dist", "budget"), &FastCombat::abandon_far_pickups);
+	ClassDB::bind_method(D_METHOD("get_live_pickups_near", "x", "z", "radius"), &FastCombat::get_live_pickups_near);
+	ClassDB::bind_method(D_METHOD("pack_bolt_segments", "seg_starts", "seg_ends", "radii", "colors", "sheath_mm", "core_mm"), &FastCombat::pack_bolt_segments);
+	ClassDB::bind_method(D_METHOD("find_nearest_unstruck_f64", "enemies_fast_obj", "x", "z", "max_dist", "struck_indices"), &FastCombat::find_nearest_unstruck);
+	ClassDB::bind_method(D_METHOD("select_rocket_targets_f64", "enemies_fast_obj", "car_x", "car_z", "max_range", "count", "extra_targets"), &FastCombat::select_rocket_targets);
+	ClassDB::bind_method(D_METHOD("query_flame_cone_f64", "enemies_fast_obj", "origin_x", "origin_z", "heading", "cone_len", "half_arc"), &FastCombat::query_flame_cone);
 	ClassDB::bind_method(D_METHOD("setup_batches",
 			"bullet_mm", "mine_mm", "mine_beacon_mm", "mine_halo_mm",
 			"grenade_mm", "grenade_spark_mm",

@@ -127,9 +127,17 @@ static var frost: Array[Patch] = []
 
 static var material: ShaderMaterial # the ground's, once a LavaTide has been built
 
-static var _stamp := Vector3.INF
+static var _generation := -1
+static var _empty_field := PackedFloat32Array()
 static var _circles := {} # bucket -> Array[Vector4]: (x, z, radius kept dry, cold)
 static var _cells := PackedFloat64Array()
+static var _fast := FastWorld.new()
+static var _can_depth := _fast.has_method(&"cached_lava_depth")
+static var _can_patch := _fast.has_method(&"patch_at")
+static var _can_raiders := _fast.has_method(&"lava_raiders")
+static var _can_drops := _fast.has_method(&"lava_drops")
+static var _shape := PackedFloat64Array([LIFT, FULL_PAD, RAMP, CRUST_FULL, CRUST_FADE, CRUST_RISE, CRUST_SINK])
+static var _slag_circles := PackedFloat64Array()
 static var _rail_from := 0.0
 static var _rail_to := 0.0
 static var _field_from := 0.0 # the masks are laid out between these x: the Magma and Hell
@@ -151,11 +159,11 @@ class Patch:
 # Lays the masks out for the round's corridor. Cheap to call: it does nothing
 # until the round, the seed or the start outpost changes.
 static func ensure() -> void:
-	var origin := Route.round_origin()
-	var stamp := Vector3(origin.x, origin.y, float(Route.run_seed))
-	if stamp == _stamp:
+	if _generation == Route.generation:
 		return
-	_stamp = stamp
+	var index := Route.BIOME_ORDER.find("magma")
+	west_x = Route.biome_x(index) # also initializes a default route if needed
+	_generation = Route.generation
 	if _cells.is_empty():
 		_cells.resize((1 << (CACHE_BITS * 2)) * STRIDE)
 	_cells.fill(NAN)
@@ -164,8 +172,6 @@ static func ensure() -> void:
 	gauges.clear()
 	slag.clear()
 	frost.clear()
-	var index := Route.BIOME_ORDER.find("magma")
-	west_x = Route.biome_x(index)
 	east_x = Route.biome_x(index + 1)
 	present = Route.biome_index_at(west_x + 10.0, 0.0) == index
 	dead_from_x = INF
@@ -293,29 +299,53 @@ static func level_at(x: float) -> float:
 
 # --- the field ---
 
+# One column of the terrain lattice. Keep the divisors in double precision
+# and divide in the original order so a chunk and a single lookup agree.
+class FieldColumn:
+	var path_y := 0.0
+	var path_sec := 1.0
+	var rail_z := 0.0
+	var rail_sec := 1.0
+	var gap := 0.0
+	var in_rail_range := false
+
+	func prepare(x: float, min_z: float, max_z: float) -> void:
+		path_y = Route.path_point_at_x(x).y
+		if path_y > min_z - 60.0 and path_y < max_z + 60.0:
+			var slope := Route.path_point_at_x(x + 0.5).y - Route.path_point_at_x(x - 0.5).y
+			path_sec = sqrt(1.0 + slope * slope)
+		in_rail_range = x > Lava._rail_from and x < Lava._rail_to
+		if in_rail_range:
+			rail_z = Route.rail_z_at(x)
+			gap = absf(rail_z - path_y)
+			if rail_z > min_z - 60.0 and rail_z < max_z + 60.0:
+				var slope := Route.rail_slope_at(x)
+				rail_sec = sqrt(1.0 + slope * slope)
+
+
 # The distances and the cold at a terrain vertex. Pure: a function of the place
 # and the round's corridor only.
-static func _vertex(ix: int, iz: int) -> Vector3:
+static func _vertex(ix: int, iz: int, column: FieldColumn = null) -> Vector3:
 	var x := float(ix) * CELL
 	var z := float(iz) * CELL
 	if not present or x < _field_from or x > _field_to:
 		return Vector3(FAR, FAR, 0.0)
+	if column == null:
+		column = FieldColumn.new()
+		column.prepare(x, z, z)
 	# How far outside the nearest thing kept dry: under 0 is inside it.
 	var out := FAR
 	var cold := 0.0
-	var on_path := Route.path_point_at_x(x)
-	var off_path := absf(z - on_path.y)
+	var off_path := absf(z - column.path_y)
 	if off_path < 60.0:
-		var slope := Route.path_point_at_x(x + 0.5).y - Route.path_point_at_x(x - 0.5).y
-		out = off_path / sqrt(1.0 + slope * slope) - ROAD_DRY
-	if x > _rail_from and x < _rail_to:
-		var off_rail := absf(z - Route.rail_z_at(x))
+		out = off_path / column.path_sec - ROAD_DRY
+	if column.in_rail_range:
+		var off_rail := absf(z - column.rail_z)
 		if off_rail < 60.0:
-			var rail_slope := Route.rail_slope_at(x)
-			out = minf(out, off_rail / sqrt(1.0 + rail_slope * rail_slope) - RAIL_DRY)
+			out = minf(out, off_rail / column.rail_sec - RAIL_DRY)
 		# Where the two run side by side the ground between them stays dry, so
 		# that whoever comes in on the track can always reach the road.
-		var gap := absf(Route.rail_z_at(x) - on_path.y)
+		var gap := column.gap
 		if gap < BETWEEN_DRY + RAMP + FULL_PAD and off_path + off_rail < gap + 1.0:
 			out = minf(out, gap - BETWEEN_DRY)
 	var near: Variant = _circles.get(Vector2i(int(floor(x / BUCKET)), int(floor(z / BUCKET))))
@@ -354,12 +384,12 @@ static func field_at(x: float, z: float) -> Vector3:
 	return v00 + (v11 - v01) * tx + (v01 - v00) * tz
 
 
-static func _cached(ix: int, iz: int) -> Vector3:
+static func _cached(ix: int, iz: int, column: FieldColumn = null) -> Vector3:
 	var cells := _cells
 	var o := ((ix & CACHE_MASK) | ((iz & CACHE_MASK) << CACHE_BITS)) * STRIDE
 	var key := float(ix) * KEY_SCALE + float(iz)
 	if cells[o] != key:
-		var made := _vertex(ix, iz)
+		var made := _vertex(ix, iz, column)
 		cells[o] = key
 		cells[o + 1] = made.x
 		cells[o + 2] = made.y
@@ -369,24 +399,36 @@ static func _cached(ix: int, iz: int) -> Vector3:
 
 
 # What World asks for each chunk of ground it builds (World.ground_field):
-# the field at every corner, row by row, or nothing where there is
-# no lava to draw.
+# the field at every corner, row by row.
 static func field_for_chunk(base_ix: int, base_iz: int, side: int) -> PackedFloat32Array:
 	ensure()
+	var min_x := float(base_ix) * CELL
+	var max_x := float(base_ix + side - 1) * CELL
+	if not present or max_x < _field_from or min_x > _field_to:
+		if _empty_field.size() != side * side * 3:
+			_empty_field.resize(side * side * 3)
+			_empty_field.fill(FAR)
+			for i in range(2, _empty_field.size(), 3):
+				_empty_field[i] = 0.0
+		return _empty_field
+
 	var out := PackedFloat32Array()
-	var x0 := float(base_ix) * CELL
-	var x1 := x0 + float(side) * CELL
-	if not present or x1 < _field_from or x0 > _field_to:
-		return out
 	out.resize(side * side * 3)
-	var o := 0
-	for local_z in side:
-		for local_x in side:
-			var made := _vertex(base_ix + local_x, base_iz + local_z)
+	var min_z := float(base_iz) * CELL
+	var max_z := float(base_iz + side - 1) * CELL
+	var column := FieldColumn.new()
+	for local_x in side:
+		var ix := base_ix + local_x
+		var x := float(ix) * CELL
+		if x >= _field_from and x <= _field_to:
+			column.prepare(x, min_z, max_z)
+		var o := local_x * 3
+		for local_z in side:
+			var made := _cached(ix, base_iz + local_z, column)
 			out[o] = made.x
 			out[o + 1] = made.y
 			out[o + 2] = made.z
-			o += 3
+			o += side * 3
 	return out
 
 
@@ -397,6 +439,10 @@ static func depth(x: float, z: float) -> float:
 	var here := level_at(x)
 	if here <= NO_LAVA + 1.0:
 		return 100.0
+	if _can_depth:
+		var cached: float = _fast.call(&"cached_lava_depth", x, z, here, _cells, _shape)
+		if not is_nan(cached):
+			return cached
 	var field := field_at(x, z)
 	var lift := LIFT * SimMath.saturate(1.0 - (field.x - FULL_PAD) / RAMP)
 	var crust := SimMath.saturate(1.0 + (CRUST_FULL - field.y) / CRUST_FADE)
@@ -441,6 +487,11 @@ static func heat(x: float, z: float) -> float:
 		return 0.3
 	if slag_at(x, z) != null:
 		return 1.0
+	return ground_heat(x, z)
+
+
+# LavaTide already knows whether frost or slag covers the car.
+static func ground_heat(x: float, z: float) -> float:
 	var here := level_at(x)
 	if here <= NO_LAVA + 1.0:
 		return 0.0
@@ -477,6 +528,7 @@ static func add_slag(x: float, z: float, radius: float, seconds: float, tag: Str
 		return null
 	if cold(x, z) > 0.5:
 		seconds = minf(seconds, 2.0)
+	_slag_circles.clear() # At capacity a new patch replaces the oldest.
 	return _add_patch(slag, MAX_SLAG, x, z, radius, seconds, tag)
 
 
@@ -508,7 +560,38 @@ static func _add_patch(list: Array[Patch], most: int, x: float, z: float, radius
 	return patch
 
 
+static func _slag_bounds() -> PackedFloat64Array:
+	# Patches never move or grow. Expiry and frost only remove entries.
+	if _slag_circles.size() != 3 * slag.size():
+		_slag_circles.resize(3 * slag.size())
+		for i in slag.size():
+			var patch := slag[i]
+			_slag_circles[3 * i] = patch.x
+			_slag_circles[3 * i + 1] = patch.z
+			_slag_circles[3 * i + 2] = patch.radius * patch.radius
+	return _slag_circles
+
+
+# Keep the original reverse visit order and recheck each candidate at the
+# precise local level. Slag affects raiders even above the highest tide.
+static func raider_candidates(active: Array) -> PackedInt32Array:
+	if _can_raiders:
+		return _fast.call(&"lava_raiders", active, maxf(level, pool.z), SKIN_DEPTH, _slag_bounds())
+	return PackedInt32Array(range(active.size() - 1, -1, -1))
+
+
+static func drop_candidates(drops: PackedFloat32Array) -> PackedFloat32Array:
+	if _can_drops:
+		return _fast.call(&"lava_drops", drops, maxf(level, pool.z))
+	return drops
+
+
 static func slag_at(x: float, z: float) -> Patch:
+	if slag.is_empty():
+		return null
+	if _can_patch:
+		var index: int = _fast.call(&"patch_at", x, z, _slag_bounds())
+		return slag[index] if index >= 0 else null
 	for patch in slag:
 		if (patch.x - x) * (patch.x - x) + (patch.z - z) * (patch.z - z) < patch.radius * patch.radius:
 			return patch
@@ -523,11 +606,16 @@ static func frost_at(x: float, z: float) -> Patch:
 
 
 static func age_patches(dt: float) -> void:
-	for list: Array[Patch] in [slag, frost]:
-		for i in range(list.size() - 1, -1, -1):
-			list[i].life -= dt
-			if list[i].life <= 0.0:
-				list.remove_at(i)
+	_age(slag, dt)
+	_age(frost, dt)
+
+
+static func _age(patches: Array[Patch], dt: float) -> void:
+	for i in range(patches.size() - 1, -1, -1):
+		var patch := patches[i]
+		patch.life -= dt
+		if patch.life <= 0.0:
+			patches.remove_at(i)
 
 
 # --- looking for lava and for dry ground ---

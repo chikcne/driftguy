@@ -34,6 +34,12 @@ var _exhaust_emitting := false
 var _exhaust_fade_timer := 0.0
 var _flame_jet: Node3D
 var _prewarm_flames := false
+var _prewarm_visibility := {}
+var _jet_scale: Vector3
+var _flame_scale: Vector3
+var _trail_start: Vector3
+var _trail_width: float
+var _warming_trail := false
 var _material: StandardMaterial3D
 var _chassis := {} # Chassis stat id -> the tier on show
 var _chassis_parts := {} # Chassis stat id -> MeshInstance3D
@@ -310,7 +316,7 @@ func update_visuals(
 		gun.rotation.y = -(turret_angle - car.heading)
 	if net_launcher.visible:
 		net_launcher.rotation.y = -(net_aim_angle - car.heading)
-	if flamethrower.visible:
+	if flamethrower.visible and not _prewarm_flames:
 		flamethrower.rotation.y = -(flame_aim_angle - car.heading)
 		if _flame_jet != null:
 			var jet_lit := flame_firing > 0.03
@@ -382,18 +388,56 @@ func set_trails_paused(paused: bool) -> void:
 
 
 func set_prewarm_flames(active: bool) -> void:
-	if active != _prewarm_flames:
-		clear_trails()
+	if active == _prewarm_flames:
+		return
 	_prewarm_flames = active
-	if active and not _flames.is_empty():
+	var trail := _exhaust_trails[0]
+	if active:
+		var turret := flamethrower.get_node("FlamethrowerBody") as MeshInstance3D
+		for part: Node3D in [flamethrower, turret, _flame_jet, _flames[0]]:
+			_prewarm_visibility[part] = part.visible
+		_jet_scale = _flame_jet.scale
+		_flame_scale = _flames[0].scale
+		if not flamethrower.visible:
+			turret.visible = false
+		flamethrower.visible = true
+		_flame_jet.visible = true
+		_flame_jet.scale = Vector3.ONE * 0.001
 		_flames[0].visible = true
-		_flames[0].scale = Vector3(0.001, 0.001, 0.001)
-	elif not active and not _flames.is_empty():
-		_flames[0].visible = false
-	if _flame_jet != null:
-		_flame_jet.visible = active
-		if active:
-			_flame_jet.scale = Vector3(0.001, 0.001, 0.001)
+		_flames[0].scale = Vector3.ONE * 0.001
+		# An already active or fading trail has its own sections to keep.
+		_warming_trail = not trail.visible
+		if not _warming_trail:
+			return
+		_trail_start = trail.position
+		_trail_width = trail.width
+		trail.width = 0.001
+		trail.visible = true
+		trail.process_mode = Node.PROCESS_MODE_INHERIT
+		trail.emitting = true
+		RenderingServer.frame_post_draw.connect(_advance_prewarm_trail, CONNECT_ONE_SHOT)
+	else:
+		if RenderingServer.frame_post_draw.is_connected(_advance_prewarm_trail):
+			RenderingServer.frame_post_draw.disconnect(_advance_prewarm_trail)
+		for part: Node3D in _prewarm_visibility:
+			part.visible = _prewarm_visibility[part]
+		_prewarm_visibility.clear()
+		_flame_jet.scale = _jet_scale
+		_flames[0].scale = _flame_scale
+		if _warming_trail:
+			trail.emitting = false
+			trail.clear()
+			trail.visible = false
+			trail.process_mode = Node.PROCESS_MODE_DISABLED
+			trail.position = _trail_start
+			trail.width = _trail_width
+			_warming_trail = false
+
+
+func _advance_prewarm_trail() -> void:
+	# Create a section even with the car stationary on the title screen.
+	var trail := _exhaust_trails[0]
+	trail.position.z += trail.min_section_length + 0.01
 
 
 func _build_body_mesh() -> ArrayMesh:

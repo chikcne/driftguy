@@ -91,13 +91,14 @@ func _process(delta: float) -> void:
 
 # Call once per playing frame.
 func show_route(car: CarBody, camera: Camera3D) -> void:
-	var metres := int(round(Route.distance_to_outpost(car.x, car.z) / 10.0))
+	var at := Route.nearest_path_sample(car.x, car.z)
+	var metres := int(round(Route.distance_to_outpost(car.x, car.z, at) / 10.0))
 	if metres != _shown_metres:
 		_shown_metres = metres
-		var place := "TERMINUS" if Route.next_outpost_id(car.x, car.z).is_empty() else "OUTPOST"
+		var place := "TERMINUS" if Route.next_outpost_id(car.x, car.z, at).is_empty() else "OUTPOST"
 		_distance.text = format_distance(float(metres) * 10.0, place)
 	_place_banner(BossBar.CLEAR_BELOW if BossBar.on_screen else BANNER_TOP)
-	_point_at(Route.nearest_path_point(car.x, car.z), car, camera)
+	_point_at(Route.nearest_path_point(car.x, car.z, at), car, camera)
 
 
 # Points the needle at `path`, a point on the ground (sim x, z), if it is off

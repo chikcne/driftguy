@@ -194,7 +194,7 @@ func show_clock(ctx: BiomeContext) -> void:
 	if absf(ctx.time - _light_at) > 0.5:
 		_light_at = ctx.time
 		_light_mood = _light_by_clock(ctx.time)
-	ctx.main._look.relight(_light_mood, weight)
+	ctx.main._look.relight(_light_mood, weight, true)
 	ctx.main._look.ground_material.set_shader_parameter("lava_lit_reach", _by_clock(VEINS, ctx.time) * weight)
 
 

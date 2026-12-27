@@ -224,16 +224,16 @@ class PendingBlast:
 	extends RefCounted
 	var x: float
 	var z: float
-	var delay: float
+	var ready_at: float
+	var seq: int
 	var damage: float
 	var radius: float
 	var burn: float # seconds the raiders it reaches are left burning; 0 = none
 	var chain_bombers: bool # whether this blast chain-primes nearby Nitro Bombers
 
-	func _init(px: float, pz: float, p_delay: float, p_damage: float, p_radius: float, p_burn: float = 0.0, p_chain_bombers: bool = false) -> void:
+	func _init(px: float, pz: float, p_damage: float, p_radius: float, p_burn: float = 0.0, p_chain_bombers: bool = false) -> void:
 		x = px
 		z = pz
-		delay = p_delay
 		damage = p_damage
 		radius = p_radius
 		burn = p_burn
@@ -285,7 +285,14 @@ var _forced_park := "" # an outpost id set by the Debug Menu or a tool: the roun
 
 var _contact := World.Contact.new()
 var _shove := LooseSystem.ShoveResult.new()
-var _pending_blasts: Array[PendingBlast] = []
+const MAX_READY_BLASTS := 8192
+var _blast_clock := 0.0
+var _blast_seq := 0
+var _ready_blasts: Array[PendingBlast] = []
+var _ready_start := 0
+var _ready_count := 0
+var _immature_blasts: Array[PendingBlast] = []
+var _surge_hits: Array[EnemySystem.Enemy] = []
 var _smoke_acc := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _prev_wheel := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 
@@ -449,7 +456,8 @@ func _ready() -> void:
 	_smoke = SmokeSystem.new()
 	_smoke.name = "SmokeSystem"
 	add_child(_smoke)
-	_smoke.setup(Palette.HAZE, FOG_START_PORTRAIT, FOG_END_PORTRAIT, SUN_DIR_GODOT.normalized())
+	_smoke.setup(Palette.HAZE, FOG_START_PORTRAIT, FOG_END_PORTRAIT, SUN_DIR_GODOT.normalized(), _sun)
+	_look.sun_shadows_changed.connect(_smoke.sync_sun_shadows)
 
 	_enemies = EnemySystem.new()
 	_enemies.name = "EnemySystem"
@@ -493,7 +501,7 @@ func _ready() -> void:
 	_vehicle_lights = VehicleLights.new()
 	_vehicle_lights.name = "VehicleLights"
 	add_child(_vehicle_lights)
-	_vehicle_lights.setup(_car_model)
+	_vehicle_lights.setup(_car_model, _enemies._fast if _enemies._can_set_active else null)
 
 	_car.arcade_drift = true
 
@@ -604,7 +612,6 @@ func _ready() -> void:
 	_train.on_petrol = _biomes.on_petrol
 
 	_reset_run()
-	_snap_camera()
 	_set_phase(GamePhase.TITLE)
 	_begin_prewarm()
 	if is_desktop_creator_available() and OS.get_cmdline_user_args().has("--smoke-creator"):
@@ -828,17 +835,22 @@ func _begin_prewarm() -> void:
 	_combat.prewarm_trails(_car.x, y, _car.z)
 	_gibs.prewarm(_car.x, y, _car.z)
 	_train.prewarm(_car.x, y, _car.z)
+	_enemies.prewarm(_car.x, y, _car.z)
+	_vehicle_lights.set_prewarm(true, _car.x, y, _car.z)
 	_car_model.set_prewarm_flames(true)
 	_smoke.set_prewarm(true, _car.x, y, _car.z)
 	_prewarm_frames = 3
 
 
 func _end_prewarm() -> void:
+	_prewarm_frames = 0
 	_hud.set_prewarm_shaders(false)
 	_effects.end_prewarm()
 	_combat.end_prewarm_trails()
 	_gibs.end_prewarm()
 	_train.end_prewarm()
+	_enemies.end_prewarm()
+	_vehicle_lights.set_prewarm(false)
 	_car_model.set_prewarm_flames(false)
 	_smoke.set_prewarm(false)
 
@@ -962,11 +974,12 @@ func _process(delta: float) -> void:
 	_hud.set_rush(_nitro_view if driving else 0.0)
 	_look.follow(Route.look_blend_at(_car.x, _car.z))
 	_look.show_run_time(0.0 if _phase == GamePhase.TITLE else _time)
-	_vehicle_lights.show_lamps(_look.lamps_on, _car, _enemies.active)
 	if _prewarm_frames > 0:
 		_prewarm_frames -= 1
 		if _prewarm_frames == 0:
 			_end_prewarm()
+	else:
+		_vehicle_lights.show_lamps(_look.lamps_on, _car, _enemies.active)
 
 
 func _active_joypad() -> int:
@@ -1080,6 +1093,8 @@ func _toggle_mute() -> void:
 
 # The only writer of _phase. See GamePhase for the transitions.
 func _set_phase(new_phase: int) -> void:
+	if _prewarm_frames > 0 and new_phase != GamePhase.TITLE:
+		_end_prewarm()
 	_phase = new_phase
 	var trails_paused := new_phase == GamePhase.PAUSED or new_phase == GamePhase.LEVELUP
 	_combat.set_trails_paused(trails_paused)
@@ -1166,7 +1181,6 @@ func _start_run() -> void:
 		_player_stats.begin_run()
 	_sync_orientation_camera()
 	_reset_run()
-	_snap_camera()
 	_set_phase(GamePhase.PLAYING)
 
 
@@ -1206,7 +1220,6 @@ func _return_to_title() -> void:
 	_run_result = {}
 	_run_menus.close_outpost()
 	_reset_run()
-	_snap_camera()
 	_set_phase(GamePhase.TITLE)
 
 
@@ -1247,6 +1260,8 @@ func _derive_stats() -> void:
 
 
 func _reset_run() -> void:
+	if _prewarm_frames > 0:
+		_end_prewarm()
 	_levels = Upgrades.empty_levels()
 	_derive_stats()
 	_hp = _stats.max_hp
@@ -1260,7 +1275,13 @@ func _reset_run() -> void:
 	_train_haptic_cd = 0.0
 	_train_haptic_prio = 0
 	_train_ring_cd = 0.0
-	_pending_blasts.clear()
+	_blast_clock = 0.0
+	_blast_seq = 0
+	_ready_blasts.clear()
+	_ready_start = 0
+	_ready_count = 0
+	_immature_blasts.clear()
+	_surge_hits.clear()
 	_next_crate = _roll_crate_interval()
 	_nitro_state = NITRO_IDLE
 	# Whole tanks, and what is left over as charge already in the next one.
@@ -1312,6 +1333,8 @@ func _reset_run() -> void:
 	Route.generate(_run.run_seed if _run != null else 0, _run.outpost_id if _run != null else Route.outpost_id(0, Route.KIND_PATH))
 	Rails.generate()
 	_world.reset_world()
+	# Initial scenery culling must use the new origin, even on a distant retry.
+	_snap_camera()
 	_world.update_around(0.0, 0.0)
 	_rails.reset()
 	_rails.update_around(0.0, 0.0)
@@ -1330,17 +1353,23 @@ func _reset_run() -> void:
 
 
 func _idle(dt: float) -> void:
+	if _phase == GamePhase.TITLE:
+		_biomes.stage_next(Biomes.at_index(0))
+	elif _phase == GamePhase.OUTPOST and _run != null:
+		_biomes.stage_next(Biomes.at_index(Route.outpost_biome(_run.outpost_id)))
 	_track_time += dt
 	_tracks.set_time(_track_time)
 	_enemy_tracks.set_time(_track_time)
 	_world.step_world(dt, _car.x, _car.z)
 	_effects.update_effects(dt)
-	_gibs.update_gibs(dt, _smoke)
+	if _prewarm_frames == 0:
+		_gibs.update_gibs(dt, _smoke)
 	_update_smoke(dt)
 	_update_car_visuals(dt)
 	_view_roll = SimMath.damp(_view_roll, 0.0, 4.0, dt)
 	_update_camera(dt)
-	_enemies.render_all(_clock)
+	if _prewarm_frames == 0:
+		_enemies.render_all(_clock)
 	_train.render(_clock)
 	_combat.render_all(_clock)
 
@@ -1600,7 +1629,7 @@ func _simulate(dt: float) -> void:
 	# The War Train adds its warning marker and its weak points' health bars.
 	var threats: Array = _spawner.threats if _train.threats.is_empty() else _spawner.threats + _train.threats
 	var bar_owners: Array = _enemies.active if _train.health_bars.is_empty() else _enemies.active + _train.health_bars
-	_hud.set_enemy_indicators(_enemies.active, threats, _combat.get_pickups(), _car, _camera)
+	_hud.set_enemy_indicators(_enemies.active, threats, _combat.pickup_indicators(), _car, _camera)
 	_hud.set_enemy_health_bars(bar_owners, _camera, _world.get_loose_bodies())
 	var arcs_drifting := _last_tail_drifting or _last_handbrake or absf(_car.rear_slip_speed) > ARCS_REAR_SLIP_SPEED
 	_hud.update_car_arcs(
@@ -2552,7 +2581,7 @@ func _on_special_player_hit(damage: float, _kind: String, x: float, z: float) ->
 
 func _on_special_blast(x: float, z: float, radius: float, enemy_damage: float, burn_seconds: float, delayed: bool) -> void:
 	if delayed:
-		_pending_blasts.append(PendingBlast.new(x, z, BLAST_CHAIN_DELAY * 0.75, enemy_damage, radius, burn_seconds, true))
+		_enqueue_blast(PendingBlast.new(x, z, enemy_damage, radius, burn_seconds, true), BLAST_CHAIN_DELAY * 0.75)
 		return
 	if burn_seconds > 0.0:
 		_enemies.ignite_area(x, z, radius, burn_seconds)
@@ -2700,39 +2729,38 @@ func _resolve_smoke_reactions() -> void:
 	var any_damage := false
 	# Frost smoke touched by fire: a burst of scalding steam. One fire flashes a
 	# whole bank of puffs at once, so a raider is scalded once, not once a puff.
-	var steam := _stats.steam_damage * _biomes.steam_scale()
-	for spot in _smoke.steam_flashes:
-		_effects.spawn_ring(spot.x, spot.y, Upgrades.STEAM_RADIUS * 1.3)
-		_gibs.sparks(spot.x, DesertTerrain.ground_height(spot.x, spot.y) + 0.9, spot.y, 4, 12.0, 0.0, 0.0)
-		_train.hurt_area(spot.x, spot.y, Upgrades.STEAM_RADIUS, steam, TrainSystem.DMG_FIRE)
 	if not _smoke.steam_flashes.is_empty():
+		var steam := _stats.steam_damage * _biomes.steam_scale()
+		for spot in _smoke.steam_flashes:
+			_effects.spawn_ring(spot.x, spot.y, Upgrades.STEAM_RADIUS * 1.3)
+			_gibs.sparks(spot.x, DesertTerrain.ground_height(spot.x, spot.y) + 0.9, spot.y, 4, 12.0, 0.0, 0.0)
+			_train.hurt_area(spot.x, spot.y, Upgrades.STEAM_RADIUS, steam, TrainSystem.DMG_FIRE)
 		any_damage = true
 		_enemies.hurt_once_near(_smoke.steam_flashes, Upgrades.STEAM_RADIUS, steam)
 		var first := _smoke.steam_flashes[0]
 		_audio.oil_ignite(_loudness_at(first.x, first.y) * 0.75)
-	_smoke.steam_flashes.clear()
+		_smoke.steam_flashes.clear()
 
 	# A coil arc surging on through connected shock smoke.
-	for spot in _smoke.static_surges:
-		var sy := DesertTerrain.ground_height(spot.x, spot.y) + 1.1
-		var from := Vector3(spot.x, sy, spot.y)
+	if not _smoke.static_surges.is_empty():
 		var surge_dmg := maxf(_stats.coil_damage * 0.65, _stats.static_jolt_damage)
-		var hit_any := false
-		for enemy in _enemies.active:
-			var dx := enemy.x - spot.x
-			var dz := enemy.z - spot.y
-			var r := 4.5 + enemy.spec.radius
-			if dx * dx + dz * dz <= r * r:
+		for spot in _smoke.static_surges:
+			# Same active order and body-circle test, one hit per surge.
+			_enemies.all_within(spot.x, spot.y, 4.5, _surge_hits)
+			if _surge_hits.is_empty():
+				continue
+			var sy := DesertTerrain.ground_height(spot.x, spot.y) + 1.1
+			var from := Vector3(spot.x, sy, spot.y)
+			for enemy in _surge_hits:
 				var to := Vector3(enemy.x, DesertTerrain.ground_height(enemy.x, enemy.z) + enemy.spec.height * 0.6, enemy.z)
 				_combat.spawn_bolt(from, to)
 				_enemies.hurt(enemy, surge_dmg)
 				enemy.flinch = 1.0
-				hit_any = true
-				any_damage = true
-		if hit_any:
+			any_damage = true
 			_gibs.sparks(spot.x, sy, spot.y, 5, 16.0, 0.0, 0.0)
 			_audio.zap(_loudness_at(spot.x, spot.y) * 0.7)
-	_smoke.static_surges.clear()
+		_surge_hits.clear()
+		_smoke.static_surges.clear()
 
 	# Bolts the cloud fires by itself (a mixture with a spark_interval).
 	var active_mix := _active_smoke_mix()
@@ -2990,10 +3018,10 @@ func _on_enemy_killed(enemy: EnemySystem.Enemy) -> void:
 	if spec.custom_raider:
 		_specials.on_killed(enemy, _car, _smoke, EnemySystem.Spawner.damage_scale_at(_time))
 	if ember:
-		_pending_blasts.append(PendingBlast.new(enemy.x, enemy.z, BLAST_CHAIN_DELAY, _stats.ember_damage, _stats.ember_radius, EMBER_BLAST_BURN_SECONDS))
+		_enqueue_blast(PendingBlast.new(enemy.x, enemy.z, _stats.ember_damage, _stats.ember_radius, EMBER_BLAST_BURN_SECONDS), BLAST_CHAIN_DELAY)
 	elif enemy.burn_timer > 0.0 and _stats.burn_blast_damage > 0.0:
 		# Hellmouth: what dies burning goes up in a fireball that lights its neighbours.
-		_pending_blasts.append(PendingBlast.new(enemy.x, enemy.z, BLAST_CHAIN_DELAY, _stats.burn_blast_damage, _stats.burn_blast_radius, HELLMOUTH_BURN_SECONDS))
+		_enqueue_blast(PendingBlast.new(enemy.x, enemy.z, _stats.burn_blast_damage, _stats.burn_blast_radius, HELLMOUTH_BURN_SECONDS), BLAST_CHAIN_DELAY)
 	elif boss:
 		_fireball(enemy.x, enemy.z, BOSS_BLAST_RADIUS)
 	elif bio_monster:
@@ -3021,25 +3049,73 @@ func _loudness_at(x: float, z: float) -> float:
 	return fade * fade
 
 
+func _enqueue_blast(b: PendingBlast, delay: float) -> void:
+	b.ready_at = _blast_clock + delay
+	b.seq = _blast_seq
+	_blast_seq += 1
+	_immature_blasts.append(b)
+
+
+# A capped stack backed by a ring. At capacity the next push replaces the
+# oldest entry without copying the backlog.
+func _push_ready(b: PendingBlast) -> void:
+	var slot := (_ready_start + _ready_count) % MAX_READY_BLASTS
+	if slot == _ready_blasts.size():
+		_ready_blasts.append(b)
+	else:
+		_ready_blasts[slot] = b
+	if _ready_count == MAX_READY_BLASTS:
+		_ready_start = (_ready_start + 1) % MAX_READY_BLASTS
+	else:
+		_ready_count += 1
+
+
 func _update_blasts(dt: float) -> void:
-	var detonated := false
+	_blast_clock += dt
+	if _immature_blasts.is_empty() and _ready_count == 0:
+		return
+	# Promote only the mature prefix in enqueue order. A shorter bomber fuse
+	# can overtake a neighbour, but never needs inserting into the backlog.
+	var now := _blast_clock + 1e-9
+	var waiting := 0
+	for b in _immature_blasts:
+		if waiting == 0 and b.ready_at <= now:
+			_push_ready(b)
+		else:
+			_immature_blasts[waiting] = b
+			waiting += 1
+	_immature_blasts.resize(waiting)
+	# The short fuses left in the window are newer than every ready entry.
+	# Snapshot before callbacks so even an immediate chain waits a tick.
+	var boundary := _blast_seq
 	var budget := MAX_BLASTS_PER_FRAME
-	for i in range(_pending_blasts.size() - 1, -1, -1):
-		var b := _pending_blasts[i]
-		b.delay -= dt
-		if b.delay > 0.0 or budget <= 0:
+	for i in range(waiting - 1, 0, -1):
+		var b := _immature_blasts[i]
+		if b.ready_at > now or b.seq >= boundary:
 			continue
+		_immature_blasts.remove_at(i)
+		_fire_pending_blast(b)
 		budget -= 1
-		_pending_blasts.remove_at(i)
-		if b.burn > 0.0:
-			_enemies.ignite_area(b.x, b.z, b.radius, b.burn)
-			_smoke.trigger_heat_at(b.x, b.z, b.radius, _stats.steam_damage > 0.0)
-		_detonate(b.x, b.z, b.radius, b.damage)
-		if b.chain_bombers:
-			_specials.chain_prime_near(b.x, b.z, b.radius + DevTuning.bomber_chain_pad)
-		detonated = true
-	if detonated:
+		if budget == 0:
+			break
+	while budget > 0 and _ready_count > 0:
+		_ready_count -= 1
+		var slot := (_ready_start + _ready_count) % MAX_READY_BLASTS
+		var b := _ready_blasts[slot]
+		_ready_blasts[slot] = null
+		_fire_pending_blast(b)
+		budget -= 1
+	if budget < MAX_BLASTS_PER_FRAME:
 		_enemies.sweep_dead(_cb_wreck, _cb_kill)
+
+
+func _fire_pending_blast(b: PendingBlast) -> void:
+	if b.burn > 0.0:
+		_enemies.ignite_area(b.x, b.z, b.radius, b.burn)
+		_smoke.trigger_heat_at(b.x, b.z, b.radius, _stats.steam_damage > 0.0)
+	_detonate(b.x, b.z, b.radius, b.damage)
+	if b.chain_bombers:
+		_specials.chain_prime_near(b.x, b.z, b.radius + DevTuning.bomber_chain_pad)
 
 
 func _detonate(x: float, z: float, radius: float, damage: float) -> void:

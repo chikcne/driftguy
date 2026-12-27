@@ -19,6 +19,13 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kTau = 6.28318530717958647692;
 constexpr double kHalfPi = 1.57079632679489661923;
 
+// SimMath.hash2 uses unsigned 32-bit wraparound at each mix.
+inline double hash2(uint32_t a, uint32_t b) {
+	uint32_t h = a * 374761393u + b * 668265263u;
+	h = (h ^ (h >> 13)) * 1274126177u;
+	return (h ^ (h >> 16)) / 4294967296.0;
+}
+
 inline double clampd(double v, double lo, double hi) {
 	return v < lo ? lo : (v > hi ? hi : v);
 }
@@ -31,6 +38,19 @@ inline double mind(double a, double b) { return a < b ? a : b; }
 inline double maxd(double a, double b) { return a > b ? a : b; }
 inline float minf(float a, float b) { return a < b ? a : b; }
 inline float maxf(float a, float b) { return a > b ? a : b; }
+
+// Script operators round each product before adding. Preserve native FMA
+// for regular vehicles, which have always used the C++ steering path.
+struct SteeringMath {
+	bool scripted;
+	double operator()(double a, double b, double c) const {
+		if (scripted) {
+			volatile double product = a * b;
+			return product + c;
+		}
+		return a * b + c;
+	}
+};
 
 inline double lerpd(double a, double b, double t) { return a + (b - a) * t; }
 inline float lerpf(float a, float b, float t) { return a + (b - a) * t; }
@@ -192,6 +212,18 @@ struct FastMultiMesh {
 		if (capacity > 0) {
 			std::memset(buf.ptrw(), 0, sizeof(float) * static_cast<size_t>(capacity * stride));
 		}
+		count = 0;
+	}
+
+	// RID-only callers allocate the MultiMesh in script. Upload a full buffer
+	// even when only its prefix is visible, and reuse it between frames.
+	void begin_for(const godot::RID &target, bool colors, bool custom = false) {
+		const int cap = target.is_valid()
+			? godot::RenderingServer::get_singleton()->multimesh_get_instance_count(target) : 0;
+		if (capacity != cap || colors != use_colors || custom != use_custom) {
+			init(target, cap, colors, custom);
+		}
+		rid = target;
 		count = 0;
 	}
 

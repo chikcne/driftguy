@@ -11,6 +11,8 @@
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/variant/color.hpp>
+#include <godot_cpp/variant/packed_color_array.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
@@ -262,6 +264,23 @@ public:
 	int get_spawned_revision() const { return spawned_revision; }
 	PackedFloat64Array get_spawned_pickups_packed() const;
 
+	int get_live_pickup_count() const { return pickup_count; }
+	int abandon_far_pickups(double car_x, double car_z, double abandon_dist, double oos_dist, int budget);
+	PackedFloat32Array get_live_pickups_near(double x, double z, double radius) const;
+	void take_pickup_at(int index);
+
+	// One radius per segment. Colors may be [sheath,core,...] or one sheath
+	// per segment with the stock white core. Both targets use instance colors.
+	void pack_bolt_segments(const PackedVector3Array &seg_starts, const PackedVector3Array &seg_ends,
+			const PackedFloat32Array &radii, const PackedColorArray &colors, const RID &sheath_mm, const RID &core_mm);
+	int find_nearest_unstruck(Object *enemies_fast_obj, double x, double z, double max_dist,
+			const PackedInt32Array &struck_indices) const;
+	// Extra targets: triples (x, z, score) for each hunting train car in script order.
+	PackedInt32Array select_rocket_targets(Object *enemies_fast_obj, double car_x, double car_z,
+			double max_range, int count, const PackedFloat64Array &extra_targets) const;
+	PackedInt32Array query_flame_cone(Object *enemies_fast_obj, double origin_x, double origin_z,
+			double aim, double cone_len, double arc) const;
+
 	// Unified MultiMesh renderer (returns 16-bit visibility mask)
 	int render_all(double time_s);
 
@@ -269,6 +288,8 @@ protected:
 	static void _bind_methods();
 
 private:
+	sim_fast::FastMultiMesh bolt_sheath, bolt_core;
+	void remove_pickup_at(int index);
 	void _spawn_mines(double car_x, double car_z, double car_vx, double car_vz, double car_heading,
 			int explosive_count, double mine_radius, double mine_damage, double mine_trigger, double mine_seek_range);
 	void _spawn_grenades(double car_x, double car_z, double car_vx, double car_vz, double car_heading,

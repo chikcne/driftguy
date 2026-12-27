@@ -11,6 +11,8 @@ extends Node3D
 # path, the railway, depots and outposts are kept clear by _fits().
 
 const VIEW_RADIUS_CHUNKS := 2
+const PREPARE_DISTANCE := 20.0
+const SCENERY_PAD := DesertTerrain.CHUNK_SIZE * 0.72 + 32.0 # half diagonal plus shadow casters
 const COLLIDER_CELL := 16.0
 const SPAWN_CLEARING := 28.0
 const PLACEMENT_ATTEMPTS := 5
@@ -152,6 +154,7 @@ class Collider:
 const PLANT_ROOTED := 0
 const PLANT_SWAYING := 1
 const PLANT_UPROOTED := 2
+const HIDDEN_PLANT := Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3(0.0, -9999.0, 0.0))
 
 # _center_cx / _center_cz before the first update_around() of a world.
 const NO_CENTER := 999999
@@ -183,6 +186,29 @@ class Rooted:
 	var sway_z: float = 0.0
 
 
+# A prop's chunk-local transforms, and their current start in the visible batch.
+class SceneryPart:
+	var buffer := PackedFloat32Array()
+	var base := -1
+
+	# MultiMesh stores the three rows of the affine matrix, including translation.
+	func write(slot: int, xf: Transform3D) -> void:
+		var i := slot * 12
+		var b := xf.basis
+		buffer[i] = b.x.x
+		buffer[i + 1] = b.y.x
+		buffer[i + 2] = b.z.x
+		buffer[i + 3] = xf.origin.x
+		buffer[i + 4] = b.x.y
+		buffer[i + 5] = b.y.y
+		buffer[i + 6] = b.z.y
+		buffer[i + 7] = xf.origin.y
+		buffer[i + 8] = b.x.z
+		buffer[i + 9] = b.y.z
+		buffer[i + 10] = b.z.z
+		buffer[i + 11] = xf.origin.z
+
+
 class ChunkData:
 	extends RefCounted
 	var cx: int
@@ -198,7 +224,9 @@ class ChunkData:
 	var brush_cells: Array[PackedInt32Array] = [] # brush indices by cell, row by row
 	var brush_key := ""
 	var brush_near := -1 # bit 0: the railway or a depot may reach the chunk; bit 1: the path or an outpost; -1 not asked yet
-	var brush_base := 0 # the chunk's first brush instance in the MultiMesh, as last rebuilt
+	var visible := false
+	var parts: Dictionary = {} # prop key -> SceneryPart
+	var grid_records: Array = [] # packed colliders, roots and their objects
 	var ground: MeshInstance3D
 	var placements: Dictionary = {} # String -> Array[Transform3D]
 	var colliders: Array[Collider] = []
@@ -207,6 +235,24 @@ class ChunkData:
 	var prop_count: int = 0
 	var reserved := PackedVector3Array() # (x, z, radius) kept clear of scatter
 	var nodes: Array[Node3D] = [] # a biome's own, freed with the chunk (ChunkLayout.add_node)
+
+
+# A staged layout owns its nodes until activation. Its callbacks replay in
+# layout order, including scrap placed by biome features before scatter.
+class PreparedLayout:
+	extends ChunkLayout
+	var actions: Array[Callable] = []
+	var conditions: Array[Callable] = []
+	var forest_row := 0
+	var buildings: Array[Dictionary] = []
+	var complete := false
+
+	func add_node(node: Node3D) -> void:
+		chunk.nodes.append(node)
+		if world._preparing:
+			actions.append(world._activate_node.bind(node, buildings))
+		else:
+			world.add_child(node)
 
 
 var on_spawn_cache: Callable
@@ -229,6 +275,12 @@ var _base_props: Array[String] = [] # the plain names
 var _prop_meshes: Dictionary = {} # String -> MultiMeshInstance3D
 var _loose_batches: Dictionary = {} # String -> SimMath.InstanceBatch
 var _chunks: Dictionary = {} # Vector2i -> ChunkData
+var _prepared_chunks: Dictionary = {} # Vector2i -> PreparedLayout
+var _preparing: PreparedLayout
+var _streamed_this_frame := false
+var _dirty_props: Dictionary = {}
+var _loaded: Array[ChunkData] = [] # same iteration order as _chunks, one visibility bit each
+var _visible_mask := 0
 
 # Broadphase grid over the loaded chunks, rebuilt whenever the chunk set changes.
 # Stored as flat cell-sorted arrays (cell c owns entries start[c] .. start[c + 1])
@@ -236,6 +288,9 @@ var _chunks: Dictionary = {} # Vector2i -> ChunkData
 # keys and walking object buckets. Entries keep the order the old dictionary
 # buckets had, so collision results are unchanged.
 var _fast: FastWorld = FastWorld.new()
+var _has_build_ground_arrays := _fast.has_method("build_ground_arrays")
+var _has_build_collider_grid := _fast.has_method("build_collider_grid")
+var _has_pack_visible_scenery := _fast.has_method("pack_visible_scenery")
 var _loose_xs := PackedFloat64Array()
 var _loose_zs := PackedFloat64Array()
 var _loose_rs := PackedFloat64Array()
@@ -257,7 +312,8 @@ var _uprooted: Dictionary = {} # int -> bool
 var _shredded: Dictionary = {} # brush id -> bool
 var _extra: Dictionary = {} # id -> Collider added at run time
 var _next_extra_id := 1
-var _extra_stale := false
+var _dyn_revision := 0
+var _grid_dyn_revision := 0
 var _extra_wait := 0.0
 var _col_flat := PackedByteArray()
 var _flat := PackedByteArray() # FLAT_SPAN x FLAT_SPAN: 1 where a flat-sided wall cell stands
@@ -319,6 +375,7 @@ func _add_prop_batches(key: String) -> void:
 	var prop: Props.PropDef = _props[key]
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = false
 	mm.mesh = prop.mesh
 	mm.custom_aabb = SimMath.HUGE_AABB
 	var mmi := MultiMeshInstance3D.new()
@@ -358,7 +415,6 @@ func _dressed(zone: Biome, prop_name: String) -> String:
 		var own := zone.own_props()
 		for own_name: String in own:
 			_props[zone.id + "/" + own_name] = own[own_name]
-			_add_prop_batches(zone.id + "/" + own_name)
 		if _props.has(key):
 			return key
 	var meshes := BiomeProps.meshes_for(zone.id)
@@ -369,11 +425,9 @@ func _dressed(zone: Biome, prop_name: String) -> String:
 		# ChunkLayout.add_mesh() or brush puts it, and has no collider.
 		var none: Array[Props.LocalCollider] = []
 		_props[key] = Props.PropDef.new(key, meshes[prop_name], none, 1.0, 1.0, true, 0.0, null, null, false)
-		_add_prop_batches(key)
 		return key
 	var base: Props.PropDef = _props[prop_name]
 	_props[key] = Props.PropDef.new(key, meshes[prop_name], base.colliders, base.min_scale, base.max_scale, base.casts_shadow, base.sink, base.loose, base.roots, base.hard)
-	_add_prop_batches(key)
 	return key
 
 
@@ -408,12 +462,21 @@ func dress_props(meshes_by_prop: Dictionary) -> void:
 
 
 func reset_world() -> void:
+	_clear_prepared()
+	_streamed_this_frame = false
+	_visible_mask = 0
+	_dirty_props.clear()
+	_loaded.clear()
+	for mmi: MultiMeshInstance3D in _prop_meshes.values():
+		mmi.visible = false
 	_pending_ground.clear()
 	_loose.clear()
 	_uprooted.clear()
 	_shredded.clear()
 	_extra.clear()
-	_extra_stale = false
+	_dyn_revision = 0
+	_grid_dyn_revision = 0
+	_extra_wait = 0.0
 	if _ground_material is ShaderMaterial:
 		(_ground_material as ShaderMaterial).set_shader_parameter("grid_origin_metres", Biomes.at_index(Route.round_biome).street_origin())
 	_fast.reset_uprooted()
@@ -449,7 +512,23 @@ func _dispose_chunk(chunk: ChunkData) -> void:
 	chunk.nodes.clear()
 
 
+func _discard_prepared(key: Vector2i) -> void:
+	var layout: PreparedLayout = _prepared_chunks[key]
+	for node in layout.chunk.nodes:
+		node.free()
+	layout.chunk.nodes.clear()
+	_dispose_chunk(layout.chunk)
+	_prepared_chunks.erase(key)
+
+
+func _clear_prepared() -> void:
+	for key: Vector2i in _prepared_chunks.keys():
+		_discard_prepared(key)
+
+
 func _exit_tree() -> void:
+	_clear_prepared()
+	_loaded.clear()
 	for chunk: ChunkData in _chunks.values():
 		for r in chunk.rooted:
 			r.group.clear()
@@ -461,16 +540,20 @@ func _exit_tree() -> void:
 
 
 func step_world(dt: float, focus_x: float, focus_z: float) -> void:
-	if not _pending_ground.is_empty():
-		_build_pending_ground()
-	elif _gates_stale:
-		_gates_stale = false
-		_refresh_gates()
+	if not _streamed_this_frame:
+		if not _pending_ground.is_empty():
+			_build_pending_ground()
+		elif _gates_stale:
+			_gates_stale = false
+			_refresh_gates()
+		elif _center_cx != NO_CENTER:
+			_prepare_approaching(focus_x, focus_z)
+		_update_scenery()
 	for i in range(_fading_gates.size() - 1, -1, -1):
 		if not _fading_gates[i].animate(dt):
 			_fading_gates.remove_at(i)
 	_extra_wait -= dt
-	if _extra_stale and _extra_wait <= 0.0:
+	if _grid_dyn_revision != _dyn_revision and _extra_wait <= 0.0:
 		refresh_colliders()
 	_loose.step(dt, focus_x, focus_z, _resolve_callable, _fast)
 	_sync_loose_bounds()
@@ -479,6 +562,7 @@ func step_world(dt: float, focus_x: float, focus_z: float) -> void:
 		if not Roots.sway(plant, dt):
 			_settle(plant)
 	_render_loose()
+	_streamed_this_frame = false
 
 
 func get_loose_bodies() -> Array[LooseSystem.LooseBody]:
@@ -496,6 +580,8 @@ func take_loose(body: LooseSystem.LooseBody) -> void:
 # (Biome.own_props) or a stock one, must have a LooseSpec.
 func drop_loose(prop_name: String, x: float, y: float, z: float, yaw: float = 0.0, scale: float = 1.0) -> LooseSystem.LooseBody:
 	var kind := _dressed(Biomes.at(x, z), prop_name)
+	if not _prop_meshes.has(kind):
+		_add_prop_batches(kind)
 	var body := _loose.spawn(kind, (_props[kind] as Props.PropDef).loose, x, y, z, yaw, scale, scale)
 	_fast.add_loose_bound(body.x, body.z, body.reach)
 	return body
@@ -652,7 +738,9 @@ func update_around(sim_x: float, sim_z: float) -> void:
 			var key := Vector2i(cx + dx, cz + dz)
 			wanted[key] = true
 			if not _chunks.has(key):
-				_chunks[key] = _create_chunk(cx + dx, cz + dz, defer_ground)
+				_streamed_this_frame = true
+				var chunk := _create_chunk(key, defer_ground)
+				_chunks[key] = chunk
 
 	var to_remove: Array[Vector2i] = []
 	for key: Vector2i in _chunks.keys():
@@ -660,15 +748,22 @@ func update_around(sim_x: float, sim_z: float) -> void:
 			to_remove.append(key)
 	for key in to_remove:
 		var chunk: ChunkData = _chunks[key]
+		if chunk.visible:
+			_mark_dirty(chunk)
 		_dispose_chunk(chunk)
 		_chunks.erase(key)
+
+	for key: Vector2i in _prepared_chunks.keys():
+		if maxi(absi(key.x - cx), absi(key.y - cz)) > VIEW_RADIUS_CHUNKS + 1:
+			_discard_prepared(key)
 
 	for i in range(_swaying.size() - 1, -1, -1):
 		var home_key := _swaying[i].chunk_key
 		if not _chunks.has(home_key):
 			_swaying.remove_at(i)
 
-	_rebuild_all_instances()
+	_loaded.assign(_chunks.values())
+	_update_scenery(true)
 	_rebuild_collider_grid()
 	if defer_ground:
 		_gates_stale = true
@@ -972,16 +1067,112 @@ func _build_pending_ground() -> void:
 		return
 
 
-func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
-	var chunk := ChunkData.new()
-	chunk.cx = cx
-	chunk.cz = cz
+# Only one layout on an otherwise idle streaming frame. The centre of a
+# candidate row is prepared first, then its neighbours on either side.
+func _prepare_approaching(x: float, z: float) -> void:
+	var size := DesertTerrain.CHUNK_SIZE
+	var dx := x - (_center_cx + 0.5) * size
+	var dz := z - (_center_cz + 0.5) * size
+	var threshold := size * 0.5 - PREPARE_DISTANCE
+	var col := signi(int(dx)) if absf(dx) >= threshold else 0
+	var row := signi(int(dz)) if absf(dz) >= threshold else 0
+	if col == 0 and row == 0:
+		return
+	var centre := Vector2i(_center_cx, _center_cz)
+	var outer := VIEW_RADIUS_CHUNKS + 1
+	for offset: int in [0, -1, 1, -2, 2]:
+		if col and _try_prepare(centre + Vector2i(col * outer, offset)):
+			return
+		if row and _try_prepare(centre + Vector2i(offset, row * outer)):
+			return
+	if col and row:
+		_try_prepare(centre + Vector2i(col, row) * outer)
+
+
+func _try_prepare(key: Vector2i) -> bool:
+	var layout: PreparedLayout = _prepared_chunks.get(key)
+	if layout != null:
+		if layout.complete or not layout.zone is BiomeRainforest:
+			return false
+		_preparing = layout
+		_finish_layout(layout, 4)
+		_preparing = null
+		return true
+	layout = PreparedLayout.new()
+	_preparing = layout
+	_begin_layout(layout, key)
+	# Mine props still register with MineShift synchronously at activation.
+	if layout.zone.id == "urban":
+		# UrbanLayout writes jobs immediately after add_node. Route them to a
+		# private queue during this synchronous layout, leaving live jobs alone.
+		var live := UrbanLayout._waiting
+		UrbanLayout._waiting = layout.buildings
+		_finish_layout(layout)
+		UrbanLayout._waiting = live
+	elif layout.zone.id in ["desert", "plains", "rainforest", "magma", "hell", "suburban", "highway"]:
+		_finish_layout(layout, 4)
+	_preparing = null
+	_prepared_chunks[key] = layout
+	return true
+
+
+func _activate_node(node: Node3D, buildings: Array[Dictionary]) -> void:
+	add_child(node)
+	if buildings.is_empty() or buildings[0].node.get_ref() != node:
+		return
+	# Match UrbanLayout._raise using the centre at the actual crossing.
+	var job: Dictionary = buildings.pop_front()
+	var slab: UrbanPlan.Slab = job.slab
+	if view_centre().distance_to(job.mid) - maxf(slab.hx, slab.hz) > UrbanLayout.WAITS_AT:
+		UrbanLayout._waiting.append(job)
+	else:
+		UrbanLayout._build(job)
+
+
+func _create_chunk(key: Vector2i, defer_ground: bool) -> ChunkData:
+	var layout: PreparedLayout = _prepared_chunks.get(key)
+	if layout != null:
+		for condition in layout.conditions:
+			if not condition.call():
+				_discard_prepared(key)
+				layout = null
+				break
+	if layout == null:
+		layout = PreparedLayout.new()
+		_begin_layout(layout, key)
+	else:
+		_prepared_chunks.erase(key)
+		for action in layout.actions:
+			action.call()
+		# A mine prop can still be broken after its old chunk streamed out.
+		# Read persistent state only now, before publishing the staged roots.
+		if not _uprooted.is_empty():
+			for plant in layout.chunk.rooted:
+				if _uprooted.has(plant.id):
+					plant.state = PLANT_UPROOTED
+					plant.list[plant.index] = HIDDEN_PLANT
+					if layout.complete and _has_pack_visible_scenery:
+						(layout.chunk.parts[plant.prop_name] as SceneryPart).write(plant.index, HIDDEN_PLANT)
+	var chunk := layout.chunk
 	if defer_ground:
 		_pending_ground.append(chunk)
 	else:
-		chunk.ground = _create_ground(cx, cz)
+		chunk.ground = _create_ground(key.x, key.y)
 		add_child(chunk.ground)
+	if not layout.complete:
+		_finish_layout(layout)
+	for prop_name: String in chunk.placements:
+		if not _prop_meshes.has(prop_name):
+			_add_prop_batches(prop_name)
+	return chunk
 
+
+func _begin_layout(layout: PreparedLayout, key: Vector2i) -> void:
+	var cx := key.x
+	var cz := key.y
+	var chunk := ChunkData.new()
+	chunk.cx = cx
+	chunk.cz = cz
 	var rng := SimMath.SeededRng.new(int(floor(SimMath.hash2(cx, cz) * 4294967296.0)))
 	var origin_x := float(cx) * DesertTerrain.CHUNK_SIZE
 	var origin_z := float(cz) * DesertTerrain.CHUNK_SIZE
@@ -990,7 +1181,6 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 	chunk.zone = zone
 	chunk.path_clear = Route.path_style_at(mid_x).x + PATH_SHOULDER
 
-	var layout := ChunkLayout.new()
 	layout.world = self
 	layout.chunk = chunk
 	layout.zone = zone
@@ -1018,8 +1208,24 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 	_place_solid_ground(chunk, origin_x, origin_z)
 	_place_lot_buildings(chunk, origin_x, origin_z)
 	_place_path_wrecks(chunk, origin_x, origin_z)
-	_place_features(layout)
-	zone.lay_out_chunk(layout)
+
+
+func _finish_layout(layout: PreparedLayout, rows: int = RainforestCover.SIDE) -> void:
+	var chunk := layout.chunk
+	var zone := layout.zone
+	var rng := layout.rng
+	var origin_x := layout.x0
+	var origin_z := layout.z0
+	if layout.forest_row == 0:
+		_place_features(layout)
+	if zone is BiomeRainforest:
+		var end := mini(layout.forest_row + rows, RainforestCover.SIDE)
+		(zone as BiomeRainforest).lay_out_rows(layout, layout.forest_row, end)
+		layout.forest_row = end
+		if end < RainforestCover.SIDE:
+			return
+	else:
+		zone.lay_out_chunk(layout)
 
 	var has_ruins := false
 	var ruins_x := 0.0
@@ -1072,8 +1278,11 @@ func _create_chunk(cx: int, cz: int, defer_ground: bool = false) -> ChunkData:
 			lerpf(zone.brush_scale.x, zone.brush_scale.y, rng.next()), rng.next() * TAU,
 		)
 	_sort_brush(chunk)
-
-	return chunk
+	for prop_name: String in chunk.placements:
+		_pack_part(chunk, prop_name)
+	if _has_build_collider_grid:
+		_pack_grid_records(chunk)
+	layout.complete = true
 
 
 # Sets down the biome's features (Biome.features) that fall in a chunk: props
@@ -1128,11 +1337,7 @@ func _place_feature(layout: ChunkLayout, row: Dictionary, count: int, along: flo
 # them off the railway and the path, and out of depot yards, outposts and
 # solid ground.
 func _place_decor(chunk: ChunkData, prop_name: String, x: float, z: float, yaw: float, rng: SimMath.SeededRng) -> void:
-	if Rails.near_track(x, z, Rails.TRACK_DECOR_CLEARANCE) or Rails.near_depot(x, z, -8.0):
-		return
-	if Route.near_path(x, z, chunk.path_clear - PATH_SHOULDER + 0.5) or Route.near_outpost(x, z, -20.0):
-		return
-	if chunk.solid_cells != 0 and _in_solid_cell(chunk, x, z):
+	if _near_infrastructure(chunk, x, z) or (chunk.solid_cells != 0 and _in_solid_cell(chunk, x, z)):
 		return
 	_place(chunk, prop_name, x, z, yaw, rng)
 
@@ -1329,8 +1534,7 @@ func _place_path_wrecks(chunk: ChunkData, origin_x: float, origin_z: float) -> v
 
 # --- brush: plants only the car meets ------------------------------------------
 
-func _add_brush(chunk: ChunkData, x: float, z: float, scale: float, yaw: float) -> void:
-	var zone := chunk.zone
+func _near_infrastructure(chunk: ChunkData, x: float, z: float) -> bool:
 	# Most chunks are nowhere near the railway or the path: asked once of the
 	# whole chunk, the answer spares every plant of it the question.
 	if chunk.brush_near < 0:
@@ -1343,8 +1547,13 @@ func _add_brush(chunk: ChunkData, x: float, z: float, scale: float, yaw: float) 
 		if Route.near_path(mid_x, mid_z, chunk.path_clear - PATH_SHOULDER + 0.5 + reach) or Route.near_outpost(mid_x, mid_z, -20.0 + reach):
 			chunk.brush_near |= 2
 	if (chunk.brush_near & 1) != 0 and (Rails.near_track(x, z, Rails.TRACK_DECOR_CLEARANCE) or Rails.near_depot(x, z, -8.0)):
-		return
-	if (chunk.brush_near & 2) != 0 and (Route.near_path(x, z, chunk.path_clear - PATH_SHOULDER + 0.5) or Route.near_outpost(x, z, -20.0)):
+		return true
+	return (chunk.brush_near & 2) != 0 and (Route.near_path(x, z, chunk.path_clear - PATH_SHOULDER + 0.5) or Route.near_outpost(x, z, -20.0))
+
+
+func _add_brush(chunk: ChunkData, x: float, z: float, scale: float, yaw: float) -> void:
+	var zone := chunk.zone
+	if _near_infrastructure(chunk, x, z):
 		return
 	if x * x + z * z < SPAWN_CLEARING * SPAWN_CLEARING * 0.25 or (chunk.solid_cells != 0 and _in_solid_cell(chunk, x, z)):
 		return
@@ -1355,14 +1564,15 @@ func _add_brush(chunk: ChunkData, x: float, z: float, scale: float, yaw: float) 
 	var prop: Props.PropDef = _props[chunk.brush_key]
 	var xform := SimMath.sim_transform(x, DesertTerrain.ground_height(x, z) - prop.sink * scale, z, yaw, 0.0, 0.0, scale, scale, scale)
 	var radius := zone.brush_radius * scale
-	var slot := -1
+	if not chunk.placements.has(chunk.brush_key):
+		chunk.placements[chunk.brush_key] = []
+	var list: Array = chunk.placements[chunk.brush_key]
+	var slot := list.size()
+	# Reserve the slot even across reloads so regrowth is also a single patch.
 	if _shredded.has(_brush_id(chunk, chunk.brush.size())):
 		radius = -radius
+		list.append(Transform3D(Basis.from_scale(Vector3.ZERO), xform.origin))
 	else:
-		if not chunk.placements.has(chunk.brush_key):
-			chunk.placements[chunk.brush_key] = []
-		var list: Array = chunk.placements[chunk.brush_key]
-		slot = list.size()
 		list.append(xform)
 	chunk.brush.append(Vector3(x, z, radius))
 	chunk.brush_slot.append(slot)
@@ -1430,21 +1640,9 @@ func _set_brush(chunk: ChunkData, index: int, alive: bool) -> void:
 		_shredded[id] = true
 		if on_brush_shredded.is_valid():
 			on_brush_shredded.call(plant.x, plant.y)
-	var list: Array = chunk.placements.get(chunk.brush_key, [])
 	var slot := chunk.brush_slot[index]
-	if slot < 0:
-		# It was shredded before the chunk streamed in, so it has no instance
-		# to bring back until the chunk is drawn again.
-		if alive:
-			if not chunk.placements.has(chunk.brush_key):
-				chunk.placements[chunk.brush_key] = list
-			chunk.brush_slot[index] = list.size()
-			list.append(chunk.brush_xform[index])
-			_rebuild_instances_of(chunk.brush_key)
-		return
 	var xform := chunk.brush_xform[index] if alive else Transform3D(Basis().scaled(Vector3.ZERO), chunk.brush_xform[index].origin)
-	list[slot] = xform
-	(_prop_meshes[chunk.brush_key] as MultiMeshInstance3D).multimesh.set_instance_transform(chunk.brush_base + slot, xform)
+	_patch_instance(chunk, chunk.brush_key, slot, xform)
 
 
 # --- colliders added while playing ---------------------------------------------
@@ -1459,17 +1657,18 @@ func add_collider(x: float, z: float, radius: float, hard: bool = true) -> int:
 	col.id = _next_extra_id
 	_next_extra_id += 1
 	_extra[col.id] = col
-	_extra_stale = true
+	_dyn_revision += 1
 	return col.id
 
 
 func remove_collider(id: int) -> void:
 	if _extra.erase(id):
-		_extra_stale = true
+		_dyn_revision += 1
 
 
 func refresh_colliders() -> void:
-	_extra_stale = false
+	if _grid_dyn_revision == _dyn_revision:
+		return
 	_extra_wait = EXTRA_REBUILD_SECONDS
 	if _center_cx != NO_CENTER:
 		_rebuild_collider_grid()
@@ -1576,6 +1775,13 @@ func _place_depot(chunk: ChunkData, origin_x: float, origin_z: float) -> void:
 		chunk.colliders.append(Collider.new(at.x, at.y, local.z, true, owner))
 	if depot.x < origin_x or depot.x >= origin_x + DesertTerrain.CHUNK_SIZE or depot.y < origin_z or depot.y >= origin_z + DesertTerrain.CHUNK_SIZE:
 		return
+	if _preparing:
+		_preparing.actions.append(_announce_depot.bind(depot))
+	else:
+		_announce_depot(depot)
+
+
+func _announce_depot(depot: Vector3) -> void:
 	var depot_id := "depot:%d:%d" % [int(round(depot.x)), int(round(depot.y))]
 	if not _spawned_caches.has(depot_id):
 		_spawned_caches[depot_id] = true
@@ -2100,6 +2306,13 @@ func _emit_scrap_group(chunk: ChunkData, positions: PackedVector2Array) -> void:
 		return
 	var cache_id := "%d:%d:%d" % [chunk.cx, chunk.cz, chunk.cache_count]
 	chunk.cache_count += 1
+	if _preparing:
+		_preparing.actions.append(_announce_cache.bind(cache_id, positions))
+	else:
+		_announce_cache(cache_id, positions)
+
+
+func _announce_cache(cache_id: String, positions: PackedVector2Array) -> void:
 	if not _spawned_caches.has(cache_id):
 		_spawned_caches[cache_id] = true
 		if on_spawn_cache.is_valid():
@@ -2213,7 +2426,7 @@ func _place(
 	if prop.loose != null:
 		var chunk_key_num := (chunk.cx + 32768) * 65536 + (chunk.cz + 32768)
 		var rid := chunk_key_num * ROOTED_ID_STRIDE + chunk.rooted.size()
-		var alive := not _uprooted.has(rid)
+		var alive := _preparing != null or not _uprooted.has(rid)
 		var rooted := Rooted.new()
 		rooted.id = rid
 		rooted.prop_name = prop_name
@@ -2294,7 +2507,6 @@ func _hits_loose_points(
 
 func _uproot(plant: Rooted) -> void:
 	var members: Array = plant.group if plant.group.size() > 0 else [plant]
-	var touched: Dictionary = {}
 	for member: Rooted in members:
 		var prop: Props.PropDef = _props[member.prop_name]
 		if prop.loose == null or member.state == PLANT_UPROOTED:
@@ -2305,12 +2517,11 @@ func _uproot(plant: Rooted) -> void:
 		member.state = PLANT_UPROOTED
 		_uprooted[member.id] = true
 		_fast.mark_uprooted(member.id)
-		member.list[member.index] = Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0.0, -9999.0, 0.0))
-		touched[member.prop_name] = true
+		var chunk: ChunkData = _chunks.get(member.chunk_key)
+		if chunk != null and is_same(chunk.placements.get(member.prop_name), member.list):
+			_patch_instance(chunk, member.prop_name, member.index, HIDDEN_PLANT)
 		var spawned := _loose.spawn(member.prop_name, prop.loose, member.x, member.y, member.z, member.yaw, member.scale, member.scale_y)
 		_fast.add_loose_bound(spawned.x, spawned.z, spawned.reach)
-	for prop_name: String in touched.keys():
-		_rebuild_instances_of(prop_name)
 
 
 func _bend(plant: Rooted) -> void:
@@ -2320,9 +2531,8 @@ func _bend(plant: Rooted) -> void:
 		_settle(_swaying[0])
 	plant.state = PLANT_SWAYING
 	plant.saved_xform = plant.list[plant.index]
-	plant.list[plant.index] = Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0.0, -9999.0, 0.0))
+	_patch_instance(_chunks[plant.chunk_key], plant.prop_name, plant.index, HIDDEN_PLANT)
 	_swaying.append(plant)
-	_rebuild_instances_of(plant.prop_name)
 
 
 func _settle(plant: Rooted) -> void:
@@ -2334,9 +2544,8 @@ func _settle(plant: Rooted) -> void:
 	if plant.state != PLANT_SWAYING:
 		return
 	plant.state = PLANT_ROOTED
-	plant.list[plant.index] = plant.saved_xform
+	_patch_instance(_chunks[plant.chunk_key], plant.prop_name, plant.index, plant.saved_xform)
 	plant.saved_xform = null
-	_rebuild_instances_of(plant.prop_name)
 
 
 func _render_loose() -> void:
@@ -2369,35 +2578,92 @@ func _render_loose() -> void:
 		batch.commit()
 
 
-func _rebuild_all_instances() -> void:
-	for prop_name: String in _props.keys():
-		_rebuild_instances_of(prop_name)
+func _pack_part(chunk: ChunkData, key: String) -> void:
+	var part := SceneryPart.new()
+	chunk.parts[key] = part
+	if _has_pack_visible_scenery:
+		var list: Array = chunk.placements[key]
+		part.buffer.resize(list.size() * 12)
+		for i in list.size():
+			part.write(i, list[i])
 
 
-func _rebuild_instances_of(prop_name: String) -> void:
-	var mmi: MultiMeshInstance3D = _prop_meshes[prop_name]
-	var total := 0
-	for chunk: ChunkData in _chunks.values():
-		if chunk.placements.has(prop_name):
-			total += (chunk.placements[prop_name] as Array).size()
-	if total == 0:
-		mmi.visible = false
+func _patch_instance(chunk: ChunkData, key: String, slot: int, xf: Transform3D) -> void:
+	chunk.placements[key][slot] = xf
+	var part: SceneryPart = chunk.parts[key]
+	if _has_pack_visible_scenery:
+		part.write(slot, xf)
+	if part.base >= 0:
+		var mmi: MultiMeshInstance3D = _prop_meshes[key]
+		mmi.multimesh.set_instance_transform(part.base + slot, xf)
+
+
+func _mark_dirty(chunk: ChunkData) -> void:
+	for key: String in chunk.parts:
+		_dirty_props[key] = true
+
+
+func _update_scenery(streamed: bool = false) -> void:
+	var mask := 0
+	for i in _loaded.size():
+		var chunk := _loaded[i]
+		if not SimMath.view_active or SimMath.in_view((chunk.cx + 0.5) * DesertTerrain.CHUNK_SIZE, (chunk.cz + 0.5) * DesertTerrain.CHUNK_SIZE, SCENERY_PAD):
+			mask |= 1 << i
+	if not streamed and mask == _visible_mask:
 		return
+	_visible_mask = mask
+	# Streaming may have shifted the mask indices. Compare visibility on the
+	# chunks themselves so retained, unchanged parts keep their existing slots.
+	for i in _loaded.size():
+		var chunk := _loaded[i]
+		var shown := (mask & (1 << i)) != 0
+		if chunk.visible != shown:
+			chunk.visible = shown
+			_mark_dirty(chunk)
+	for key: String in _dirty_props:
+		_rebuild_instances_of(key)
+	_dirty_props.clear()
+
+
+func _rebuild_instances_of(key: String) -> void:
+	var mmi: MultiMeshInstance3D = _prop_meshes[key]
 	var mm := mmi.multimesh
-	if mm.instance_count < total:
-		mm.instance_count = total
-	var idx := 0
-	for chunk: ChunkData in _chunks.values():
-		if not chunk.placements.has(prop_name):
+	var transforms := PackedFloat32Array()
+	var offsets := PackedInt32Array()
+	var counts := PackedInt32Array()
+	var shown := PackedByteArray()
+	var total := 0
+	for chunk in _loaded:
+		var part: SceneryPart = chunk.parts.get(key)
+		if part == null:
 			continue
-		var list: Array = chunk.placements[prop_name]
-		if chunk.brush_key == prop_name:
-			chunk.brush_base = idx
-		for xform: Transform3D in list:
-			mm.set_instance_transform(idx, xform)
-			idx += 1
-	mm.visible_instance_count = idx
-	mmi.visible = idx > 0
+		if not chunk.visible:
+			part.base = -1
+			continue
+		var count := (chunk.placements[key] as Array).size()
+		part.base = total
+		total += count
+		if _has_pack_visible_scenery:
+			offsets.append(transforms.size() / 12)
+			counts.append(count)
+			shown.append(1)
+			transforms.append_array(part.buffer)
+	if total > mm.instance_count:
+		mm.instance_count = maxi(total, maxi(8, mm.instance_count * 2))
+	var packed := 0
+	if total > 0 and _has_pack_visible_scenery:
+		packed = _fast.call("pack_visible_scenery", transforms, offsets, counts, shown, mm.get_rid())
+	# The dummy renderer exposes no capacity through the RID even after
+	# instance_count is set. Keep resource counts and slots valid there too.
+	if packed != total:
+		var idx := 0
+		for chunk in _loaded:
+			if chunk.visible and chunk.placements.has(key):
+				for xf: Transform3D in chunk.placements[key]:
+					mm.set_instance_transform(idx, xf)
+					idx += 1
+	mm.visible_instance_count = total
+	mmi.visible = total > 0
 
 
 func _clear_collider_grid() -> void:
@@ -2438,10 +2704,123 @@ func shove_enemy(enemy: Variant, radius: float, mass: float) -> void:
 	shove(enemy, radius, mass, _enemy_shove)
 
 
+func _pack_colliders(colliders: Array) -> PackedFloat64Array:
+	var cols := PackedFloat64Array()
+	cols.resize(colliders.size() * 5)
+	var i := 0
+	for col: Collider in colliders:
+		cols[i] = col.x
+		cols[i + 1] = col.z
+		cols[i + 2] = col.r
+		cols[i + 3] = float(col.hard)
+		cols[i + 4] = float(col.flat)
+		i += 5
+	return cols
+
+
+# Static records stay with the layout. FastWorld.mark_uprooted filters dead
+# roots by ID on every rebuild, preserving alignment with the object list.
+func _pack_grid_records(chunk: ChunkData) -> void:
+	var roots := PackedFloat64Array()
+	roots.resize(chunk.rooted.size() * 5)
+	var i := 0
+	for plant in chunk.rooted:
+		roots[i] = plant.x
+		roots[i + 1] = plant.z
+		roots[i + 2] = plant.r
+		roots[i + 3] = plant.hold
+		roots[i + 4] = plant.id
+		i += 5
+	chunk.grid_records = [_pack_colliders(chunk.colliders), roots, chunk.rooted]
+
+
+func _build_native_grid() -> void:
+	var records := []
+	for chunk in _loaded:
+		records.append(chunk.grid_records)
+	var dyn_cols := PackedFloat32Array()
+	dyn_cols.resize(_extra.size() * 5)
+	var i := 0
+	for col: Collider in _extra.values():
+		dyn_cols[i] = col.x
+		dyn_cols[i + 1] = col.z
+		dyn_cols[i + 2] = col.r
+		# A rounded position or radius can even put a collider in another
+		# cell. Keep the entire tail in order at double precision in that case.
+		if dyn_cols[i] != col.x or dyn_cols[i + 1] != col.z or dyn_cols[i + 2] != col.r:
+			records.append([_pack_colliders(_extra.values()), PackedFloat64Array()])
+			dyn_cols.clear()
+			break
+		dyn_cols[i + 3] = float(col.hard)
+		dyn_cols[i + 4] = float(col.flat)
+		i += 5
+	var result: Array = _fast.call("build_collider_grid", records, dyn_cols, _grid_ox, _grid_oz, GRID_SPAN, COLLIDER_CELL)
+	if not _valid_grid(result):
+		_build_script_grid()
+		return
+	_col_start = result[0]
+	_col_x = result[1]
+	_col_z = result[2]
+	_col_r = result[3]
+	_col_hard = result[4]
+	_col_flat = result[5]
+	_root_start = result[6]
+	_root_x = result[7]
+	_root_z = result[8]
+	_root_r = result[9]
+	_root_hold = result[10]
+	_root_obj.assign(result[12])
+
+
+static func _valid_grid(result: Array) -> bool:
+	if result.size() != 13:
+		return false
+	for base: int in [0, 6]:
+		if not result[base] is PackedInt32Array or result[base].size() != GRID_SPAN * GRID_SPAN + 1:
+			return false
+		var count: int = result[base][-1]
+		for i in range(base + 1, 6 if base == 0 else 13):
+			if result[i] == null or result[i].size() != count:
+				return false
+	return true
+
+
 func _rebuild_collider_grid() -> void:
 	_grid_ox = (_center_cx - VIEW_RADIUS_CHUNKS) * 4 - GRID_MARGIN
 	_grid_oz = (_center_cz - VIEW_RADIUS_CHUNKS) * 4 - GRID_MARGIN
 
+	if _has_build_collider_grid:
+		_build_native_grid()
+	else:
+		_build_script_grid()
+	_grid_dyn_revision = _dyn_revision
+
+	# The squares the car meets flat-sided walls as.
+	_flat_any = false
+	_pusher = null
+	for chunk: ChunkData in _chunks.values():
+		if chunk.zone != null and chunk.zone.pushes_out:
+			_pusher = chunk.zone
+		if not chunk.solid_flat or chunk.solid_cells == 0:
+			continue
+		if not _flat_any:
+			_flat_any = true
+			_flat.resize(FLAT_SPAN * FLAT_SPAN)
+			_flat.fill(0)
+		var per_cell := 8 / chunk.solid_side # flat cells to one wall cell, along a side
+		for cell_z in chunk.solid_side:
+			for cell_x in chunk.solid_side:
+				if (chunk.solid_cells & (1 << (cell_z * chunk.solid_side + cell_x))) == 0:
+					continue
+				for sub_z in per_cell:
+					for sub_x in per_cell:
+						var fx := chunk.cx * 8 + cell_x * per_cell + sub_x - _grid_ox * 2
+						var fz := chunk.cz * 8 + cell_z * per_cell + sub_z - _grid_oz * 2
+						if fx >= 0 and fx < FLAT_SPAN and fz >= 0 and fz < FLAT_SPAN:
+							_flat[fz * FLAT_SPAN + fx] = 1
+
+
+func _build_script_grid() -> void:
 	# Counting sort: tally each cell's entries, turn the tallies into start
 	# offsets, then drop every entry into its cell in the original order.
 	var col_fill := PackedInt32Array()
@@ -2492,30 +2871,6 @@ func _rebuild_collider_grid() -> void:
 			_fill_collider(col, col_fill)
 	for col: Collider in _extra.values():
 		_fill_collider(col, col_fill)
-
-	# The squares the car meets flat-sided walls as.
-	_flat_any = false
-	_pusher = null
-	for chunk: ChunkData in _chunks.values():
-		if chunk.zone != null and chunk.zone.pushes_out:
-			_pusher = chunk.zone
-		if not chunk.solid_flat or chunk.solid_cells == 0:
-			continue
-		if not _flat_any:
-			_flat_any = true
-			_flat.resize(FLAT_SPAN * FLAT_SPAN)
-			_flat.fill(0)
-		var per_cell := 8 / chunk.solid_side # flat cells to one wall cell, along a side
-		for cell_z in chunk.solid_side:
-			for cell_x in chunk.solid_side:
-				if (chunk.solid_cells & (1 << (cell_z * chunk.solid_side + cell_x))) == 0:
-					continue
-				for sub_z in per_cell:
-					for sub_x in per_cell:
-						var fx := chunk.cx * 8 + cell_x * per_cell + sub_x - _grid_ox * 2
-						var fz := chunk.cz * 8 + cell_z * per_cell + sub_z - _grid_oz * 2
-						if fx >= 0 and fx < FLAT_SPAN and fz >= 0 and fz < FLAT_SPAN:
-							_flat[fz * FLAT_SPAN + fx] = 1
 
 	var root_ids := PackedInt64Array()
 	root_ids.resize(root_total)
@@ -2578,14 +2933,61 @@ static func _tallies_to_starts(tally: PackedInt32Array, starts: PackedInt32Array
 
 
 func _create_ground(cx: int, cz: int) -> MeshInstance3D:
-	# Runs for a whole row of chunks whenever the car crosses a chunk edge, so
-	# it writes the vertex arrays directly rather than going through
-	# SurfaceTool one call per vertex, and samples each grid corner once.
 	var cells := DesertTerrain.CHUNK_CELLS
 	var side := cells + 1
 	var base_ix := cx * cells
 	var base_iz := cz * cells
+	# Route already applies the round origin. UV2 has just one style per column.
+	var corners := Route.path_coords_grid(float(base_ix) * DesertTerrain.CELL_SIZE, float(base_iz) * DesertTerrain.CELL_SIZE, DesertTerrain.CELL_SIZE, side, PATH_PAINT_REACH)
+	var on_path := not corners.is_empty()
+	var styles := PackedVector2Array()
+	if on_path:
+		styles.resize(side)
+		for local_x in side:
+			styles[local_x] = Route.path_style_at(float(base_ix + local_x) * DesertTerrain.CELL_SIZE)
 
+	# Three numbers of a biome's own at each corner, for the ground shader
+	# (CUSTOM0): see ground_field.
+	var field := PackedFloat32Array()
+	if ground_field.is_valid():
+		field = ground_field.call(base_ix, base_iz, side)
+	var has_field := field.size() == side * side * 3
+	var arrays: Array
+	var flags := 0
+	if _has_build_ground_arrays:
+		if on_path:
+			corners.append_array(styles)
+		arrays = _fast.call("build_ground_arrays", base_ix, base_iz, side, DesertTerrain.CELL_SIZE, corners, field, has_field)
+	var n := cells * cells * 6
+	var valid := arrays.size() == Mesh.ARRAY_MAX
+	if valid:
+		for slot: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+			if arrays[slot] == null or arrays[slot].size() != n:
+				valid = false
+				break
+	if valid and has_field:
+		valid = arrays[Mesh.ARRAY_CUSTOM0] is PackedFloat32Array and arrays[Mesh.ARRAY_CUSTOM0].size() == n * 4
+		flags = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	if not valid:
+		arrays = _script_ground_arrays(base_ix, base_iz, side, corners, styles, field, has_field)
+		if has_field:
+			flags = Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	var ground_mesh := ArrayMesh.new()
+	ground_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+	var ground := MeshInstance3D.new()
+	ground.name = "Ground_%d_%d" % [cx, cz]
+	ground.mesh = ground_mesh
+	ground.material_override = _ground_material
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return ground
+
+
+func _script_ground_arrays(
+	base_ix: int, base_iz: int, side: int, corners: PackedVector2Array,
+	styles: PackedVector2Array, field: PackedFloat32Array, has_field: bool,
+) -> Array:
+	var cells := side - 1
+	var on_path := not corners.is_empty()
 	var heights := _ground_heights
 	heights.resize(side * side)
 	for local_z in side:
@@ -2607,23 +3009,10 @@ func _create_ground(cx: int, cz: int) -> MeshInstance3D:
 	var path_style := PackedVector2Array()
 	path_at.resize(vertex_count)
 	path_style.resize(vertex_count)
-	var corners := Route.path_coords_grid(float(base_ix) * DesertTerrain.CELL_SIZE, float(base_iz) * DesertTerrain.CELL_SIZE, DesertTerrain.CELL_SIZE, side, PATH_PAINT_REACH)
-	var on_path := not corners.is_empty()
-	var styles := PackedVector2Array()
-	if on_path:
-		styles.resize(side)
-		for local_x in side:
-			styles[local_x] = Route.path_style_at(float(base_ix + local_x) * DesertTerrain.CELL_SIZE)
-	else:
+	if not on_path:
 		path_at.fill(Vector2(Route.FAR_FROM_PATH, 0.0))
 		path_style.fill(Vector2(1.0, 0.0))
 
-	# Three numbers of a biome's own at each corner, for the ground shader
-	# (CUSTOM0): see ground_field.
-	var field := PackedFloat32Array()
-	if ground_field.is_valid():
-		field = ground_field.call(base_ix, base_iz, side)
-	var has_field := field.size() == side * side * 3
 	var custom := PackedFloat32Array()
 	if has_field:
 		custom.resize(vertex_count * 3)
@@ -2720,16 +3109,6 @@ func _create_ground(cx: int, cz: int) -> MeshInstance3D:
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_TEX_UV] = path_at
 	arrays[Mesh.ARRAY_TEX_UV2] = path_style
-	var ground_mesh := ArrayMesh.new()
 	if has_field:
 		arrays[Mesh.ARRAY_CUSTOM0] = custom
-		ground_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
-	else:
-		ground_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-
-	var ground := MeshInstance3D.new()
-	ground.name = "Ground_%d_%d" % [cx, cz]
-	ground.mesh = ground_mesh
-	ground.material_override = _ground_material
-	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return ground
+	return arrays

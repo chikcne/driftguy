@@ -380,7 +380,13 @@ class EnemySpec:
 
 class Enemy:
 	extends FastEnemy
-	var rally_timer := 0.0
+	var rally_owner: SpecialRaiders
+	var rally_timer := 0.0:
+		set(value):
+			# Biome bosses can grant rally too, even with no drummer alive.
+			if value > 0.0 and rally_timer <= 0.0 and rally_owner != null:
+				rally_owner.note_rally(self)
+			rally_timer = value
 	var tier := 0 # a nemesis's tier, counted from 1; 0 for everything else
 	var nemesis_of := "" # the id of the biome it is the nemesis of
 	var final_boss := false
@@ -421,6 +427,7 @@ class Spawner:
 	extends RefCounted
 	const RECYCLE_DISTANCE := 215.0
 	const FIELD_HEADROOM := 12 # the waves stop this far short of the biome's cap, for packs and specials
+	static var _keep_kinds := PackedStringArray(["rig"])
 	const EVICT_MIN_DISTANCE := 55.0 # a field raider nearer than this is never sent off to make room
 	const CATCH_UP_FROM := 40.0 # metres astern at which a pursuer is given Biome.catch_up
 	const CATCH_UP_ACCEL := 14.0
@@ -692,14 +699,22 @@ class Spawner:
 		var boost := biome.catch_up
 		var dt := frame_dt * float(TEND_STRIDE)
 		var active := enemies.active
+		var car_x := car.x
+		var car_z := car.z
+		const NEAR := minf(RECYCLE_DISTANCE, minf(CATCH_UP_FROM, STUCK_RANGE)) - 0.01
 		_tend_phase = (_tend_phase + 1) % TEND_STRIDE
 		for index in range(_tend_phase, active.size(), TEND_STRIDE):
 			var enemy := active[index]
+			var dx := enemy.x - car_x
+			var dz := enemy.z - car_z
+			# Inside every threshold the only possible change is clearing
+			# a previous stuck timer. Avoid reading the spec and velocity.
+			var distance_sq := dx * dx + dz * dz
+			if distance_sq < NEAR * NEAR and enemy.stuck == 0.0:
+				continue
 			var spec := enemy.spec
 			if not spec.recycles or enemy.keep:
 				continue
-			var dx := enemy.x - car.x
-			var dz := enemy.z - car.z
 			var lost := absf(dx) >= RECYCLE_DISTANCE or absf(dz) >= RECYCLE_DISTANCE
 			if not lost:
 				var along := dx * fx + dz * fz
@@ -718,8 +733,8 @@ class Spawner:
 								enemy.vz += hz * step
 				if not lost and not spec.monster:
 					if (
-						enemy.vx * enemy.vx + enemy.vz * enemy.vz < STUCK_SPEED * STUCK_SPEED
-						and dx * dx + dz * dz > STUCK_RANGE * STUCK_RANGE
+						distance_sq > STUCK_RANGE * STUCK_RANGE
+						and enemy.vx * enemy.vx + enemy.vz * enemy.vz < STUCK_SPEED * STUCK_SPEED
 						and enemy.net_timer <= 0.0 and enemy.seize_timer <= 0.0
 					):
 						enemy.stuck += dt
@@ -754,7 +769,8 @@ class Spawner:
 	func _enter_biome(here: Biome, time_s: float, enemies: EnemySystem) -> void:
 		biome = here
 		current = here
-		enemies.variants.warm_looks(here.id)
+		if enemies.director == null:
+			enemies.variants.warm_looks(here.id)
 		base_hp = here.baseline_of("hp")
 		base_damage = here.baseline_of("damage")
 		base_count = here.baseline_of("count")
@@ -832,6 +848,12 @@ class Spawner:
 	# must come (a nemesis) then goes over the limit.
 	func make_room(enemies: EnemySystem, car: CarBody, count: int, limit: int, always: bool = false) -> bool:
 		var over := alive(enemies) + count - limit
+		if over > 0 and enemies._can_evict:
+			enemies._sync_view()
+			var indices: PackedInt32Array = enemies._fast.call("evict_farthest_for_room", over, car.x, car.z, _keep_kinds)
+			for index in indices:
+				enemies._dismiss_at(index)
+			return always or indices.size() == over
 		while over > 0:
 			var furthest: Enemy = null
 			var furthest_sq := EVICT_MIN_DISTANCE * EVICT_MIN_DISTANCE
@@ -1333,6 +1355,12 @@ var _grid_next := PackedInt32Array()
 var _grid_ox := -GRID_HALF
 var _grid_oz := -GRID_HALF
 var _fast: FastEnemySystem = FastEnemySystem.new()
+var _can_set_active := _fast.has_method("set_active")
+var _can_evict := _can_set_active and _fast.has_method("evict_farthest_for_room")
+var _can_brake := _fast.has_method("set_freeze_braking")
+var _can_drive := _fast.has_method("drive_toward_one")
+var _can_steer := ClassDB.class_has_method("FastWorld", "steer_around_obstacles_xy")
+var _can_bomb := _fast.has_method("configure_bombers")
 var _batch_nodes: Array[MultiMeshInstance3D] = []
 var _wreck_batch_nodes: Array[MultiMeshInstance3D] = []
 # The native renderer draws vehicles from VEHICLE_SLOTS mesh batches. Six
@@ -1371,7 +1399,11 @@ var _on_throw_molotov: Callable # this frame's update_enemies(on_throw_molotov)
 func setup(base_material: StandardMaterial3D) -> void:
 	_coats.name = "RaiderCoats"
 	add_child(_coats)
-	_coats.setup()
+	if _can_set_active:
+		_fast.call("set_active", active)
+	if _can_brake:
+		_fast.call("set_freeze_braking", FROZEN_BRAKE)
+	_coats.setup(_fast if _can_set_active else null)
 	specs = build_specs()
 	variants.setup(self)
 	for biome in Biomes.all():
@@ -1547,6 +1579,19 @@ func apply_tuning() -> void:
 			spec.speed *= _speed_baseline
 			if hp_before > 0.0:
 				_rescale_health(spec, spec.hp / hp_before)
+	configure_bombers()
+
+
+func configure_bombers() -> void:
+	if not _can_bomb or specials == null:
+		return
+	var fuses := {}
+	for id: String in specs:
+		var spec: EnemySpec = specs[id]
+		if spec.kind == "bomber" and spec.custom_raider and spec.driver == null:
+			fuses[id] = spec.trait_of("fuse_seconds", DevTuning.bomber_fuse_seconds)
+	_fast.call("configure_bombers", fuses, DevTuning.bomber_prime_range, DevTuning.bomber_hurt_prime_frac,
+		DevTuning.bomber_prime_speed_mult, specials.on_fx)
 
 
 # How much faster than stock everything moves in the biome the car is in.
@@ -1554,7 +1599,10 @@ func set_speed_baseline(scale: float) -> void:
 	if is_equal_approx(scale, _speed_baseline):
 		return
 	_speed_baseline = scale
-	apply_tuning()
+	# EnemySpec inherits the native speed property directly.
+	for id: String in specs:
+		var spec: EnemySpec = specs[id]
+		spec.speed = float(spec.tuned["speed"]) * scale
 
 
 func _rescale_health(spec: EnemySpec, ratio: float) -> void:
@@ -1707,6 +1755,8 @@ func clear() -> void:
 	static_jolts.clear()
 	shatters.clear()
 	_fast.clear_state()
+	if _can_set_active:
+		_fast.call("set_active", active)
 	_grid_valid = false
 	render_all(0.0)
 
@@ -1744,6 +1794,7 @@ func spawn(kind: String, x: float, z: float, hp_scale: float, facing: float) -> 
 func make_enemy(kind: String, x: float, z: float, hp_scale: float, facing: float) -> Enemy:
 	var spec: EnemySpec = specs[kind]
 	var e := Enemy.new()
+	e.rally_owner = specials
 	e.spec = spec
 	e.x = x
 	e.z = z
@@ -1778,10 +1829,23 @@ func hurt_area(x: float, z: float, radius: float, damage: float) -> void:
 
 # Damages every raider within `radius` of any of the spots, each of them once.
 func hurt_once_near(spots: PackedVector2Array, radius: float, damage: float) -> void:
+	if spots.is_empty() or active.is_empty():
+		return
+	# Reject enemies outside the steam bank once, keeping the original
+	# Vector2 precision and active-order damage for overlapping flashes.
+	var lo := spots[0]
+	var hi := lo
+	for spot in spots:
+		lo = lo.min(spot)
+		hi = hi.max(spot)
 	for enemy in active:
+		var pos := Vector2(enemy.x, enemy.z)
 		var reach := radius + enemy.spec.radius
+		var reach_sq := reach * reach
+		if pos.distance_squared_to(pos.clamp(lo, hi)) > reach_sq:
+			continue
 		for spot in spots:
-			if spot.distance_squared_to(Vector2(enemy.x, enemy.z)) <= reach * reach:
+			if spot.distance_squared_to(pos) <= reach_sq:
 				hurt(enemy, damage)
 				break
 
@@ -1873,12 +1937,10 @@ func first_within(x: float, z: float, pad: float) -> Enemy:
 # Fills `out` with every active enemy whose body circle, grown by `pad`,
 # covers the point, in `active` order.
 func all_within(x: float, z: float, pad: float, out: Array[Enemy]) -> void:
-	out.clear()
 	if active.is_empty():
+		out.clear()
 		return
-	var hits := _fast.all_within(active, x, z, pad)
-	for h in hits:
-		out.append(h)
+	out.assign(_fast.all_within(active, x, z, pad))
 
 
 func sweep_dead(on_wreck: Callable, on_kill: Callable) -> void:
@@ -1891,8 +1953,12 @@ func sweep_dead(on_wreck: Callable, on_kill: Callable) -> void:
 # wreck, no gibs. Not to be called while `active` is being walked.
 func dismiss(enemy: Enemy) -> void:
 	var index := active.find(enemy)
-	if index < 0:
-		return
+	if index >= 0:
+		_dismiss_at(index)
+
+
+func _dismiss_at(index: int) -> void:
+	var enemy := active[index]
 	active[index] = active[active.size() - 1]
 	active.pop_back()
 	enemy.life = LIFE_GONE
@@ -1982,15 +2048,7 @@ func update_enemies(
 	_mon_smoke = smoke
 	_mon_damage_scale = damage_scale
 
-	_fast.set_view(
-		SimMath.view_active,
-		SimMath.view_cx,
-		SimMath.view_cz,
-		SimMath.view_ux,
-		SimMath.view_uz,
-		SimMath.view_half_u,
-		SimMath.view_half_v,
-	)
+	_sync_view()
 
 	var car_dirty := _fast.update_enemies(
 		dt,
@@ -2021,7 +2079,8 @@ func update_enemies(
 		car.vx = _fast.get_car_vx()
 		car.vz = _fast.get_car_vz()
 		car.yaw_rate = _fast.get_car_yaw_rate()
-	_hold_frozen(dt)
+	if not _can_brake:
+		_hold_frozen(dt)
 	_sync_events()
 	if smoke != null:
 		smoke._sync_reactions()
@@ -2059,10 +2118,19 @@ func _look_for_obstacles(enemy: Enemy, toward: float, world: World) -> void:
 	var spec := enemy.spec
 	var speed := sqrt(enemy.vx * enemy.vx + enemy.vz * enemy.vz)
 	var prev_side := enemy.avoid_side if enemy.avoid_state == AVOID_COMMITTED else 0.0
-	world.steer_around_obstacles(
-		enemy.x, enemy.z, enemy.heading, toward, spec.radius,
-		maxf(speed, spec.speed * 0.6), spec.mass, spec.turn, INF, prev_side, _avoid,
-	)
+	if _can_steer and world._fast != null:
+		var result: PackedFloat64Array = world._fast.call("steer_around_obstacles_xy",
+			enemy.x, enemy.z, enemy.heading, toward, spec.radius,
+			maxf(speed, spec.speed * 0.6), spec.mass, spec.turn, INF, prev_side)
+		_avoid.heading = result[0]
+		_avoid.speed_factor = result[1]
+		_avoid.side_bias = result[2]
+		_avoid.avoiding = result[3] != 0.0
+	else:
+		world.steer_around_obstacles(
+			enemy.x, enemy.z, enemy.heading, toward, spec.radius,
+			maxf(speed, spec.speed * 0.6), spec.mass, spec.turn, INF, prev_side, _avoid,
+		)
 	enemy.avoid_cached = true
 	enemy.avoid_hit = _avoid.avoiding
 	enemy.avoid_delta = SimMath.wrap_angle(_avoid.heading - toward)
@@ -2071,6 +2139,9 @@ func _look_for_obstacles(enemy: Enemy, toward: float, world: World) -> void:
 
 
 func drive_toward(enemy: Enemy, dt: float, target_x: float, target_z: float, stats: Upgrades.Stats, world: World, speed_mult: float) -> void:
+	if _can_drive and world != null and world._fast != null:
+		_fast.call("drive_toward_one", enemy, target_x, target_z, INF, dt, world._fast, speed_mult, stats.coolant_chill, stats.oil_slip)
+		return
 	var spec := enemy.spec
 	var loose := maxf(enemy.blind, enemy.reel) * spec.sway
 	var toward := atan2(target_x - enemy.x, target_z - enemy.z)
@@ -2125,8 +2196,23 @@ func drive_toward(enemy: Enemy, dt: float, target_x: float, target_z: float, sta
 	enemy.vz = fz * forward - fx * side_slip
 
 
-func render_all(time_s: float) -> void:
-	_coats.render(active, time_s)
+func prewarm(x: float, y: float, z: float) -> void:
+	var wreck: SimMath.InstanceBatch = _slot_batches[0][1]
+	for batch: SimMath.InstanceBatch in [wreck, _coats._clumps, _coats._ice]:
+		batch.begin()
+		batch.push(x, y, z, 0.0, 0.0, 0.0, 0.001, 0.001, 0.001)
+		batch.tint(Color.WHITE)
+		batch.set_custom(Color.WHITE)
+		batch.commit()
+
+
+func end_prewarm() -> void:
+	for batch: SimMath.InstanceBatch in [_slot_batches[0][1], _coats._clumps, _coats._ice]:
+		batch.begin()
+		batch.commit()
+
+
+func _sync_view() -> void:
 	_fast.set_view(
 		SimMath.view_active,
 		SimMath.view_cx,
@@ -2136,6 +2222,11 @@ func render_all(time_s: float) -> void:
 		SimMath.view_half_u,
 		SimMath.view_half_v,
 	)
+
+
+func render_all(time_s: float) -> void:
+	_sync_view()
+	_coats.render(active, time_s)
 	var mask := _fast.render_enemies(active, wrecks, time_s, _monsters_draw)
 	for s in VEHICLE_SLOTS:
 		_batch_nodes[s].visible = (mask & (1 << s)) != 0

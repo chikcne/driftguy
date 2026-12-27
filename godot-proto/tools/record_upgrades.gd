@@ -7,6 +7,7 @@ extends SceneTree
 # blank flash frames).
 #
 #   ... -s res://tools/record_upgrades.gd -- [draft] <frame folder> [id ...]
+#   ... -s res://tools/record_upgrades.gd -- --init-only
 #
 # Needs a real renderer, so not --headless, and --fixed-fps 24. `draft`, as the
 # first argument, films 6 small stills per clip.
@@ -509,14 +510,21 @@ func _run() -> void:
 	_draft = not args.is_empty() and args[0] == "draft"
 	if _draft:
 		args.pop_front()
-	_out = args.pop_front()
+	if args != ["--init-only"]:
+		_out = args.pop_front()
 	root.size = SIZE / 2 if _draft else SIZE
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 	root.msaa_3d = Viewport.MSAA_4X
 	Input.emulate_touch_from_mouse = false
 	_build_set()
+	if args == ["--init-only"]:
+		_main.set_process(false)
 	for i in 6:
 		await process_frame
+	if args == ["--init-only"]:
+		print("Recording set initialized")
+		quit()
+		return
 	_main.set_process(false)
 	for id: String in _expand_targets(args):
 		await _film(id)
@@ -529,13 +537,11 @@ func _build_set() -> void:
 	_clay.shader = preload("res://tools/recording/clay.gdshader")
 	_fade.shader = preload("res://tools/recording/fade.gdshader")
 
-	# Move HUD offscreen.
-	var elsewhere := SubViewport.new()
-	root.add_child(elsewhere)
+	# Keep every HUD canvas out of the studio shot.
 	_main._hud.process_mode = Node.PROCESS_MODE_DISABLED
 	for layer: Node in _main._hud.find_children("*", "CanvasLayer", true, false) + [_main._hud]:
 		if layer is CanvasLayer:
-			layer.custom_viewport = elsewhere
+			layer.visible = false
 
 	var bare := BareWorld.new()
 	var old_world: World = _main._world
@@ -548,7 +554,8 @@ func _build_set() -> void:
 	_studio_smoke = StudioSmoke.new()
 	var old_smoke: SmokeSystem = _main._smoke
 	_main.add_child(_studio_smoke)
-	_studio_smoke.setup(Palette.HAZE, NO_FOG_METRES.x, NO_FOG_METRES.y, -_main._sun.global_transform.basis.z)
+	_studio_smoke.setup(Palette.HAZE, NO_FOG_METRES.x, NO_FOG_METRES.y, -_main._sun.global_transform.basis.z, _main._sun)
+	_main._look.sun_shadows_changed.connect(_studio_smoke.sync_sun_shadows)
 	_main._smoke = _studio_smoke
 	old_smoke.queue_free()
 
@@ -567,10 +574,14 @@ func _build_set() -> void:
 	_main._sun.directional_shadow_max_distance = 260.0
 	RenderingServer.directional_shadow_atlas_set_size(4096, true)
 
-	var bolts: BaseMaterial3D = _main._combat._bolt_batch.node.material_override.duplicate()
+	var bolts: BaseMaterial3D = _main._combat._bolt_sheath.node.material_override.duplicate()
 	bolts.no_depth_test = true
 	bolts.render_priority = 10
-	_main._combat._bolt_batch.node.material_override = bolts
+	_main._combat._bolt_sheath.node.material_override = bolts
+	if _main._combat._bolt_core != null:
+		var core: BaseMaterial3D = bolts.duplicate()
+		core.render_priority = bolts.render_priority + 1
+		_main._combat._bolt_core.node.material_override = core
 
 	# Acid Web green net material override (for evo_net only).
 	_default_net_mat = _main._combat._net_cord_batch.node.material_override

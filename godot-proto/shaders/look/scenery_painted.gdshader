@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 
+#define WORLD_PAINT_LUTS
 #include "res://shaders/look/paint_common.gdshaderinc"
 
 uniform vec3 shadow_fill = vec3(0.07, 0.05, 0.2);
@@ -36,7 +37,7 @@ void fragment() {
 		}
 	}
 	vec2 surface = world_position.xz + world_position.y * vec2(0.6, 0.35);
-	Stroke stroke = brush_stroke_at(surface, vec2(0.82, 0.57), 1.6, 0.45, 13.0);
+	Stroke stroke = paint_stroke(surface, vec2(0.82, 0.57), 1.6, 0.45, 13.0, vec2(0.13, 0.47));
 	vec3 base = mix(vec3(luma(COLOR.rgb)), COLOR.rgb, saturation);
 	ALBEDO = max(warmer_or_cooler(base, stroke.hue_shift * hue_wander) * (1.0 + stroke.value_shift * stroke_contrast + stroke.bristles * bristle_contrast), vec3(0.0));
 	EMISSION = base * (1.0 - COLOR.a) * self_lit_strength;
