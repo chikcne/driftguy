@@ -6,6 +6,7 @@ signal sun_shadows_changed
 
 const GROUND_SHADER := "res://shaders/look/ground_painted.gdshader"
 const SCENERY_SHADER := "res://shaders/look/scenery_painted.gdshader"
+const SCENERY_OUTLINE_SHADER := "res://shaders/look/scenery_outline.gdshader"
 const MOVER_OUTLINE_SHADER := "res://shaders/look/mover_outline.gdshader"
 const UNLIT_TINT_GLOBAL := &"look_unlit_tint"
 const DUST_TINT_GLOBAL := &"look_dust_tint"
@@ -24,14 +25,19 @@ const DESERT_GROUND := {
 	"low_ground": Color(0.89, 0.55, 0.5),
 	"mid_ground": Color(0.97, 0.74, 0.44),
 	"high_ground": Color(1.0, 0.9, 0.66),
-	"broad_stroke_contrast": 0.2,
-	"fine_stroke_contrast": 0.12,
-	"hue_wander": 0.1,
+	"broad_stroke_contrast": 0.055,
+	"fine_stroke_contrast": 0.03,
+	"hue_wander": 0.025,
+	"ground_saturation": 0.84,
+	"ground_lift": 0.02,
+	"ground_ink_color": Color(0.32, 0.21, 0.15),
+	"border_ink_strength": 0.40,
+	"contour_ink_strength": 0.16,
 	"grass_cover": 0.0,
 	"grass_light": Color(0.93, 0.8, 0.42),
 	"grass_dark": Color(0.66, 0.6, 0.3),
 	"grass_patch_metres": 14.0,
-	"grass_blade_contrast": 1.3,
+	"grass_blade_contrast": 0.85,
 	"canopy_dapple": 0.0,
 	"shadow_keeps_hue": 0.0,
 	"paving": 0.0,
@@ -64,6 +70,17 @@ const DESERT_GROUND := {
 	"path_dirt_cover": 0.6,
 	"path_seals_cracks": 1.0,
 }
+const DESERT_SCENERY := {
+	"ink_color": Color(0.24, 0.16, 0.12),
+	"outline_ink": Color(0.24, 0.16, 0.12, 0.72),
+	"seam_strength": 0.42,
+	"strata_density": 0.85,
+	"crack_density": 0.42,
+	"grain_density": 0.22,
+	"crease_strength": 0.36,
+	"saturation": 0.84,
+	"matte_lift": 0.022,
+}
 const GROUND_LAYERS_THAT_DISSOLVE: Array[String] = ["grass_cover", "paving", "cracks", "fleck_density", "canopy_dapple"]
 const GROUND_LAYOUT_THAT_SNAPS: Array[String] = [
 	"grass_patch_metres",
@@ -83,6 +100,7 @@ const BIOMES: Array[Dictionary] = [
 		"id": "desert",
 		"title": "Desert",
 		"ground": {},
+		"scenery": {},
 		"light": {"haze_tint": Color(1.0, 1.0, 1.0), "dust_tint": Color(1.0, 1.0, 1.0)},
 	},
 	{
@@ -92,16 +110,27 @@ const BIOMES: Array[Dictionary] = [
 			"low_ground": Color(0.6, 0.47, 0.33),
 			"mid_ground": Color(0.8, 0.68, 0.42),
 			"high_ground": Color(0.93, 0.84, 0.58),
-			"hue_wander": 0.08,
+			"hue_wander": 0.02,
+			"ground_ink_color": Color(0.34, 0.25, 0.18),
+			"border_ink_strength": 0.40,
+			"contour_ink_strength": 0.14,
 			"grass_cover": 0.5,
 			"grass_light": Color(0.94, 0.82, 0.45),
 			"grass_dark": Color(0.67, 0.58, 0.3),
 			"grass_patch_metres": 18.0,
+			"grass_blade_contrast": 0.65,
 			"cracks": 0.55,
 			"crack_cell_metres": 2.6,
 			"crack_width": 0.045,
 			"crack_color": Color(0.36, 0.26, 0.2),
 			"path_dirt": Color(0.56, 0.4, 0.28),
+		},
+		"scenery": {
+			"ink_color": Color(0.25, 0.18, 0.13),
+			"outline_ink": Color(0.25, 0.18, 0.13, 0.72),
+			"strata_density": 0.75,
+			"crack_density": 0.36,
+			"grain_density": 0.34,
 		},
 		"light": {"haze_tint": Color(0.97, 1.0, 0.98), "dust_tint": Color(0.95, 0.92, 0.82)},
 	},
@@ -112,17 +141,30 @@ const BIOMES: Array[Dictionary] = [
 			"low_ground": Color(0.23, 0.19, 0.13),
 			"mid_ground": Color(0.17, 0.36, 0.17),
 			"high_ground": Color(0.33, 0.53, 0.2),
-			"broad_stroke_contrast": 0.26,
-			"hue_wander": 0.14,
+			"broad_stroke_contrast": 0.07,
+			"hue_wander": 0.03,
+			"ground_saturation": 0.82,
+			"ground_ink_color": Color(0.16, 0.23, 0.15),
+			"border_ink_strength": 0.42,
+			"contour_ink_strength": 0.12,
 			"grass_cover": 0.75,
 			"grass_light": Color(0.42, 0.62, 0.24),
 			"grass_dark": Color(0.14, 0.36, 0.18),
 			"grass_patch_metres": 9.0,
-			"grass_blade_contrast": 0.8,
+			"grass_blade_contrast": 0.45,
 			"canopy_dapple": 0.6,
 			"shadow_keeps_hue": 0.75,
 			"path_dirt": Color(0.36, 0.25, 0.16),
 			"path_dirt_cover": 0.8,
+		},
+		"scenery": {
+			"ink_color": Color(0.13, 0.20, 0.14),
+			"outline_ink": Color(0.13, 0.20, 0.14, 0.72),
+			"seam_strength": 0.40,
+			"strata_density": 0.32,
+			"crack_density": 0.38,
+			"grain_density": 0.38,
+			"crease_strength": 0.34,
 		},
 		"light": {"haze_tint": Color(0.72, 0.95, 0.8), "dust_tint": Color(0.5, 0.47, 0.36)},
 	},
@@ -133,14 +175,27 @@ const BIOMES: Array[Dictionary] = [
 			"low_ground": Color(0.4, 0.34, 0.24),
 			"mid_ground": Color(0.5, 0.52, 0.29),
 			"high_ground": Color(0.69, 0.68, 0.42),
+			"ground_ink_color": Color(0.28, 0.25, 0.22),
+			"border_ink_strength": 0.40,
+			"contour_ink_strength": 0.12,
 			"grass_cover": 0.45,
 			"grass_light": Color(0.66, 0.7, 0.34),
 			"grass_dark": Color(0.33, 0.42, 0.22),
 			"grass_patch_metres": 12.0,
+			"grass_blade_contrast": 0.55,
 			"shadow_keeps_hue": 0.4,
 			"road_edge_wear": 0.7,
 			"verge_metres": 2.4,
 			"verge_color": Color(0.56, 0.52, 0.45),
+		},
+		"scenery": {
+			"ink_color": Color(0.20, 0.18, 0.16),
+			"outline_ink": Color(0.20, 0.18, 0.16, 0.74),
+			"seam_strength": 0.44,
+			"strata_density": 0.95,
+			"crack_density": 0.46,
+			"grain_density": 0.18,
+			"crease_strength": 0.40,
 		},
 		"light": {"haze_tint": Color(0.85, 0.95, 0.92), "dust_tint": Color(0.72, 0.7, 0.64)},
 	},
@@ -151,11 +206,15 @@ const BIOMES: Array[Dictionary] = [
 			"low_ground": Color(0.5, 0.43, 0.3),
 			"mid_ground": Color(0.52, 0.6, 0.33),
 			"high_ground": Color(0.66, 0.72, 0.42),
+			"ground_saturation": 0.82,
+			"ground_ink_color": Color(0.29, 0.25, 0.23),
+			"border_ink_strength": 0.40,
+			"contour_ink_strength": 0.08,
 			"grass_cover": 0.72,
 			"grass_light": Color(0.52, 0.64, 0.34),
 			"grass_dark": Color(0.36, 0.49, 0.27),
 			"grass_patch_metres": 10.0,
-			"grass_blade_contrast": 0.8,
+			"grass_blade_contrast": 0.42,
 			"shadow_keeps_hue": 0.5,
 			"paving": 1.0,
 			"block_metres": Vector2(112.0, 84.0),
@@ -167,6 +226,15 @@ const BIOMES: Array[Dictionary] = [
 			"verge_color": Color(0.72, 0.7, 0.66),
 			"verge_slab_metres": 2.0,
 		},
+		"scenery": {
+			"ink_color": Color(0.21, 0.18, 0.16),
+			"outline_ink": Color(0.21, 0.18, 0.16, 0.75),
+			"seam_strength": 0.46,
+			"strata_density": 1.35,
+			"crack_density": 0.34,
+			"grain_density": 0.18,
+			"crease_strength": 0.42,
+		},
 		"light": {"haze_tint": Color(0.9, 0.95, 1.0), "dust_tint": Color(0.74, 0.72, 0.66)},
 	},
 	{
@@ -176,7 +244,11 @@ const BIOMES: Array[Dictionary] = [
 			"low_ground": Color(0.4, 0.39, 0.4),
 			"mid_ground": Color(0.5, 0.49, 0.5),
 			"high_ground": Color(0.6, 0.59, 0.58),
-			"hue_wander": 0.04,
+			"hue_wander": 0.015,
+			"ground_saturation": 0.84,
+			"ground_ink_color": Color(0.24, 0.24, 0.28),
+			"border_ink_strength": 0.42,
+			"contour_ink_strength": 0.04,
 			"paving": 1.0,
 			"block_metres": Vector2(128.0, 96.0),
 			"cross_streets": 1.0,
@@ -198,6 +270,15 @@ const BIOMES: Array[Dictionary] = [
 			"crack_color": Color(0.16, 0.16, 0.18),
 			"path_dirt": Color(0.86, 0.7, 0.45),
 		},
+		"scenery": {
+			"ink_color": Color(0.17, 0.18, 0.21),
+			"outline_ink": Color(0.17, 0.18, 0.21, 0.76),
+			"seam_strength": 0.46,
+			"strata_density": 1.15,
+			"crack_density": 0.46,
+			"grain_density": 0.12,
+			"crease_strength": 0.44,
+		},
 		"light": {"haze_tint": Color(0.78, 0.82, 0.9), "dust_tint": Color(0.74, 0.72, 0.7)},
 	},
 	{
@@ -207,8 +288,13 @@ const BIOMES: Array[Dictionary] = [
 			"low_ground": Color(0.19, 0.18, 0.21),
 			"mid_ground": Color(0.33, 0.3, 0.31),
 			"high_ground": Color(0.5, 0.45, 0.42),
-			"broad_stroke_contrast": 0.28,
-			"hue_wander": 0.06,
+			"broad_stroke_contrast": 0.07,
+			"hue_wander": 0.02,
+			"ground_saturation": 0.88,
+			"ground_lift": 0.0,
+			"ground_ink_color": Color(0.14, 0.15, 0.22),
+			"border_ink_strength": 0.36,
+			"contour_ink_strength": 0.12,
 			"cracks": 0.8,
 			"crack_cell_metres": 7.0,
 			"crack_width": 0.045,
@@ -216,6 +302,17 @@ const BIOMES: Array[Dictionary] = [
 			"fleck_density": 0.05,
 			"fleck_glow": Vector3(0.5, 1.6, 1.5),
 			"path_dirt": Color(0.5, 0.43, 0.36),
+		},
+		"scenery": {
+			"ink_color": Color(0.10, 0.11, 0.16),
+			"outline_ink": Color(0.10, 0.11, 0.16, 0.66),
+			"seam_strength": 0.44,
+			"strata_density": 0.90,
+			"crack_density": 0.52,
+			"grain_density": 0.16,
+			"crease_strength": 0.40,
+			"saturation": 0.88,
+			"matte_lift": 0.0,
 		},
 		"light": {
 			"dust_tint": Color(0.5, 0.48, 0.5),
@@ -243,7 +340,12 @@ const BIOMES: Array[Dictionary] = [
 			"low_ground": Color(0.13, 0.11, 0.115),
 			"mid_ground": Color(0.21, 0.185, 0.185),
 			"high_ground": Color(0.34, 0.3, 0.29),
-			"broad_stroke_contrast": 0.28,
+			"broad_stroke_contrast": 0.07,
+			"ground_saturation": 0.90,
+			"ground_lift": 0.0,
+			"ground_ink_color": Color(0.19, 0.11, 0.10),
+			"border_ink_strength": 0.34,
+			"contour_ink_strength": 0.10,
 			"cracks": 1.0,
 			"crack_cell_metres": 9.0,
 			"crack_width": 0.04,
@@ -255,6 +357,17 @@ const BIOMES: Array[Dictionary] = [
 			"fleck_glow": Vector3(2.0, 0.8, 0.2),
 			"path_dirt": Color(0.56, 0.62, 0.66),
 			"path_dirt_cover": 0.92,
+		},
+		"scenery": {
+			"ink_color": Color(0.13, 0.08, 0.08),
+			"outline_ink": Color(0.13, 0.08, 0.08, 0.64),
+			"seam_strength": 0.44,
+			"strata_density": 0.75,
+			"crack_density": 0.55,
+			"grain_density": 0.12,
+			"crease_strength": 0.42,
+			"saturation": 0.90,
+			"matte_lift": 0.0,
 		},
 		"light": {
 			"dust_tint": Color(0.4, 0.3, 0.28),
@@ -282,12 +395,17 @@ const BIOMES: Array[Dictionary] = [
 			"low_ground": Color(0.15, 0.03, 0.05),
 			"mid_ground": Color(0.34, 0.08, 0.08),
 			"high_ground": Color(0.56, 0.22, 0.16),
-			"broad_stroke_contrast": 0.26,
+			"broad_stroke_contrast": 0.07,
+			"ground_saturation": 0.88,
+			"ground_lift": 0.0,
+			"ground_ink_color": Color(0.22, 0.08, 0.10),
+			"border_ink_strength": 0.36,
+			"contour_ink_strength": 0.12,
 			"grass_cover": 0.25,
 			"grass_light": Color(0.52, 0.4, 0.4),
 			"grass_dark": Color(0.3, 0.17, 0.19),
 			"grass_patch_metres": 16.0,
-			"grass_blade_contrast": 0.6,
+			"grass_blade_contrast": 0.40,
 			"cracks": 1.0,
 			"crack_cell_metres": 13.0,
 			"crack_width": 0.045,
@@ -300,6 +418,17 @@ const BIOMES: Array[Dictionary] = [
 			"fleck_glow": Vector3(2.4, 1.0, 0.25),
 			"path_dirt": Color(0.085, 0.07, 0.085), # poured slag
 			"path_dirt_cover": 0.94,
+		},
+		"scenery": {
+			"ink_color": Color(0.14, 0.05, 0.07),
+			"outline_ink": Color(0.14, 0.05, 0.07, 0.66),
+			"seam_strength": 0.44,
+			"strata_density": 0.85,
+			"crack_density": 0.54,
+			"grain_density": 0.18,
+			"crease_strength": 0.42,
+			"saturation": 0.88,
+			"matte_lift": 0.0,
 		},
 		"light": {
 			"dust_tint": Color(0.55, 0.3, 0.28),
@@ -455,7 +584,10 @@ static var _paint_luts: Array[ImageTexture] = []
 
 var ground_material: ShaderMaterial
 var scenery_material: ShaderMaterial
+var scenery_outline_material: ShaderMaterial
 var mover_material: StandardMaterial3D
+var _scenery_outline_ink := Color(0.24, 0.16, 0.12, 0.72)
+var _last_night := 0.0
 var lamps_on := 0.0
 var biome_id := STARTING_BIOME
 
@@ -577,6 +709,15 @@ static func _ground_between(from: Dictionary, to: Dictionary, progress: float) -
 		else:
 			ground[param] = lerp(before, after, progress)
 	return ground
+
+
+static func _scenery_between(from: Dictionary, to: Dictionary, progress: float) -> Dictionary:
+	var scenery := {}
+	for param: String in DESERT_SCENERY:
+		var before: Variant = from.get(param, DESERT_SCENERY[param])
+		var after: Variant = to.get(param, DESERT_SCENERY[param])
+		scenery[param] = lerp(before, after, progress)
+	return scenery
 
 
 # Older native builds need the same periodic fields. Cache the lattice values
@@ -716,6 +857,9 @@ func setup(camera: Camera3D, sun: DirectionalLight3D, environment: Environment, 
 
 	mover_material = cel_shaded(classic_material)
 
+	var scenery_quad := scenery_outline_quad()
+	scenery_outline_material = scenery_quad.material_override as ShaderMaterial
+	camera.add_child(scenery_quad)
 	camera.add_child(mover_outline_quad())
 	_repaint()
 
@@ -800,6 +944,13 @@ func _repaint() -> void:
 		var ground := _ground_between(_biome_from["ground"], _biome_to["ground"], fade)
 		for param: String in ground:
 			ground_material.set_shader_parameter(param, ground[param])
+		var scenery := _scenery_between(_biome_from.get("scenery", {}), _biome_to.get("scenery", {}), fade)
+		for param: String in scenery:
+			if param == "outline_ink":
+				_scenery_outline_ink = scenery[param]
+			else:
+				scenery_material.set_shader_parameter(param, scenery[param])
+		_apply_scenery_outline_ink(_last_night)
 		if fade >= 0.5 and _dressed_biome_id != biome_id:
 			_dressed_biome_id = biome_id
 			biome_dressed.emit(biome_id)
@@ -851,6 +1002,8 @@ func _light_with(mood: Dictionary, heading: Vector2 = _sun_heading) -> void:
 	ground_material.set_shader_parameter("shadow_pigment", mood["shadow_pigment"])
 	ground_material.set_shader_parameter("canopy_shadow_strength", mood["shadow_opacity"])
 	scenery_material.set_shader_parameter("shadow_fill", _as_multiplier(mood["scenery_shadow_fill"]))
+	_last_night = float(mood.get("night", 0.0))
+	_apply_scenery_outline_ink(_last_night)
 	RenderingServer.global_shader_parameter_set(UNLIT_TINT_GLOBAL, _as_multiplier(mood["unlit_tint"]))
 	RenderingServer.global_shader_parameter_set(DUST_TINT_GLOBAL, _as_multiplier(mood["dust_tint"]))
 
@@ -871,6 +1024,35 @@ static func cel_shaded(classic_material: StandardMaterial3D) -> StandardMaterial
 	material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 	material.roughness = MOVER_TOON_EDGE_SOFTNESS
 	return material
+
+
+func _apply_scenery_outline_ink(night: float) -> void:
+	if scenery_outline_material == null:
+		return
+	var dim := lerpf(1.0, 0.5, night)
+	var ink := Color(
+		_scenery_outline_ink.r * dim,
+		_scenery_outline_ink.g * dim,
+		_scenery_outline_ink.b * dim,
+		_scenery_outline_ink.a * lerpf(1.0, 0.65, night),
+	)
+	scenery_outline_material.set_shader_parameter("ink", ink)
+
+
+# The fine drafting ink line around background scenery: a quad to hang on a camera.
+static func scenery_outline_quad() -> MeshInstance3D:
+	var mesh := QuadMesh.new()
+	mesh.size = Vector2(2.0, 2.0)
+	mesh.flip_faces = true
+	var outline_material := _shader_material(SCENERY_OUTLINE_SHADER)
+	outline_material.render_priority = RenderingServer.MATERIAL_RENDER_PRIORITY_MIN
+	var quad := MeshInstance3D.new()
+	quad.name = "SceneryOutline"
+	quad.mesh = mesh
+	quad.material_override = outline_material
+	quad.extra_cull_margin = NEVER_CULLED_MARGIN
+	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return quad
 
 
 # The ink line around movers: a quad to hang on a camera.

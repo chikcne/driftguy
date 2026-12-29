@@ -24,11 +24,16 @@ uniform float shadow_keeps_hue = 0.0;
 uniform vec3 daylight = vec3(1.0);
 uniform float lamp_light_catch = 0.3;
 uniform float height_range_metres = 6.5;
-uniform float broad_stroke_contrast = 0.2;
-uniform float fine_stroke_contrast = 0.12;
-uniform float bristle_contrast = 0.07;
-uniform float hue_wander = 0.1;
-uniform float ragged_shadow_edge = 0.35;
+uniform float broad_stroke_contrast = 0.055;
+uniform float fine_stroke_contrast = 0.03;
+uniform float bristle_contrast = 0.02;
+uniform float hue_wander = 0.025;
+uniform float ragged_shadow_edge = 0.08;
+uniform float ground_saturation = 0.84;
+uniform float ground_lift = 0.02;
+uniform vec3 ground_ink_color : source_color = vec3(0.32, 0.21, 0.15);
+uniform float border_ink_strength = 0.40;
+uniform float contour_ink_strength = 0.16;
 
 group_uniforms growth;
 uniform float grass_cover = 0.0;
@@ -163,15 +168,25 @@ float painted_line(float distance_from_line, float half_width) {
 	return 1.0 - smoothstep(half_width, half_width + 0.07, abs(distance_from_line));
 }
 
+float dashed_ink_border(float distance_from_edge, float along, float half_width, float dash_cycle, vec2 surface) {
+	float blur = max(fwidth(distance_from_edge) * 0.9, 0.045);
+	float band = 1.0 - smoothstep(half_width * 0.4, half_width + blur, abs(distance_from_edge));
+	float wobble = (paint_noise(surface * 0.22 + 13.0) - 0.5) * 0.35;
+	float phase = fract(along / dash_cycle + wobble);
+	float dash = smoothstep(0.06, 0.14, phase) * (1.0 - smoothstep(0.62, 0.72, phase));
+	return band * dash;
+}
+
 float grass_grown_at(vec2 surface, Stroke blades) {
 	float patch = paint_noise(surface / grass_patch_metres + 17.0) * 0.65
 		+ paint_noise(surface / (grass_patch_metres * 0.27) + 5.0) * 0.35;
 	float bare_below = 1.0 - grass_cover;
-	return smoothstep(bare_below - 0.1, bare_below + 0.1, patch + blades.value_shift * 0.22);
+	return smoothstep(bare_below - 0.1, bare_below + 0.1, patch + blades.value_shift * 0.08);
 }
 
 vec3 grass_tone(Stroke blades) {
-	return mix(grass_dark, grass_light, clamp(0.5 + blades.value_shift * grass_blade_contrast + blades.bristles * grass_blade_contrast * 0.4, 0.0, 1.0));
+	float calm_contrast = grass_blade_contrast * 0.36;
+	return mix(grass_dark, grass_light, clamp(0.5 + blades.value_shift * calm_contrast + blades.bristles * calm_contrast * 0.25, 0.0, 1.0));
 }
 
 float canopy_shade_at(vec2 surface) {
@@ -291,7 +306,7 @@ vec3 paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float on_road = 1.0 - smoothstep(-0.12, 0.12, worn_edge - road_half_width_metres);
 	float on_verge = 1.0 - smoothstep(-0.15, 0.15, worn_edge - road_half_width_metres - verge_metres);
 
-	vec3 road = asphalt * (1.0 + broad.value_shift * 0.24 + fine.value_shift * 0.1 + fine.bristles * 0.1);
+	vec3 road = asphalt * (1.0 + broad.value_shift * 0.06 + fine.value_shift * 0.03 + fine.bristles * 0.025);
 	float junction_reach = road_half_width_metres + verge_metres;
 	float clear_of_junction = step(junction_reach + 1.6 + ZEBRA_LENGTH_METRES, to_crossing);
 	float paint_kept = smoothstep(0.22, 0.42, paint_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
@@ -302,23 +317,30 @@ vec3 paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	road = mix(road, lane_paint, max(lines.x, zebra) * 0.9);
 	road = mix(road, centre_paint, lines.y * 0.9);
 
-	vec3 verge = verge_color * (1.0 + fine.value_shift * 0.14 + broad.value_shift * 0.08 + fine.bristles * 0.06);
+	vec3 verge = verge_color * (1.0 + fine.value_shift * 0.04 + broad.value_shift * 0.025 + fine.bristles * 0.02);
 	if (verge_slab_metres > 0.0) {
 		float to_seam = abs(fract(along / verge_slab_metres + 0.5) - 0.5) * verge_slab_metres;
-		verge *= 1.0 - 0.2 * (1.0 - smoothstep(0.03, 0.1, to_seam));
+		float slab_line = 1.0 - smoothstep(0.025, 0.085, to_seam);
+		verge = mix(verge, ground_ink_color, slab_line * border_ink_strength * 0.65);
 	}
 	float kerb = painted_line(worn_edge - road_half_width_metres - 0.12, 0.1);
-	verge *= 1.0 - 0.3 * kerb;
+	verge *= 1.0 - 0.22 * kerb;
 
 	float block_seed = hash21(floor(plan / block_metres + 0.5));
-	vec3 lot = lot_color * (0.88 + block_seed * 0.24)
-		* (1.0 + broad.value_shift * 0.2 + fine.value_shift * 0.12 + fine.bristles * 0.07);
+	vec3 lot = lot_color * (0.93 + block_seed * 0.14)
+		* (1.0 + broad.value_shift * 0.05 + fine.value_shift * 0.03 + fine.bristles * 0.02);
 	vec2 to_slab_seam = abs(fract(plan / LOT_SLAB_METRES + 0.5) - 0.5) * LOT_SLAB_METRES;
-	lot *= 1.0 - 0.2 * (1.0 - smoothstep(0.04, 0.13, min(to_slab_seam.x, to_slab_seam.y)));
+	float lot_line = 1.0 - smoothstep(0.03, 0.10, min(to_slab_seam.x, to_slab_seam.y));
+	lot = mix(lot, ground_ink_color, lot_line * border_ink_strength * 0.58);
 
 	vec3 paved = mix(natural, lot, lots_paved);
 	paved = mix(paved, verge, on_verge);
 	paved = mix(paved, road, on_road);
+	// Light dashed drafting-ink curb & outer sidewalk borders.
+	float curb_dash = dashed_ink_border(worn_edge - road_half_width_metres, along, 0.12, 3.6, surface);
+	float outer_dash = dashed_ink_border(worn_edge - road_half_width_metres - verge_metres, along, 0.10, 3.6, surface);
+	float edge_ink = max(curb_dash, outer_dash * 0.8) * step(road_half_width_metres, to_crossing);
+	paved = mix(paved, ground_ink_color, edge_ink * border_ink_strength);
 	return mix(natural, paved, paving);
 }
 
@@ -341,9 +363,9 @@ vec3 city_paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float past_ring = step(plan.x, city_span.x);
 	float on_road = max((1.0 - smoothstep(-0.12, 0.12, min(to_avenue, to_cross))) * inside, past_ring);
 
-	vec3 road = asphalt * (1.0 + broad.value_shift * 0.2 + fine.value_shift * 0.1 + fine.bristles * 0.08);
+	vec3 road = asphalt * (1.0 + broad.value_shift * 0.05 + fine.value_shift * 0.025 + fine.bristles * 0.02);
 	// Tyre-polished lanes and old patches.
-	road *= 0.94 + 0.12 * paint_noise(surface * vec2(0.05, 0.05) + 9.0);
+	road *= 0.96 + 0.08 * paint_noise(surface * vec2(0.05, 0.05) + 9.0);
 	float paint_kept = smoothstep(0.24, 0.46, paint_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
 	bool in_avenue = to_avenue < 0.0 && abs(off.x) > cross_wall + 1.4 + ZEBRA_LENGTH_METRES;
 	bool in_cross = to_cross < 0.0 && abs(off.y) > avenue_wall + 1.4 + ZEBRA_LENGTH_METRES;
@@ -367,17 +389,23 @@ vec3 city_paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 
 	// Pavement from the kerb to the walls, and slabs over every open block.
 	float on_verge = 1.0 - smoothstep(-0.15, 0.15, min(abs(off.y) - avenue_wall, abs(off.x) - cross_wall));
-	vec3 verge = verge_color * (1.0 + fine.value_shift * 0.14 + broad.value_shift * 0.08 + fine.bristles * 0.06);
+	vec3 verge = verge_color * (1.0 + fine.value_shift * 0.04 + broad.value_shift * 0.025 + fine.bristles * 0.02);
 	vec2 to_seam = abs(fract(plan / verge_slab_metres + 0.5) - 0.5) * verge_slab_metres;
-	verge *= 1.0 - 0.14 * (1.0 - smoothstep(0.03, 0.1, min(to_seam.x, to_seam.y)));
-	verge *= 1.0 - 0.35 * max(painted_line(to_avenue - 0.14, 0.12) * step(0.0, to_cross), painted_line(to_cross - 0.14, 0.12) * step(0.0, to_avenue));
+	float verge_line = 1.0 - smoothstep(0.025, 0.085, min(to_seam.x, to_seam.y));
+	verge = mix(verge, ground_ink_color, verge_line * border_ink_strength * 0.58);
+	verge *= 1.0 - 0.25 * max(painted_line(to_avenue - 0.14, 0.12) * step(0.0, to_cross), painted_line(to_cross - 0.14, 0.12) * step(0.0, to_avenue));
 	float block_seed = hash21(floor(plan / block_metres) + 3.0);
-	vec3 lot = lot_color * (0.94 + block_seed * 0.12) * (1.0 + broad.value_shift * 0.16 + fine.value_shift * 0.1 + fine.bristles * 0.06);
+	vec3 lot = lot_color * (0.95 + block_seed * 0.10) * (1.0 + broad.value_shift * 0.04 + fine.value_shift * 0.025 + fine.bristles * 0.015);
 	vec2 to_slab_seam = abs(fract(plan / LOT_SLAB_METRES + 0.5) - 0.5) * LOT_SLAB_METRES;
-	lot *= 1.0 - 0.16 * (1.0 - smoothstep(0.04, 0.13, min(to_slab_seam.x, to_slab_seam.y)));
+	float lot_line = 1.0 - smoothstep(0.03, 0.10, min(to_slab_seam.x, to_slab_seam.y));
+	lot = mix(lot, ground_ink_color, lot_line * border_ink_strength * 0.55);
 
 	vec3 paved = mix(lot, verge, on_verge * inside);
 	paved = mix(paved, road, on_road);
+	// Light dashed drafting-ink borders along avenue and cross-street curbs.
+	float av_dash = dashed_ink_border(to_avenue, plan.x, 0.13, 3.8, surface) * step(0.0, to_cross);
+	float cr_dash = dashed_ink_border(to_cross, plan.y, 0.13, 3.8, surface) * step(0.0, to_avenue);
+	paved = mix(paved, ground_ink_color, max(av_dash, cr_dash) * border_ink_strength * inside);
 	if (tramway) {
 		// The reserve the track runs in: setts, crossed by every street.
 		float reserve = (1.0 - smoothstep(-0.1, 0.1, abs(off.y) - city_wide.z)) * smoothstep(-0.1, 0.1, abs(off.x) - cross_road);
@@ -401,14 +429,18 @@ vec3 path_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 
 	// The path fades in where it starts.
 	float begun = smoothstep(0.0, PATH_FADE_IN_METRES, path_at.y);
-	float worn_dirt = off_centre + ragged * 0.9;
-	float on_track = (1.0 - smoothstep(-0.7, 0.7, worn_dirt - half_width)) * begun;
-	vec3 dirt = mix(natural * 0.82, path_dirt, path_dirt_cover)
-		* (1.0 + broad.value_shift * 0.16 + fine.value_shift * 0.1 + fine.bristles * 0.12);
+	float worn_dirt = off_centre + ragged * 0.72;
+	float on_track = (1.0 - smoothstep(-0.55, 0.55, worn_dirt - half_width)) * begun;
+	vec3 calm_path_dirt = mix(vec3(luma(path_dirt)), path_dirt, ground_saturation) + vec3(ground_lift);
+	vec3 dirt = mix(natural * 0.85, calm_path_dirt, path_dirt_cover)
+		* (1.0 + broad.value_shift * 0.045 + fine.value_shift * 0.03 + fine.bristles * 0.03);
 	float rut_wear = 0.45 + 0.55 * paint_noise(vec2(path_at.y * 0.11, path_at.x * 0.6 + 3.0));
 	float ruts = (1.0 - smoothstep(0.25, 0.7, abs(off_centre - half_width * 0.44))) * rut_wear;
-	dirt *= 1.0 - 0.2 * ruts;
+	dirt *= 1.0 - 0.14 * ruts;
 	vec3 tracked = mix(natural, dirt, on_track * 0.9);
+	// Light hand-drawn dashed ink borders along unpaved dirt/mud/ash paths.
+	float path_dash = dashed_ink_border(worn_dirt - half_width, path_at.y, 0.15, 3.6, surface) * begun;
+	tracked = mix(tracked, ground_ink_color, path_dash * border_ink_strength);
 	if (paved <= 0.0) {
 		return tracked;
 	}
@@ -416,14 +448,17 @@ vec3 path_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float worn_edge = off_centre + ragged * road_edge_wear;
 	float on_road = 1.0 - smoothstep(-0.12, 0.12, worn_edge - half_width);
 	float on_verge = 1.0 - smoothstep(-0.15, 0.15, worn_edge - half_width - verge_metres);
-	vec3 road = asphalt * (1.0 + broad.value_shift * 0.24 + fine.value_shift * 0.1 + fine.bristles * 0.1);
+	vec3 road = asphalt * (1.0 + broad.value_shift * 0.06 + fine.value_shift * 0.03 + fine.bristles * 0.025);
 	float paint_kept = smoothstep(0.22, 0.42, paint_noise(surface * 0.8 + 21.0) + fine.bristles * 0.3);
 	vec2 lines = lane_lines(path_at.x, path_at.y, half_width) * paint_kept;
 	road = mix(road, lane_paint, lines.x * 0.9);
 	road = mix(road, centre_paint, lines.y * 0.9);
-	vec3 verge = verge_color * (1.0 + fine.value_shift * 0.14 + broad.value_shift * 0.08 + fine.bristles * 0.06);
-	verge *= 1.0 - 0.3 * painted_line(worn_edge - half_width - 0.12, 0.1);
+	vec3 verge = verge_color * (1.0 + fine.value_shift * 0.04 + broad.value_shift * 0.025 + fine.bristles * 0.02);
+	verge *= 1.0 - 0.22 * painted_line(worn_edge - half_width - 0.12, 0.1);
 	vec3 surfaced = mix(mix(natural, verge, on_verge), road, on_road);
+	float paved_curb = dashed_ink_border(worn_edge - half_width, path_at.y, 0.12, 3.6, surface);
+	float paved_outer = dashed_ink_border(worn_edge - half_width - verge_metres, path_at.y, 0.10, 3.6, surface);
+	surfaced = mix(surfaced, ground_ink_color, max(paved_curb, paved_outer * 0.78) * border_ink_strength);
 	return mix(tracked, surfaced, paved * begun);
 }
 
@@ -443,9 +478,21 @@ void fragment() {
 		bare = 1.0 - grown;
 	}
 
+	// Calm D1 matte wash on natural terrain (low painterly blotch, softer saturation).
+	vec3 calm_tone = mix(vec3(luma(tone)), tone, ground_saturation) + vec3(ground_lift);
 	float value = 1.0 + broad.value_shift * broad_stroke_contrast + fine.value_shift * fine_stroke_contrast
 		+ (broad.bristles + fine.bristles) * bristle_contrast;
-	vec3 ground = warmer_or_cooler(tone, (broad.hue_shift + fine.hue_shift * 0.6) * hue_wander) * value;
+	vec3 ground = warmer_or_cooler(calm_tone, (broad.hue_shift + fine.hue_shift * 0.6) * hue_wander) * value;
+
+	// Sparse delicate drawn-on ground contour ripples (natural terrain only).
+	if (contour_ink_strength > 0.001) {
+		float ripple_field = surface.y * 0.14 + (paint_noise(surface * 0.08 + 7.0) - 0.5) * 2.2;
+		float iso = abs(fract(ripple_field) - 0.5);
+		float line_w = max(fwidth(ripple_field) * 0.85, 0.014);
+		float contour = 1.0 - smoothstep(line_w * 0.4, line_w * 1.4, iso);
+		float sparse_cluster = smoothstep(0.56, 0.72, paint_noise(surface * 0.055 + 41.0));
+		ground = mix(ground, ground_ink_color, contour * sparse_cluster * contour_ink_strength);
+	}
 
 	if (paving > 0.0) {
 		ground = city_on > 0.5 ? city_paved_over(ground, surface, broad, fine) : paved_over(ground, surface, broad, fine);

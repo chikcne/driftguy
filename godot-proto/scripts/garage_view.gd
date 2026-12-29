@@ -57,6 +57,7 @@ func _init() -> void:
 	_camera.fov = FIELD_OF_VIEW_DEG
 	_camera.near = 0.3
 	_camera.far = 600.0
+	_camera.add_child(WorldLook.scenery_outline_quad())
 	_camera.add_child(WorldLook.mover_outline_quad())
 	_viewport.add_child(_camera)
 	_camera.current = true
