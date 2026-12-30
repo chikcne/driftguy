@@ -55,6 +55,8 @@ static func defs() -> Dictionary:
 		"crate": Props.PropDef.new("crate", crate(), Props._solid(0.55), 1.0, 1.0, true, 0.0, Props._stalk(0.06, 1.2, 0.5)),
 		"plinth": plain.call("plinth", plinth()),
 		"fountain": plain.call("fountain", fountain()),
+		"shelter": plain.call("shelter", shelter()),
+		"planter": plain.call("planter", planter()),
 		"kerbwall": plain.call("kerbwall", kerb_wall()),
 		"chevrons": plain.call("chevrons", chevrons(1.0)),
 		"chevronsL": plain.call("chevronsL", chevrons(-1.0)),
@@ -241,6 +243,44 @@ static func fountain() -> ArrayMesh:
 		.cylinder(3.4, 1.4, 0.5, 10, Vector3(0.0, 2.1, 0.0), CONCRETE) \
 		.cylinder(1.0, 1.5, 1.8, 8, Vector3(0.0, 1.5, 0.0), CONCRETE) \
 		.build()
+
+
+# Mid-century transit waiting shelter / commuter kiosk (7.6 m along X, cantilevered canopy).
+static func shelter() -> ArrayMesh:
+	var kit := ModelKit.new()
+	var copper := Color(0.24, 0.48, 0.46)
+	var bench := Color(0.56, 0.42, 0.28)
+	kit.box(Vector3(7.6, 0.24, 2.8), Vector3(0.0, 0.12, 0.0), CONCRETE_DARK)
+	# Back glass-and-concrete windbreak wall (+Z = north side)
+	kit.box(Vector3(7.2, 2.5, 0.22), Vector3(0.0, 1.45, 1.1), Color(0.16, 0.26, 0.32))
+	kit.box(Vector3(7.4, 0.32, 0.3), Vector3(0.0, 2.72, 1.1), CONCRETE_LIGHT)
+	for x: float in [-3.4, 0.0, 3.4]:
+		kit.box(Vector3(0.26, 2.8, 0.26), Vector3(x, 1.5, 1.08), STEEL_DARK)
+	# Cantilevered sloped roof canopy + copper trim edge
+	kit.box(Vector3(8.2, 0.26, 3.4), Vector3(0.0, 3.05, 0.0), CONCRETE_LIGHT, Vector3(0.08, 0.0, 0.0))
+	kit.box(Vector3(8.3, 0.18, 0.28), Vector3(0.0, 2.94, -1.65), copper)
+	# Bench + illuminated route-map board on the west end
+	kit.box(Vector3(4.6, 0.14, 0.65), Vector3(0.6, 0.68, 0.55), bench)
+	kit.box(Vector3(0.2, 0.52, 0.55), Vector3(-1.3, 0.38, 0.55), STEEL_DARK)
+	kit.box(Vector3(0.2, 0.52, 0.55), Vector3(2.5, 0.38, 0.55), STEEL_DARK)
+	kit.box(Vector3(1.4, 1.65, 0.22), Vector3(-2.5, 1.55, 0.72), STEEL_DARK)
+	kit.box(Vector3(1.15, 1.35, 0.12), Vector3(-2.5, 1.55, 0.58), Color(0.95, 0.84, 0.52, 0.45))
+	return kit.build()
+
+
+# Low concrete civic planter island with matte urban greenery (6.0 x 3.2 m).
+static func planter() -> ArrayMesh:
+	var kit := ModelKit.new()
+	var soil := Color(0.30, 0.26, 0.22)
+	var leaf_a := Color(0.30, 0.48, 0.30)
+	var leaf_b := Color(0.40, 0.56, 0.32)
+	kit.box(Vector3(6.0, 0.75, 3.2), Vector3(0.0, 0.35, 0.0), CONCRETE)
+	kit.box(Vector3(6.2, 0.16, 3.4), Vector3(0.0, 0.78, 0.0), CONCRETE_LIGHT)
+	kit.box(Vector3(5.2, 0.12, 2.4), Vector3(0.0, 0.76, 0.0), soil)
+	kit.blob(1.15, Vector3(-1.4, 1.35, 0.15), leaf_a, Vector3(1.25, 0.85, 1.05), 0.24, 11)
+	kit.blob(0.95, Vector3(0.2, 1.25, -0.25), leaf_b, Vector3(1.15, 0.78, 1.0), 0.26, 17)
+	kit.blob(1.10, Vector3(1.55, 1.3, 0.1), leaf_a.lightened(0.06), Vector3(1.2, 0.82, 1.05), 0.24, 23)
+	return kit.build()
 
 
 # A metre-high wall, 10 m long along X, round a car park.

@@ -1361,14 +1361,14 @@ func _ring_fits(chunk: ChunkData, x: float, z: float, radius: float) -> bool:
 # draws the buildings themselves.
 func _place_outposts(chunk: ChunkData, origin_x: float, origin_z: float) -> void:
 	var size := DesertTerrain.CHUNK_SIZE
-	var reach := Route.OUTPOST_HALF_LENGTH + Outposts.WALL_COLLIDER_RADIUS
+	var reach := Route.OUTPOST_HALF_LENGTH + 22.0
 	for outpost in Route.outposts():
 		var centre := Route.outpost_centre(outpost)
 		if centre.x + reach < origin_x or centre.x - reach >= origin_x + size or centre.y + reach < origin_z or centre.y - reach >= origin_z + size:
 			continue
 		var owner := chunk.prop_count
 		chunk.prop_count += 1
-		for local in Outposts.colliders(outpost["open"]):
+		for local in Outposts.colliders(outpost["open"], outpost["kind"] == Route.KIND_RAIL):
 			var x := centre.x + local.x
 			var z := centre.y + local.y
 			if x < origin_x or x >= origin_x + size or z < origin_z or z >= origin_z + size:
@@ -1544,11 +1544,11 @@ func _near_infrastructure(chunk: ChunkData, x: float, z: float) -> bool:
 		chunk.brush_near = 0
 		if Rails.near_track(mid_x, mid_z, Rails.TRACK_DECOR_CLEARANCE + reach) or Rails.near_depot(mid_x, mid_z, -8.0 + reach):
 			chunk.brush_near |= 1
-		if Route.near_path(mid_x, mid_z, chunk.path_clear - PATH_SHOULDER + 0.5 + reach) or Route.near_outpost(mid_x, mid_z, -20.0 + reach):
+		if Route.near_path(mid_x, mid_z, chunk.path_clear - PATH_SHOULDER + 0.5 + reach) or Route.near_outpost(mid_x, mid_z, -8.0 + reach):
 			chunk.brush_near |= 2
 	if (chunk.brush_near & 1) != 0 and (Rails.near_track(x, z, Rails.TRACK_DECOR_CLEARANCE) or Rails.near_depot(x, z, -8.0)):
 		return true
-	return (chunk.brush_near & 2) != 0 and (Route.near_path(x, z, chunk.path_clear - PATH_SHOULDER + 0.5) or Route.near_outpost(x, z, -20.0))
+	return (chunk.brush_near & 2) != 0 and (Route.near_path(x, z, chunk.path_clear - PATH_SHOULDER + 0.5) or Route.near_outpost(x, z, -8.0))
 
 
 func _add_brush(chunk: ChunkData, x: float, z: float, scale: float, yaw: float) -> void:

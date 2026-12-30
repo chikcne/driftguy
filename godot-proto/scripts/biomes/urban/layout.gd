@@ -49,6 +49,8 @@ static func lay_out(layout: ChunkLayout) -> void:
 		var turn := UrbanPlan.path_turn(c)
 		if turn.is_finite():
 			_turn_signs(site, x, turn)
+	if at.x < UrbanPlan.GRID_FROM:
+		_ring_road(site, at, r0, r1)
 	if at.x + size > UrbanPlan.WALL_AT - 4.0:
 		_institute(site, at)
 
@@ -149,6 +151,8 @@ static func _block(site: Site, b: UrbanPlan.Block) -> void:
 			_car_park(site, b)
 		UrbanPlan.COLLAPSED:
 			_rubble(site, b)
+		UrbanPlan.PLAZA:
+			_plaza(site, b)
 
 
 # A block's mesh takes a few milliseconds to build and its chunk comes in long
@@ -271,7 +275,8 @@ static func _on_the_roof(site: Site, slab: UrbanPlan.Slab, c: int, r: int, blank
 		site.layout.add_mesh(prop_name, SimMath.sim_transform(w.x, DesertTerrain.ground_height(w.x, w.y) + slab.high + elev, w.y, yaw))
 
 
-# Open paving inside a ring of bollards, with a dry fountain to circle.
+# Open paving inside a ring of bollards, with a dry fountain to circle and
+# corner civic planters & transit shelters keeping the wide drift arena open.
 static func _square(site: Site, b: UrbanPlan.Block) -> void:
 	var mid := Vector2((b.west + b.east) * 0.5, (b.south + b.north) * 0.5)
 	if site.mesh("fountain", mid.x, mid.y, 0.0):
@@ -290,7 +295,68 @@ static func _square(site: Site, b: UrbanPlan.Block) -> void:
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
 			site.prop("lamp", mid.x + sx * 24.0, mid.y + sz * 15.0, PI if sx > 0.0 else 0.0)
+			# Corner civic planters & waiting shelters tucked cleanly into the outer quadrants.
+			var px := mid.x + sx * (wide * 0.34)
+			var pz := mid.y + sz * (deep * 0.30)
+			if sz > 0.0 and sx < 0.0:
+				if site.mesh("shelter", px, pz, 0.0, 0.0, 4.0):
+					var sw := site.world(px, pz)
+					site.layout.add_collider(sw.x - 2.0, sw.y, 1.5)
+					site.layout.add_collider(sw.x + 2.0, sw.y, 1.5)
+			else:
+				if site.mesh("planter", px, pz, 0.0, 0.0, 3.5):
+					var pw := site.world(px, pz)
+					site.layout.add_collider(pw.x - 1.5, pw.y, 1.7)
+					site.layout.add_collider(pw.x + 1.5, pw.y, 1.7)
 	_scrap(site, mid.x + 8.5, mid.y + 6.0, 5)
+
+
+# Commuter rail station forecourt beside a Tramway depot: waiting shelters,
+# civic planters, lit station lamps, perimeter kerbs, and tucked north-edge parking.
+static func _plaza(site: Site, b: UrbanPlan.Block) -> void:
+	var wide := b.east - b.west
+	var mid := Vector2((b.west + b.east) * 0.5, (b.south + b.north) * 0.5)
+	var is_north := b.r == 0
+	var far_z := b.north - 1.2 if is_north else b.south + 1.2
+	var far_in := -1.0 if is_north else 1.0
+	# Concourse row sits cleanly past the 32 m station path line AND outside the depot circle,
+	# right in frame behind the depot shed!
+	var concourse_z := b.south + 25.5 if is_north else b.north - 25.5
+	# Perimeter low kerb walls along the outer edge (leaving corners & middle open).
+	for x in _park_walls(b.west, b.east):
+		_park_wall(site, x, far_z, 0.0)
+	for n in 9:
+		var x := b.west + (float(n) + 0.5) * wide / 9.0
+		site.prop("bollard", x, b.south + 1.0 if is_north else b.north - 1.0, 0.0)
+	# Station lamps, mid-century waiting shelters, and civic planters along the visible concourse!
+	for sx: float in [-1.0, 1.0]:
+		site.prop("lampLit", mid.x + sx * (wide * 0.36), concourse_z - far_in * 4.0, PI if sx > 0.0 else 0.0)
+		site.prop("lampLit", mid.x + sx * (wide * 0.36), far_z + far_in * 4.5, PI if sx > 0.0 else 0.0)
+		var sx_pos := mid.x + sx * 19.0
+		if site.mesh("shelter", sx_pos, concourse_z, 0.0 if is_north else PI, 0.0, 4.0):
+			var sw := site.world(sx_pos, concourse_z)
+			site.layout.add_collider(sw.x - 2.0, sw.y, 1.5)
+			site.layout.add_collider(sw.x + 2.0, sw.y, 1.5)
+		var px_pos := mid.x + sx * 35.0
+		if site.mesh("planter", px_pos, concourse_z, 0.0, 0.0, 3.5):
+			var pw := site.world(px_pos, concourse_z)
+			site.layout.add_collider(pw.x - 1.5, pw.y, 1.7)
+			site.layout.add_collider(pw.x + 1.5, pw.y, 1.7)
+	# Central station clock/plinth island & neatly parked commuter husks behind the concourse!
+	if site.mesh("planter", mid.x, concourse_z, 0.0, 0.0, 3.5):
+		var cw := site.world(mid.x, concourse_z)
+		site.layout.add_collider(cw.x - 1.5, cw.y, 1.7)
+		site.layout.add_collider(cw.x + 1.5, cw.y, 1.7)
+	for n in 6:
+		var roll := UrbanPlan.dice(b.c * 17 + n, b.r * 13 + 3, 76)
+		var hx := mid.x + (float(n) - 2.5) * 9.0
+		var hz := far_z + far_in * 7.5
+		if roll < 0.78:
+			_husk(site, hx, hz, (roll - 0.5) * 0.16, roll * 19.0, false, 1)
+	site.prop("crate", mid.x - 27.0, concourse_z - far_in * 2.5, 0.4)
+	site.prop("crate", mid.x - 25.6, concourse_z - far_in * 2.0, 0.9)
+	site.prop("crate", mid.x + 27.0, concourse_z - far_in * 2.5, 1.2)
+	_scrap(site, mid.x, concourse_z + far_in * 7.5, 4)
 
 
 # Rows of husks behind a low wall, open at every corner, so that no two walls
@@ -537,10 +603,102 @@ static func _turn_signs(site: Site, bx: float, turn: Vector2) -> void:
 	site.paint("arrow" if up > 0.0 else "arrowL", bx + up * 2.0, turn.y - up * 34.0, 0.0 if up > 0.0 else PI, 1.9)
 
 
+# --- the Ring Road (west of Cross Street 0, framing both Urban outposts) ---
+
+static func _ring_road(site: Site, at: Vector2, r0: int, r1: int) -> void:
+	var ring_x := 54.0 # centre of the 4-lane North-South Ring Road boulevard
+	var start_bz := UrbanPlan.start_bz()
+	# 1) Tramway continuation west across the ring road (bz = 0): catenary masts,
+	#    level-crossing posts at the boulevard, and lit lamps along the carriageways.
+	if at.y < 32.0 and at.y + site.layout.size > -32.0:
+		for bx: float in [-16.0, 16.0, 82.0]:
+			if site.mesh("catenary", bx, 3.6, 0.0, 0.0, 2.0):
+				var cw := site.world(bx, 3.6)
+				site.layout.add_collider(cw.x, cw.y, 0.4, false)
+		for side: float in [-1.0, 1.0]:
+			site.mesh("crossing", ring_x + side * 13.5, side * -7.4, 0.0 if side < 0.0 else PI, 0.0, 1.5)
+			for bx: float in [24.0, 80.0]:
+				site.prop("lampLit", bx, side * 18.2, PI * 0.5 if side > 0.0 else -PI * 0.5)
+
+	# 2) Per-row Ring Road boulevard furniture & esplanade staging islands (bx = 16..88).
+	for r in range(r0 - 1, r1 + 2):
+		var row_z := UrbanPlan.row_bz(r)
+		var is_tram := r == 0
+		var half := UrbanPlan.WIDE_HALF if is_tram else UrbanPlan.AVE_HALF
+		# Intersection traffic signals & street lamps flanking the Ring Road crossings.
+		if not is_tram:
+			site.prop("signal", ring_x + 12.8, row_z + half - 1.4, PI)
+			site.prop("signal", ring_x - 12.8, row_z - half + 1.4, 0.0)
+		for n in 2:
+			var lz := row_z + 32.0 + float(n) * 32.0
+			site.prop("lampLit", ring_x - 13.0, lz, 0.0)
+			site.prop("lampLit", ring_x + 13.0, lz, PI)
+
+		# Staging esplanade between the Ring Road (bx = 69) and Cross Street 0 (bx = 89.5),
+		# between avenues: transit shelters, planters, bollards, crates & parked husks.
+		var mid_z := row_z + UrbanPlan.PITCH_Z * 0.5
+		var clear_path := absf(mid_z - start_bz) < 16.0
+		var es_x := 79.0
+		if not clear_path:
+			for dz: float in [-18.0, 18.0]:
+				var pz := mid_z + dz
+				if site.mesh("planter", es_x, pz, PI * 0.5, 0.0, 4.0):
+					var pw := site.world(es_x, pz)
+					site.layout.add_collider(pw.x, pw.y - 1.5, 1.7)
+					site.layout.add_collider(pw.x, pw.y + 1.5, 1.7)
+			if site.mesh("shelter", es_x, mid_z, -PI * 0.5, 0.0, 5.0):
+				var sw := site.world(es_x, mid_z)
+				site.layout.add_collider(sw.x, sw.y - 2.0, 1.5)
+				site.layout.add_collider(sw.x, sw.y + 2.0, 1.5)
+			site.prop("bollard", es_x - 6.0, mid_z - 9.0, 0.0)
+			site.prop("bollard", es_x - 6.0, mid_z + 9.0, 0.0)
+			site.prop("bollard", es_x + 6.0, mid_z - 9.0, 0.0)
+			site.prop("bollard", es_x + 6.0, mid_z + 9.0, 0.0)
+			site.prop("crate", es_x + 3.6, mid_z + 6.0, 0.3)
+			site.prop("crate", es_x + 4.8, mid_z + 6.6, 0.8)
+
+		# West staging bays (bx = 16..37, between the outposts and the Ring Road!):
+		# keep the rail-outpost launch lane (bz ~ 30) and path-outpost launch lane wide open.
+		for bay in 2:
+			var bz_bay := row_z + (28.0 if bay == 0 else 68.0)
+			if absf(bz_bay - 30.0) < 15.0 or absf(bz_bay - start_bz) < 16.0:
+				# Along the launch corridors themselves, place only clean flanking bollard/barrier guides
+				# well off to the outer sides (leaving a generous 24 m runway).
+				continue
+			var roll := UrbanPlan.dice(r * 7 + bay, 19, 91)
+			if roll < 0.38:
+				_husk(site, 28.0, bz_bay - 2.5, PI * 0.5 + (roll - 0.2) * 0.25, roll * 21.0, false, 1)
+				_husk(site, 28.0, bz_bay + 3.2, PI * 0.5 + (roll - 0.1) * 0.2, roll * 37.0, false, 1)
+				site.prop("crate", 22.0, bz_bay, roll * 10.0)
+			elif roll < 0.72:
+				if site.mesh("planter", 29.0, bz_bay, 0.0, 0.0, 4.0):
+					var pw := site.world(29.0, bz_bay)
+					site.layout.add_collider(pw.x - 1.5, pw.y, 1.7)
+					site.layout.add_collider(pw.x + 1.5, pw.y, 1.7)
+				site.prop("bollard", 23.0, bz_bay - 3.0, 0.0)
+				site.prop("bollard", 23.0, bz_bay + 3.0, 0.0)
+			else:
+				site.long_thing("bus" if roll < 0.86 else "trailer", 28.0, bz_bay, 0.0, 5, UrbanProps.BUS_SPACING, UrbanProps.BUS_RADIUS, false)
+			_park_wall(site, 36.5, bz_bay, PI * 0.5)
+		# Staging bay framing immediately north of the Rail Outpost apron (r == 0),
+		# strictly on the concrete apron (never on the Tramway asphalt lane).
+		if is_tram:
+			for sz: float in [49.0, 59.0]:
+				if absf(sz - start_bz) > 16.0:
+					_husk(site, 24.0, sz, PI * 0.5, sz * 0.7, false, 1)
+			_park_wall(site, 24.0, 44.5, 0.0)
+			site.prop("crate", 17.5, 46.5, 0.4)
+			site.prop("crate", 19.0, 47.0, 1.1)
+			if site.mesh("planter", 31.0, 48.0, 0.0, 0.0, 3.0):
+				var pw := site.world(31.0, 48.0)
+				site.layout.add_collider(pw.x - 1.5, pw.y, 1.7)
+				site.layout.add_collider(pw.x + 1.5, pw.y, 1.7)
+
+
 # --- the Institute -----------------------------------------------------------------
 
 # The blast wall, its two gates, and the walled yards behind them where the
-# outposts stand.
+# outposts stand — dressed with floodlights, security barriers, and staging convoys.
 static func _institute(site: Site, at: Vector2) -> void:
 	var size := site.layout.size
 	var slabs: Array[UrbanPlan.Slab] = []
@@ -566,5 +724,37 @@ static func _institute(site: Site, at: Vector2) -> void:
 				continue
 			site.mesh("panel", bx, yard.x - 1.0, 0.0)
 			site.mesh("panel", bx, yard.y + 1.0, 0.0)
+			# Interior yard lighting, security barriers & neatly staged convoy bays
+			# along the north/south walls (leaving a wide central drive corridor clear).
+			if bx > x + 14.0 and bx < UrbanPlan.YARD_TO - 14.0:
+				if n % 2 == 1:
+					if site.mesh("floodlight", bx, yard.z + 18.0, PI * 0.5, 0.0, 3.0):
+						var w0 := site.world(bx, yard.z + 18.0)
+						site.layout.add_collider(w0.x, w0.y, 0.5)
+					if site.mesh("floodlight", bx, yard.z - 18.0, -PI * 0.5, 0.0, 3.0):
+						var w1 := site.world(bx, yard.z - 18.0)
+						site.layout.add_collider(w1.x, w1.y, 0.5)
+				if n % 2 == 0:
+					site.prop("bollard", bx, yard.z - 13.5, 0.0)
+					site.prop("bollard", bx, yard.z + 13.5, 0.0)
+				if n % 2 == 1 and n >= 1:
+					var north_bay := yard.z + 25.0
+					if north_bay < yard.y - 6.0:
+						if n % 4 == 1:
+							site.long_thing("trailer" if n % 3 == 0 else "bus", bx, north_bay, PI * 0.5, 5, UrbanProps.BUS_SPACING, UrbanProps.BUS_RADIUS, false)
+						else:
+							_husk(site, bx - 3.0, north_bay, 0.0, float(n) * 3.1, false, 1)
+							_husk(site, bx + 3.0, north_bay, 0.0, float(n) * 5.7, false, 1)
+						site.prop("crate", bx - 6.0, north_bay - 4.0, 0.4)
+						site.prop("crate", bx + 6.0, north_bay - 4.0, 1.0)
+				if n % 3 == 1:
+					if site.mesh("barrier", bx, yard.z + 15.5, 0.0, 0.0, 2.5):
+						var b0 := site.world(bx, yard.z + 15.5)
+						site.layout.add_collider(b0.x - 1.2, b0.y, 0.9)
+						site.layout.add_collider(b0.x + 1.2, b0.y, 0.9)
+					if site.mesh("barrier", bx, yard.z - 15.5, 0.0, 0.0, 2.5):
+						var b1 := site.world(bx, yard.z - 15.5)
+						site.layout.add_collider(b1.x - 1.2, b1.y, 0.9)
+						site.layout.add_collider(b1.x + 1.2, b1.y, 0.9)
 		for n in int((yard.y - yard.x) / 16.0):
 			site.mesh("panel", UrbanPlan.YARD_TO + 1.0, yard.x + (float(n) + 0.5) * 16.0, PI * 0.5)

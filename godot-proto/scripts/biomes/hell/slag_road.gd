@@ -257,7 +257,7 @@ static func place_feature(layout: ChunkLayout, row: Dictionary, count: int, x: f
 		"ribs":
 			_rib_row(layout, count)
 		"hot_rail":
-			if layout.inside(x, z) and not Route.near_outpost(x, z, -8.0):
+			if layout.inside(x, z) and not Route.near_outpost(x, z, 4.0):
 				var ahead := Vector2(x + sin(heading) * 4.0, z + cos(heading) * 4.0)
 				var behind := Vector2(x - sin(heading) * 4.0, z - cos(heading) * 4.0)
 				var low := DesertTerrain.ground_height(behind.x, behind.y)

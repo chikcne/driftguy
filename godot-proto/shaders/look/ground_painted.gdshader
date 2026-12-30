@@ -371,7 +371,20 @@ vec3 city_paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float to_cross = abs(off.x) - cross_road + worn;
 	float inside = step(city_span.x, plan.x) * step(plan.x, city_span.y);
 	float past_ring = step(plan.x, city_span.x);
-	float on_road = max((1.0 - smoothstep(-0.12, 0.12, min(to_avenue, to_cross))) * inside, past_ring);
+	// West of Cross Street 0: a 4-lane North-South Ring Road boulevard at bx = 54 m
+	// (plan.x = -46 m), linked to the city grid by continuing avenues & the Tramway,
+	// with paved concrete staging aprons around the outposts and esplanade medians.
+	float ring_off = plan.x + 46.0;
+	float ring_road_half = 11.5;
+	float ring_verge_half = 15.0;
+	float to_ring = abs(ring_off) - ring_road_half + worn;
+	float on_ring_road = 1.0 - smoothstep(-0.12, 0.12, to_ring);
+	// Avenues connect cleanly into the east side of the Ring Road (no orphaned stubs west of it),
+	// while the Tramway continues west all the way past the rail outpost.
+	float ave_west_limit = tramway ? -170.0 : -46.0;
+	float on_ring_ave = (1.0 - smoothstep(-0.12, 0.12, to_avenue)) * step(ave_west_limit, plan.x);
+	float on_ring_drive = max(on_ring_road, on_ring_ave);
+	float on_road = max((1.0 - smoothstep(-0.12, 0.12, min(to_avenue, to_cross))) * inside, on_ring_drive * past_ring);
 
 	vec3 road = asphalt * (1.0 + broad.value_shift * 0.05 + fine.value_shift * 0.025 + fine.bristles * 0.02);
 	// Tyre-polished lanes and old patches.
@@ -380,25 +393,49 @@ vec3 city_paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	bool in_avenue = to_avenue < 0.0 && abs(off.x) > cross_wall + 1.4 + ZEBRA_LENGTH_METRES;
 	bool in_cross = to_cross < 0.0 && abs(off.y) > avenue_wall + 1.4 + ZEBRA_LENGTH_METRES;
 	vec2 lines = vec2(0.0);
-	if (in_avenue) {
-		if (tramway) {
-			float lane = abs(off.y) - (city_wide.z + avenue_road) * 0.5;
-			lines.x = max(painted_line(lane, 0.09) * step(0.5, fract(plan.x / DASH_CYCLE_METRES)), painted_line(abs(off.y) - avenue_road + 0.5, 0.1));
-		} else {
-			lines = lane_lines(off.y, plan.x, avenue_road);
+	if (inside > 0.5) {
+		if (in_avenue) {
+			if (tramway) {
+				float lane = abs(off.y) - (city_wide.z + avenue_road) * 0.5;
+				lines.x = max(painted_line(lane, 0.09) * step(0.5, fract(plan.x / DASH_CYCLE_METRES)), painted_line(abs(off.y) - avenue_road + 0.5, 0.1));
+			} else {
+				lines = lane_lines(off.y, plan.x, avenue_road);
+			}
+		} else if (in_cross) {
+			lines = lane_lines(off.x, plan.y, cross_road);
 		}
-	} else if (in_cross) {
-		lines = lane_lines(off.x, plan.y, cross_road);
+	} else if (past_ring > 0.5) {
+		bool in_ring_ns = to_ring < 0.0 && abs(off.y) > avenue_wall + 1.4 + ZEBRA_LENGTH_METRES;
+		bool in_ring_ew = to_avenue < 0.0 && plan.x > ave_west_limit && abs(ring_off) > ring_verge_half + 1.4 + ZEBRA_LENGTH_METRES && plan.x < city_span.x - 1.4 - ZEBRA_LENGTH_METRES;
+		if (in_ring_ns) {
+			lines = lane_lines(ring_off, plan.y, ring_road_half);
+		} else if (in_ring_ew) {
+			if (tramway) {
+				float lane = abs(off.y) - (city_wide.z + avenue_road) * 0.5;
+				lines.x = max(painted_line(lane, 0.09) * step(0.5, fract(plan.x / DASH_CYCLE_METRES)), painted_line(abs(off.y) - avenue_road + 0.5, 0.1));
+			} else {
+				lines = lane_lines(off.y, plan.x, avenue_road);
+			}
+		}
 	}
 	float zebra_avenue = step(cross_wall + 0.8, abs(off.x)) * step(abs(off.x), cross_wall + 0.8 + ZEBRA_LENGTH_METRES)
 		* step(abs(off.y), avenue_road - 0.7) * step(0.5, fract(off.y / ZEBRA_STRIPE_METRES)) * step(tramway ? city_wide.z + 0.6 : 0.0, abs(off.y));
 	float zebra_cross = step(avenue_wall + 0.8, abs(off.y)) * step(abs(off.y), avenue_wall + 0.8 + ZEBRA_LENGTH_METRES)
 		* step(abs(off.x), cross_road - 0.7) * step(0.5, fract(off.x / ZEBRA_STRIPE_METRES));
-	road = mix(road, lane_paint, max(lines.x, max(zebra_avenue, zebra_cross) * crosswalks) * paint_kept * 0.85 * inside);
-	road = mix(road, centre_paint, lines.y * paint_kept * 0.85 * inside);
+	float zebra_ring_ns = step(avenue_wall + 0.8, abs(off.y)) * step(abs(off.y), avenue_wall + 0.8 + ZEBRA_LENGTH_METRES)
+		* step(abs(ring_off), ring_road_half - 0.7) * step(0.5, fract(ring_off / ZEBRA_STRIPE_METRES));
+	float zebra_ring_ew = step(ring_verge_half + 0.8, abs(ring_off)) * step(abs(ring_off), ring_verge_half + 0.8 + ZEBRA_LENGTH_METRES)
+		* step(ave_west_limit, plan.x) * step(abs(off.y), avenue_road - 0.7) * step(0.5, fract(off.y / ZEBRA_STRIPE_METRES)) * step(tramway ? city_wide.z + 0.6 : 0.0, abs(off.y));
+	float zebra_any = inside > 0.5 ? max(zebra_avenue, zebra_cross) : max(zebra_ring_ns, zebra_ring_ew);
+	float road_paint_zone = max(inside, past_ring);
+	road = mix(road, lane_paint, max(lines.x, zebra_any * crosswalks) * paint_kept * 0.85 * road_paint_zone);
+	road = mix(road, centre_paint, lines.y * paint_kept * 0.85 * road_paint_zone);
 
-	// Pavement from the kerb to the walls, and slabs over every open block.
-	float on_verge = 1.0 - smoothstep(-0.15, 0.15, min(abs(off.y) - avenue_wall, abs(off.x) - cross_wall));
+	// Pavement from the kerb to the walls, and slabs over every open block and ring esplanade.
+	float on_city_verge = (1.0 - smoothstep(-0.15, 0.15, min(abs(off.y) - avenue_wall, abs(off.x) - cross_wall))) * inside;
+	float on_ring_ns_verge = (1.0 - smoothstep(-0.15, 0.15, abs(ring_off) - ring_verge_half)) * past_ring;
+	float on_ring_ew_verge = (1.0 - smoothstep(-0.15, 0.15, abs(off.y) - avenue_wall)) * past_ring * step(ave_west_limit, plan.x);
+	float on_verge = max(on_city_verge, max(on_ring_ns_verge, on_ring_ew_verge));
 	vec3 verge = verge_color * (1.0 + fine.value_shift * 0.04 + broad.value_shift * 0.025 + fine.bristles * 0.02);
 	vec2 to_seam = abs(fract(plan / verge_slab_metres + 0.5) - 0.5) * verge_slab_metres;
 	float verge_line = 1.0 - smoothstep(0.025, 0.085, min(to_seam.x, to_seam.y));
@@ -410,13 +447,14 @@ vec3 city_paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float lot_line = 1.0 - smoothstep(0.03, 0.10, min(to_slab_seam.x, to_slab_seam.y));
 	lot = mix(lot, ground_ink_color, lot_line * slab_ink_strength * 0.55);
 
-	vec3 paved = mix(lot, verge, on_verge * inside);
+	vec3 paved = mix(lot, verge, on_verge);
 	paved = mix(paved, road, on_road);
 	if (tramway) {
-		// The reserve the track runs in: setts, crossed by every street.
-		float reserve = (1.0 - smoothstep(-0.1, 0.1, abs(off.y) - city_wide.z)) * smoothstep(-0.1, 0.1, abs(off.x) - cross_road);
+		// The reserve the track runs in: setts, crossed by every street and the ring road.
+		float across_street = inside > 0.5 ? smoothstep(-0.1, 0.1, abs(off.x) - cross_road) : smoothstep(-0.1, 0.1, abs(ring_off) - ring_road_half);
+		float reserve = (1.0 - smoothstep(-0.1, 0.1, abs(off.y) - city_wide.z)) * across_street;
 		vec3 setts = verge_color * vec3(0.62, 0.6, 0.56) * (0.86 + 0.28 * hash21(floor(surface / vec2(0.62, 0.42))));
-		paved = mix(paved, setts, reserve * inside);
+		paved = mix(paved, setts, reserve * road_paint_zone);
 	}
 	if (plan.x > city_span.y) {
 		// Behind the blast wall: swept yards, and past them only the pit.
