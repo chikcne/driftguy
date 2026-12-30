@@ -473,6 +473,46 @@ vec3 path_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	return mix(tracked, surfaced, paved * begun);
 }
 
+// Urban route indicator: dark rubber tyre burnout tracks underneath weathered
+// hazard-ochre stenciled forward chevrons (>>>) on city asphalt.
+vec3 city_path_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine, out vec3 out_glow) {
+	out_glow = vec3(0.0);
+	float begun = smoothstep(0.0, PATH_FADE_IN_METRES, path_at.y);
+	if (begun <= 0.001) {
+		return natural;
+	}
+	float ax = abs(path_at.x);
+	float along = path_at.y;
+	float wear = smoothstep(0.16, 0.42, paint_noise(surface * 0.72 + 17.0) + fine.bristles * 0.25);
+	float dusk = 1.0 - smoothstep(0.32, 0.78, luma(daylight));
+
+	// 1) Dark rubber drift / tyre tracks carved by prior runners along the clear line.
+	float weave = sin(along * 0.11) * 0.22 + (paint_noise(vec2(along * 0.05, 5.0)) - 0.5) * 0.42;
+	float tx = path_at.x + weave;
+	float track_l = 1.0 - smoothstep(0.18, 0.46, abs(tx - 0.88));
+	float track_r = 1.0 - smoothstep(0.18, 0.46, abs(tx + 0.88));
+	float streak = 0.56 + 0.44 * paint_noise(vec2(along * 0.18, tx * 2.6 + 11.0));
+	float smudge = (1.0 - smoothstep(0.55, 1.50, abs(tx))) * 0.30 * (0.5 + 0.5 * paint_noise(vec2(along * 0.09, tx * 1.4 + 31.0)));
+	float rubber = clamp((max(track_l, track_r) * streak * 0.70 + smudge) * begun, 0.0, 0.78);
+	vec3 col = mix(natural, vec3(0.08, 0.08, 0.10), rubber);
+
+	// 2) Weathered hazard-ochre stenciled forward chevrons (>>>) over the tracks.
+	float period = 7.5;
+	float cy = fract(along / period) * period - period * 0.5;
+	float chev_line = abs(cy + ax * 0.86);
+	float chev_mask = (1.0 - smoothstep(1.44, 1.58, ax)) * smoothstep(0.06, 0.13, ax);
+	float chev = (1.0 - smoothstep(0.26, 0.34, chev_line)) * chev_mask;
+	float chev_ink = (1.0 - smoothstep(0.34, 0.41, chev_line)) * chev_mask * (1.0 - chev);
+
+	vec3 ochre = vec3(0.88, 0.68, 0.16) * (0.94 + broad.value_shift * 0.04 + fine.value_shift * 0.025);
+	float tyre_scuff = 1.0 - rubber * 0.24;
+	float paint = chev * (0.76 + 0.24 * wear) * tyre_scuff * begun;
+	col = mix(col, ground_ink_color, chev_ink * 0.42 * begun);
+	col = mix(col, ochre, paint * 0.92);
+	out_glow = ochre * paint * (0.04 + 0.30 * dusk);
+	return col;
+}
+
 void fragment() {
 	vec2 surface = world_position.xz;
 	float height = clamp(world_position.y / height_range_metres + 0.5 + (paint_noise(surface * 0.12) - 0.5) * 0.3, 0.0, 1.0);
@@ -516,11 +556,16 @@ void fragment() {
 	if (paving > 0.0) {
 		ground = city_on > 0.5 ? city_paved_over(ground, surface, broad, fine) : paved_over(ground, surface, broad, fine);
 	}
+	vec3 path_glow = vec3(0.0);
 	if (abs(path_at.x) < PATH_PAINT_REACH_METRES) {
-		ground = path_over(ground, surface, broad, fine);
-		// The path is laid over cracks and lava: neither shows through it.
-		float sealed = (1.0 - smoothstep(-0.7, 0.7, abs(path_at.x) - path_style.x)) * smoothstep(0.0, PATH_FADE_IN_METRES, path_at.y);
-		bare *= 1.0 - sealed * path_seals_cracks;
+		if (city_on > 0.5) {
+			ground = city_path_over(ground, surface, broad, fine, path_glow);
+		} else {
+			ground = path_over(ground, surface, broad, fine);
+			// The path is laid over cracks and lava: neither shows through it.
+			float sealed = (1.0 - smoothstep(-0.7, 0.7, abs(path_at.x) - path_style.x)) * smoothstep(0.0, PATH_FADE_IN_METRES, path_at.y);
+			bare *= 1.0 - sealed * path_seals_cracks;
+		}
 	}
 
 	float plate_seams = 0.0;
@@ -562,7 +607,7 @@ void fragment() {
 		}
 	}
 
-	vec3 glow = vec3(0.0);
+	vec3 glow = path_glow;
 	if (cracks > 0.0) {
 		Fissures fissures = fissures_at(surface);
 		float molten = (1.0 - smoothstep(molten_level - 0.05, molten_level + 0.05, height)) * step(0.001, molten_level);
