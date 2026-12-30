@@ -34,6 +34,7 @@ uniform float ground_lift = 0.02;
 uniform vec3 ground_ink_color : source_color = vec3(0.32, 0.21, 0.15);
 uniform float border_ink_strength = 0.40;
 uniform float contour_ink_strength = 0.16;
+uniform float pencil_mark_strength = 0.20;
 
 group_uniforms growth;
 uniform float grass_cover = 0.0;
@@ -175,6 +176,28 @@ float dashed_ink_border(float distance_from_edge, float along, float half_width,
 	float phase = fract(along / dash_cycle + wobble);
 	float dash = smoothstep(0.06, 0.14, phase) * (1.0 - smoothstep(0.62, 0.72, phase));
 	return band * dash;
+}
+
+// Sparse localized pencil-sketch / micro-hatch clusters to break up solid matte ground
+// while keeping ~85% of the floor completely clean and calm.
+float pencil_marks_at(vec2 surface) {
+	float island = smoothstep(0.58, 0.73, paint_noise(surface * 0.13 + vec2(17.3, 9.1)));
+	if (island <= 0.001) {
+		return 0.0;
+	}
+	float wobble = (paint_noise(surface * 0.32 + vec2(3.7, 21.4)) - 0.5) * 1.25;
+	vec2 rot = vec2(surface.x * 0.88 + surface.y * 0.47, -surface.x * 0.47 + surface.y * 0.88);
+	float across = rot.y * 1.25 + wobble;
+	float row_id = floor(across);
+	float along = rot.x * 0.36 + row_id * 1.73;
+	float stroke_dist = abs(fract(across) - 0.5);
+	float px_blur = max(fwidth(across) * 0.9, 0.032);
+	float line = 1.0 - smoothstep(0.028, 0.028 + px_blur, stroke_dist);
+	float jitter = (paint_noise(vec2(row_id * 0.41, floor(along) * 0.37) + 11.0) - 0.5) * 0.35;
+	float seg = abs(fract(along + jitter) - 0.5);
+	float flick = 1.0 - smoothstep(0.16, 0.34, seg);
+	float tooth = smoothstep(0.24, 0.56, paint_noise(surface * 0.8 + vec2(5.0, 31.0)));
+	return line * flick * island * (0.55 + 0.45 * tooth);
 }
 
 float grass_grown_at(vec2 surface, Stroke blades) {
@@ -484,14 +507,22 @@ void fragment() {
 		+ (broad.bristles + fine.bristles) * bristle_contrast;
 	vec3 ground = warmer_or_cooler(calm_tone, (broad.hue_shift + fine.hue_shift * 0.6) * hue_wander) * value;
 
-	// Sparse delicate drawn-on ground contour ripples (natural terrain only).
+	// Sparse delicate drawn-on ground contour ripples & minimal pencil-write clusters
+	// on natural terrain to break up flat matte solidity without clutter.
+	float floor_marks = 0.0;
 	if (contour_ink_strength > 0.001) {
 		float ripple_field = surface.y * 0.14 + (paint_noise(surface * 0.08 + 7.0) - 0.5) * 2.2;
 		float iso = abs(fract(ripple_field) - 0.5);
 		float line_w = max(fwidth(ripple_field) * 0.85, 0.014);
 		float contour = 1.0 - smoothstep(line_w * 0.4, line_w * 1.4, iso);
 		float sparse_cluster = smoothstep(0.56, 0.72, paint_noise(surface * 0.055 + 41.0));
-		ground = mix(ground, ground_ink_color, contour * sparse_cluster * contour_ink_strength);
+		floor_marks = max(floor_marks, contour * sparse_cluster * contour_ink_strength);
+	}
+	if (pencil_mark_strength > 0.001) {
+		floor_marks = max(floor_marks, pencil_marks_at(surface) * pencil_mark_strength);
+	}
+	if (floor_marks > 0.001) {
+		ground = mix(ground, ground_ink_color, floor_marks);
 	}
 
 	if (paving > 0.0) {
@@ -562,9 +593,15 @@ void fragment() {
 		float banked = lava_on > 0.0 && lava_level_at(world_position.x) > -99.0 ? mix(0.4, 0.8, ground_heat) : 1.0;
 		glow += crack_glow * (crack + warmth * (0.3 + ground_heat * 0.35) + molten * 0.05 * bare) * pulse * lit * banked;
 		glow += crack_glow * ground_heat * ground_heat * 0.04 * (1.0 + lava_surge);
+	}
+	if (plate_seams > 0.0) {
 		glow += crack_glow * plate_seams * iron_plate_seam_glow;
+	}
+	if (crack_wave.z > 0.0) {
 		float behind_front = world_position.x - crack_wave.x;
 		glow *= 1.0 + (behind_front > 0.0 ? crack_wave.z * exp(-behind_front / crack_wave.y) : 0.0);
+	}
+	if (dark_from_west.x > -900000.0) {
 		float in_the_dark = 1.0 - step(dark_from_west.x, world_position.x);
 		glow *= mix(1.0, dark_from_west.y, in_the_dark);
 		ground *= mix(1.0, dark_from_west.z, in_the_dark);
