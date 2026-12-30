@@ -348,7 +348,7 @@ func _flash(segment: Segment, ctx: BiomeContext) -> void:
 				SimMath.rand_signed(2.0), randf_range(2.0, 5.0), SimMath.rand_signed(2.0), randf_range(0.9, 1.5), 1.6, randf_range(0.35, 0.6), 0.95, 2.6,
 			)
 		if burnt % 4 == 0:
-			ctx.audio.play(HellSounds.CHUFF, ctx.loudness(segment.x, segment.z) * 0.5, randf_range(0.5, 0.7))
+			ctx.audio.play(HellSounds.CHUFF, ctx.loudness(segment.x, segment.z) * 0.5, 0.59, "Impacts", 1.18)
 
 
 func _burn_car(dt: float, ctx: BiomeContext) -> void:

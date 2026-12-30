@@ -244,7 +244,7 @@ func _stroke(ctx: BiomeContext) -> void:
 		var every := 8 if ctx.time < ASH_AT else 4
 		if count % every == every - 1:
 			misfired = true
-			ctx.audio.play(HellSounds.COUGH, 0.5, randf_range(0.9, 1.1), "Master")
+			ctx.audio.play(HellSounds.COUGH, 0.5, 1.0, "Master", 1.10)
 			return
 	_wave_x = ctx.car.x + WAVE_FROM
 	_thud(1.0, ctx)
@@ -257,7 +257,7 @@ func _thud(strength: float, ctx: BiomeContext) -> void:
 	var close := held_period > 0.0
 	ctx.shake((0.3 if close else 0.2) * strength)
 	var hot := ctx.time > 600.0 and ctx.time < MISFIRE_AT
-	ctx.audio.play(HellSounds.RINGING_THUD if hot or close else HellSounds.THUD, (0.75 if close else 0.4 if late else 0.55) * strength, 0.86 if late else randf_range(0.97, 1.03), "Master")
+	ctx.audio.play(HellSounds.RINGING_THUD if hot or close else HellSounds.THUD, (0.75 if close else 0.4 if late else 0.55) * strength, 0.86 if late else 1.0, "Master")
 
 
 func _backfire(ctx: BiomeContext) -> void:

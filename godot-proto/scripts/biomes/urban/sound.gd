@@ -45,6 +45,7 @@ static func siren(gain: float) -> void:
 	var player: AudioStreamPlayer = _players.get("siren")
 	if player != null:
 		player.volume_db = linear_to_db(maxf(0.01, gain * 0.5))
+		player.pitch_scale = GameAudio.random_pitch_exp()
 		player.play()
 
 
@@ -85,6 +86,7 @@ func update(dt: float, _ctx: BiomeContext) -> void:
 		if level > 0.01:
 			player.volume_db = linear_to_db(level)
 			if not player.playing:
+				player.pitch_scale = GameAudio.random_pitch_exp()
 				player.play()
 		elif player.playing:
 			player.stop()

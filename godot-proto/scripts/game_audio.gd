@@ -21,6 +21,7 @@ const TRAIN_SHOT_GAP := 0.05
 const TRAIN_WEAK_HIT_GAP := 0.055
 const TRAIN_HULL_HIT_GAP := 0.065
 const SFX_POOL_SIZE := 18
+const SFX_PITCH_VARIATION := 1.05
 
 static var _native_pcm := ClassDB.class_exists("FastHud") and ClassDB.class_has_method("FastHud", "pack_wav_pcm16")
 
@@ -155,41 +156,39 @@ func hooves(dt: float, level: float) -> void:
 func bellow(loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("bellow", 0.6 * loudness, randf_range(0.86, 1.12), "Impacts")
+	_play_sfx("bellow", 0.6 * loudness, 1.0, "Impacts", 1.13)
 
 
 func oil_ignite(loudness: float) -> void:
 	if loudness <= 0.03 or _clock - _last_oil_ignite < OIL_IGNITE_GAP:
 		return
 	_last_oil_ignite = _clock
-	_play_sfx("oil_ignite", 0.56 * loudness, randf_range(0.90, 1.12), "Impacts")
+	_play_sfx("oil_ignite", 0.56 * loudness, 1.0, "Impacts", 1.11)
 
 
 func thud(strength: float) -> void:
-	_play_sfx("thud", clampf(strength, 0.1, 1.0) * 0.65, randf_range(0.9, 1.1), "Master")
+	_play_sfx("thud", clampf(strength, 0.1, 1.0) * 0.65, 1.0, "Master", 1.10)
 
 
 func wreck(size: float, loudness: float) -> void:
 	if loudness <= 0.02 or _clock - _last_pop < POP_GAP:
 		return
 	_last_pop = _clock
-	var pitch := lerpf(1.18, 0.72, size) * randf_range(0.88, 1.12)
-	_play_sfx("wreck", (0.55 + size * 0.35) * loudness, pitch, "Impacts")
+	_play_sfx("wreck", (0.55 + size * 0.35) * loudness, lerpf(1.18, 0.72, size), "Impacts", 1.12)
 
 
 func screech(_seconds: float, size: float, loudness: float) -> void:
 	if loudness <= 0.03 or _clock - _last_screech < SCREECH_GAP:
 		return
 	_last_screech = _clock
-	var pitch := lerpf(1.25, 0.68, size) * randf_range(0.9, 1.1)
-	_play_sfx("screech", 0.55 * loudness, pitch, "Impacts")
+	_play_sfx("screech", 0.55 * loudness, lerpf(1.25, 0.68, size), "Impacts", 1.10)
 
 
 func crunch(strength: float, loudness: float) -> void:
 	if loudness <= 0.03 or _clock - _last_crunch < CRUNCH_GAP:
 		return
 	_last_crunch = _clock
-	_play_sfx("crunch", (0.35 + strength * 0.3) * loudness, randf_range(0.9, 1.12), "Impacts")
+	_play_sfx("crunch", (0.35 + strength * 0.3) * loudness, 1.0, "Impacts", 1.11)
 
 
 func ram_smash(strength: float, loudness: float) -> void:
@@ -197,59 +196,57 @@ func ram_smash(strength: float, loudness: float) -> void:
 		return
 	_last_ram_smash = _clock
 	var s := clampf(strength, 0.0, 1.0)
-	var pitch := lerpf(0.92, 1.14, s) * randf_range(0.96, 1.04)
-	_play_sfx("ram_smash", (0.58 + s * 0.34) * loudness, pitch, "Impacts")
+	_play_sfx("ram_smash", (0.58 + s * 0.34) * loudness, lerpf(0.92, 1.14, s), "Impacts")
 
 
 func explosion(power: float, loudness: float) -> void:
 	if loudness <= 0.02 or _clock - _last_blast < BLAST_GAP:
 		return
 	_last_blast = _clock
-	var pitch := lerpf(1.12, 0.8, power) * randf_range(0.9, 1.1)
-	_play_sfx("explosion", 0.95 * loudness, pitch, "Impacts")
+	_play_sfx("explosion", 0.95 * loudness, lerpf(1.12, 0.8, power), "Impacts", 1.10)
 
 
 func shot() -> void:
 	if _clock - _last_shot < SHOT_GAP:
 		return
 	_last_shot = _clock
-	_play_sfx("shot", 0.14, randf_range(0.92, 1.08), "Master")
+	_play_sfx("shot", 0.14, 1.0, "Master", 1.08)
 
 
 func mine_drop() -> void:
-	_play_sfx("mine_drop", 0.24, randf_range(0.94, 1.06), "Master")
+	_play_sfx("mine_drop", 0.24, 1.0, "Master", 1.06)
 
 
 func grenade_toss() -> void:
-	_play_sfx("grenade_toss", 0.22, randf_range(0.92, 1.1), "Master")
+	_play_sfx("grenade_toss", 0.22, 1.0, "Master", 1.09)
 
 
 func zap(loudness: float) -> void:
 	if loudness <= 0.03 or _clock - _last_zap < ZAP_GAP:
 		return
 	_last_zap = _clock
-	_play_sfx("zap", 0.34 * loudness, randf_range(0.88, 1.16), "Impacts")
+	_play_sfx("zap", 0.34 * loudness, 1.0, "Impacts", 1.14)
 
 
 func saw_bite(loudness: float) -> void:
 	if loudness <= 0.03 or _clock - _last_saw < SAW_GAP:
 		return
 	_last_saw = _clock
-	_play_sfx("saw_bite", 0.3 * loudness, randf_range(0.9, 1.14), "Impacts")
+	_play_sfx("saw_bite", 0.3 * loudness, 1.0, "Impacts", 1.12)
 
 
 func rocket_launch() -> void:
-	_play_sfx("rocket_launch", 0.3, randf_range(0.92, 1.08), "Master")
+	_play_sfx("rocket_launch", 0.3, 1.0, "Master", 1.08)
 
 
 func net_launch() -> void:
-	_play_sfx("net_launch", 0.28, randf_range(0.94, 1.08), "Master")
+	_play_sfx("net_launch", 0.28, 1.0, "Master", 1.07)
 
 
 func net_snare(loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("net_snare", 0.42 * loudness, randf_range(0.92, 1.08), "Impacts")
+	_play_sfx("net_snare", 0.42 * loudness, 1.0, "Impacts", 1.08)
 
 
 func pickup(pitch_step: float) -> void:
@@ -270,7 +267,7 @@ func nitro_empty() -> void:
 
 
 func reverse_dash() -> void:
-	_play_sfx("reverse_dash", 0.75, randf_range(0.95, 1.05), "Impacts")
+	_play_sfx("reverse_dash", 0.75, 1.0, "Impacts")
 
 
 func level_up() -> void:
@@ -288,43 +285,43 @@ func train_horn() -> void:
 func train_chuff(strength: float, loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("train_chuff", (0.22 + strength * 0.2) * loudness, randf_range(0.92, 1.06), "Impacts")
+	_play_sfx("train_chuff", (0.22 + strength * 0.2) * loudness, 1.0, "Impacts", 1.07)
 
 
 # Engine brake: `loudness` should fall off gently, it carries a long way.
 func train_brake(strength: float, loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("train_brake", (0.4 + strength * 0.35) * loudness, randf_range(0.94, 1.04), "Impacts")
+	_play_sfx("train_brake", (0.4 + strength * 0.35) * loudness, 1.0, "Impacts")
 
 
 func train_rev(strength: float, loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("train_rev", (0.4 + strength * 0.35) * loudness, randf_range(0.95, 1.05), "Impacts")
+	_play_sfx("train_rev", (0.4 + strength * 0.35) * loudness, 1.0, "Impacts")
 
 
 func train_artillery(loudness: float) -> void:
-	_play_sfx("train_artillery", 0.8 * loudness, randf_range(0.92, 1.05), "Impacts")
+	_play_sfx("train_artillery", 0.8 * loudness, 1.0, "Impacts", 1.065)
 
 
 func train_shell_whistle(loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("train_shell_whistle", 0.5 * loudness, randf_range(0.95, 1.05), "Master")
+	_play_sfx("train_shell_whistle", 0.5 * loudness, 1.0, "Master")
 
 
 func train_shot(loudness: float) -> void:
 	if loudness <= 0.03 or _clock - _last_train_shot < TRAIN_SHOT_GAP:
 		return
 	_last_train_shot = _clock
-	_play_sfx("train_shot", 0.3 * loudness, randf_range(0.9, 1.08), "Impacts")
+	_play_sfx("train_shot", 0.3 * loudness, 1.0, "Impacts", 1.09)
 
 
 func train_throw(strength: float, loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("grenade_toss", 0.2 * strength * loudness, randf_range(0.8, 0.95), "Master")
+	_play_sfx("grenade_toss", 0.2 * strength * loudness, 0.87, "Master", 1.09)
 
 
 func train_weak_hit(strength: float, hurt_frac: float, loudness: float) -> void:
@@ -332,8 +329,7 @@ func train_weak_hit(strength: float, hurt_frac: float, loudness: float) -> void:
 		return
 	_last_train_weak_hit = _clock
 	var s := clampf(strength, 0.0, 1.0)
-	var pitch := lerpf(0.92, 1.32, clampf(hurt_frac, 0.0, 1.0)) * randf_range(0.96, 1.04)
-	_play_sfx("train_weak_hit", (0.34 + s * 0.34) * loudness, pitch, "Impacts")
+	_play_sfx("train_weak_hit", (0.34 + s * 0.34) * loudness, lerpf(0.92, 1.32, clampf(hurt_frac, 0.0, 1.0)), "Impacts")
 
 
 func train_hull_hit(strength: float, loudness: float) -> void:
@@ -341,32 +337,32 @@ func train_hull_hit(strength: float, loudness: float) -> void:
 		return
 	_last_train_hull_hit = _clock
 	var s := clampf(strength, 0.0, 1.0)
-	_play_sfx("train_hull_hit", (0.24 + s * 0.26) * loudness, randf_range(0.88, 1.12), "Impacts")
+	_play_sfx("train_hull_hit", (0.24 + s * 0.26) * loudness, 1.0, "Impacts", 1.12)
 
 
 # A sandworm gathering itself under the sand, and going back down into it.
 func monster_rumble(loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("monster_rumble", 0.8 * loudness, randf_range(0.92, 1.06), "Impacts")
+	_play_sfx("monster_rumble", 0.8 * loudness, 1.0, "Impacts", 1.07)
 
 
 func monster_breach(size: float, loudness: float) -> void:
 	if loudness <= 0.02:
 		return
-	_play_sfx("monster_breach", (0.75 + 0.25 * size) * loudness, lerpf(1.08, 0.82, size) * randf_range(0.95, 1.05), "Impacts")
+	_play_sfx("monster_breach", (0.75 + 0.25 * size) * loudness, lerpf(1.08, 0.82, size), "Impacts")
 
 
 func monster_spit(loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("monster_spit", 0.4 * loudness, randf_range(0.9, 1.1), "Impacts")
+	_play_sfx("monster_spit", 0.4 * loudness, 1.0, "Impacts", 1.10)
 
 
 func monster_splat(loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("monster_splat", 0.5 * loudness, randf_range(0.88, 1.1), "Impacts")
+	_play_sfx("monster_splat", 0.5 * loudness, 1.0, "Impacts", 1.11)
 
 
 func warning(heavy: bool) -> void:
@@ -376,7 +372,7 @@ func warning(heavy: bool) -> void:
 func bomber_prime(loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("bomber_prime", 0.42 * loudness, randf_range(0.95, 1.08), "Master")
+	_play_sfx("bomber_prime", 0.42 * loudness, 1.0, "Master", 1.065)
 
 
 func hoarder_alert() -> void:
@@ -386,25 +382,25 @@ func hoarder_alert() -> void:
 func hoarder_spill(loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("hoarder_spill", 0.36 * loudness, randf_range(0.94, 1.12), "Master")
+	_play_sfx("hoarder_spill", 0.36 * loudness, 1.0, "Master", 1.09)
 
 
 func drummer_beat(loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("drummer_beat", 0.48 * loudness, randf_range(0.95, 1.05), "Impacts")
+	_play_sfx("drummer_beat", 0.48 * loudness, 1.0, "Impacts")
 
 
 func carrier_drop(loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("carrier_drop", 0.45 * loudness, randf_range(0.92, 1.06), "Impacts")
+	_play_sfx("carrier_drop", 0.45 * loudness, 1.0, "Impacts", 1.07)
 
 
 func pod_hatch(loudness: float) -> void:
 	if loudness <= 0.03:
 		return
-	_play_sfx("pod_hatch", 0.40 * loudness, randf_range(0.92, 1.08), "Impacts")
+	_play_sfx("pod_hatch", 0.40 * loudness, 1.0, "Impacts", 1.08)
 
 
 # A biome's own sound, made with the _mix_* helpers and _make_wav(). Keys are
@@ -417,11 +413,18 @@ func has_sound(key: String) -> bool:
 	return _streams.has(key)
 
 
-func play(key: String, linear_gain: float, pitch: float = 1.0, bus_name: String = "Impacts") -> void:
-	_play_sfx(key, linear_gain, pitch, bus_name)
+# Exponential pitch multiplier across [1 / factor, factor] (uniform in semitones),
+# with at least +/-5% variation on every sound effect.
+static func random_pitch_exp(spread: float = SFX_PITCH_VARIATION) -> float:
+	var factor := maxf(spread, SFX_PITCH_VARIATION)
+	return pow(factor, randf_range(-1.0, 1.0))
 
 
-func _play_sfx(key: String, linear_gain: float, pitch: float, bus_name: String) -> void:
+func play(key: String, linear_gain: float, pitch: float = 1.0, bus_name: String = "Impacts", pitch_spread: float = SFX_PITCH_VARIATION) -> void:
+	_play_sfx(key, linear_gain, pitch, bus_name, pitch_spread)
+
+
+func _play_sfx(key: String, linear_gain: float, pitch: float, bus_name: String, pitch_spread: float = SFX_PITCH_VARIATION) -> void:
 	if linear_gain <= 0.005 or not _streams.has(key):
 		return
 	var p := _sfx_pool[_sfx_cursor]
@@ -429,7 +432,7 @@ func _play_sfx(key: String, linear_gain: float, pitch: float, bus_name: String) 
 	p.stream = _streams[key]
 	p.bus = bus_name
 	p.volume_db = _gain_to_db(linear_gain)
-	p.pitch_scale = clampf(pitch, 0.35, 3.0)
+	p.pitch_scale = clampf(pitch * random_pitch_exp(pitch_spread), 0.35, 3.0)
 	p.play()
 
 
@@ -500,7 +503,9 @@ static func _make_ui_randomizer(stream: AudioStream, pitch_spread: float, vol_db
 static func _make_ui_randomizer_pool(streams: Array[AudioStream], pitch_spread: float, vol_db: float) -> AudioStreamRandomizer:
 	var sound := AudioStreamRandomizer.new()
 	sound.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
-	sound.random_pitch = pitch_spread
+	# AudioStreamRandomizer samples pitch exponentially across [1/spread, spread]
+	# (uniform in semitones); enforce at least +/-5% on every menu sound.
+	sound.random_pitch = maxf(pitch_spread, SFX_PITCH_VARIATION)
 	sound.random_volume_offset_db = vol_db
 	for i in streams.size():
 		sound.add_stream(i, streams[i], 1.0)
@@ -513,7 +518,7 @@ func _build_ui_theme() -> void:
 	var focus := _make_ui_randomizer(_streams["ui_focus"], 1.05, 0.6)
 	var click := _make_ui_randomizer(_streams["ui_click"], 1.06, 0.8)
 	var toggle := _make_ui_randomizer(_streams["ui_toggle"], 1.05, 0.7)
-	var disabled := _make_ui_randomizer(_streams["ui_disabled"], 1.04, 0.5)
+	var disabled := _make_ui_randomizer(_streams["ui_disabled"], 1.05, 0.5)
 	var grab := _make_ui_randomizer(_streams["ui_slider_grab"], 1.05, 0.6)
 	var release := _make_ui_randomizer(_streams["ui_slider_release"], 1.05, 0.6)
 	var step := _make_ui_randomizer(_streams["ui_slider_step"], 1.09, 1.0)
@@ -536,9 +541,9 @@ func _build_ui_theme() -> void:
 		&"GarageLockedButton",
 	]:
 		_ui_theme.set_type_variation(variation, &"Button")
-	_ui_theme.set_sound(&"pressed_sound", &"CtaButton", _make_ui_randomizer(_streams["ui_cta"], 1.015, 0.4))
+	_ui_theme.set_sound(&"pressed_sound", &"CtaButton", _make_ui_randomizer(_streams["ui_cta"], 1.05, 0.4))
 	_ui_theme.set_sound(&"pressed_sound", &"BackButton", _make_ui_randomizer(_streams["ui_back"], 1.05, 0.6))
-	_ui_theme.set_sound(&"pressed_sound", &"UpgradeCard", _make_ui_randomizer(_streams["ui_card_pick"], 1.015, 0.4))
+	_ui_theme.set_sound(&"pressed_sound", &"UpgradeCard", _make_ui_randomizer(_streams["ui_card_pick"], 1.05, 0.4))
 	_ui_theme.set_sound(&"hover_sound", &"UpgradeCard", focus)
 	_ui_theme.set_sound(&"focus_sound", &"UpgradeCard", focus)
 	_ui_theme.set_sound(&"pressed_sound", &"ToggleButton", toggle)
@@ -552,7 +557,7 @@ func _build_ui_theme() -> void:
 	var garage_max := _make_ui_randomizer_pool([
 		_streams["ui_garage_max_0"],
 		_streams["ui_garage_max_1"],
-	], 1.035, 0.5)
+	], 1.05, 0.5)
 	_ui_theme.set_sound(&"pressed_sound", &"GarageRow", _make_ui_randomizer(_streams["ui_garage_select"], 1.07, 0.8))
 	_ui_theme.set_sound(&"hover_sound", &"GarageSpendButton", focus)
 	_ui_theme.set_sound(&"pressed_sound", &"GarageSpendButton", garage_spend)
@@ -580,7 +585,7 @@ func _build_ui_theme() -> void:
 	_ui_theme.set_sound(&"caret_move_rejected_sound", &"LineEdit", disabled)
 	_ui_theme.set_sound(&"text_changed_sound", &"LineEdit", _make_ui_randomizer(_streams["ui_type"], 1.09, 1.0))
 	_ui_theme.set_sound(&"text_change_rejected_sound", &"LineEdit", disabled)
-	_ui_theme.set_sound(&"text_submitted_sound", &"LineEdit", _make_ui_randomizer(_streams["ui_submit"], 1.02, 0.4))
+	_ui_theme.set_sound(&"text_submitted_sound", &"LineEdit", _make_ui_randomizer(_streams["ui_submit"], 1.05, 0.4))
 	_ui_theme.set_sound(&"item_hovered_sound", &"PopupMenu", hover)
 	_ui_theme.set_sound(&"item_activated_sound", &"PopupMenu", click)
 	_ui_theme.set_sound(&"item_activated_disabled_sound", &"PopupMenu", disabled)

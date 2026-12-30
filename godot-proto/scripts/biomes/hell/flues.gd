@@ -283,7 +283,7 @@ func _run(flue: Flue, dt: float, ctx: BiomeContext) -> void:
 		pall.light_at(flue.x, flue.z, COLUMN)
 		var loud := ctx.loudness(flue.x, flue.z)
 		if loud > 0.1:
-			ctx.audio.play(HellSounds.ROAR, loud * 0.55, randf_range(0.8, 0.95))
+			ctx.audio.play(HellSounds.ROAR, loud * 0.55, 0.87, "Impacts", 1.09)
 		if ctx.distance_to_car(flue.x, flue.z) < 14.0:
 			ctx.shake(0.25)
 
