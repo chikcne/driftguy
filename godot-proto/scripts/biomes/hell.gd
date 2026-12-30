@@ -8,23 +8,23 @@ extends Biome
 # the clock (light, ash, tempo) and Flues fire on it, Clinkers are the raiders
 # and Stoker lays Pall round the car, HellTerminus is the arena at the end.
 
-const THROAT_FROM := 15000.0
-const THROAT_LENGTH := 6000.0
+const THROAT_FROM := 6400.0
+const THROAT_LENGTH := 2500.0
 const THROAT_MOUTH := 120.0 # half widths
 const THROAT_NECK := 35.0
 
 # The sump pools: burning oil in the lowest ground, at a level that never
 # moves. Metres of ground height, and metres east of the border they lie between.
 const SUMP_LEVEL := -2.9
-const SUMP_FROM := 600.0
-const SUMP_TO := 21000.0
+const SUMP_FROM := 300.0
+const SUMP_TO := 8900.0
 
-const NO_TRAIN_WITHIN := 2000.0 # of the Terminus
+const NO_TRAIN_WITHIN := 900.0 # of the Terminus
 
 # What a kill pays against its kind's own scrap, and the share of that by the
 # clock, set with the census. It is steep: 6% more is three levels at 15:00.
 const SCRAP := 0.323
-const SCRAP_PACE := [[0.0, 1.0], [300.0, 0.95], [600.0, 0.82], [900.0, 0.975], [1200.0, 1.14], [1800.0, 1.18]]
+const SCRAP_PACE := [[0.0, 1.0], [130.0, 0.95], [260.0, 0.82], [390.0, 0.975], [520.0, 1.14], [780.0, 1.18]]
 
 var lights := HellLights.new()
 var road := SlagRoad.new()

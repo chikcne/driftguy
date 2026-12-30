@@ -44,8 +44,8 @@ Full Godot 4.8 (Metal / `Mobile` renderer) port of **Driftguy**, complete with g
 
 The design is in `design/PLAN.md`. A **run** is a series of **rounds**, one biome each, driven west to east. `scripts/game_phase.gd` lists the phases and what moves between them.
 
-- **A round** starts at an outpost with the clock at 0:00 and the car at level 1, nothing fitted, full health. It ends when `Route.outpost_parked_in()` says the car is inside an open outpost's gate and slow enough. The clock on the HUD is the round's, and it is also the time of day.
-- **Parking** pays 1 upgrade point per level the car reached, plus the bonus for any nemesis killed that round, saves the run, and opens the outpost's screen. Drive On starts the next round from that outpost, which is now the origin of the world.
+- **A round** starts at an outpost with the clock at 0:00 and full health, keeping the car's upgrades, level and scrap from earlier rounds in the run. It ends when `Route.outpost_parked_in()` says the car is inside an open outpost's gate and slow enough. The clock on the HUD is the round's, and it is also the time of day.
+- **Parking** pays 1 upgrade point per level gained that round (minimum 1), plus the bonus for any nemesis killed that round, saves the run (including carried upgrades, level and scrap), and opens the outpost's screen. Drive On starts the next round from that outpost, which is now the origin of the world.
 - **A run ends** when the car is destroyed, when it is abandoned from the pause screen, or when `win_run()` is called for the final boss. Every point its outposts paid, spent or not, becomes Knowledge at 10 to 1, rounded down. The round the car died in pays nothing, because it never reached an outpost, unless it was the run's first: then half of what the outpost would have paid counts (`FIRST_ROUND_SHARE`), so level 20 is worth 1 Knowledge. Winning pays the last round's levels and 10 Knowledge on top. The game-over screen lists what was earned.
 - **Quit to Title** on the pause screen leaves the run saved at its last outpost. Continue resumes there with that round started again.
 
@@ -139,7 +139,7 @@ Tool scripts (`godot -s ...`) start with a blank profile and write no save files
 
 ## The world
 
-`scripts/route.gd` (`Route`) lays the world out as a corridor. The biomes are bands along +X in `Route.BIOME_ORDER`, each `BIOME_SPAN` (22.2 km) wide, and one gives way to the next over `BORDER_BLEND` (400 m). The whole corridor comes from the run's seed; a round only chooses which outpost is the origin, so the same ground is found again in a later round. Desert to Urban are the surface, which ends in a wall east of Urban. Subterranean, Magma and Hell are a second world below it, reached by the shaft in Urban's outposts.
+`scripts/route.gd` (`Route`) lays the world out as a corridor. The biomes are bands along +X in `Route.BIOME_ORDER`, each `BIOME_SPAN` (9.4 km) wide, and one gives way to the next over `BORDER_BLEND` (400 m). The whole corridor comes from the run's seed; a round only chooses which outpost is the origin, so the same ground is found again in a later round. Desert to Urban are the surface, which ends in a wall east of Urban. Subterranean, Magma and Hell are a second world below it, reached by the shaft in Urban's outposts.
 
 - **The path** is a dirt track that wanders east from the round's start outpost to the path outpost on the next border, about 24.6 km of driving, and carries on into the biomes beyond. It is painted on the ground from its real centre line (`World._create_ground` bakes the distance from it into the ground mesh, and `shaders/look/ground_painted.gdshader` paints the track, or asphalt with lane lines on the Highway and in the towns). Obstacles keep off it.
 - **The railway** is one line. It meets the path at an empty junction depot 3-6 km into each biome, then drifts a few kilometres away and ends at the railway outpost on the next border, a few kilometres north or south of the path outpost. The Desert's line starts at its first depot.
@@ -205,11 +205,11 @@ The run's clock is also the time of day. `WorldLook.MOODS_BY_RUN_SECONDS` is a l
 
 | Run time | Mood |
 | --- | --- |
-| 0:00 - 9:00 | Day, as above. |
-| 12:00 | Golden hour: a low orange sun and long violet shadows. |
-| 14:00 | Twilight: the sun is gone and the shadows with it; lamps come on. |
-| 17:00 - 27:00 | Dusk: blue moonlight that still shows everything. |
-| 30:00 on | Midnight: near black, lit by lamps, fire and smoke. |
+| 0:00 - 4:00 | Day, as above. |
+| 5:15 | Golden hour: a low orange sun and long violet shadows. |
+| 6:00 | Twilight: the sun is gone and the shadows with it; lamps come on. |
+| 7:30 - 11:40 | Dusk: blue moonlight that still shows everything. |
+| 13:00 on | Midnight: near black, lit by lamps, fire and smoke. |
 
 A mood sets the sun (colour, strength, height, shadow depth), the ambient light, the haze, the light and shadow pigment the ground is painted with, the fill in scenery shadows, the glow, and how far the lamps are on. Smoke, dust and tyre marks are unshaded, so their shaders multiply by the `look_unlit_tint` shader global instead. Advancing the clock from the pause screen's Debug Menu moves the time of day with it.
 

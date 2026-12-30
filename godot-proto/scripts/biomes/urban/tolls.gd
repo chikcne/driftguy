@@ -8,18 +8,18 @@ extends BiomeHazard
 # AmbushDoor and RoadCheckpoint do the work (design/biomes/urban.md, 3.4, 4.2).
 
 const SHUTTER := "urban_shutter"
-const SHUTTERS_FROM := 200.0
-const SHUTTERS_EVERY := 80.0
+const SHUTTERS_FROM := 90.0
+const SHUTTERS_EVERY := 50.0
 const SHUTTER_SECONDS := 4.0
 const SHUTTER_GAP := 12.8 # two bays of wall
 const SHUTTER_LEAD := 2.7 # seconds of driving to the first of them
-const HEAVY_FROM := 600.0
+const HEAVY_FROM := 260.0
 
-const BLOCKS_FROM := 240.0
-const BLOCKS_EVERY := 110.0
-const BLOCKS_EVERY_LATE := 90.0
-const LATE := 900.0
-const GUNS_FROM := 840.0
+const BLOCKS_FROM := 110.0
+const BLOCKS_EVERY := 70.0
+const BLOCKS_EVERY_LATE := 55.0
+const LATE := 390.0
+const GUNS_FROM := 360.0
 const TRY_AGAIN := 10.0
 const NEAREST := 135.0
 const FURTHEST := 250.0 # RoadCheckpoint strikes what is further than 260
@@ -110,7 +110,7 @@ func _rattle(ctx: BiomeContext) -> bool:
 		return false
 	var dir := float(street.z)
 	var from := UrbanLanes.along(line, car.x, car.y) + dir * clampf(speed * SHUTTER_LEAD, 45.0, 90.0)
-	var most := 4 if ctx.time >= 1080.0 else (3 if ctx.time >= HEAVY_FROM else 2)
+	var most := 4 if ctx.time >= 470.0 else (3 if ctx.time >= HEAVY_FROM else 2)
 	var found: Array[Dictionary] = []
 	# The far wall first: that is the one the camera looks at.
 	for side: float in [1.0, -1.0]:

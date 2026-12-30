@@ -35,11 +35,11 @@ const ISLAND := 6.0 # the island in the middle of a circus
 const SWERVE := 10.8 # how far off the centre line the clear lane passes one
 
 const GRID_FROM := 100.0 # cross street 0; the ring road is the open ground west of it
-const COLUMNS := 171 # the last cross street, along the foot of the blast wall
-const WALL_AT := 22000.0 # the blast wall's west face
-const YARD_TO := 22266.0 # the walled yard behind its gate runs to here
+const COLUMNS := 71 # the last cross street, along the foot of the blast wall
+const WALL_AT := 9200.0 # the blast wall's west face
+const YARD_TO := 9466.0 # the walled yard behind its gate runs to here
 const GATE_HALF := 11.0
-const STATION := 41 # the junction depot stands half way along this column's blocks
+const STATION := 16 # the junction depot stands half way along this column's blocks
 const NO_ROW := 9999
 const STATION_LINE := 32.0 # how far from the track the path crosses the station square
 const LEG_STEP := 4.0
@@ -57,7 +57,7 @@ const FRINGE := 0
 const MIDTOWN := 1
 const JAM_TOWN := 2
 const INSTITUTE := 3
-const DISTRICT_FROM: Array[float] = [0.0, 4000.0, 12000.0, 18000.0]
+const DISTRICT_FROM: Array[float] = [0.0, 1700.0, 5100.0, 7600.0]
 
 # What a block is.
 const SOLID := 0
@@ -289,7 +289,7 @@ static func ensure() -> void:
 	side = signi(_end_row)
 	c = STATION + 1
 	here = 0
-	legs = _legs(rng, absi(_end_row) - 1, COLUMNS - APPROACH_COLUMNS - 3 - c, clampi(int(round(float(absi(_end_row)) / 1.9)), 9, 16), 4)
+	legs = _legs(rng, absi(_end_row) - 1, COLUMNS - APPROACH_COLUMNS - 3 - c, clampi(int(round(float(absi(_end_row)) / 1.9)), 4, 10), 4)
 	here = side
 	_turns[c] = Vector2(_level[STATION], float(here) * PITCH_Z)
 	for leg in legs:

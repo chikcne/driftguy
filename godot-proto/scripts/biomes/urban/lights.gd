@@ -5,8 +5,8 @@ extends BiomeHazard
 # path still work: from twilight the way on is the lit street, and the rest of
 # the city is dark. Layout stands the posts; this throws their pools.
 
-const FROM := 750.0 # they flicker on from here
-const FULL := 870.0
+const FROM := 360.0 # they flicker on from here
+const FULL := 450.0
 const REACH := 88.0
 const RADIUS := 9.5
 const COLD := -1.0 # in a spot's third place: a floodlight

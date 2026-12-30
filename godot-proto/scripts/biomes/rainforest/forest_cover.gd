@@ -29,11 +29,11 @@ const TRAIL_HALF_WIDTH := 1.9
 const TRAIL_EVERY := 330.0 # one candidate chord each this many metres of path
 const TRAIL_SHARE := 0.6
 const TRAIL_MIN_BOW := 13.0 # the path must swing this far off a chord for it to be a shortcut
-const CAMP_EVERY := 1500.0
-const CAMP_FIRST := 900.0
+const CAMP_EVERY := 750.0
+const CAMP_FIRST := 450.0
 const CAMP_RADIUS := 20.0
 const SPUR_HALF_WIDTH := 2.5
-const LOGGED_OUT := 1500.0 # metres of path before the east border with no thicket left
+const LOGGED_OUT := 700.0 # metres of path before the east border with no thicket left
 # Thicket and glades are two noise fields of their own, so that open forest
 # is the ground between them and not a band round every thicket. The
 # thresholds are measured from the noise itself the first time it is asked,

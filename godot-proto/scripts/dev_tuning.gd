@@ -192,10 +192,10 @@ static var enemy_health_growth_seconds := 190.0
 static var enemy_damage_growth_seconds := 540.0
 static var enemy_field_scale := 1.0
 static var enemy_wave_rate := 1.0
-static var war_party_interval := 70.0
-static var boss_interval := 180.0
-static var hoarder_interval := 105.0
-static var swarm_interval := 80.0
+static var war_party_interval := 50.0
+static var boss_interval := 120.0
+static var hoarder_interval := 75.0
+static var swarm_interval := 60.0
 
 static var bomber_fuse_seconds := 1.35
 static var bomber_blast_radius := 7.5
@@ -238,7 +238,7 @@ static var carrier_respawn_seconds := 24.0
 static var pod_hatch_seconds := 3.5
 static var pod_hatch_bikes := 2.0
 static var pod_buggy_chance := 0.45
-static var pod_buggy_time := 420.0
+static var pod_buggy_time := 210.0
 
 static var camel_spit_cooldown := 3.4
 static var worm_warn_seconds := 1.6
@@ -499,10 +499,10 @@ static func _register_enemies() -> void:
 	_reg("enemy_damage_growth_seconds", SECTION_ENEMIES, "ALL ENEMIES", "Damage Growth Time", "Run time that adds another +100% enemy damage; lower ramps faster", 540.0, 60.0, 1800.0, 10.0, "s")
 	_reg("enemy_field_scale", SECTION_ENEMIES, "ALL ENEMIES", "Enemy Count", "How many enemies the waves work to keep alive", 1.0, 0.1, 4.0, 0.05, "x")
 	_reg("enemy_wave_rate", SECTION_ENEMIES, "ALL ENEMIES", "Wave Rate", "How often waves arrive while the field is short", 1.0, 0.25, 4.0, 0.05, "x")
-	_reg("war_party_interval", SECTION_ENEMIES, "ALL ENEMIES", "War Party Every", "Time between war parties, from the next one on", 70.0, 15.0, 300.0, 5.0, "s")
-	_reg("boss_interval", SECTION_ENEMIES, "ALL ENEMIES", "Boss Every", "Time between bosses after the first at 5:00", 180.0, 30.0, 600.0, 5.0, "s")
-	_reg("hoarder_interval", SECTION_ENEMIES, "ALL ENEMIES", "Scrap Hauler Every", "Time between Scrap Hauler chases after the first at 1:30", 105.0, 30.0, 300.0, 5.0, "s")
-	_reg("swarm_interval", SECTION_ENEMIES, "ALL ENEMIES", "Scarab Swarm Every", "Time between scarab swarms, once they start", 80.0, 15.0, 300.0, 5.0, "s")
+	_reg("war_party_interval", SECTION_ENEMIES, "ALL ENEMIES", "War Party Every", "Time between war parties, from the next one on", 50.0, 15.0, 300.0, 5.0, "s")
+	_reg("boss_interval", SECTION_ENEMIES, "ALL ENEMIES", "Boss Every", "Time between bosses after the first", 120.0, 30.0, 600.0, 5.0, "s")
+	_reg("hoarder_interval", SECTION_ENEMIES, "ALL ENEMIES", "Scrap Hauler Every", "Time between Scrap Hauler chases after the first", 75.0, 30.0, 300.0, 5.0, "s")
+	_reg("swarm_interval", SECTION_ENEMIES, "ALL ENEMIES", "Scarab Swarm Every", "Time between scarab swarms, once they start", 60.0, 15.0, 300.0, 5.0, "s")
 
 	var specs := EnemySystem.build_specs()
 	for kind: String in ENEMY_TITLES:
@@ -554,7 +554,7 @@ static func _register_enemies() -> void:
 				_reg("pod_hatch_seconds", SECTION_ENEMIES, "DROP POD", "Hatch Timer", "Time to smash a Drop Pod before raiders spill out", 3.5, 1.5, 10.0, 0.25, "s")
 				_reg("pod_hatch_bikes", SECTION_ENEMIES, "DROP POD", "Bikes On Hatch", "Pipe Bikes released when a pod finishes hatching", 2.0, 1.0, 5.0, 1.0)
 				_reg("pod_buggy_chance", SECTION_ENEMIES, "DROP POD", "Late Buggy Chance", "Chance a hatching pod drops a Buggy instead of Pipe Bikes", 0.45, 0.0, 1.0, 0.05, "x")
-				_reg("pod_buggy_time", SECTION_ENEMIES, "DROP POD", "Buggy Hatch Unlock", "Run time when Drop Pods can start hatching Buggies", 420.0, 0.0, 900.0, 30.0, "s")
+				_reg("pod_buggy_time", SECTION_ENEMIES, "DROP POD", "Buggy Hatch Unlock", "Run time when Drop Pods can start hatching Buggies", 210.0, 0.0, 900.0, 30.0, "s")
 			"camel":
 				_reg("camel_spit_cooldown", SECTION_ENEMIES, "DROMEDARY", "Spit Cooldown", "Time between spits", 3.4, 0.4, 12.0, 0.1, "s")
 			"worm":

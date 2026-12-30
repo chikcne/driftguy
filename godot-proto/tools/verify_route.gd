@@ -39,7 +39,7 @@ func _check_round(id: String) -> void:
 	# along it is a metre apart on the ground, and nothing on it is solid.
 	var from := Route.biome_along(biome)
 	var to := Route.biome_along(biome + 1) if biome + 1 < Route.BIOME_ORDER.size() else Route.path_locate(Route.terminus().x, Route.terminus().y).x
-	_check(to - from > 20000.0 and to - from < 30000.0, "%s: the biome's path is %.1f km" % [id, (to - from) / 1000.0])
+	_check(to - from > 8500.0 and to - from < 15000.0, "%s: the biome's path is %.1f km" % [id, (to - from) / 1000.0])
 	var tightest := INF
 	# A biome that lays its own path out (Biome.shapes_path) may turn it
 	# through right angles: the checks that it is smooth do not apply.
@@ -68,7 +68,7 @@ func _check_round(id: String) -> void:
 	_check(cornered or tightest > 90.0, "%s: the path's tightest bend is %.0f m" % [id, tightest])
 
 	# The track.
-	_check(Route.rail_length() > 20000.0, "%s: the track is %.1f km" % [id, Route.rail_length() / 1000.0])
+	_check(Route.rail_length() > 8500.0, "%s: the track is %.1f km" % [id, Route.rail_length() / 1000.0])
 	along = 0.0
 	while along < Route.rail_length():
 		var at := Route.rail_at(along)
@@ -88,7 +88,7 @@ func _check_round(id: String) -> void:
 			var down := Route.path_locate(site.x, site.y).x - start.x
 			_check(site.z > 0.5, "%s: the first depot is empty" % id)
 			# A path laid along streets is much longer than the way east.
-			_check(down > 2500.0 and (down < 6000.0 or (Biomes.at_index(biome).lays_path and site.x < 6000.0)), "%s: the junction is %.1f km down the path" % [id, down / 1000.0])
+			_check(down > 850.0 and (down < 3000.0 or (Biomes.at_index(biome).lays_path and site.x < 2800.0)), "%s: the junction is %.1f km down the path" % [id, down / 1000.0])
 			_check(Route.path_distance(site.x, site.y) < 60.0, "%s: the path passes the junction (%.0f m)" % [id, Route.path_distance(site.x, site.y)])
 	_check(junction_seen, "%s: there is a junction depot" % id)
 
@@ -102,7 +102,7 @@ func _check_round(id: String) -> void:
 			_check(Route.outpost_parked_in(centre.x, centre.y, 20.0) == "", "%s: a fast one is not" % id)
 	var next := Route.next_outpost_id(0.0, 0.0)
 	var left := Route.distance_to_outpost(0.0, 0.0)
-	_check(left > 20000.0 and left < 30000.0, "%s: %.1f km to drive" % [id, left / 1000.0])
+	_check(left > 8500.0 and left < 15000.0, "%s: %.1f km to drive" % [id, left / 1000.0])
 	var terminus := Route.terminus()
 	if biome == Route.BIOME_ORDER.size() - 1:
 		_check(next == "" and terminus.z > 0.0, "%s: the Terminus is the next stop" % id)

@@ -212,16 +212,16 @@ func _advance() -> bool:
 		4:
 			_check(_peak_alive > 0, "Two minutes from 0:00 field something (peak %d alive)" % _peak_alive)
 			_check(_peak_alive <= biome.alive_cap, "and stay under the cap of %d (peak %d)" % [biome.alive_cap, _peak_alive])
-			_set_clock(840.0)
+			_set_clock(Biome.MIDNIGHT * 0.5)
 			_peak_alive = 0
 			_wait = 60 * 60
 		5:
-			_check(_peak_alive <= biome.alive_cap, "A minute from 14:00 stays under the cap of %d (peak %d alive)" % [biome.alive_cap, _peak_alive])
+			_check(_peak_alive <= biome.alive_cap, "A minute from %d:00 stays under the cap of %d (peak %d alive)" % [int(round(Biome.MIDNIGHT / 120.0)), biome.alive_cap, _peak_alive])
 			_set_clock(Biome.MIDNIGHT - 10.0)
 			_wait = 60 * 14
 		6:
 			var first := _alive_bosses(1)
-			_check(first.size() == 1, "The nemesis arrives at 30:00 (found %d of tier 1)" % first.size())
+			_check(first.size() == 1, "The nemesis arrives at %d:00 (found %d of tier 1)" % [int(round(Biome.MIDNIGHT / 60.0)), first.size()])
 			if first.is_empty():
 				_step = 8
 				return false
@@ -260,7 +260,7 @@ func _advance() -> bool:
 			_wait = 60 * 14
 		9:
 			var second := _alive_bosses(2)
-			_check(second.size() == 1, "A tier 2 nemesis arrives at 34:00 (found %d)" % second.size())
+			_check(second.size() == 1, "A tier 2 nemesis arrives at %d:00 (found %d)" % [int(round((Biome.MIDNIGHT + Biome.NEMESIS_EVERY) / 60.0)), second.size()])
 			if not second.is_empty():
 				_check(second[0].max_hp > _first_hp, "and is tougher (%s, %.0f health against %.0f)" % [(second[0].spec as EnemySystem.EnemySpec).id, second[0].max_hp, _first_hp])
 				enemies.hurt(second[0], 1e9)

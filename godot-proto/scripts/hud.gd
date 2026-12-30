@@ -4270,7 +4270,7 @@ func _make_debug_time_row() -> PanelContainer:
 		btn.pressed.connect(func() -> void: debug_time_advanced.emit(delta_s))
 		controls.add_child(btn)
 	# Straight to ten seconds before midnight, to meet the nemesis.
-	var midnight := _make_pill_button("29:50", Palette.CAR_STRIPE, Palette.PAPER)
+	var midnight := _make_pill_button("12:50", Palette.CAR_STRIPE, Palette.PAPER)
 	midnight.custom_minimum_size = Vector2(52.0, 38.0)
 	midnight.mouse_filter = Control.MOUSE_FILTER_PASS
 	midnight.add_theme_font_size_override("font_size", 11)

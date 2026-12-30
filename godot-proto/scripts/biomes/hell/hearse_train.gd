@@ -25,7 +25,7 @@ const ROLL_RADIUS := 1.7
 const ROLL_DAMAGE := 5.0
 const ROLL_ENEMY_DAMAGE := 40.0
 const SPILL_SCRAP := 12.0
-const LEAVES_WITHIN := 1500.0
+const LEAVES_WITHIN := 650.0
 
 var lights: HellLights
 var pall: Pall

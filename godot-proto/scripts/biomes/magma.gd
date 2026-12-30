@@ -19,44 +19,44 @@ const LIGHT: Array[Dictionary] = [
 		"unlit_tint": Color(0.8, 0.8, 0.86), "glow": 0.4,
 	},
 	{
-		"at": 540.0, "sun_color": Color(0.9, 0.92, 0.95), "sun_energy": 0.78, "sun_elevation_deg": 66.0, "shadow_opacity": 0.62,
+		"at": 240.0, "sun_color": Color(0.9, 0.92, 0.95), "sun_energy": 0.78, "sun_elevation_deg": 66.0, "shadow_opacity": 0.62,
 		"ambient_color": Color(0.7, 0.58, 0.58), "ambient_energy": 0.7, "haze": Color(0.085, 0.045, 0.045),
 		"ground_light": Color(0.98, 0.93, 0.92), "shadow_pigment": Color(0.08, 0.04, 0.08), "scenery_shadow_fill": Color(0.03, 0.015, 0.02),
 		"unlit_tint": Color(0.8, 0.74, 0.76), "glow": 0.45,
 	},
 	{
-		"at": 840.0, "sun_color": Color(1.0, 0.74, 0.55), "sun_energy": 0.5, "sun_elevation_deg": 62.0, "shadow_opacity": 0.5,
+		"at": 360.0, "sun_color": Color(1.0, 0.74, 0.55), "sun_energy": 0.5, "sun_elevation_deg": 62.0, "shadow_opacity": 0.5,
 		"ambient_color": Color(0.95, 0.52, 0.38), "ambient_energy": 0.72, "haze": Color(0.11, 0.032, 0.02),
 		"ground_light": Color(0.82, 0.64, 0.56), "shadow_pigment": Color(0.1, 0.025, 0.05), "scenery_shadow_fill": Color(0.05, 0.012, 0.005),
 		"unlit_tint": Color(0.84, 0.64, 0.56), "glow": 0.52,
 	},
 	{
-		"at": 1020.0, "sun_color": Color(1.0, 0.62, 0.42), "sun_energy": 0.34, "sun_elevation_deg": 60.0, "shadow_opacity": 0.42,
+		"at": 450.0, "sun_color": Color(1.0, 0.62, 0.42), "sun_energy": 0.34, "sun_elevation_deg": 60.0, "shadow_opacity": 0.42,
 		"ambient_color": Color(1.0, 0.44, 0.26), "ambient_energy": 0.8, "haze": Color(0.16, 0.042, 0.018),
 		"ground_light": Color(0.66, 0.47, 0.4), "shadow_pigment": Color(0.1, 0.018, 0.03), "scenery_shadow_fill": Color(0.07, 0.014, 0.004),
 		"unlit_tint": Color(0.84, 0.58, 0.48), "glow": 0.58,
 	},
 	{
-		"at": 1620.0, "sun_color": Color(1.0, 0.56, 0.36), "sun_energy": 0.3, "sun_elevation_deg": 60.0, "shadow_opacity": 0.38,
+		"at": 700.0, "sun_color": Color(1.0, 0.56, 0.36), "sun_energy": 0.3, "sun_elevation_deg": 60.0, "shadow_opacity": 0.38,
 		"ambient_color": Color(1.0, 0.4, 0.22), "ambient_energy": 0.84, "haze": Color(0.2, 0.048, 0.018),
 		"ground_light": Color(0.56, 0.37, 0.31), "shadow_pigment": Color(0.09, 0.014, 0.02), "scenery_shadow_fill": Color(0.09, 0.016, 0.003),
 		"unlit_tint": Color(0.84, 0.54, 0.43), "glow": 0.62,
 	},
 	{
-		"at": 1800.0, "sun_color": Color(1.0, 0.45, 0.28), "sun_energy": 0.2, "sun_elevation_deg": 60.0, "shadow_opacity": 0.3,
+		"at": 780.0, "sun_color": Color(1.0, 0.45, 0.28), "sun_energy": 0.2, "sun_elevation_deg": 60.0, "shadow_opacity": 0.3,
 		"ambient_color": Color(1.0, 0.33, 0.14), "ambient_energy": 0.92, "haze": Color(0.3, 0.066, 0.02),
 		"ground_light": Color(0.42, 0.25, 0.21), "shadow_pigment": Color(0.07, 0.01, 0.012), "scenery_shadow_fill": Color(0.12, 0.02, 0.003),
 		"unlit_tint": Color(0.86, 0.48, 0.36), "glow": 0.68,
 	},
 ]
 # How far the veins in cool rock are lit, by the same times.
-const VEINS: Array[Vector2] = [Vector2(0.0, 0.3), Vector2(540.0, 0.36), Vector2(840.0, 0.45), Vector2(1020.0, 0.6), Vector2(1620.0, 0.7), Vector2(1800.0, 0.95)]
+const VEINS: Array[Vector2] = [Vector2(0.0, 0.3), Vector2(240.0, 0.36), Vector2(360.0, 0.45), Vector2(450.0, 0.6), Vector2(700.0, 0.7), Vector2(780.0, 0.95)]
 
 # What a kill pays, set by the census to the levelling curve: the baseline, and
 # (time, share of it) as the sheet thickens with raiders that die slowly.
 const SCRAP := 0.33
 const SCRAP_PACE: Array[Vector2] = [
-	Vector2(0.0, 1.0), Vector2(540.0, 1.0), Vector2(720.0, 1.6), Vector2(900.0, 1.8), Vector2(1200.0, 1.9), Vector2(1500.0, 1.85), Vector2(1800.0, 1.9),
+	Vector2(0.0, 1.0), Vector2(240.0, 1.0), Vector2(315.0, 1.6), Vector2(390.0, 1.8), Vector2(520.0, 1.9), Vector2(650.0, 1.85), Vector2(780.0, 1.9),
 ]
 
 var tide := LavaTide.new()
@@ -87,7 +87,7 @@ func _init() -> void:
 	open_half_width = 0.0
 	path_half_width = Lava.DECK # the Cold Road's deck
 	features = [
-		{"prop": MagmaWorks.PIPE, "every": MagmaWorks.PIPE_EVERY, "first": 20.0, "across": 7.9, "alternate": true, "from": 60.0, "to": 21600.0},
+		{"prop": MagmaWorks.PIPE, "every": MagmaWorks.PIPE_EVERY, "first": 20.0, "across": 7.9, "alternate": true, "from": 60.0, "to": 9100.0},
 		{"call": "tubs", "line": "rail", "every": 760.0, "first": 500.0, "across": 8.4, "reach": 12.0},
 	]
 

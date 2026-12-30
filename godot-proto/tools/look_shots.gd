@@ -1,6 +1,6 @@
 extends SceneTree
 
-const USAGE := "godot --path . --disable-vsync --fixed-fps 60 -s res://tools/look_shots.gd -- <out_dir> [size=WxH] [frames=560,1300] [start=420] [seed=1234] [clocks=0,720,1020,1800] [biomes=desert,plains,...]"
+const USAGE := "godot --path . --disable-vsync --fixed-fps 60 -s res://tools/look_shots.gd -- <out_dir> [size=WxH] [frames=560,1300] [start=420] [seed=1234] [clocks=0,315,450,780] [biomes=desert,plains,...]"
 const DRIVE_KEYS: Array[Key] = [KEY_W, KEY_A, KEY_D, KEY_SPACE, KEY_E]
 const MID_GAME_LOADOUT: Array[String] = ["rich", "fan", "linger", "ember", "toxic", "gun", "mines", "grenades"]
 const MID_GAME_LEVEL := 3

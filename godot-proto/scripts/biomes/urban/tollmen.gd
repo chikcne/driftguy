@@ -26,57 +26,54 @@ const CRUISER := "urban_cruiser"
 const TORCH := "urban_torch"
 const EXPRESS := "urban_express"
 
-const TORCHES_FROM := 150.0
-const EXPRESS_FROM := 180.0
-const SWEEPERS_FROM := 300.0
-const PURSUITS_FROM := 360.0
-const LONGSHOTS_FROM := 450.0
-const TAR_FROM := 720.0
-const CULVERTS_FROM := 740.0
-const RATS_FROM := 765.0
-const TRUNK_FROM := 840.0
+const TORCHES_FROM := 65.0
+const EXPRESS_FROM := 80.0
+const SWEEPERS_FROM := 130.0
+const PURSUITS_FROM := 160.0
+const LONGSHOTS_FROM := 195.0
+const TAR_FROM := 315.0
+const CULVERTS_FROM := 325.0
+const RATS_FROM := 335.0
+const TRUNK_FROM := 360.0
 
 # One row a minute, as the brief gives it: [field, roster]. The specialists the
 # quotas keep are added on top, because the spawner counts everything alive
 # against a row.
 const SHEET := [
 	[3, [["urban_courier", 1.0]]],
-	[8, [["urban_courier", 4.0], ["urban_cab", 1.0]]],
-	[14, [["urban_courier", 3.0], ["urban_cab", 2.0], ["bomber", 0.6]]],
-	[20, [["urban_courier", 2.0], ["urban_cab", 3.0], ["bomber", 0.7]]],
-	[26, [["urban_courier", 4.0], ["urban_cab", 2.0], ["urban_dustcart", 1.0], ["bomber", 0.7]]],
-	[24, [["urban_cab", 3.0], ["urban_dustcart", 2.0], ["bomber", 0.6]]],
-	[34, [["urban_courier", 5.0], ["urban_cab", 1.0], ["urban_cruiser", 1.0], ["bomber", 0.8]]],
-	[40, [["urban_courier", 3.0], ["urban_cruiser", 2.0], ["bomber", 0.7]]],
-	[46, [["urban_courier", 3.0], ["urban_cab", 2.0], ["urban_cruiser", 1.0], ["bomber", 0.7]]],
-	[40, [["urban_cab", 2.0], ["urban_dustcart", 2.0], ["urban_cruiser", 2.0]]],
-	[54, [["urban_courier", 5.5], ["urban_cab", 2.0], ["bomber", 1.0]]],
-	[60, [["urban_courier", 3.0], ["urban_cab", 2.0], ["urban_dustcart", 1.0], ["urban_cruiser", 1.0]]],
-	[46, [["urban_courier", 3.0], ["urban_cab", 2.0], ["bomber", 0.7]]],
-	[54, [["urban_courier", 3.0], ["urban_cruiser", 2.0], ["bomber", 0.7]]],
-	[62, [["urban_courier", 4.0], ["urban_cab", 2.0], ["urban_dustcart", 1.0], ["bomber", 0.8]]],
-	[54, [["urban_cab", 2.0], ["urban_dustcart", 2.0], ["urban_cruiser", 2.0]]],
+	[12, [["urban_courier", 3.5], ["urban_cab", 1.5], ["bomber", 0.5]]],
+	[24, [["urban_courier", 3.0], ["urban_cab", 2.0], ["urban_dustcart", 0.8], ["bomber", 0.6]]],
+	[34, [["urban_courier", 4.0], ["urban_cab", 1.5], ["urban_cruiser", 1.0], ["bomber", 0.7]]],
+	[44, [["urban_courier", 3.0], ["urban_cab", 2.0], ["urban_cruiser", 1.5], ["bomber", 0.7]]],
+	[52, [["urban_courier", 4.5], ["urban_cab", 2.0], ["urban_dustcart", 1.0], ["urban_cruiser", 1.0]]],
+	[58, [["urban_courier", 3.5], ["urban_cab", 2.0], ["urban_dustcart", 1.0], ["bomber", 0.8]]],
+	[62, [["urban_cab", 2.0], ["urban_dustcart", 2.0], ["urban_cruiser", 2.0]]],
+	[66, [["urban_courier", 4.5], ["urban_cab", 2.0], ["bomber", 1.0]]],
+	[70, [["urban_courier", 3.0], ["urban_cab", 2.0], ["urban_cruiser", 2.0], ["bomber", 0.8]]],
+	[68, [["urban_cab", 3.0], ["urban_dustcart", 2.0], ["urban_cruiser", 1.0], ["bomber", 0.7]]],
+	[74, [["urban_courier", 4.0], ["urban_cab", 2.0], ["urban_dustcart", 1.0], ["urban_cruiser", 1.0]]],
+	[66, [["urban_cab", 3.0], ["urban_dustcart", 2.0], ["urban_cruiser", 1.0], ["bomber", 0.7]]],
 	[68, [["urban_courier", 5.5], ["urban_cab", 2.0], ["bomber", 1.0]]],
 	[72, [["urban_courier", 3.0], ["urban_cab", 2.0], ["urban_cruiser", 2.0], ["bomber", 0.8]]],
 	[66, [["urban_cab", 3.0], ["urban_dustcart", 2.0], ["urban_cruiser", 1.0], ["bomber", 0.7]]],
 	[76, [["urban_courier", 4.0], ["urban_cab", 2.0], ["urban_dustcart", 1.0], ["urban_cruiser", 1.0]]],
 ]
-const LOOP := 4 # rows 16 to 19 repeat
+const LOOP := 4 # rows 13 to 16 repeat
 
 
 static func quotas() -> Array:
 	return [
-		{"kind": TORCH, "from": TORCHES_FROM, "count": [1, 4], "full_at": 720.0, "respawn": 6.0},
-		{"kind": UrbanSweeper.KIND, "from": SWEEPERS_FROM, "count": [1, 2], "full_at": 840.0, "respawn": 22.0, "warn": "sweeper"},
-		{"kind": UrbanLongshot.KIND, "from": LONGSHOTS_FROM, "count": [1, 3], "full_at": 1080.0, "respawn": 14.0, "warn": "longshot"},
-		{"kind": UrbanTarWagon.KIND, "from": TAR_FROM, "count": [1, 3], "full_at": 1080.0, "respawn": 16.0, "warn": "camel"},
-		{"kind": UrbanSewer.CULVERT, "from": CULVERTS_FROM, "count": [1, 2], "full_at": 1200.0, "respawn": 22.0, "warn": "worm", "warn_always": true},
+		{"kind": TORCH, "from": TORCHES_FROM, "count": [1, 4], "full_at": 310.0, "respawn": 6.0},
+		{"kind": UrbanSweeper.KIND, "from": SWEEPERS_FROM, "count": [1, 2], "full_at": 360.0, "respawn": 22.0, "warn": "sweeper"},
+		{"kind": UrbanLongshot.KIND, "from": LONGSHOTS_FROM, "count": [1, 3], "full_at": 470.0, "respawn": 14.0, "warn": "longshot"},
+		{"kind": UrbanTarWagon.KIND, "from": TAR_FROM, "count": [1, 3], "full_at": 470.0, "respawn": 16.0, "warn": "camel"},
+		{"kind": UrbanSewer.CULVERT, "from": CULVERTS_FROM, "count": [1, 2], "full_at": 520.0, "respawn": 22.0, "warn": "worm", "warn_always": true},
 	]
 
 
 static func waves() -> Array:
 	var out := []
-	for minute in 35:
+	for minute in 18:
 		var row: Array = SHEET[minute] if minute < SHEET.size() else SHEET[SHEET.size() - LOOP + (minute - SHEET.size()) % LOOP]
 		out.append([float(row[0]) + _specialists_at(float(minute) * 60.0), row[1]])
 	return out
@@ -97,20 +94,20 @@ static func events() -> Array:
 	return [
 		# The Pincer: half from each end of the car's street (BiomeUrban sees to
 		# that). One in three is a Pursuit from behind, one in three Torches.
-		{"id": "pincer", "first": 65.0, "every": 65.0, "warn": 4.0, "packs": [
-			{"icon": "party", "kind": COURIER, "size": [4, 16], "grow": 45.0, "spread": 0.0, "approach": "ahead"},
-			{"icon": "pursuit", "kind": CRUISER, "from": PURSUITS_FROM, "size": [2, 8], "grow": 180.0, "grow_from": PURSUITS_FROM, "spread": 0.0, "approach": "behind"},
-			{"icon": "fire", "kind": TORCH, "from": TORCHES_FROM, "size": [3, 6], "grow": 240.0, "grow_from": TORCHES_FROM, "spread": 0.0, "approach": "ahead"},
+		{"id": "pincer", "first": 35.0, "every": 45.0, "warn": 4.0, "packs": [
+			{"icon": "party", "kind": COURIER, "size": [4, 16], "grow": 25.0, "spread": 0.0, "approach": "ahead"},
+			{"icon": "pursuit", "kind": CRUISER, "from": PURSUITS_FROM, "size": [2, 8], "grow": 80.0, "grow_from": PURSUITS_FROM, "spread": 0.0, "approach": "behind"},
+			{"icon": "fire", "kind": TORCH, "from": TORCHES_FROM, "size": [3, 6], "grow": 105.0, "grow_from": TORCHES_FROM, "spread": 0.0, "approach": "ahead"},
 		]},
-		{"id": "boss", "first": EXPRESS_FROM, "every": 165.0, "warn": 6.0, "packs": [
+		{"id": "boss", "first": EXPRESS_FROM, "every": 105.0, "warn": 6.0, "packs": [
 			{"icon": "boss", "kind": EXPRESS, "big": true, "only_one": true, "approach": "ahead"},
 			{"icon": "worm", "kind": UrbanSewer.TRUNK, "from": TRUNK_FROM, "big": true, "only_one": true, "approach": "ahead"},
 		]},
-		{"id": "van", "first": 105.0, "every": 105.0, "warn": 3.5, "packs": [
+		{"id": "van", "first": 50.0, "every": 75.0, "warn": 3.5, "packs": [
 			{"icon": "hoarder", "kind": UrbanVan.KIND, "only_one": true, "approach": "ahead"},
 		]},
-		{"id": "rats", "first": RATS_FROM, "every": 70.0, "warn": 3.5, "packs": [
-			{"icon": "swarm", "kind": UrbanSewer.RAT, "size": [12, 20], "grow": 30.0, "grow_from": RATS_FROM, "spread": 0.0, "approach": "across"},
+		{"id": "rats", "first": RATS_FROM, "every": 50.0, "warn": 3.5, "packs": [
+			{"icon": "swarm", "kind": UrbanSewer.RAT, "size": [12, 20], "grow": 20.0, "grow_from": RATS_FROM, "spread": 0.0, "approach": "across"},
 		]},
 	]
 

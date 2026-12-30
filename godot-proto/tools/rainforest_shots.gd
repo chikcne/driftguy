@@ -55,7 +55,7 @@ func _stage() -> void:
 			var far := ctx.point_ahead(70.0, 25.0)
 			ctx.spawn(biome.elder.id, far.x, far.y)
 		"banyan":
-			_main._time = 1800.0
+			_main._time = Biome.MIDNIGHT
 			var rise := ctx.point_ahead(45.0)
 			var heart := ctx.spawn(biome.banyan.id, rise.x, rise.y)
 			if heart != null:

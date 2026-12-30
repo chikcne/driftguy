@@ -20,53 +20,36 @@ extends Biome
 
 # Each thing the Desert brings has a debut of its own, spread over the 20
 # minutes a round takes to drive.
-const DEVILS_FROM := 150.0
-const SCARABS_FROM := 540.0
-const CAMELS_FROM := 630.0
-const WORMS_FROM := 720.0
-const ELDER_FROM := 840.0
+const DEVILS_FROM := 65.0
+const SCARABS_FROM := 230.0
+const CAMELS_FROM := 270.0
+const WORMS_FROM := 310.0
+const ELDER_FROM := 360.0
 # The hush before midnight: nothing is announced, so the nemesis has a quiet
 # stage. An event due in it is dropped, not put off.
-const HUSH_FROM := 1710.0
+const HUSH_FROM := 740.0
 # A kill pays this share of its kind's scrap, by the second: little at the
 # gate, where the path's own scrap and gates do the levelling, and more as
 # the raiders toughen. No flat rate reached the brief's levels at both
 # minute 5 and minute 20.
-const SCRAP_PACE := [[0.0, 0.12], [600.0, 0.21], [900.0, 0.32]]
+const SCRAP_PACE := [[0.0, 0.12], [260.0, 0.21], [390.0, 0.32]]
 
 # One row a minute, as the brief gives it: [field, roster]. `field` here is
 # raiders only. raiders() adds the specialists due that minute, because the
 # spawner counts everything alive against a row.
 const SHEET := [
 	[3, [["bike", 1.0]]],
-	[9, [["bike", 4.0], ["buggy", 1.0]]],
-	[16, [["bike", 3.0], ["buggy", 2.0], ["bomber", 0.6]]],
-	[22, [["bike", 2.0], ["buggy", 3.0], ["bomber", 0.7]]],
-	[26, [["bike", 4.0], ["buggy", 2.0], ["truck", 1.0]]],
-	[24, [["buggy", 3.0], ["truck", 2.0], ["bomber", 0.6]]],
-	[34, [["bike", 5.0], ["buggy", 1.0], ["bomber", 0.8]]],
-	[38, [["bike", 3.0], ["interceptor", 2.0], ["bomber", 0.6]]],
-	[44, [["bike", 3.0], ["buggy", 2.0], ["interceptor", 1.0], ["bomber", 0.7]]],
-	[38, [["buggy", 2.0], ["truck", 2.0], ["interceptor", 2.0]]],
-	[50, [["bike", 5.5], ["buggy", 2.0], ["bomber", 1.0]]],
-	[54, [["bike", 3.0], ["buggy", 2.0], ["truck", 1.0], ["interceptor", 1.0]]],
-	[40, [["bike", 3.0], ["buggy", 2.0], ["bomber", 0.7]]],
-	[46, [["bike", 3.0], ["interceptor", 2.0], ["bomber", 0.7]]],
-	[52, [["bike", 4.0], ["buggy", 2.0], ["truck", 1.0], ["bomber", 0.8]]],
-	[46, [["buggy", 2.0], ["truck", 2.0], ["interceptor", 2.0]]],
-	[58, [["bike", 5.5], ["buggy", 2.0], ["bomber", 1.1]]],
-	[62, [["bike", 3.0], ["buggy", 2.0], ["interceptor", 2.0], ["bomber", 0.8]]],
-	[58, [["buggy", 3.0], ["truck", 2.0], ["interceptor", 1.0], ["bomber", 0.7]]],
-	[64, [["bike", 4.0], ["buggy", 2.0], ["truck", 1.0], ["interceptor", 1.0]]],
-	[60, [["bike", 3.0], ["buggy", 2.0], ["interceptor", 2.0], ["bomber", 1.0]]],
-	[64, [["bike", 4.0], ["interceptor", 3.0], ["bomber", 0.8]]],
-	[58, [["buggy", 2.0], ["truck", 3.0], ["interceptor", 2.0]]],
-	[66, [["bike", 5.0], ["buggy", 2.0], ["bomber", 1.2]]],
-	[62, [["buggy", 2.0], ["truck", 2.0], ["interceptor", 3.0], ["bomber", 0.8]]],
-	[66, [["bike", 3.0], ["buggy", 2.0], ["truck", 1.0], ["interceptor", 3.0]]],
-	[60, [["truck", 3.0], ["interceptor", 3.0], ["bomber", 1.0]]],
-	[66, [["bike", 5.0], ["interceptor", 2.0], ["bomber", 1.2]]],
-	[56, [["buggy", 2.0], ["truck", 2.0], ["interceptor", 2.0]]],
+	[12, [["bike", 3.5], ["buggy", 1.5], ["bomber", 0.4]]],
+	[24, [["bike", 3.0], ["buggy", 2.5], ["truck", 0.8], ["bomber", 0.6]]],
+	[32, [["bike", 4.0], ["buggy", 2.0], ["interceptor", 1.0], ["bomber", 0.7]]],
+	[40, [["bike", 3.0], ["buggy", 2.0], ["truck", 1.5], ["interceptor", 1.5]]],
+	[48, [["bike", 4.5], ["buggy", 2.0], ["truck", 1.0], ["bomber", 0.9]]],
+	[42, [["bike", 3.0], ["buggy", 2.0], ["interceptor", 2.0], ["bomber", 0.7]]],
+	[54, [["bike", 4.0], ["buggy", 2.0], ["truck", 1.0], ["interceptor", 1.5]]],
+	[60, [["buggy", 2.5], ["truck", 2.0], ["interceptor", 2.0], ["bomber", 0.8]]],
+	[64, [["bike", 4.5], ["buggy", 2.0], ["interceptor", 2.0], ["bomber", 1.0]]],
+	[62, [["buggy", 2.0], ["truck", 2.5], ["interceptor", 2.5], ["bomber", 0.9]]],
+	[66, [["bike", 4.5], ["interceptor", 2.5], ["bomber", 1.1]]],
 	[40, [["bike", 3.0], ["interceptor", 2.0]]],
 	[50, [["bike", 4.0], ["interceptor", 3.0], ["bomber", 1.0]]],
 	[58, [["buggy", 2.0], ["truck", 2.0], ["interceptor", 3.0], ["bomber", 0.8]]],
@@ -89,11 +72,11 @@ func raiders() -> void:
 	# sand and are not in the field's count. Dev Mode sets the War Drummer's
 	# and Bike Carrier's head-counts and respawn times.
 	quotas = [
-		{"kind": "firebike", "from": 150.0, "count": [2, 6], "full_at": 720.0, "respawn": 6.0},
-		{"kind": "drummer", "from": 210.0, "count": [1, 2], "full_at": 840.0, "respawn": 20.0, "warn": "drummer"},
-		{"kind": "carrier", "from": 330.0, "count": [1, 2], "full_at": 720.0, "respawn": 26.0, "warn": "carrier"},
-		{"kind": "camel", "from": CAMELS_FROM, "count": [1, 4], "full_at": 1440.0, "respawn": 18.0, "warn": "herd"},
-		{"kind": "worm", "from": WORMS_FROM, "count": [1, 3], "full_at": 1560.0, "respawn": 24.0, "warn": "worm", "warn_always": true},
+		{"kind": "firebike", "from": 65.0, "count": [2, 6], "full_at": 310.0, "respawn": 6.0},
+		{"kind": "drummer", "from": 90.0, "count": [1, 2], "full_at": 360.0, "respawn": 20.0, "warn": "drummer"},
+		{"kind": "carrier", "from": 140.0, "count": [1, 2], "full_at": 310.0, "respawn": 26.0, "warn": "carrier"},
+		{"kind": "camel", "from": CAMELS_FROM, "count": [1, 4], "full_at": 620.0, "respawn": 18.0, "warn": "herd"},
+		{"kind": "worm", "from": WORMS_FROM, "count": [1, 3], "full_at": 675.0, "respawn": 24.0, "warn": "worm", "warn_always": true},
 	]
 
 	waves = []
@@ -102,31 +85,30 @@ func raiders() -> void:
 	waves_loop = 4
 
 	events = [
-		# A war party every 70 s, from one side of the car's bows. Every third
-		# is a Fire Party of molotov bikes, and another third, from 7:00, a
+		# A war party every 50 s, from one side of the car's bows. Every third
+		# is a Fire Party of molotov bikes, and another third, from 3:00, a
 		# Pursuit Pack of interceptors that comes up from astern.
-		{"id": "war_party", "first": 70.0, "every": "war_party_interval", "warn": 4.0, "packs": [
-			{"icon": "party", "kind": "bike", "size": [4, 14], "grow": 60.0, "spread": 0.22, "approach": "across"},
-			{"icon": "pursuit", "kind": "interceptor", "from": 420.0, "size": [3, 6], "grow": 180.0, "grow_from": 420.0, "spread": 0.22, "approach": "behind"},
-			{"icon": "fire", "kind": "firebike", "from": 150.0, "size": [3, 6], "grow": 240.0, "grow_from": 150.0, "spread": 0.22, "approach": "across"},
+		{"id": "war_party", "first": 35.0, "every": "war_party_interval", "warn": 4.0, "packs": [
+			{"icon": "party", "kind": "bike", "size": [4, 14], "grow": 30.0, "spread": 0.22, "approach": "across"},
+			{"icon": "pursuit", "kind": "interceptor", "from": 180.0, "size": [3, 6], "grow": 90.0, "grow_from": 180.0, "spread": 0.22, "approach": "behind"},
+			{"icon": "fire", "kind": "firebike", "from": 65.0, "size": [3, 6], "grow": 105.0, "grow_from": 65.0, "spread": 0.22, "approach": "across"},
 		]},
-		# A boss every 180 s from 5:00, head-on down the path: War Rigs at 5,
-		# 8 and 11, then the Elder Worm at 14:00 and turn about after that.
-		# 3:00 is left free: it is when the car reaches the railhead.
-		{"id": "boss", "first": 300.0, "every": "boss_interval", "warn": 6.0, "packs": [
+		# A boss every 120 s from 2:10, head-on down the path: War Rigs, then
+		# alternating with the Elder Worm from 6:00.
+		{"id": "boss", "first": 130.0, "every": "boss_interval", "warn": 6.0, "packs": [
 			{"icon": "boss", "kind": "rig", "big": true, "approach": "path", "distance": 150.0},
 			{"icon": "elder", "kind": "elderworm", "from": ELDER_FROM, "big": true},
 		]},
 		# A Scrap Hauler to chase, on the path ahead, unless one is still about.
-		{"id": "hoarder", "first": 90.0, "every": "hoarder_interval", "warn": 3.5, "packs": [
+		{"id": "hoarder", "first": 45.0, "every": "hoarder_interval", "warn": 3.5, "packs": [
 			{"icon": "hoarder", "kind": "hoarder", "only_one": true, "approach": "path", "distance": 92.0},
 		]},
 		# A scarab swarm across the car's bows: 12 beetles, one more every
-		# 45 s, up to 20. They are harmless and pay scrap, so they come first
+		# 25 s, up to 20. They are harmless and pay scrap, so they come first
 		# of the monsters and say that the ground is alive.
 		{"id": "swarm", "first": SCARABS_FROM, "every": "swarm_interval", "warn": 3.5, "packs": [
 			{
-				"icon": "swarm", "kind": "scarab", "size": [12, 20], "grow": 45.0, "grow_from": SCARABS_FROM,
+				"icon": "swarm", "kind": "scarab", "size": [12, 20], "grow": 25.0, "grow_from": SCARABS_FROM,
 				"approach": "across", "column": true, "distance": 95.0,
 			},
 		]},
@@ -201,8 +183,8 @@ func _init() -> void:
 	# The railhead: an empty depot the path passes about 4.5 km down it, where
 	# the track begins. Four hoard depots follow, worth less each than the old
 	# game's, because here they are certain finds on a known route.
-	junction_metres = 4000.0
-	depot_spacing = 4700.0
+	junction_metres = 1700.0
+	depot_spacing = 2000.0
 	depots_certain = true
 	# No train until the car has taken a hoard: taking their scrap is what
 	# brings it. None runs back as far as the railhead.

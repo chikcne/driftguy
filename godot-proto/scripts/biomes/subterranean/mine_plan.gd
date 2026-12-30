@@ -63,7 +63,7 @@ const FORK_ROAD := 11.0
 const FORK_PILLAR_HALF := 20.0
 const FORK_BRANCH := 20.0
 const COLUMN_RADIUS := 5.0
-const EAST_TUBES := 1500.0
+const EAST_TUBES := 650.0
 const WEST_END := -34.0 # the workings end in an old fall this far west of the border
 
 const RAIL_NORTH := 9.5 # the track runs this far from its tunnel's north wall
@@ -639,7 +639,7 @@ static func _build_segments() -> void:
 	var last := -1
 	_add_segment(SINGLE, u, 60.0)
 	u = 60.0
-	u = _add_segment(TWIN, u, 1200.0)
+	u = _add_segment(TWIN, u, 550.0)
 	last = TWIN
 	while u < tubes_from:
 		# The next stretch beside the track, if any is left.

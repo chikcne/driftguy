@@ -439,7 +439,7 @@ class Spawner:
 	const WAVE_FIRST_DELAY := 0.6
 	const WAVE_INTERVAL_START := 5.8
 	const WAVE_INTERVAL_MIN := 3.2
-	const WAVE_INTERVAL_RAMP := 360.0
+	const WAVE_INTERVAL_RAMP := 180.0
 	const WAVE_BURST_DURATION := 1.6
 	const WAVE_MIN_STEP := 0.06
 	const WAVE_MAX_STEP := 0.28

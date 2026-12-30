@@ -297,8 +297,9 @@ func _check_sheet(biome: Biome) -> void:
 	for kind: String in named:
 		if not _enemies.specs.has(kind):
 			_problems.append("Biome '%s': %s names the kind '%s', which does not exist." % [biome.id, named[kind], kind])
-	if biome.waves.size() < 31:
-		_problems.append("Biome '%s': its wave sheet has %d rows; it needs one for each of minutes 0 to 30." % [biome.id, biome.waves.size()])
+	var needed := int(ceil(Biome.MIDNIGHT / 60.0)) + 1
+	if biome.waves.size() < needed:
+		_problems.append("Biome '%s': its wave sheet has %d rows; it needs one for each of minutes 0 to %d." % [biome.id, biome.waves.size(), needed - 1])
 
 
 # --- looks -----------------------------------------------------------------

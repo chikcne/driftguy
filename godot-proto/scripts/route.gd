@@ -30,7 +30,7 @@ const BIOME_ORDER: Array[String] = ["desert", "plains", "rainforest", "suburban"
 const LAST_SURFACE_BIOME := 4 # urban: the only way further is the shaft in its outposts
 const KIND_PATH := "path"
 const KIND_RAIL := "rail"
-const BIOME_SPAN := 22200.0 # metres of X one biome covers; the path wanders, so about 26 km driven
+const BIOME_SPAN := 9400.0 # metres of X one biome covers; the path wanders, so about 10.5 km driven (~8 min real play)
 const BORDER_BLEND := 400.0 # metres over which one biome gives way to the next
 const PARK_MAX_SPEED := 6.0 # an outpost takes a car in below this speed (m/s)
 const START_HEADING := PI * 0.5 # a round starts with the car facing east
@@ -52,25 +52,25 @@ const RAMP_PER_WAVE := 4.0 # and over at least this many of its wavelengths (as 
 
 # The path outpost on the next border lies up to this far north or south of
 # the last one, and the railway outpost this far from the path outpost.
-const PATH_DRIFT := 2400.0
-const OUTPOST_GAP_MIN := 2000.0
-const OUTPOST_GAP_MAX := 3200.0
+const PATH_DRIFT := 1000.0
+const OUTPOST_GAP_MIN := 860.0
+const OUTPOST_GAP_MAX := 1360.0
 # The junction depot is this many metres of X into a biome for each metre the
-# two outposts behind it are apart (3-6 km of driving), and lies this share of
+# two outposts behind it are apart (1.2-2.1 km of driving), and lies this share of
 # the way from the path outpost to the railway outpost.
 const JUNCTION_X_PER_GAP := 1.5
-const JUNCTION_X_MIN := 2800.0
-const JUNCTION_X_MAX := 4900.0
+const JUNCTION_X_MIN := 1200.0
+const JUNCTION_X_MAX := 2100.0
 const JUNCTION_PATH_SHARE := 0.35
 const JUNCTION_PATH_OFFSET := 32.0 # the path passes a junction depot this far from the track
 const DESERT_RAIL_LEAD := 44.0 # the Desert's track starts this far west of its first depot
 
 # Depots with a hoard: the first this far east of a junction, then about every
 # Biome.depot_spacing, none within DEPOT_BORDER_GAP of the next border.
-const DEPOT_FIRST_MIN := 2600.0
-const DEPOT_FIRST_MAX := 3600.0
+const DEPOT_FIRST_MIN := 1100.0
+const DEPOT_FIRST_MAX := 1550.0
 const DEPOT_JITTER := 0.19 # of the biome's depot_spacing, either way
-const DEPOT_BORDER_GAP := 900.0
+const DEPOT_BORDER_GAP := 450.0
 const DEPOT_PATH_GAP := 90.0 # and none this close to the path
 const DEPOT_SLIDE := 120.0 # the step a site is moved east by where Biome.depots_certain
 
@@ -99,8 +99,8 @@ const OPEN_EVERYWHERE := 100000.0
 const TERMINUS_RADIUS := 95.0
 const TERMINUS_RAIL_SETBACK := 70.0
 const TERMINUS_RAIL_OFFSET := 65.0
-const TERMINUS_RAIL_SWING_MIN := 2000.0 # how far the last track swings from the path on its way there
-const TERMINUS_RAIL_SWING_MAX := 3500.0
+const TERMINUS_RAIL_SWING_MIN := 850.0 # how far the last track swings from the path on its way there
+const TERMINUS_RAIL_SWING_MAX := 1500.0
 const PATH_LEAD := 120.0
 const PATH_TAIL := 320.0
 const FAR_FROM_PATH := 1000.0 # path_coords_grid() gives this for ground far from the path
@@ -768,7 +768,7 @@ static func _lay_corridor() -> void:
 		# The path passes the depot on the side it leaves toward.
 		_junction_side[b] = 1.0 if _path_border_z[b + 1] > _rail_border_z[b + 1] else -1.0
 		if b == 0:
-			_junction[b] = Vector2(x0 + lerpf(JUNCTION_X_MIN, JUNCTION_X_MAX, rng.next()), _path_border_z[0] + (rng.next() * 2.0 - 1.0) * 500.0)
+			_junction[b] = Vector2(x0 + lerpf(JUNCTION_X_MIN, JUNCTION_X_MAX, rng.next()), _path_border_z[0] + (rng.next() * 2.0 - 1.0) * 250.0)
 		else:
 			var gap := _rail_border_z[b] - _path_border_z[b]
 			_junction[b] = Vector2(

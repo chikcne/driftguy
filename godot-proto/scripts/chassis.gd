@@ -38,12 +38,9 @@ const HANDLING_GRIP_SHARE := 0.5
 
 # --- What the costs are built on. Change these, not the costs. ---
 
-# The level a player who keeps to the path parks at after a 20-minute round.
-# An outpost pays one upgrade point per level. On the Desert's wave sheet,
-# tools/census.gd (a car that cannot die, picking upgrades at random) is at
-# level 25 by 6:00, 26 from 10:00 to 16:00 and 28 by 18:00. A railway depot's
-# hoard is worth far more: the one it reached at 19:00 took it to level 66.
-const TYPICAL_LEVEL_PER_ROUND := 30
+# The levels a player typically gains per ~8-minute round.
+# An outpost pays one upgrade point per level gained in that round.
+const TYPICAL_LEVEL_PER_ROUND := 15
 # A full run is eight rounds and seven payouts: Hell ends at the final boss,
 # not at an outpost.
 const PAYING_ROUNDS_PER_FULL_RUN := 7
@@ -61,8 +58,8 @@ const CHASSIS_COST_SHAPE: Array[float] = [4.0, 7.0, 10.0, 13.0, 18.0]
 const KNOWLEDGE_COST_SHAPE: Array[float] = [1.0, 2.0, 3.0, 4.0, 5.0]
 # Killing a nemesis: upgrade points paid at the next outpost, more for each
 # later copy. Hell's has no outposts to unlock and pays Knowledge at once.
-const NEMESIS_BONUS_POINTS := 15
-const NEMESIS_BONUS_PER_TIER := 5
+const NEMESIS_BONUS_POINTS := 10
+const NEMESIS_BONUS_PER_TIER := 4
 const HELL_NEMESIS_KNOWLEDGE := 5
 # Knowledge added for beating the final boss.
 const WIN_KNOWLEDGE := 10

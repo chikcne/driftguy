@@ -93,7 +93,7 @@ func _check_costs() -> void:
 	var runs := float(Chassis.knowledge_tree_cost()) / per_run
 	_check(absf(runs - Chassis.RUNS_TO_MAX_KNOWLEDGE) < 3.0, "Maxing Knowledge takes %.0f typical runs (%d Knowledge at %.0f a run; tiers cost %s)" % [runs, Chassis.knowledge_tree_cost(), per_run, learn])
 	_check(Chassis.chassis_cost(Chassis.MAX_TIER) == -1 and Chassis.knowledge_cost(Chassis.MAX_TIER) == -1, "A stat at its top tier has no next cost")
-	_check(Chassis.start_grant(0) == 0 and Chassis.start_grant(1) == 18 and Chassis.start_grant(7) == 126, "Starting grants are 60%% of typical earnings: %d in the Plains, %d in Hell" % [Chassis.start_grant(1), Chassis.start_grant(7)])
+	_check(Chassis.start_grant(0) == 0 and Chassis.start_grant(1) == 9 and Chassis.start_grant(7) == 63, "Starting grants are 60%% of typical earnings: %d in the Plains, %d in Hell" % [Chassis.start_grant(1), Chassis.start_grant(7)])
 	var fifth := true
 	for stat_id in Chassis.stat_ids():
 		fifth = fifth and _near(Chassis.multiplier(stat_id, 1, 0), Chassis.multiplier(stat_id, 0, 5))
@@ -106,9 +106,11 @@ func _check_run_state() -> void:
 	var profile := Profile.new()
 	var run := RunState.begin("desert_path")
 	run.transient = true # keeps this one off the disk
-	var visit := run.arrive("rainforest_path", 7, 100.0, 3, 1.0)
+	var visit := run.arrive("rainforest_path", 7, 100.0, 3, 1.0, {"gun": 2}, 4.5)
 	_check((visit["events"] as Array).has(OutpostScreen.EVENT_SKIPPED_OUTPOST), "Parking two biomes on is reported as skipping an outpost")
-	_check(visit["events"].size() == 1 and int(visit["payout"]) == 7, "A plain arrival pays its level and reports nothing else")
+	_check(visit["events"].size() == 1 and int(visit["payout"]) == 6 and int(visit["levels_gained"]) == 6, "A plain arrival pays levels gained (6) and reports nothing else")
+	var visit2 := run.arrive("suburban_path", 10, 100.0, 5, 1.0)
+	_check(int(visit2["payout"]) == 3 and run.level == 10 and int(run.levels["gun"]) == 2 and _near(run.scrap, 0.0), "A second arrival pays only new levels gained (3) and keeps carried upgrades")
 	var reward := run.claim_nemesis(profile, "plains", 3)
 	_check(int(reward["points"]) == Chassis.nemesis_bonus(3) and Chassis.nemesis_bonus(3) > Chassis.nemesis_bonus(1), "Later copies of a nemesis pay more (%d, then %d)" % [Chassis.nemesis_bonus(1), Chassis.nemesis_bonus(3)])
 	_check(not profile.is_unlocked("rainforest_path"), "A test drive unlocks nothing")
@@ -148,6 +150,7 @@ func _check_first_round() -> void:
 	_check(reloaded.is_unlocked("plains_path") and reloaded.is_unlocked("plains_rail") and not reloaded.is_unlocked("rainforest_path"), "It unlocks both outposts at the end of that biome, saved in the profile")
 
 	_main._level = 12
+	_main._scrap = 5.5
 	_main._time = RunState.MIDNIGHT_SECONDS + 100.0
 	_main._kills = 40
 	_main._hp = 10.0
@@ -155,9 +158,10 @@ func _check_first_round() -> void:
 	await _park("plains_path")
 	visit = _main._run_menus.last_visit
 	var run: RunState = _main._run
+	var expected_points := 11 + Chassis.nemesis_bonus(1)
 	_check(_main._phase == GamePhase.OUTPOST and run.outpost_id == "plains_path" and run.rounds_completed == 1, "Parking ends the round at the outpost")
-	_check(run.points_earned == 12 + Chassis.nemesis_bonus(1) and run.pending_bonus_points == 0, "It pays a point per level plus the nemesis bonus (%d)" % run.points_earned)
-	_check(visit["arriving"] and int(visit["level"]) == 12 and int(visit["payout"]) == 12 and int(visit["bonus"]) == Chassis.nemesis_bonus(1), "The visit carries the level, the payout and the bonus")
+	_check(run.points_earned == expected_points and run.pending_bonus_points == 0, "It pays a point per level gained plus the nemesis bonus (%d)" % run.points_earned)
+	_check(visit["arriving"] and int(visit["level"]) == 12 and int(visit["payout"]) == 11 and int(visit["bonus"]) == Chassis.nemesis_bonus(1), "The visit carries the level, the payout and the bonus")
 	_check(int(visit["levels"]["gun"]) == 3, "The visit carries the upgrades the car arrived with")
 	var events: Array = visit["events"]
 	_check(
@@ -171,24 +175,30 @@ func _check_first_round() -> void:
 	_check(
 		saved != null and saved.outpost_id == "plains_path" and saved.start_outpost_id == "desert_path"
 		and saved.points_earned == run.points_earned and saved.rounds_completed == 1 and saved.run_seed == run.run_seed
-		and saved.kills == 40 and saved.best_level == 12 and saved.nemeses_killed == run.nemeses_killed,
-		"The save round-trips",
+		and saved.kills == 40 and saved.best_level == 12 and saved.level == 12 and _near(saved.scrap, 5.5)
+		and int(saved.levels["gun"]) == 3 and saved.nemeses_killed == run.nemeses_killed,
+		"The save round-trips with carried upgrades, level and scrap",
 	)
 
 
 func _check_second_round() -> void:
 	var run: RunState = _main._run
+	var start_points := run.points_available()
 	var bought := true
 	for stat_id: String in [Chassis.TOP_SPEED, Chassis.MAX_HEALTH, Chassis.NITRO_TANKS, Chassis.NITRO_BURN, Chassis.SCRAP_PULL, Chassis.TYRE_HEAT]:
 		bought = bought and run.buy_chassis(stat_id)
-	_check(bought and run.points_available() == 27 - 6 * Chassis.chassis_cost(0), "Six first tiers cost %d points" % (6 * Chassis.chassis_cost(0)))
+	_check(bought and run.points_available() == start_points - 6 * Chassis.chassis_cost(0), "Six first tiers cost %d points" % (6 * Chassis.chassis_cost(0)))
+	var saved_spent := run.points_spent
+	run.points_spent = run.points_earned + run.points_granted
 	_check(not run.buy_chassis(Chassis.ACCELERATION) and run.chassis_tier(Chassis.ACCELERATION) == 0, "A tier that costs more than is left cannot be bought")
+	run.points_spent = saved_spent
 	_check(RunState.load_saved().chassis_tier(Chassis.TOP_SPEED) == 1, "Buying saves the run")
 
 	_main._drive_on()
 	var stats: Upgrades.Stats = _main._stats
 	_check(_main._phase == GamePhase.PLAYING and Route.round_biome == 1, "The next round starts in the Plains")
-	_check(_near(_main._time, 0.0) and _main._level == 1 and int(_main._levels["gun"]) == 0 and _main._kills == 0, "The clock, the level and the upgrades are reset")
+	_check(_near(_main._time, 0.0) and _main._kills == 0, "The clock and kills are reset")
+	_check(_main._level == 12 and int(_main._levels["gun"]) == 3 and _near(_main._scrap, 5.5) and _main._car_model.gun.visible, "Upgrades, level, scrap and weapon mount carry over")
 	_check(_near(stats.max_hp, 112.0) and _near(_main._hp, 112.0), "Max Health tier 1: 112 hull, and the car starts full")
 	_check(_near(stats.top_speed, DevTuning.car_top_speed * 1.05) and _near(_main._car.top_speed, stats.top_speed), "Top Speed tier 1: +5% on the car")
 	_check(_near(stats.magnet_radius, 15.0 * 1.15), "Scrap Pull tier 1: %.2f m" % stats.magnet_radius)
@@ -212,10 +222,12 @@ func _check_second_round() -> void:
 
 	var profile: Profile = _main._profile
 	profile.knowledge = 100
+	var stat_k_cost := 0
 	var learned := true
 	for tier in Chassis.MAX_TIER:
+		stat_k_cost += Chassis.knowledge_cost(tier)
 		learned = learned and profile.buy_knowledge(Chassis.TOP_SPEED)
-	_check(learned and profile.knowledge == 100 - 45 and not profile.buy_knowledge(Chassis.TOP_SPEED), "Five Knowledge tiers of one stat cost 45, and there is no sixth")
+	_check(learned and profile.knowledge == 100 - stat_k_cost and not profile.buy_knowledge(Chassis.TOP_SPEED), "Five Knowledge tiers of one stat cost %d, and there is no sixth" % stat_k_cost)
 	_main._levels["gearing"] = 0
 	_main._derive_stats()
 	_check(_near(_main._stats.top_speed, DevTuning.car_top_speed * 1.10), "Maxed Top Speed Knowledge adds a chassis tier's worth: +10% in all")
@@ -226,8 +238,8 @@ func _check_second_round() -> void:
 
 func _check_quit_and_restart() -> void:
 	await _play(20)
-	_main._level = 9
-	_main._levels["gun"] = 2
+	_main._level = 16
+	_main._levels["mines"] = 2
 	_main._set_phase(GamePhase.PAUSED)
 	_main._return_to_title()
 	_check(_main._phase == GamePhase.TITLE and _main._run == null and RunState.has_save(), "Quitting to the title keeps the saved run")
@@ -239,16 +251,20 @@ func _check_quit_and_restart() -> void:
 	_boot()
 	await _play(2)
 	_check(_main._phase == GamePhase.TITLE and _main._hud.title_menu._continue_btn.visible, "After a restart of the game, Continue is still offered")
-	_check(_main._profile.knowledge_tier(Chassis.TOP_SPEED) == 5 and _main._profile.is_unlocked("plains_rail") and _main._profile.knowledge == 100 - 45 - Chassis.knowledge_cost(0), "The profile comes back: Knowledge, its tiers and the unlocked outposts")
+	var stat_k_cost := 0
+	for tier in Chassis.MAX_TIER:
+		stat_k_cost += Chassis.knowledge_cost(tier)
+	_check(_main._profile.knowledge_tier(Chassis.TOP_SPEED) == 5 and _main._profile.is_unlocked("plains_rail") and _main._profile.knowledge == 100 - stat_k_cost - Chassis.knowledge_cost(0), "The profile comes back: Knowledge, its tiers and the unlocked outposts")
 
 	_main._continue_run()
 	var visit: Dictionary = _main._run_menus.last_visit
 	var run: RunState = _main._run
+	var expected_points := 11 + Chassis.nemesis_bonus(1)
 	_check(_main._phase == GamePhase.OUTPOST and run.outpost_id == "plains_path" and not visit["arriving"], "Continue resumes at the last outpost, paying nothing")
-	_check(run.points_earned == 27 and run.points_spent == 6 * Chassis.chassis_cost(0) and run.chassis_tier(Chassis.SCRAP_PULL) == 1 and run.rounds_completed == 1, "Its points and chassis are as they were saved")
+	_check(run.points_earned == expected_points and run.points_spent == 6 * Chassis.chassis_cost(0) and run.chassis_tier(Chassis.SCRAP_PULL) == 1 and run.rounds_completed == 1, "Its points and chassis are as they were saved")
 	_check(not (visit["events"] as Array).has(OutpostScreen.EVENT_NEW_DRIVER), "It is not a new driver")
 	_main._drive_on()
-	_check(_main._phase == GamePhase.PLAYING and _main._level == 1 and _near(_main._time, 0.0) and int(_main._levels["gun"]) == 0 and Route.round_biome == 1, "The round that was quit starts again from scratch")
+	_check(_main._phase == GamePhase.PLAYING and _main._level == 12 and _near(_main._time, 0.0) and int(_main._levels["gun"]) == 3 and int(_main._levels["mines"]) == 0 and _near(_main._scrap, 5.5) and Route.round_biome == 1, "The round that was quit restarts from the outpost's saved upgrades")
 
 
 func _check_death() -> void:
@@ -261,7 +277,7 @@ func _check_death() -> void:
 	await _play(DEATH_FRAMES)
 	var result: Dictionary = _main._run_result
 	_check(_main._phase == GamePhase.GAMEOVER and result["reason"] == RunState.END_DIED, "Then the run is over")
-	_check(int(result["knowledge"]) == 2 and _main._profile.knowledge == before + 2, "Its 27 points become 2 Knowledge; the round it died in pays nothing")
+	_check(int(result["knowledge"]) == 2 and _main._profile.knowledge == before + 2, "Its 21 points become 2 Knowledge; the round it died in pays nothing")
 	_check(not RunState.has_save(), "A finished run's save is deleted")
 	var reloaded := Profile.new()
 	reloaded.load_profile()
@@ -280,7 +296,7 @@ func _check_win() -> void:
 	var profile: Profile = _main._profile
 	_main._begin_run("plains_rail")
 	var run: RunState = _main._run
-	_check(run.points_granted == 18 and run.points_available() == 18 and run.points_earned == 0, "A run started in the Plains is granted 18 points to spend")
+	_check(run.points_granted == 9 and run.points_available() == 9 and run.points_earned == 0, "A run started in the Plains is granted 9 points to spend")
 	_check(run.buy_chassis(Chassis.ACCELERATION), "The grant buys chassis in the starting outpost")
 	_main._drive_on()
 	_check(Route.round_biome == 1 and _near(_main._stats.engine_accel, DevTuning.car_engine_accel * 1.06), "Its first round is in the Plains, with what the grant bought")
@@ -289,15 +305,15 @@ func _check_win() -> void:
 	_check(profile.knowledge == before + Chassis.HELL_NEMESIS_KNOWLEDGE, "Hell's nemesis pays %d Knowledge at once" % Chassis.HELL_NEMESIS_KNOWLEDGE)
 	_main._level = 20
 	await _park("rainforest_path")
-	_check(run.points_earned == 20 + Chassis.nemesis_bonus(1), "The outpost pays as usual")
+	_check(run.points_earned == 19 + Chassis.nemesis_bonus(1), "The outpost pays levels gained plus bonus")
 	_main._drive_on()
 	await _play(5)
-	_main._level = 10
+	_main._level = 28
 	_main.win_run()
 	var result: Dictionary = _main._run_result
-	var earned := 20 + Chassis.nemesis_bonus(1) + 10
+	var earned := 19 + Chassis.nemesis_bonus(1) + 8
 	_check(_main._phase == GamePhase.GAMEOVER and result["reason"] == RunState.END_WON, "win_run() ends the run")
-	_check(int(result["points_earned"]) == earned and int(result["knowledge_from_points"]) == earned / 10, "The last round is paid too, and the 18 granted points do not count (%d points, %d Knowledge)" % [earned, earned / 10])
+	_check(int(result["points_earned"]) == earned and int(result["knowledge_from_points"]) == earned / 10, "The last round is paid too, and the 9 granted points do not count (%d points, %d Knowledge)" % [earned, earned / 10])
 	_check(int(result["win_bonus"]) == Chassis.WIN_KNOWLEDGE and profile.knowledge == before + Chassis.HELL_NEMESIS_KNOWLEDGE + earned / 10 + Chassis.WIN_KNOWLEDGE, "Winning adds %d Knowledge" % Chassis.WIN_KNOWLEDGE)
 	_check(not RunState.has_save() and _near(_main._player_stats.all_time["runs_won"], 1.0), "The save is deleted and the win is counted")
 	_check(profile.runs_ended == 2 and profile.driver_number() == 3, "A won run counts as ended: the next driver is number 3")
@@ -309,7 +325,7 @@ func _check_abandon_and_replace() -> void:
 	var profile: Profile = _main._profile
 	_main._begin_run("desert_path")
 	_main._drive_on()
-	_main._level = 10
+	_main._level = 11
 	await _park("plains_path")
 	_main._drive_on()
 	await _play(5)
@@ -323,7 +339,7 @@ func _check_abandon_and_replace() -> void:
 
 	_main._begin_run("desert_path")
 	_main._drive_on()
-	_main._level = 30
+	_main._level = 31
 	await _park("plains_path")
 	_main._set_phase(GamePhase.PLAYING)
 	_main._set_phase(GamePhase.PAUSED)

@@ -19,7 +19,7 @@ const PIECE_TRUCK := 2
 const PIECE_QUEUE := 3
 const PIECE_TANKER := 4
 const PIECE_TOLL := 5
-const STRIP_SITES := [[5560.0, "gas"], [5850.0, "diner"], [6120.0, "yard"]]
+const STRIP_SITES := [[2560.0, "gas"], [2730.0, "diner"], [2900.0, "yard"]]
 const SPAN_REACH := 72.0
 
 static var _pieces := PackedByteArray()
@@ -146,14 +146,14 @@ static func _piece_of(segment: int) -> int:
 			var weights: Array[float] = [1.0, 0.0, 0.0, 0.0, 0.0]
 			if bx >= SuburbPlan.TOLL_AT:
 				weights = [1.0, 3.0, 3.0, 2.0, 1.0]
-			elif bx >= 1000.0:
+			elif bx >= 600.0:
 				weights = [2.0, 3.0, 2.0, 1.0, 0.0]
 			var piece := PIECE_CLEAR
-			if absf(bx - 1000.0) < 1.0:
+			if absf(bx - 600.0) < 1.0:
 				piece = PIECE_PILEUP
 			elif absf(bx - SuburbPlan.TOLL_AT) < 1.0:
 				piece = PIECE_TOLL
-			elif busy >= 3 or absf(bx - 4600.0) < SEGMENT:
+			elif busy >= 3 or absf(bx - 2000.0) < SEGMENT:
 				# A breather after three in a row, and nothing at Parkway Halt.
 				piece = PIECE_CLEAR
 			else:
@@ -347,10 +347,11 @@ static func _exit(site: Site) -> void:
 # hardware yard, and the Watch's first sign.
 static func _strip(site: Site, from: float, to: float) -> void:
 	var road_bz := SuburbPlan.exit_side() * SuburbPlan.BLOCK_Z
-	var first := int(floor((from - 5300.0) / 16.0))
-	var last := int(floor((to - 5300.0) / 16.0))
+	var strip_start := SuburbPlan.RAMP_TO + 10.0
+	var first := int(floor((from - strip_start) / 16.0))
+	var last := int(floor((to - strip_start) / 16.0))
 	for column in range(maxi(0, first), last + 1):
-		var bx := 5300.0 + float(column) * 16.0 + 8.0
+		var bx := strip_start + float(column) * 16.0 + 8.0
 		if bx > SuburbPlan.STRIP_TO - 30.0:
 			break
 		if _near_strip_site(bx, 34.0):

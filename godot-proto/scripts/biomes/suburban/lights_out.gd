@@ -8,9 +8,9 @@ extends BiomeHazard
 # laid over the houses' own, and a lamp is a
 # lit head: a pool of colour on the road read as a warning.
 
-const FROM := 840.0
-const FULL := 960.0
-const DYING := 1620.0
+const FROM := 360.0
+const FULL := 450.0
+const DYING := 700.0
 const REACH_BLOCKS := 7 # how far east of the car the dark starts from
 const POLL := 0.4
 

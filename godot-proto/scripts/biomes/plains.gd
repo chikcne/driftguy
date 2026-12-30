@@ -12,34 +12,34 @@ extends Biome
 
 # What a kill pays, by the second, as a share of its kind's scrap. Tuned with
 # tools/census.gd so the round levels the car as the Desert's does.
-const SCRAP_PACE := [[0.0, 0.46], [600.0, 0.44], [900.0, 0.65]]
+const SCRAP_PACE := [[0.0, 0.46], [260.0, 0.44], [390.0, 0.65]]
 
 const COBALT := Color("#2f55b4")
 const BONE := Color("#efe6d0")
 
 # The herds' clock, in seconds of the round.
-const HERDS_FROM := 300.0 # bands only before this, herds after
-const RUN_FROM := 720.0 # the Crossings begin
-const BED_FROM := 1020.0 # the herds lie down for the night
-const RESTLESS_FROM := 1620.0 # and are back on their feet, spooking at twice the range
+const HERDS_FROM := 130.0 # bands only before this, herds after
+const RUN_FROM := 315.0 # the Crossings begin
+const BED_FROM := 450.0 # the herds lie down for the night
+const RESTLESS_FROM := 700.0 # and are back on their feet, spooking at twice the range
 
-const SITE_GAP := Vector2(900.0, 1500.0) # metres of path between herd sites
+const SITE_GAP := Vector2(450.0, 720.0) # metres of path between herd sites
 const SITE_REACH := 250.0 # how far from the path one may stand
 const SITE_RAIL_GAP := 150.0 # and how close to the track it may not
 const SITE_WAKE := 320.0
 const SITE_SLEEP := 460.0
 const SITES_AWAKE := 2
-const FIRST_SITE := 600.0 # metres from the start of the round
+const FIRST_SITE := 350.0 # metres from the start of the round
 const BAND := Vector2i(10, 16)
 const HERD := Vector2i(28, 90)
 const GREAT_HERD := Vector2i(160, 240)
 
-const CROSSING_FIRST := 750.0
-const CROSSING_EVERY := 150.0
+const CROSSING_FIRST := 330.0
+const CROSSING_EVERY := 90.0
 const CROSSING_WARNING := 7.0
 const CROSSING_AHEAD := 350.0 # metres of path ahead of the car it crosses at
 const CROSSING_LEAD := 56.0 # metres its head is short of the path when it appears
-const CROSSING_DROVERS_FROM := 900.0
+const CROSSING_DROVERS_FROM := 390.0
 const DRIVE_BAND := 16
 const DRIVE_REACH := 260.0
 const TAILGATE_ANIMALS := 8
@@ -112,62 +112,58 @@ func raiders() -> void:
 	var longhorn := "plains_longhorn"
 	waves = [
 		[3, [[outrider, 1.0]]],
-		[9, [[outrider, 4.0], ["buggy", 1.0]]],
-		[16, [[outrider, 3.0], ["buggy", 2.0]]],
-		[22, [[outrider, 2.0], ["buggy", 3.0], ["bomber", 0.5]]],
-		[28, [[outrider, 4.0], ["buggy", 2.0], [catcher, 1.0]]],
-		[26, [["buggy", 3.0], [catcher, 2.0], ["bomber", 0.5]]],
-		[36, [[outrider, 5.0], ["buggy", 1.0], [longhorn, 1.0]]],
-		[42, [[outrider, 3.0], [longhorn, 2.0], ["bomber", 0.6]]],
-		[48, [[outrider, 3.0], ["buggy", 2.0], [longhorn, 1.0], ["bomber", 0.6]]],
-		[42, [["buggy", 2.0], [catcher, 2.0], [longhorn, 2.0]]],
-		[52, [[outrider, 5.5], ["buggy", 2.0], ["bomber", 0.9]]],
-		[56, [[outrider, 3.0], ["buggy", 2.0], [catcher, 1.0], [longhorn, 1.0]]],
-		[40, [[outrider, 3.0], ["buggy", 2.0], ["bomber", 0.6]]],
-		[46, [[outrider, 3.0], [longhorn, 2.0], ["bomber", 0.6]]],
-		[52, [[outrider, 4.0], ["buggy", 2.0], [catcher, 1.0], ["bomber", 0.7]]],
-		[46, [["buggy", 2.0], [catcher, 2.0], [longhorn, 2.0]]],
+		[12, [[outrider, 3.5], ["buggy", 1.5]]],
+		[24, [[outrider, 3.0], ["buggy", 2.5], ["bomber", 0.5]]],
+		[30, [[outrider, 3.0], ["buggy", 2.0], [catcher, 1.2], ["bomber", 0.5]]],
+		[40, [[outrider, 4.0], ["buggy", 1.5], [longhorn, 1.2], ["bomber", 0.6]]],
+		[48, [[outrider, 3.0], ["buggy", 2.0], [catcher, 1.5], [longhorn, 1.5]]],
+		[44, [[outrider, 3.5], ["buggy", 2.0], [longhorn, 1.5], ["bomber", 0.7]]],
+		[52, [[outrider, 4.5], ["buggy", 2.0], ["bomber", 0.8]]],
+		[48, [[outrider, 3.0], [catcher, 1.5], [longhorn, 1.5], ["bomber", 0.6]]],
+		[54, [[outrider, 4.0], ["buggy", 2.0], [catcher, 1.0], [longhorn, 1.0]]],
+		[56, [[outrider, 4.5], ["buggy", 2.0], ["bomber", 0.8]]],
+		[58, [[outrider, 3.0], ["buggy", 2.0], [longhorn, 2.0], ["bomber", 0.7]]],
+		[52, [["buggy", 3.0], [catcher, 2.0], [longhorn, 1.0], ["bomber", 0.6]]],
 	]
-	# Minutes 16 to 19 repeat until midnight, and after it.
+	# Rows 13 to 16 repeat at and after midnight.
 	var late := [
 		[56, [[outrider, 5.5], ["buggy", 2.0], ["bomber", 0.9]]],
 		[58, [[outrider, 3.0], ["buggy", 2.0], [longhorn, 2.0], ["bomber", 0.7]]],
 		[52, [["buggy", 3.0], [catcher, 2.0], [longhorn, 1.0], ["bomber", 0.6]]],
 		[60, [[outrider, 4.0], ["buggy", 2.0], [catcher, 1.0], [longhorn, 1.0]]],
 	]
-	for _i in 4:
-		waves.append_array(late)
+	waves.append_array(late)
 	waves_loop = 4
 
 	quotas = [
-		{"kind": "firebike", "from": 210.0, "count": [1, 4], "full_at": 900.0, "respawn": 6.0},
-		{"kind": "plains_drover", "from": 270.0, "count": [1, 4], "full_at": 900.0, "respawn": 14.0, "warn": "drover"},
-		{"kind": "drummer", "from": 360.0, "count": [1, 2], "full_at": 900.0, "respawn": 20.0, "warn": "drummer"},
-		{"kind": "plains_roper", "from": 540.0, "count": [1, 3], "full_at": 1080.0, "respawn": 16.0, "warn": "roper"},
+		{"kind": "firebike", "from": 90.0, "count": [1, 4], "full_at": 390.0, "respawn": 6.0},
+		{"kind": "plains_drover", "from": 120.0, "count": [1, 4], "full_at": 390.0, "respawn": 14.0, "warn": "drover"},
+		{"kind": "drummer", "from": 160.0, "count": [1, 2], "full_at": 390.0, "respawn": 20.0, "warn": "drummer"},
+		{"kind": "plains_roper", "from": 235.0, "count": [1, 3], "full_at": 470.0, "respawn": 16.0, "warn": "roper"},
 	]
 
 	events = [
-		{"id": "hoarder", "first": 105.0, "every": 105.0, "warn": 3.5, "packs": [
+		{"id": "hoarder", "first": 50.0, "every": 75.0, "warn": 3.5, "packs": [
 			{"icon": "hoarder", "kind": "hoarder", "only_one": true, "approach": "ahead", "distance": 92.0},
 		]},
-		# A war party every 70 s: outriders, and in turn a Drive (two drovers
+		# A war party every 50 s: outriders, and in turn a Drive (two drovers
 		# for the nearest herd; update() brings a band in if there is none)
 		# and a pack of Longhorns.
-		{"id": "war_party", "first": 70.0, "every": 70.0, "warn": 4.0, "packs": [
-			{"icon": "party", "kind": outrider, "size": [5, 12], "grow": 60.0, "spread": 0.22},
-			{"icon": "drover", "kind": "plains_drover", "from": 270.0, "size": [2, 2], "spread": 0.3},
-			{"icon": "pursuit", "kind": longhorn, "from": 360.0, "size": [3, 6], "grow": 240.0, "grow_from": 360.0, "spread": 0.22},
+		{"id": "war_party", "first": 35.0, "every": 50.0, "warn": 4.0, "packs": [
+			{"icon": "party", "kind": outrider, "size": [5, 12], "grow": 30.0, "spread": 0.22},
+			{"icon": "drover", "kind": "plains_drover", "from": 120.0, "size": [2, 2], "spread": 0.3},
+			{"icon": "pursuit", "kind": longhorn, "from": 160.0, "size": [3, 6], "grow": 105.0, "grow_from": 160.0, "spread": 0.22},
 		]},
-		# A boss every 165 s from 3:00: the Stockade Rig, taking turns with a
-		# Herd Bull from 12:00.
-		{"id": "boss", "first": 180.0, "every": 165.0, "warn": 6.0, "packs": [
+		# A boss every 105 s from 1:30: the Stockade Rig, taking turns with a
+		# Herd Bull from RUN_FROM.
+		{"id": "boss", "first": 90.0, "every": 105.0, "warn": 6.0, "packs": [
 			{"icon": "herdbull", "kind": "plains_herdbull", "from": RUN_FROM, "big": true, "approach": "ahead"},
 			{"icon": "boss", "kind": "plains_stockade", "big": true},
 		]},
 		# Striders across the car's bows, as the Desert's scarabs come.
-		{"id": "flock", "first": 480.0, "every": 80.0, "warn": 3.5, "packs": [
+		{"id": "flock", "first": 210.0, "every": 55.0, "warn": 3.5, "packs": [
 			{
-				"icon": "flock", "kind": "plains_strider", "size": [14, 24], "grow": 40.0, "grow_from": 480.0,
+				"icon": "flock", "kind": "plains_strider", "size": [14, 24], "grow": 25.0, "grow_from": 210.0,
 				"approach": "across", "column": true, "distance": 95.0,
 			},
 		]},

@@ -26,20 +26,20 @@ extends BiomeHazard
 # stops the Beat for good when it dies (stop()).
 
 const PERIOD: Array[Vector2] = [
-	Vector2(0.0, 6.0), Vector2(540.0, 6.0), Vector2(720.0, 4.5), Vector2(840.0, 3.5),
-	Vector2(1020.0, 2.5), Vector2(1619.0, 2.5), Vector2(1620.0, 2.0), Vector2(1800.0, 2.0),
+	Vector2(0.0, 6.0), Vector2(240.0, 6.0), Vector2(315.0, 4.5), Vector2(360.0, 3.5),
+	Vector2(450.0, 2.5), Vector2(699.0, 2.5), Vector2(700.0, 2.0), Vector2(780.0, 2.0),
 ]
 const WAVE_SPEED := 300.0
 const WAVE_FROM := 190.0 # metres east of the car a wave starts at
 const WAVE_TRAIL := 70.0
 const WAVE_GAIN: Array[Vector2] = [
-	Vector2(0.0, 1.5), Vector2(540.0, 1.5), Vector2(720.0, 1.1), Vector2(840.0, 1.8),
-	Vector2(1020.0, 3.2), Vector2(1620.0, 3.2), Vector2(1790.0, 2.4), Vector2(1800.0, 0.0),
+	Vector2(0.0, 1.5), Vector2(240.0, 1.5), Vector2(315.0, 1.1), Vector2(360.0, 1.8),
+	Vector2(450.0, 3.2), Vector2(700.0, 3.2), Vector2(770.0, 2.4), Vector2(780.0, 0.0),
 ]
-const MISFIRE_AT := 840.0
-const ASH_AT := 1020.0
-const SEIZING_AT := 1620.0
-const COLD_AT := 1800.0
+const MISFIRE_AT := 360.0
+const ASH_AT := 450.0
+const SEIZING_AT := 700.0
+const COLD_AT := 780.0
 const PAIR_GAP := 0.4
 const BLACK_SECONDS := 1.2
 const SILENCE_SECONDS := 4.0
@@ -61,49 +61,49 @@ const LIGHT: Array[Dictionary] = [
 		"crack": Color(0.6, 0.02, 0.05), "crack_light": Vector3(1.15, 0.05, 0.04), "share": 0.4, "ash": 0.25, "flecks": 0.03, "flakes": 0.0,
 	},
 	{
-		"at": 540.0, "sun_color": Color(1.0, 0.6, 0.5), "sun_energy": 0.62, "shadow_opacity": 0.65,
+		"at": 240.0, "sun_color": Color(1.0, 0.6, 0.5), "sun_energy": 0.62, "shadow_opacity": 0.65,
 		"ambient_color": Color(0.9, 0.36, 0.4), "ambient_energy": 0.7, "haze": Color(0.06, 0.0, 0.012), "ground_light": Color(0.95, 0.62, 0.58),
 		"unlit_tint": Color(0.85, 0.5, 0.5), "glow": 0.7,
 		"crack": Color(0.6, 0.02, 0.05), "crack_light": Vector3(1.15, 0.05, 0.04), "share": 0.4, "ash": 0.25, "flecks": 0.05, "flakes": 0.0,
 	},
 	{
-		"at": 720.0, "sun_color": Color(1.0, 0.66, 0.44), "sun_energy": 0.54, "shadow_opacity": 0.6,
+		"at": 315.0, "sun_color": Color(1.0, 0.66, 0.44), "sun_energy": 0.54, "shadow_opacity": 0.6,
 		"ambient_color": Color(1.0, 0.5, 0.3), "ambient_energy": 0.74, "haze": Color(0.09, 0.025, 0.01), "ground_light": Color(1.0, 0.68, 0.54),
 		"unlit_tint": Color(0.94, 0.6, 0.46), "glow": 0.75,
 		"crack": Color(0.95, 0.45, 0.08), "crack_light": Vector3(1.9, 0.6, 0.08), "share": 0.62, "ash": 0.25, "flecks": 0.06, "flakes": 0.0,
 	},
 	{
-		"at": 839.0, "sun_color": Color(1.0, 0.66, 0.44), "sun_energy": 0.54, "shadow_opacity": 0.6,
+		"at": 359.0, "sun_color": Color(1.0, 0.66, 0.44), "sun_energy": 0.54, "shadow_opacity": 0.6,
 		"ambient_color": Color(1.0, 0.5, 0.3), "ambient_energy": 0.74, "haze": Color(0.09, 0.025, 0.01), "ground_light": Color(1.0, 0.68, 0.54),
 		"unlit_tint": Color(0.94, 0.6, 0.46), "glow": 0.75,
 		"crack": Color(0.95, 0.45, 0.08), "crack_light": Vector3(1.9, 0.6, 0.08), "share": 0.62, "ash": 0.25, "flecks": 0.06, "flakes": 0.0,
 	},
 	{
-		"at": 841.0, "sun_color": Color(1.0, 0.58, 0.5), "sun_energy": 0.4, "shadow_opacity": 0.55,
+		"at": 361.0, "sun_color": Color(1.0, 0.58, 0.5), "sun_energy": 0.4, "shadow_opacity": 0.55,
 		"ambient_color": Color(0.82, 0.38, 0.42), "ambient_energy": 0.64, "haze": Color(0.05, 0.008, 0.015), "ground_light": Color(0.8, 0.56, 0.56),
 		"unlit_tint": Color(0.76, 0.5, 0.52), "glow": 0.7,
 		"crack": Color(0.5, 0.02, 0.04), "crack_light": Vector3(0.72, 0.04, 0.03), "share": 0.36, "ash": 0.3, "flecks": 0.04, "flakes": 0.25,
 	},
 	{
-		"at": 1020.0, "sun_color": Color(0.8, 0.74, 0.96), "sun_energy": 0.36, "shadow_opacity": 0.5,
+		"at": 450.0, "sun_color": Color(0.8, 0.74, 0.96), "sun_energy": 0.36, "shadow_opacity": 0.5,
 		"ambient_color": Color(0.55, 0.42, 0.7), "ambient_energy": 0.66, "haze": Color(0.05, 0.03, 0.06), "ground_light": Color(0.7, 0.62, 0.8),
 		"unlit_tint": Color(0.66, 0.56, 0.72), "glow": 0.66,
 		"crack": Color(0.42, 0.03, 0.04), "crack_light": Vector3(0.46, 0.035, 0.03), "share": 0.34, "ash": 0.7, "flecks": 0.015, "flakes": 1.0,
 	},
 	{
-		"at": 1620.0, "sun_color": Color(0.76, 0.72, 0.98), "sun_energy": 0.32, "shadow_opacity": 0.45,
+		"at": 700.0, "sun_color": Color(0.76, 0.72, 0.98), "sun_energy": 0.32, "shadow_opacity": 0.45,
 		"ambient_color": Color(0.5, 0.4, 0.7), "ambient_energy": 0.62, "haze": Color(0.04, 0.025, 0.055), "ground_light": Color(0.62, 0.56, 0.76),
 		"unlit_tint": Color(0.58, 0.5, 0.68), "glow": 0.66,
 		"crack": Color(0.42, 0.03, 0.04), "crack_light": Vector3(0.46, 0.035, 0.03), "share": 0.34, "ash": 0.85, "flecks": 0.01, "flakes": 1.0,
 	},
 	{
-		"at": 1799.0, "sun_color": Color(0.7, 0.68, 1.0), "sun_energy": 0.26, "shadow_opacity": 0.4,
+		"at": 779.0, "sun_color": Color(0.7, 0.68, 1.0), "sun_energy": 0.26, "shadow_opacity": 0.4,
 		"ambient_color": Color(0.46, 0.38, 0.7), "ambient_energy": 0.56, "haze": Color(0.03, 0.02, 0.045), "ground_light": Color(0.52, 0.48, 0.68),
 		"unlit_tint": Color(0.5, 0.44, 0.62), "glow": 0.66,
 		"crack": Color(0.36, 0.03, 0.04), "crack_light": Vector3(0.42, 0.03, 0.03), "share": 0.3, "ash": 0.9, "flecks": 0.0, "flakes": 0.8,
 	},
 	{
-		"at": 1801.0, "sun_color": Color(0.6, 0.62, 1.0), "sun_energy": 0.14, "shadow_opacity": 0.35,
+		"at": 781.0, "sun_color": Color(0.6, 0.62, 1.0), "sun_energy": 0.14, "shadow_opacity": 0.35,
 		"ambient_color": Color(0.34, 0.33, 0.66), "ambient_energy": 0.36, "haze": Color(0.008, 0.007, 0.02), "ground_light": Color(0.2, 0.2, 0.32),
 		"unlit_tint": Color(0.3, 0.28, 0.42), "glow": 0.7,
 		"crack": Color(0.05, 0.02, 0.03), "crack_light": Vector3(0.03, 0.002, 0.002), "share": 0.3, "ash": 0.9, "flecks": 0.0, "flakes": 0.6,
@@ -304,7 +304,7 @@ func show(ctx: BiomeContext, weight: float) -> void:
 	if _cold >= 0.0:
 		var overtaken := _dark_x - ctx.car.x
 		passed = SimMath.saturate((overtaken - 60.0) / 180.0)
-		at = lerpf(1799.0, 1801.0, passed) if passed < 1.0 else ctx.time
+		at = lerpf(COLD_AT - 1.0, COLD_AT + 1.0, passed) if passed < 1.0 else ctx.time
 	var row := light_by_clock(at)
 	var look: WorldLook = ctx.main._look
 	var lit: Vector3 = row["crack_light"]
@@ -339,7 +339,7 @@ func show(ctx: BiomeContext, weight: float) -> void:
 		var dead := 0.55 if at >= COLD_AT else 1.0
 		ground.set_shader_parameter("grass_light", (stock["grass_light"] as Color).lerp(Color(0.62 * dead, 0.56 * dead, 0.58 * dead), ash))
 		ground.set_shader_parameter("grass_dark", (stock["grass_dark"] as Color).lerp(Color(0.36 * dead, 0.3 * dead, 0.34 * dead), ash))
-	ground.set_shader_parameter("crack_wave", Vector3(_wave_x, WAVE_TRAIL, by_clock(WAVE_GAIN, minf(at, 1799.0) if _cold >= 0.0 and passed < 1.0 else ctx.time) * weight))
+	ground.set_shader_parameter("crack_wave", Vector3(_wave_x, WAVE_TRAIL, by_clock(WAVE_GAIN, minf(at, COLD_AT - 1.0) if _cold >= 0.0 and passed < 1.0 else ctx.time) * weight))
 	if _cold >= 0.0 and passed < 1.0:
 		ground.set_shader_parameter("dark_from_west", Vector3(_dark_x, DARK_GLOW, lerpf(DARK_GROUND, 1.0, passed)))
 	else:

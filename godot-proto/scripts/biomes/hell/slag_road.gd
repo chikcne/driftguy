@@ -28,9 +28,9 @@ const DEAD_TRACK := P + "dead_track"
 const DEAD_WAGON := P + "dead_wagon"
 const DEAD_ENGINE := P + "dead_engine"
 
-const SHELF_END := 3000.0
-const BONEYARD_END := 9000.0
-const WRECKING_END := 15000.0
+const SHELF_END := 1300.0
+const BONEYARD_END := 3800.0
+const WRECKING_END := 6400.0
 const LANTERN_EVERY := 90.0
 const LANTERN_ACROSS := 8.0
 const LAMP_HEIGHT := 4.3
@@ -42,7 +42,7 @@ const WALL_CELL := Vector2(70.0, 50.0)
 const WALL_PIECE := 5.0
 const WALLS_REACH := 160.0
 const HOT_RAIL_EVERY := 8.0
-const SIDINGS := 1200.0
+const SIDINGS := 550.0
 const SIDING_GAP := 12.0
 const WAGON := 11.0
 const BANK_SPEED := 0.7
@@ -206,7 +206,7 @@ static func _dead_engine() -> ArrayMesh:
 static func features() -> Array:
 	return [
 		{"prop": LANTERN, "every": LANTERN_EVERY, "first": LANTERN_EVERY * 0.5, "across": LANTERN_ACROSS, "alternate": true},
-		{"call": "ribs", "every": RIBS_EVERY, "first": 3300.0, "from": SHELF_END, "to": 9900.0, "reach": 160.0},
+		{"call": "ribs", "every": RIBS_EVERY, "first": 1450.0, "from": SHELF_END, "to": 4200.0, "reach": 160.0},
 		{"call": "hot_rail", "line": "rail", "every": HOT_RAIL_EVERY, "reach": 2.0},
 	]
 
@@ -268,7 +268,7 @@ static func place_feature(layout: ChunkLayout, row: Dictionary, count: int, x: f
 # Two lines of rib stumps, RIB_HALF either side of a line that keeps pace
 # with the path: down the middle of it in one of three, beside it otherwise.
 static func _rib_row(layout: ChunkLayout, count: int) -> void:
-	var middle := Route.biome_along(layout.biome_index) + 3300.0 + RIBS_EVERY * float(count) + 120.0 * SimMath.hash2(count, 21)
+	var middle := Route.biome_along(layout.biome_index) + 1450.0 + RIBS_EVERY * float(count) + 120.0 * SimMath.hash2(count, 21)
 	var length := lerpf(60.0, 200.0, SimMath.hash2(count, 22))
 	var side := 1.0 if SimMath.hash2(count, 23) < 0.5 else -1.0
 	var off := 0.0 if count % 3 == 1 else side * lerpf(26.0, 40.0, SimMath.hash2(count, 24))

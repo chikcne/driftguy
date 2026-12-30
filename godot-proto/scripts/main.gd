@@ -1156,7 +1156,8 @@ func _continue_run() -> void:
 
 
 func _enter_outpost(visit: Dictionary) -> void:
-	visit["levels"] = _levels.duplicate()
+	if not visit.has("levels"):
+		visit["levels"] = _run.levels.duplicate() if _run != null else _levels.duplicate()
 	_set_phase(GamePhase.OUTPOST)
 	_run_menus.open_outpost(_run, visit)
 
@@ -1194,7 +1195,7 @@ func _park(outpost_id: String) -> void:
 	_car.yaw_rate = 0.0
 	_smoke_output = 0.0
 	_audio.level_up()
-	_enter_outpost(_run.arrive(outpost_id, _level, _time, _kills, _hp / maxf(1.0, _stats.max_hp)))
+	_enter_outpost(_run.arrive(outpost_id, _level, _time, _kills, _hp / maxf(1.0, _stats.max_hp), _levels, _scrap))
 
 
 # Every way a run ends comes through here: the car destroyed, the run
@@ -1262,11 +1263,16 @@ func _derive_stats() -> void:
 func _reset_run() -> void:
 	if _prewarm_frames > 0:
 		_end_prewarm()
-	_levels = Upgrades.empty_levels()
+	if _run != null and not _run.ended:
+		_levels = _run.levels.duplicate()
+		_level = _run.level
+		_scrap = _run.scrap
+	else:
+		_levels = Upgrades.empty_levels()
+		_level = 1
+		_scrap = 0.0
 	_derive_stats()
 	_hp = _stats.max_hp
-	_scrap = 0.0
-	_level = 1
 	_kills = 0
 	_time = 0.0
 	_invulnerable = 0.0
@@ -1341,7 +1347,7 @@ func _reset_run() -> void:
 	_remember_wheels()
 
 	_car_model.visible = true
-	_car_model.sync_attachments(false, false, false, false, false, false, false, false)
+	_car_model.wear(_levels)
 	_car_model.set_chassis_of(get("_run"))
 	_hud.set_loadout(_levels)
 	_hud.set_nitro(_nitro_tanks, _stats.nitro_max_tanks, 0.0, false)
@@ -1349,7 +1355,7 @@ func _reset_run() -> void:
 	_hud.clear_enemy_health_bars()
 	_hud.clear_xp_popups()
 	_hud.reset_car_arcs(Vector3(_car.x, DesertTerrain.ground_height(_car.x, _car.z) + 0.85, -_car.z), _camera)
-	_hud.set_frame(_hp, _stats.max_hp, 0.0, _level, 0.0, 0, 0.0, 0.0, Engine.get_frames_per_second())
+	_hud.set_frame(_hp, _stats.max_hp, _scrap / maxf(1.0, Upgrades.scrap_needed(_level)), _level, 0.0, 0, 0.0, 0.0, Engine.get_frames_per_second())
 
 
 func _idle(dt: float) -> void:

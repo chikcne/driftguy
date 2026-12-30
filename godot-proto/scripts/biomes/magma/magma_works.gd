@@ -38,7 +38,7 @@ const LAMP_COLORS: Array[Color] = [
 	Color(1.5, 1.6, 1.7), Color(1.5, 1.6, 1.7), Color(2.0, 1.1, 0.2), Color(2.0, 1.1, 0.2), Color(2.2, 0.25, 0.12), Color(2.2, 0.25, 0.12),
 ]
 const LAMP_OUT := Color(0.09, 0.08, 0.09)
-const STAGE_AT: Array[float] = [0.0, 540.0, 840.0, 1020.0, 1620.0, 1800.0]
+const STAGE_AT: Array[float] = [0.0, 240.0, 360.0, 450.0, 700.0, 780.0]
 const GAUGE_TOP := 6.9
 const LAMP_GAP := 0.72
 

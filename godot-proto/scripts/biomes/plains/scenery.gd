@@ -19,17 +19,17 @@ extends RefCounted
 # update() can find the same mounds and pans the chunks drew.
 
 const CAIRN_EVERY := 500.0
-const WINDPUMP_EVERY := 2600.0
+const WINDPUMP_EVERY := 1200.0
 const WINDPUMP_CACHE_CHANCE := 0.35
 const FENCE_EVERY := 800.0
 const FENCE_PANEL := 4.0
 const FENCE_HALF := Vector2(60.0, 200.0) # half a run's length, shortest and longest
 const FENCE_DRAG := 0.04 # the share of its speed a panel costs the car: 1.2 m/s at 30
-const KOPJE_EVERY := 1600.0
+const KOPJE_EVERY := 800.0
 const KOPJE_RADIUS := Vector2(15.0, 22.0)
 const KOPJE_ROCKS := Vector2i(5, 9)
 const KOPJE_RUIN_CHANCE := 0.3
-const BURROWS_EVERY := 1500.0
+const BURROWS_EVERY := 750.0
 const BURROWS_FIRST := 700.0
 const BURROWS_ACROSS := 75.0
 const BURROWS_RADIUS := Vector2(15.0, 25.0)
@@ -83,7 +83,7 @@ func set_up(biome: Biome) -> void:
 	biome.brush_drag = FENCE_DRAG
 	biome.features = [
 		{"call": "cairn", "every": CAIRN_EVERY, "first": 250.0, "across": 8.5, "alternate": true},
-		{"call": "windpump", "every": WINDPUMP_EVERY, "first": 1450.0, "across": 24.0, "alternate": true, "reach": 10.0},
+		{"call": "windpump", "every": WINDPUMP_EVERY, "first": 700.0, "across": 24.0, "alternate": true, "reach": 10.0},
 		{"call": "fence", "every": FENCE_EVERY, "first": 420.0, "reach": FENCE_HALF.y + 44.0},
 		{"call": "kopje", "every": KOPJE_EVERY, "first": 980.0, "across": 110.0, "alternate": true, "reach": KOPJE_RADIUS.y + 8.0},
 		{"call": "burrows", "every": BURROWS_EVERY, "first": BURROWS_FIRST, "across": BURROWS_ACROSS, "alternate": true, "reach": BURROWS_RADIUS.y + 2.0},

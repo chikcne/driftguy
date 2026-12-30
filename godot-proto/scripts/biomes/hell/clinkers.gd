@@ -55,10 +55,10 @@ const BOMB_RADIUS := 1.2 # times the stock bomber's
 const BOMB_SECONDS := 3.0
 const SUMP_SECONDS := 8.0
 const PIT_HATCH_SECONDS := 6.0
-const BUGGY_MOULDS_FROM := 900.0
+const BUGGY_MOULDS_FROM := 390.0
 const RIG_PALL_EVERY := 4.0
 const VENT_EVERY := 10.0
-const ESCORT_FROM := 1200.0
+const ESCORT_FROM := 520.0
 const VENT_TELL := 0.8
 const VENT_SECONDS := 1.5
 const VENT_REACH := 8.0
@@ -82,34 +82,17 @@ const NITRO := 2
 # minute, because the spawner counts all that is alive against a row.
 const SHEET := [
 	[4, [[CINDER_BIKE, 1.0]]],
-	[10, [[CINDER_BIKE, 4.0], [SLAG_BUGGY, 1.0]]],
-	[18, [[CINDER_BIKE, 3.0], [SLAG_BUGGY, 2.0], [BOMBER, 0.6]]],
-	[26, [[CINDER_BIKE, 2.0], [SLAG_BUGGY, 3.0], [BOMBER, 0.8]]],
-	[24, [[SLAG_BUGGY, 3.0], [FURNACE, 1.5], [BOMBER, 0.5]]],
-	[34, [[CINDER_BIKE, 5.0], [SLAG_BUGGY, 1.0], [BOMBER, 0.9]]],
-	[30, [[CINDER_BIKE, 2.0], [BACKFIRE, 2.0], [BOMBER, 0.6]]],
+	[16, [[CINDER_BIKE, 3.5], [SLAG_BUGGY, 1.5], [BOMBER, 0.5]]],
+	[28, [[SLAG_BUGGY, 3.0], [FURNACE, 1.5], [BOMBER, 0.6]]],
 	[40, [[CINDER_BIKE, 3.0], [SLAG_BUGGY, 2.0], [BACKFIRE, 1.0], [BOMBER, 0.7]]],
-	[36, [[SLAG_BUGGY, 2.0], [FURNACE, 2.0], [BACKFIRE, 2.0]]],
-	[48, [[CINDER_BIKE, 5.5], [SLAG_BUGGY, 2.0], [BOMBER, 1.1]]],
+	[48, [[CINDER_BIKE, 4.5], [SLAG_BUGGY, 2.0], [FURNACE, 1.0], [BOMBER, 0.9]]],
 	[54, [[CINDER_BIKE, 3.0], [SLAG_BUGGY, 2.0], [FURNACE, 1.0], [BACKFIRE, 1.0]]],
-	[46, [[SLAG_BUGGY, 3.0], [FURNACE, 2.0], [BOMBER, 0.7]]],
-	[50, [[CINDER_BIKE, 3.0], [BACKFIRE, 2.0], [BOMBER, 0.7]]],
-	[56, [[CINDER_BIKE, 4.0], [SLAG_BUGGY, 2.0], [FURNACE, 1.0], [BOMBER, 0.8]]],
-	[40, [[SLAG_BUGGY, 2.0], [FURNACE, 2.0], [BACKFIRE, 2.0]]],
-	[58, [[CINDER_BIKE, 5.5], [SLAG_BUGGY, 2.0], [BOMBER, 1.1]]],
-	[64, [[CINDER_BIKE, 3.0], [SLAG_BUGGY, 2.0], [BACKFIRE, 2.0], [BOMBER, 0.8]]],
-	[54, [[SLAG_BUGGY, 3.0], [FURNACE, 2.0], [BACKFIRE, 1.0], [BOMBER, 0.7]]],
+	[58, [[CINDER_BIKE, 4.0], [SLAG_BUGGY, 2.0], [BACKFIRE, 2.0], [BOMBER, 0.8]]],
 	[66, [[CINDER_BIKE, 4.0], [SLAG_BUGGY, 2.0], [FURNACE, 1.0], [BACKFIRE, 1.0]]],
-	[60, [[CINDER_BIKE, 3.0], [BACKFIRE, 3.0]]],
-	[70, [[CINDER_BIKE, 5.0], [SLAG_BUGGY, 2.0], [BOMBER, 1.2]]],
 	[62, [[SLAG_BUGGY, 2.0], [FURNACE, 2.0], [BACKFIRE, 2.0]]],
 	[70, [[CINDER_BIKE, 3.0], [SLAG_BUGGY, 2.0], [FURNACE, 1.0], [BACKFIRE, 2.0]]],
-	[64, [[CINDER_BIKE, 4.0], [BACKFIRE, 2.0], [BOMBER, 1.0]]],
-	[70, [[CINDER_BIKE, 5.5], [SLAG_BUGGY, 2.0], [FURNACE, 1.0]]],
-	[62, [[SLAG_BUGGY, 3.0], [FURNACE, 2.0], [BACKFIRE, 2.0], [BOMBER, 0.7]]],
-	[70, [[CINDER_BIKE, 3.0], [SLAG_BUGGY, 2.0], [BACKFIRE, 2.0], [BOMBER, 0.8]]],
-	[56, [[FURNACE, 2.0], [BACKFIRE, 3.0]]],
 	[64, [[CINDER_BIKE, 4.0], [SLAG_BUGGY, 2.0], [FURNACE, 1.0], [BACKFIRE, 2.0]]],
+	[56, [[FURNACE, 2.0], [BACKFIRE, 3.0]]],
 	[36, [[CINDER_BIKE, 1.0]]],
 	[60, [[CINDER_BIKE, 3.0], [SLAG_BUGGY, 2.0], [BACKFIRE, 2.0], [BOMBER, 0.8]]],
 	[70, [[CINDER_BIKE, 5.0], [SLAG_BUGGY, 2.0], [FURNACE, 1.0], [BACKFIRE, 1.0]]],
@@ -326,33 +309,33 @@ static func weights() -> Dictionary:
 
 static func quotas() -> Array:
 	return [
-		{"kind": Stoker.ID, "from": 90.0, "count": [1, 4], "full_at": 900.0, "respawn": 14.0, "warn": "stoker"},
-		{"kind": TORCH, "from": 150.0, "count": [2, 6], "full_at": 720.0, "respawn": 5.0},
-		{"kind": DRUMMER, "from": 240.0, "count": [1, 2], "full_at": 720.0, "respawn": 20.0, "warn": "drummer"},
-		{"kind": CARRIER, "from": 330.0, "count": [1, 2], "full_at": 660.0, "respawn": 24.0, "warn": "carrier"},
-		{"kind": CAMEL, "from": 720.0, "count": [1, 3], "full_at": 1080.0, "respawn": 16.0, "warn": "herd"},
-		{"kind": WORM, "from": 740.0, "count": [1, 2], "full_at": 1200.0, "respawn": 22.0, "warn": "worm", "warn_always": true},
+		{"kind": Stoker.ID, "from": 45.0, "count": [1, 4], "full_at": 390.0, "respawn": 14.0, "warn": "stoker"},
+		{"kind": TORCH, "from": 65.0, "count": [2, 6], "full_at": 310.0, "respawn": 5.0},
+		{"kind": DRUMMER, "from": 105.0, "count": [1, 2], "full_at": 310.0, "respawn": 20.0, "warn": "drummer"},
+		{"kind": CARRIER, "from": 145.0, "count": [1, 2], "full_at": 285.0, "respawn": 24.0, "warn": "carrier"},
+		{"kind": CAMEL, "from": 315.0, "count": [1, 3], "full_at": 470.0, "respawn": 16.0, "warn": "herd"},
+		{"kind": WORM, "from": 325.0, "count": [1, 2], "full_at": 520.0, "respawn": 22.0, "warn": "worm", "warn_always": true},
 	]
 
 
 static func events() -> Array:
 	return [
-		{"id": "scrap_hauler", "first": 105.0, "every": "hoarder_interval", "warn": 3.5, "packs": [
+		{"id": "scrap_hauler", "first": 50.0, "every": "hoarder_interval", "warn": 3.5, "packs": [
 			{"icon": "hoarder", "kind": HAULER, "only_one": true, "approach": "ahead", "distance": 92.0},
 		]},
-		{"id": "war_party", "first": 65.0, "every": "war_party_interval", "warn": 4.0, "packs": [
-			{"icon": "party", "kind": CINDER_BIKE, "size": [4, 14], "grow": 60.0, "spread": 0.22, "approach": "across"},
-			{"icon": "fire", "kind": TORCH, "from": 150.0, "size": [3, 6], "grow": 240.0, "grow_from": 150.0, "spread": 0.22, "approach": "across"},
-			{"icon": "pursuit", "kind": BACKFIRE, "from": 360.0, "size": [3, 6], "grow": 240.0, "grow_from": 360.0, "spread": 0.22, "approach": "behind"},
-			{"icon": "ring", "kind": Stoker.RING_ID, "from": 600.0, "size": [3, 4], "grow": 480.0, "grow_from": 600.0, "spread": 0.9, "approach": "ahead"},
+		{"id": "war_party", "first": 35.0, "every": "war_party_interval", "warn": 4.0, "packs": [
+			{"icon": "party", "kind": CINDER_BIKE, "size": [4, 14], "grow": 30.0, "spread": 0.22, "approach": "across"},
+			{"icon": "fire", "kind": TORCH, "from": 65.0, "size": [3, 6], "grow": 105.0, "grow_from": 65.0, "spread": 0.22, "approach": "across"},
+			{"icon": "pursuit", "kind": BACKFIRE, "from": 160.0, "size": [3, 6], "grow": 105.0, "grow_from": 160.0, "spread": 0.22, "approach": "behind"},
+			{"icon": "ring", "kind": Stoker.RING_ID, "from": 260.0, "size": [3, 4], "grow": 210.0, "grow_from": 260.0, "spread": 0.9, "approach": "ahead"},
 		]},
-		{"id": "boss", "first": 180.0, "every": "boss_interval", "warn": 6.0, "packs": [
+		{"id": "boss", "first": 90.0, "every": "boss_interval", "warn": 6.0, "packs": [
 			{"icon": "boss", "kind": RIG, "big": true},
-			{"icon": "elder", "kind": ELDER, "from": 720.0, "big": true},
+			{"icon": "elder", "kind": ELDER, "from": 315.0, "big": true},
 		]},
-		{"id": "swarm", "first": 765.0, "every": "swarm_interval", "warn": 3.5, "packs": [
+		{"id": "swarm", "first": 335.0, "every": "swarm_interval", "warn": 3.5, "packs": [
 			{
-				"icon": "swarm", "kind": BEETLE, "size": [12, 22], "grow": 30.0, "grow_from": 765.0,
+				"icon": "swarm", "kind": BEETLE, "size": [12, 22], "grow": 20.0, "grow_from": 335.0,
 				"approach": "across", "column": true, "distance": 95.0,
 			},
 		]},

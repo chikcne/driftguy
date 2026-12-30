@@ -21,10 +21,10 @@ extends RefCounted
 #
 #   unplaced --car within PLACE_RANGE--> asleep --car within WAKE_RANGE, or one hurt--> awake
 
-const APRON_END := 5300.0
-const BONEYARD_END := 12000.0
-const SPIRES_END := 18900.0
-const NO_RUINS_BEFORE := 1300.0
+const APRON_END := 2250.0
+const BONEYARD_END := 5100.0
+const SPIRES_END := 8000.0
+const NO_RUINS_BEFORE := 600.0
 
 const APRON_SCATTER := [["cactus", 4.0], ["deadTree", 3.0], ["rockA", 1.5], ["rockB", 1.0], ["pylon", 0.5], ["wreck", 0.5]]
 const BONEYARD_SCATTER := [["wreck", 5.0], ["tireStack", 3.0], ["wall", 2.0], ["rockA", 2.0], ["pylon", 1.0], ["cactus", 1.0]]
@@ -34,18 +34,18 @@ const FADE_SCATTER := [["rockA", 3.0], ["rockB", 2.0], ["deadTree", 2.0], ["cact
 const POLE := "desert_pole"
 const POLE_EVERY := 96.0
 const POLE_ACROSS := 7.0
-const AVENUE_METRES := 600.0
+const AVENUE_METRES := 360.0
 const CRUMBS_EVERY := 60.0
-const CRUMBS_UNTIL := 1500.0
+const CRUMBS_UNTIL := 700.0
 const SIGN_LEAN := 0.6 # radians the railhead's signboard leans back, to face the camera
-const CRUMB_PAIRS := 10 # the first this many are pairs: the 600 m of the avenue
-const GATE_FIRST := 400.0
-const GATE_EVERY := 1260.0
-const GATE_COUNT := 20
+const CRUMB_PAIRS := 6 # the first this many are pairs: the 360 m of the avenue
+const GATE_FIRST := 300.0
+const GATE_EVERY := 650.0
+const GATE_COUNT := 14
 const GATE_SEARCH := 160.0 # a gate is put at the sharpest bend this near its place
-const GATE_NEAR_BLOCK := 600.0 # a roadblock is the gate of its stretch of path
-const BLOCK_AT: Array[float] = [7800.0, 12200.0, 16600.0]
-const BLOCK_SEARCH := 420.0 # and a roadblock on the straightest ground this near
+const GATE_NEAR_BLOCK := 320.0 # a roadblock is the gate of its stretch of path
+const BLOCK_AT: Array[float] = [3300.0, 5200.0, 7100.0]
+const BLOCK_SEARCH := 220.0 # and a roadblock on the straightest ground this near
 const BLOCK_GAPS: Array[float] = [9.0, 7.0, 5.5]
 const BLOCK_REACH := 44.0
 const BLOCK_CREWS := [
@@ -72,8 +72,8 @@ var _block_check := 0.0
 # With the wander they come to 100 m at the tightest: tools/verify_route.gd
 # fails a path that bends tighter than 90 m.
 static func path_offset_at(into_x: float) -> float:
-	var boneyard := smoothstep(APRON_END, APRON_END + 600.0, into_x) * (1.0 - smoothstep(BONEYARD_END - 500.0, BONEYARD_END + 100.0, into_x))
-	var spires := smoothstep(BONEYARD_END - 200.0, BONEYARD_END + 500.0, into_x) * (1.0 - smoothstep(SPIRES_END - 600.0, SPIRES_END + 100.0, into_x))
+	var boneyard := smoothstep(APRON_END, APRON_END + 350.0, into_x) * (1.0 - smoothstep(BONEYARD_END - 300.0, BONEYARD_END + 100.0, into_x))
+	var spires := smoothstep(BONEYARD_END - 150.0, BONEYARD_END + 300.0, into_x) * (1.0 - smoothstep(SPIRES_END - 350.0, SPIRES_END + 100.0, into_x))
 	return 24.0 * boneyard * sin(into_x / 64.0) + 16.0 * spires * sin(into_x / 45.4 + 1.3)
 
 

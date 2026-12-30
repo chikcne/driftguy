@@ -40,7 +40,7 @@ const COUGH := 0.6
 const PROBE := 10.0
 const ACCEL := 20.0
 const RAM_KILL := 15.0
-const PAIRS_FROM := 1200.0 # one car hooked by one skiff at a time before this, two after
+const PAIRS_FROM := 520.0 # one car hooked by one skiff at a time before this, two after
 const DECK := 0.55
 
 var hooks := 0 # how many have the car now

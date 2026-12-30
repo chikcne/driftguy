@@ -10,9 +10,9 @@ extends Biome
 # scripts/biomes/suburban/.
 
 
-const GARAGES_FROM := 420.0
-const SIRENS_FROM := 540.0
-const THREE_COME_OUT := 720.0
+const GARAGES_FROM := 180.0
+const SIRENS_FROM := 235.0
+const THREE_COME_OUT := 315.0
 const SMOKE_LIFE := 0.8
 const SMOKE_GROWTH := 0.3
 const SMOKE_LAUNCH := 0.5
@@ -23,7 +23,7 @@ const CUTAWAY_KEPT := 0.25
 # tools/census.gd to the Desert's levelling curve. SCRAP_SHARE is the full
 # pay, SCRAP_PACE the part of it paid by then.
 const SCRAP_SHARE := 0.52
-const SCRAP_PACE := [[0.0, 0.25], [600.0, 0.37], [900.0, 0.54], [1200.0, 0.70], [1500.0, 1.0]]
+const SCRAP_PACE := [[0.0, 0.25], [260.0, 0.37], [390.0, 0.54], [520.0, 0.70], [650.0, 1.0]]
 
 var _hoppers := SuburbHopper.new()
 var _clubhouse := SuburbClubhouse.new()
@@ -63,7 +63,7 @@ func _init() -> void:
 	path_wander = 0.0
 	path_drift = 0.0
 	shapes_path = true
-	junction_metres = 4600.0 # Parkway Halt
+	junction_metres = 2000.0 # Parkway Halt
 	junction_path_share = 0.0
 	opening = BiomeHighway.new()
 	opening_metres = SuburbPlan.SPAN_AT

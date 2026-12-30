@@ -11,7 +11,7 @@ extends Biome
 
 # What a kill pays, by the second, as a share of its kind's scrap. Tuned with
 # tools/census.gd so the round levels the car as the Desert's does.
-const SCRAP_PACE := [[0.0, 0.32], [600.0, 0.32], [900.0, 0.47]]
+const SCRAP_PACE := [[0.0, 0.32], [260.0, 0.32], [390.0, 0.47]]
 
 const P := "subterranean_"
 const PITBIKE := P + "pitbike"
@@ -215,25 +215,22 @@ func raiders() -> void:
 	]
 
 	# One row a minute. Lower than the Desert's on purpose, with a dip
-	# whenever something new arrives. Rows 16 to 19 repeat to midnight, and
-	# after it the same four at 85%, which leaves room for the Knocker.
+	# whenever something new arrives. Rows 13 to 16 repeat at and after
+	# midnight at 85%, which leaves room for the Knocker.
 	waves = [
 		[3, [[PITBIKE, 1.0]]],
-		[10, [[PITBIKE, 4.0], [TUBBUGGY, 1.0]]],
-		[18, [[PITBIKE, 3.0], [TUBBUGGY, 2.0], [POWDERCART, 0.6]]],
-		[26, [[PITBIKE, 2.0], [TUBBUGGY, 3.0], [POWDERCART, 0.7]]],
-		[34, [[PITBIKE, 4.0], [TUBBUGGY, 2.0], [ORETRUCK, 1.0], [POWDERCART, 0.7]]],
-		[32, [[TUBBUGGY, 3.0], [ORETRUCK, 2.0], [POWDERCART, 0.6]]],
-		[44, [[PITBIKE, 5.0], [TUBBUGGY, 1.0], [POWDERCART, 0.8]]],
-		[50, [[PITBIKE, 3.0], [TUBBUGGY, 3.0], [ORETRUCK, 1.0]]],
-		[56, [[PITBIKE, 4.0], [TUBBUGGY, 2.0], [POWDERCART, 0.8]]],
-		[40, [[TUBBUGGY, 2.0], [ORETRUCK, 2.0]]],
-		[58, [[PITBIKE, 5.0], [TUBBUGGY, 2.0], [POWDERCART, 1.0]]],
-		[66, [[PITBIKE, 3.0], [TUBBUGGY, 2.0], [ORETRUCK, 1.0], [POWDERCART, 0.7]]],
-		[52, [[PITBIKE, 3.0], [GRUB, 2.0]]],
-		[62, [[PITBIKE, 3.0], [TUBBUGGY, 2.0], [GRUB, 1.5], [POWDERCART, 0.7]]],
-		[44, [[SHAFTRUNNER, 2.0], [GRUB, 2.0]]],
+		[14, [[PITBIKE, 3.5], [TUBBUGGY, 1.5], [POWDERCART, 0.4]]],
+		[28, [[PITBIKE, 3.0], [TUBBUGGY, 2.5], [ORETRUCK, 0.8], [POWDERCART, 0.6]]],
+		[36, [[TUBBUGGY, 3.0], [ORETRUCK, 1.5], [POWDERCART, 0.6]]],
+		[48, [[PITBIKE, 4.0], [TUBBUGGY, 2.0], [ORETRUCK, 1.0], [POWDERCART, 0.8]]],
+		[52, [[PITBIKE, 3.5], [TUBBUGGY, 2.0], [GRUB, 1.0], [POWDERCART, 0.7]]],
+		[46, [[SHAFTRUNNER, 2.0], [GRUB, 2.0]]],
 		[60, [[PITBIKE, 4.0], [SHAFTRUNNER, 1.5], [POWDERCART, 0.8]]],
+		[68, [[PITBIKE, 4.0], [TUBBUGGY, 2.0], [GRUB, 2.0], [POWDERCART, 0.8]]],
+		[64, [[ORETRUCK, 2.0], [SHAFTRUNNER, 2.0], [GRUB, 2.0]]],
+		[76, [[PITBIKE, 5.0], [TUBBUGGY, 2.0], [POWDERCART, 1.0]]],
+		[80, [[PITBIKE, 3.0], [GRUB, 2.0], [SHAFTRUNNER, 2.0], [POWDERCART, 0.8]]],
+		[72, [[PITBIKE, 4.0], [TUBBUGGY, 2.0], [GRUB, 2.0], [POWDERCART, 0.8]]],
 	]
 	var late := [
 		[72, [[PITBIKE, 4.0], [TUBBUGGY, 2.0], [GRUB, 2.0], [POWDERCART, 0.8]]],
@@ -241,38 +238,36 @@ func raiders() -> void:
 		[80, [[PITBIKE, 5.0], [TUBBUGGY, 2.0], [POWDERCART, 1.0]]],
 		[84, [[PITBIKE, 3.0], [GRUB, 2.0], [SHAFTRUNNER, 2.0], [POWDERCART, 0.8]]],
 	]
-	for minute in range(16, 30):
-		waves.append(late[(minute - 16) % 4])
-	for row: Array in [late[2], late[3], late[0], late[1]]: # minutes 30 to 33
+	for row: Array in [late[2], late[3], late[0], late[1]]: # minutes 13 to 16
 		waves.append([int(round(float(row[0]) * 0.85)), row[1]])
 	waves_loop = 4
 
 	quotas = [
-		{"kind": LAMPRIG, "from": 210.0, "count": [1, 2], "full_at": 840.0, "respawn": 20.0, "warn": "drummer"},
+		{"kind": LAMPRIG, "from": 90.0, "count": [1, 2], "full_at": 360.0, "respawn": 20.0, "warn": "drummer"},
 		# Counted in skips: they come down the borehole two at a time.
-		{"kind": SKIP, "from": 330.0, "count": [2, 4], "full_at": 900.0, "respawn": 26.0, "warn": "carrier"},
-		{"kind": SHOTFIRER, "from": 560.0, "count": [1, 4], "full_at": 1260.0, "respawn": 16.0, "warn": "herd"},
+		{"kind": SKIP, "from": 145.0, "count": [2, 4], "full_at": 390.0, "respawn": 26.0, "warn": "carrier"},
+		{"kind": SHOTFIRER, "from": 245.0, "count": [1, 4], "full_at": 550.0, "respawn": 16.0, "warn": "herd"},
 	]
 
 	events = [
 		# An Ore Runner to chase, as the Scrap Hauler.
-		{"id": "ore_runner", "first": 105.0, "every": "hoarder_interval", "warn": 3.5, "packs": [
+		{"id": "ore_runner", "first": 50.0, "every": "hoarder_interval", "warn": 3.5, "packs": [
 			{"icon": "hoarder", "kind": ORERUNNER, "only_one": true, "approach": "ahead", "distance": 92.0},
 		]},
 		# The war party's slot: a File of Pit Bikes down one gallery, a Powder
-		# Run every third time from 2:00, a Dark Run another third from 14:15.
-		{"id": "file", "first": 65.0, "every": "war_party_interval", "warn": 4.0, "packs": [
-			{"icon": "party", "kind": PITBIKE, "size": [4, 18], "grow": 45.0},
-			{"icon": "fire", "kind": POWDERCART, "from": 120.0, "size": [2, 4], "grow": 360.0, "grow_from": 120.0},
-			{"icon": "pursuit", "kind": SHAFTRUNNER, "from": 855.0, "size": [3, 6], "grow": 195.0, "grow_from": 855.0},
+		# Run every third time, a Dark Run another third from 6:10.
+		{"id": "file", "first": 35.0, "every": "war_party_interval", "warn": 4.0, "packs": [
+			{"icon": "party", "kind": PITBIKE, "size": [4, 18], "grow": 25.0},
+			{"icon": "fire", "kind": POWDERCART, "from": 55.0, "size": [2, 4], "grow": 155.0, "grow_from": 55.0},
+			{"icon": "pursuit", "kind": SHAFTRUNNER, "from": 370.0, "size": [3, 6], "grow": 85.0, "grow_from": 370.0},
 		]},
 		# A Hatch: grubs out of both walls beside the car.
-		{"id": "hatch", "first": 1021.5, "every": 130.0, "warn": 1.5, "packs": [
-			{"icon": "worm", "kind": GRUB, "size": [6, 12], "grow": 100.0, "grow_from": 1020.0},
+		{"id": "hatch", "first": 451.5, "every": 75.0, "warn": 1.5, "packs": [
+			{"icon": "worm", "kind": GRUB, "size": [6, 12], "grow": 45.0, "grow_from": 450.0},
 		]},
-		# The Crusher Rig, taking turns with the Seam Eater from 15:00.
-		{"id": "boss", "first": 180.0, "every": "boss_interval", "warn": 6.0, "packs": [
-			{"icon": "elder", "kind": SEAMEATER, "from": 900.0, "big": true},
+		# The Crusher Rig, taking turns with the Seam Eater from 6:30.
+		{"id": "boss", "first": 90.0, "every": "boss_interval", "warn": 6.0, "packs": [
+			{"icon": "elder", "kind": SEAMEATER, "from": 390.0, "big": true},
 			{"icon": "boss", "kind": CRUSHER, "big": true},
 		]},
 	]

@@ -66,7 +66,7 @@ func _show_points() -> void:
 static func _describe(run: RunState, visit: Dictionary) -> String:
 	var lines: Array[String] = []
 	if visit.get("arriving", false):
-		var paid := "The outpost takes the round's upgrades and pays %d points for level %d." % [int(visit["payout"]), int(visit["level"])]
+		var paid := "The outpost pays %d points for %d level(s) gained (now level %d)." % [int(visit["payout"]), int(visit.get("levels_gained", visit["payout"])), int(visit["level"])]
 		if int(visit.get("bonus", 0)) > 0:
 			paid += " The nemesis is worth %d more." % int(visit["bonus"])
 		lines.append(paid)
@@ -76,7 +76,7 @@ static func _describe(run: RunState, visit: Dictionary) -> String:
 			setting_out += " Starting this far in comes with %d points." % run.points_granted
 		lines.append(setting_out)
 	else:
-		lines.append("Back at the outpost. The round ahead starts afresh.")
+		lines.append("Back at the outpost. Your fitted upgrades carry over into the next round.")
 	lines.append(
 		"Round %d, %s. Chassis parts last for the run and multiply whatever is picked up in a round."
 		% [run.rounds_completed + 1, RunUi.biome_title(run.biome_index())]

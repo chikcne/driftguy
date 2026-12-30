@@ -13,10 +13,10 @@ extends BiomeHazard
 # They hold off near the Terminus, and only one is out at a time.
 
 const THORN := "hell_thorn"
-const FROM := 600.0
-const EVERY := 150.0
-const THORNS_FROM := 1020.0
-const THORNS_MORE := 1320.0
+const FROM := 260.0
+const EVERY := 90.0
+const THORNS_FROM := 450.0
+const THORNS_MORE := 570.0
 const HERD := 16
 const HERD_FASTER := 1.25
 const HERD_OUT := 125.0

@@ -44,7 +44,7 @@ const WHISTLE_MARGIN := 0.25
 
 # A surge marks each new stage of the round: a rumble, one breath at double
 # height, every vent at once.
-const SURGES: Array[float] = [540.0, 840.0, 1020.0, 1620.0, 1800.0]
+const SURGES: Array[float] = [240.0, 360.0, 450.0, 700.0, 780.0]
 const SURGE_SECONDS := 6.0
 const SURGE_BREATH := 40.0
 

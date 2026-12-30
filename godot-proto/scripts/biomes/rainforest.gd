@@ -12,7 +12,7 @@ extends Biome
 
 # What a kill pays, by the second, as a share of its kind's scrap. Tuned with
 # tools/census.gd so the round levels the car as the Desert's does.
-const SCRAP_PACE := [[0.0, 0.48], [600.0, 0.72], [900.0, 1.15]]
+const SCRAP_PACE := [[0.0, 0.48], [260.0, 0.72], [390.0, 1.15]]
 
 const Cover := preload("res://scripts/biomes/rainforest/forest_cover.gd")
 const ForestProps := preload("res://scripts/biomes/rainforest/forest_props.gd")
@@ -38,7 +38,7 @@ const GIANT_CLEAR_SOUTH := 24.0
 const GIANT_SCALE := Vector2(0.9, 1.2)
 
 const ROADBLOCK_GAP := 6.0
-const ROADBLOCKS := [1900.0, 4700.0, 7600.0, 10400.0, 13300.0, 16100.0, 19000.0, 22000.0]
+const ROADBLOCKS := [900.0, 2100.0, 3400.0, 4600.0, 5900.0, 7100.0, 8400.0, 9600.0]
 
 var cover := Cover.new()
 
@@ -265,15 +265,15 @@ const LOG_SPILL_SECONDS := 25.0 # a spilled log is cleared off after this long
 const BRUSH_TUG := 0.32 # radians a second of yaw a bush gives the car, toward its side
 const CUTAWAY_RADIUS := 12.0
 
-const FIRST_WALKER := 660.0 # 11:00: one Rootwalker, alone on the verge
-const WALKERS_FROM := 720.0
-const GROVES_FROM := 840.0
-const GROVE_EVERY := 150.0
-const GROVE_EVERY_LATE := 110.0 # from 24:00
+const FIRST_WALKER := 285.0 # one Rootwalker, alone on the verge
+const WALKERS_FROM := 315.0
+const GROVES_FROM := 360.0
+const GROVE_EVERY := 90.0
+const GROVE_EVERY_LATE := 65.0 # late round
 const GROVE_AHEAD := 140.0
-const GROVE_IN_PATH_FROM := 1200.0
+const GROVE_IN_PATH_FROM := 520.0
 const WALKERS_MOST := 12
-const AMBUSH_FROM := 300.0
+const AMBUSH_FROM := 130.0
 
 var floor := RainforestFloor.new()
 var walker := Rootwalker.walker(floor)
@@ -365,34 +365,17 @@ func raiders() -> void:
 	# leave the forest to them.
 	waves = [
 		[3, [["rainforest_trailbike", 1.0]]],
-		[10, [["rainforest_trailbike", 4.0], ["bike", 1.0]]],
-		[18, [["rainforest_trailbike", 3.0], ["bike", 2.0], ["rainforest_swampbuggy", 1.0]]],
-		[26, [["bike", 3.0], ["rainforest_swampbuggy", 2.0], ["rainforest_burncrew", 0.6]]],
-		[34, [["rainforest_trailbike", 4.0], ["rainforest_swampbuggy", 2.0], ["rainforest_burncrew", 0.7]]],
-		[28, [["rainforest_swampbuggy", 3.0], ["rainforest_logtruck", 1.5], ["rainforest_burncrew", 0.6]]],
-		[42, [["rainforest_trailbike", 5.0], ["bike", 2.0], ["rainforest_burncrew", 0.8]]],
-		[50, [["rainforest_trailbike", 3.0], ["rainforest_swampbuggy", 2.0], ["rainforest_logtruck", 1.0]]],
-		[44, [["rainforest_swampbuggy", 3.0], ["rainforest_logtruck", 2.0]]],
-		[48, [["rainforest_swampbuggy", 3.0], ["rainforest_trailbike", 2.0], ["rainforest_logtruck", 1.0], ["rainforest_burncrew", 0.4]]],
-		[60, [["rainforest_trailbike", 5.0], ["bike", 2.0], ["rainforest_swampbuggy", 1.0]]],
-		[54, [["rainforest_trailbike", 3.0], ["rainforest_swampbuggy", 3.0], ["rainforest_logtruck", 1.0], ["rainforest_burncrew", 0.8]]],
-		[44, [["rainforest_trailbike", 3.0], ["rainforest_swampbuggy", 2.0]]],
-		[54, [["rainforest_trailbike", 4.0], ["rainforest_swampbuggy", 2.0], ["rainforest_logtruck", 1.0], ["rainforest_burncrew", 0.7]]],
-		[62, [["rainforest_trailbike", 4.0], ["bike", 2.0], ["interceptor", 1.0]]],
-		[56, [["rainforest_swampbuggy", 2.0], ["rainforest_logtruck", 2.0], ["interceptor", 2.0]]],
-		[70, [["rainforest_trailbike", 5.0], ["rainforest_swampbuggy", 2.0], ["rainforest_burncrew", 1.0]]],
-		[76, [["rainforest_trailbike", 3.0], ["rainforest_swampbuggy", 2.0], ["interceptor", 2.0], ["rainforest_burncrew", 0.7]]],
-		[68, [["rainforest_swampbuggy", 3.0], ["rainforest_logtruck", 2.0], ["interceptor", 1.0]]],
-		[80, [["rainforest_trailbike", 4.0], ["rainforest_swampbuggy", 2.0], ["rainforest_logtruck", 1.0], ["interceptor", 1.0]]],
-		[72, [["rainforest_trailbike", 5.0], ["rainforest_swampbuggy", 2.0], ["rainforest_burncrew", 1.0]]],
-		[80, [["rainforest_trailbike", 3.0], ["rainforest_swampbuggy", 2.0], ["interceptor", 2.0], ["rainforest_burncrew", 0.7]]],
-		[72, [["rainforest_swampbuggy", 3.0], ["rainforest_logtruck", 2.0], ["interceptor", 1.0]]],
-		[84, [["rainforest_trailbike", 4.0], ["rainforest_swampbuggy", 2.0], ["rainforest_logtruck", 1.0], ["interceptor", 1.0]]],
-		[72, [["rainforest_trailbike", 4.0], ["rainforest_swampbuggy", 2.0], ["interceptor", 1.0]]],
-		[66, [["rainforest_swampbuggy", 3.0], ["rainforest_logtruck", 2.0]]],
-		[70, [["rainforest_trailbike", 5.0], ["rainforest_burncrew", 1.0]]],
-		[62, [["rainforest_trailbike", 3.0], ["rainforest_swampbuggy", 2.0], ["interceptor", 2.0]]],
-		[66, [["rainforest_swampbuggy", 2.0], ["rainforest_logtruck", 2.0], ["interceptor", 1.0]]],
+		[14, [["rainforest_trailbike", 3.5], ["bike", 1.5], ["rainforest_swampbuggy", 0.8]]],
+		[28, [["bike", 3.0], ["rainforest_swampbuggy", 2.0], ["rainforest_burncrew", 0.6]]],
+		[32, [["rainforest_swampbuggy", 3.0], ["rainforest_logtruck", 1.5], ["rainforest_burncrew", 0.6]]],
+		[48, [["rainforest_trailbike", 4.0], ["rainforest_swampbuggy", 2.0], ["rainforest_logtruck", 1.0]]],
+		[56, [["rainforest_trailbike", 4.5], ["bike", 2.0], ["rainforest_swampbuggy", 1.0], ["rainforest_burncrew", 0.7]]],
+		[52, [["rainforest_trailbike", 3.5], ["rainforest_swampbuggy", 2.0], ["interceptor", 1.0]]],
+		[66, [["rainforest_trailbike", 4.0], ["rainforest_swampbuggy", 2.0], ["interceptor", 1.5], ["rainforest_burncrew", 0.8]]],
+		[76, [["rainforest_trailbike", 3.5], ["rainforest_swampbuggy", 2.0], ["rainforest_logtruck", 1.0], ["interceptor", 1.0]]],
+		[80, [["rainforest_trailbike", 4.0], ["rainforest_swampbuggy", 2.0], ["interceptor", 2.0], ["rainforest_burncrew", 0.7]]],
+		[74, [["rainforest_swampbuggy", 3.0], ["rainforest_logtruck", 2.0], ["interceptor", 1.0]]],
+		[66, [["rainforest_trailbike", 4.0], ["rainforest_swampbuggy", 2.0], ["interceptor", 1.5]]],
 		[60, [["rainforest_trailbike", 4.0], ["rainforest_swampbuggy", 2.0]]],
 		# Midnight: the last four rows again, for as long as the Banyan allows.
 		[70, [["rainforest_trailbike", 5.0], ["rainforest_burncrew", 1.0]]],
@@ -403,39 +386,39 @@ func raiders() -> void:
 	waves_loop = 4
 
 	quotas = [
-		{"kind": "rainforest_tapper", "from": 180.0, "count": [1, 5], "full_at": 840.0, "respawn": 6.0},
-		{"kind": "drummer", "from": 270.0, "count": [1, 2], "full_at": 840.0, "respawn": 20.0, "warn": "drummer"},
-		{"kind": "carrier", "from": 420.0, "count": [1, 1], "full_at": 420.0, "respawn": 26.0, "warn": "carrier"},
-		{"kind": "rainforest_toad", "from": 720.0, "count": [1, 3], "full_at": 1200.0, "respawn": 16.0, "warn": "herd"},
+		{"kind": "rainforest_tapper", "from": 80.0, "count": [1, 5], "full_at": 360.0, "respawn": 6.0},
+		{"kind": "drummer", "from": 120.0, "count": [1, 2], "full_at": 360.0, "respawn": 20.0, "warn": "drummer"},
+		{"kind": "carrier", "from": 180.0, "count": [1, 1], "full_at": 180.0, "respawn": 26.0, "warn": "carrier"},
+		{"kind": "rainforest_toad", "from": 315.0, "count": [1, 3], "full_at": 520.0, "respawn": 16.0, "warn": "herd"},
 		# Rootwalkers are seeded asleep on the verge ahead, with no warning:
 		# place_spawn() finds each one its place among the trees.
-		{"kind": "rainforest_rootwalker", "from": WALKERS_FROM, "count": [1, 8], "full_at": 1800.0, "respawn": 14.0},
+		{"kind": "rainforest_rootwalker", "from": WALKERS_FROM, "count": [1, 8], "full_at": 780.0, "respawn": 14.0},
 	]
 
 	events = [
-		# A war party every 65 s: trail gangs out of the trees, with a tapper
-		# party every third time from 3:00 and, from 14:00, a highway patrol
-		# of interceptors up the path.
-		{"id": "war_party", "first": 65.0, "every": 65.0, "warn": 4.0, "packs": [
-			{"icon": "party", "kind": "rainforest_trailbike", "size": [4, 14], "grow": 45.0, "spread": 0.22},
-			{"icon": "fire", "kind": "rainforest_tapper", "from": 180.0, "size": [3, 6], "grow": 240.0, "grow_from": 180.0, "spread": 0.22},
-			{"icon": "party", "kind": "rainforest_trailbike", "size": [4, 14], "grow": 45.0, "spread": 0.22},
-			{"icon": "pursuit", "kind": "interceptor", "from": 840.0, "size": [3, 6], "grow": 180.0, "grow_from": 840.0, "spread": 0.12, "approach": "path"},
+		# A war party every 45 s: trail gangs out of the trees, with a tapper
+		# party every third time and, from 6:00, a highway patrol of
+		# interceptors up the path.
+		{"id": "war_party", "first": 35.0, "every": 45.0, "warn": 4.0, "packs": [
+			{"icon": "party", "kind": "rainforest_trailbike", "size": [4, 14], "grow": 25.0, "spread": 0.22},
+			{"icon": "fire", "kind": "rainforest_tapper", "from": 80.0, "size": [3, 6], "grow": 105.0, "grow_from": 80.0, "spread": 0.22},
+			{"icon": "party", "kind": "rainforest_trailbike", "size": [4, 14], "grow": 25.0, "spread": 0.22},
+			{"icon": "pursuit", "kind": "interceptor", "from": 360.0, "size": [3, 6], "grow": 90.0, "grow_from": 360.0, "spread": 0.12, "approach": "path"},
 		]},
-		# A boss every 165 s from 3:00: the Feller, taking turns with
+		# A boss every 105 s from 1:30: the Feller, taking turns with
 		# Grandfather once the trees walk.
-		{"id": "boss", "first": 180.0, "every": 165.0, "warn": 6.0, "packs": [
+		{"id": "boss", "first": 90.0, "every": 105.0, "warn": 6.0, "packs": [
 			{"icon": "elder", "kind": "rainforest_grandfather", "from": GROVES_FROM, "big": true, "approach": "ahead"},
 			{"icon": "boss", "kind": "rainforest_feller", "big": true},
 		]},
 		# A Scrap Hauler to chase down the path.
-		{"id": "hoarder", "first": 105.0, "every": 105.0, "warn": 3.5, "packs": [
+		{"id": "hoarder", "first": 50.0, "every": 75.0, "warn": 3.5, "packs": [
 			{"icon": "hoarder", "kind": "hoarder", "only_one": true, "approach": "path", "distance": 92.0},
 		]},
 		# A stampede of peccaries down the path at the car.
-		{"id": "stampede", "first": 360.0, "every": 90.0, "warn": 3.5, "packs": [
+		{"id": "stampede", "first": 160.0, "every": 60.0, "warn": 3.5, "packs": [
 			{
-				"icon": "swarm", "kind": "rainforest_peccary", "size": [10, 20], "grow": 60.0, "grow_from": 360.0,
+				"icon": "swarm", "kind": "rainforest_peccary", "size": [10, 20], "grow": 30.0, "grow_from": 160.0,
 				"approach": "path", "column": true, "distance": 95.0,
 			},
 		]},
@@ -551,7 +534,7 @@ func _update_trees(ctx: BiomeContext) -> void:
 		_seed_walker(ctx, 130.0, 6.0 if randf() < 0.5 else -6.0)
 	if ctx.time < _next_grove:
 		return
-	_next_grove = ctx.time + (GROVE_EVERY_LATE if ctx.time >= 1440.0 else GROVE_EVERY)
+	_next_grove = ctx.time + (GROVE_EVERY_LATE if ctx.time >= 620.0 else GROVE_EVERY)
 	var count := mini(7, 4 + int((ctx.time - GROVES_FROM) / 150.0))
 	for i in count:
 		var side := 1.0 if i % 2 == 0 else -1.0

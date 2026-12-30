@@ -48,8 +48,8 @@ const SKIN_HOLD_SPEED := 12.0
 # The level by round clock: [seconds, metres]. Pinned to the same times as
 # WorldLook.MOODS_BY_RUN_SECONDS.
 const KEYS: Array[Vector2] = [
-	Vector2(0.0, -3.0), Vector2(540.0, -2.2), Vector2(720.0, -1.6), Vector2(840.0, -1.2),
-	Vector2(1020.0, -0.7), Vector2(1620.0, -0.1), Vector2(1800.0, 0.5),
+	Vector2(0.0, -3.0), Vector2(240.0, -2.2), Vector2(315.0, -1.6), Vector2(360.0, -1.2),
+	Vector2(450.0, -0.7), Vector2(700.0, -0.1), Vector2(780.0, 0.5),
 ]
 const COPY_RISE := 0.125 # each nemesis copy past the first
 const CAP := 1.0
@@ -62,7 +62,7 @@ const NO_LAVA := -100.0
 # over the border itself so that no lava reaches the mines. The east ends the
 # same way at Hell's border.
 const WEST_DROP := 2.0
-const WEST_REACH := 1500.0
+const WEST_REACH := 650.0
 const BORDER_DROP := 5.0
 const BORDER_FROM := -150.0
 const BORDER_TO := 250.0
@@ -276,7 +276,7 @@ static func keyed_level(time_s: float) -> float:
 # The stage of the round the lava is at, 1 to 6: one more at each surge.
 static func stage(time_s: float) -> int:
 	var n := 1
-	for at: float in [540.0, 840.0, 1020.0, 1620.0, 1800.0]:
+	for at: float in [240.0, 360.0, 450.0, 700.0, 780.0]:
 		if time_s >= at:
 			n += 1
 	return n

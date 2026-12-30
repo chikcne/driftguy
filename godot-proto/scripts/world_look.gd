@@ -16,7 +16,7 @@ const CRISP_SHADOW_BLUR := 0.35
 # Match Light3D's single-precision storage at the 0.001 boundary.
 const SHADOW_CUTOFF := Vector2(0.001, 0.0).x
 const SUN_DISTANCE := 60.0
-const MIDNIGHT_SECONDS := 1800.0
+const MIDNIGHT_SECONDS := 780.0
 const BIOME_CROSS_FADE_SECONDS := 2.5
 const STARTING_BIOME := "desert"
 const NO_STREET_GRID := Vector2(100000.0, 100000.0)
@@ -483,7 +483,7 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 	},
 	{
 		"name": "late day",
-		"at": 540.0,
+		"at": 240.0,
 		"sun_color": Color(1.0, 0.88, 0.7),
 		"sun_energy": 1.0,
 		"sun_elevation_deg": 47.0,
@@ -501,7 +501,7 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 	},
 	{
 		"name": "golden hour",
-		"at": 720.0,
+		"at": 315.0,
 		"sun_color": Color(1.0, 0.66, 0.4),
 		"sun_energy": 1.15,
 		"sun_elevation_deg": 19.0,
@@ -519,7 +519,7 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 	},
 	{
 		"name": "twilight",
-		"at": 840.0,
+		"at": 360.0,
 		"sun_color": Color(0.85, 0.55, 0.68),
 		"sun_energy": 0.5,
 		"sun_elevation_deg": 9.0,
@@ -537,7 +537,7 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 	},
 	{
 		"name": "dusk",
-		"at": 1020.0,
+		"at": 450.0,
 		"sun_color": Color(0.58, 0.7, 1.0),
 		"sun_energy": 0.6,
 		"sun_elevation_deg": 56.0,
@@ -555,7 +555,7 @@ const MOODS_BY_RUN_SECONDS: Array[Dictionary] = [
 	},
 	{
 		"name": "late dusk",
-		"at": 1620.0,
+		"at": 700.0,
 		"sun_color": Color(0.5, 0.62, 1.0),
 		"sun_energy": 0.5,
 		"sun_elevation_deg": 58.0,

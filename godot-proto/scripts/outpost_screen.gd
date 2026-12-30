@@ -157,7 +157,7 @@ func open(run: RunState, profile: Profile, visit: Dictionary) -> void:
 
 	view.show_garage(_outpost_id, profile)
 	view.car.set_chassis(run.chassis)
-	_strip_levels = (visit.get("levels", {}) as Dictionary).duplicate() if _arriving else {}
+	_strip_levels = (visit.get("levels", run.levels) as Dictionary).duplicate()
 	view.car.wear(_strip_levels)
 	var paid := int(visit.get("payout", 0)) + int(visit.get("bonus", 0)) if _arriving else 0
 	_show_points(float(run.points_available() - paid))
@@ -211,7 +211,6 @@ func _set_stage(next: Stage) -> void:
 		Stage.SHOPPING:
 			if _points_tween != null:
 				_points_tween.kill()
-			view.bare_car()
 			view.frame_car(FRAME_SHOPPING)
 			_show_points(float(_run.points_available()))
 			shop.select(0, false)
@@ -312,31 +311,18 @@ func _type(delta: float) -> void:
 
 func _start_payout() -> void:
 	var level := int(_visit.get("level", 0))
+	var gained := int(_visit.get("levels_gained", int(_visit.get("payout", 0))))
 	var points := int(_visit.get("payout", 0))
 	var bonus := int(_visit.get("bonus", 0))
-	_pay_level.text = "LEVEL %d" % level
+	_pay_level.text = "LEVEL %d" % level if gained == level else "LEVEL %d  (+%d)" % [level, gained]
 	_pay_points.text = "+%d" % points
 	_pay_bonus.text = "Nemesis bounty  +%d" % bonus
 	_pay_bonus.visible = bonus > 0
 	_pay_strip.set_levels(_strip_levels)
 
-	# What has no mount on the car (smokes, mods, saws) leaves the strip on a beat of its own.
-	var mounts := view.car.attachments()
-	var unmounted: Array[String] = []
-	for id: String in _strip_levels:
-		if int(_strip_levels[id]) > 0 and not mounts.has(id):
-			unmounted.append(id)
-	var stripping := view.strip_weapons(_unfit, Callable())
-	var beats := create_tween()
-	beats.tween_interval(0.1)
-	for id in unmounted:
-		beats.tween_callback(_unfit.bind(id))
-		beats.tween_interval(0.11)
-	stripping = maxf(stripping, 0.1 + 0.11 * float(unmounted.size()))
-
 	_last_point_tick = -1.0
-	_animate_points(float(_run.points_available()), maxf(stripping, 0.6), true)
-	_stage_left = maxf(stripping, 0.6) + PAY_HOLD_SECONDS
+	_animate_points(float(_run.points_available()), 0.8, true)
+	_stage_left = 0.8 + PAY_HOLD_SECONDS
 
 
 func _unfit(upgrade_id: String) -> void:
@@ -670,7 +656,7 @@ func _build_pay_card() -> void:
 	_pay_bonus = OutpostUi.label("", 13, Palette.SCRAP)
 	_pay_bonus.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	column.add_child(_pay_bonus)
-	column.add_child(OutpostUi.label("FITTED THIS ROUND, TAKEN AS PAYMENT", 10, OutpostUi.MUTED))
+	column.add_child(OutpostUi.label("CARRIED LOADOUT", 10, OutpostUi.MUTED))
 	# The strip draws itself smaller to fit the width it is given, but still
 	# asks for its full width, so it is held outside the card's containers.
 	var holder := Control.new()

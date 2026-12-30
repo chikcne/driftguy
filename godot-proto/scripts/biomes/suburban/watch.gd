@@ -18,59 +18,57 @@ const MINT := Color(0.66, 0.9, 0.82)
 const BIN := Color(0.2, 0.4, 0.28)
 const AXLE := Vector3(0.0, 0.0, PI * 0.5)
 
-const GRILLERS_FROM := 180.0
-const JINGLES_FROM := 330.0
-const HOPPERS_FROM := 390.0
-const REMOVALS_FROM := 480.0
-const MORTARS_FROM := 600.0
-const CRUISER_PARTIES_FROM := 420.0
-const BIN_DAY_FROM := 540.0
-const NIGHT_WATCH := 1020.0
+const GRILLERS_FROM := 80.0
+const JINGLES_FROM := 145.0
+const HOPPERS_FROM := 170.0
+const REMOVALS_FROM := 210.0
+const MORTARS_FROM := 260.0
+const CRUISER_PARTIES_FROM := 180.0
+const BIN_DAY_FROM := 235.0
+const NIGHT_WATCH := 450.0
 
 # One row a minute, as the brief gives it: [field, roster]. The specialists
 # the quotas keep are added on top, because the spawner counts everything
 # alive against a row.
 const SHEET := [
 	[4, [["paperboy", 1.0]]],
-	[12, [["paperboy", 4.0], ["wagon", 1.0]]],
-	[20, [["paperboy", 3.0], ["wagon", 2.0], ["propane", 0.5]]],
-	[28, [["paperboy", 2.0], ["wagon", 3.0], ["propane", 0.7]]],
-	[26, [["paperboy", 3.0], ["wagon", 2.0], ["cruiser", 1.0]]],
-	[38, [["paperboy", 4.0], ["wagon", 2.0], ["propane", 0.8]]],
-	[34, [["wagon", 3.0], ["pickup", 1.5], ["propane", 0.6]]],
-	[46, [["paperboy", 5.0], ["wagon", 2.0], ["cruiser", 1.0]]],
-	[54, [["paperboy", 3.0], ["wagon", 2.0], ["pickup", 1.0], ["propane", 0.8]]],
-	[48, [["wagon", 2.0], ["pickup", 2.0], ["cruiser", 2.0]]],
-	[62, [["paperboy", 5.0], ["wagon", 2.0], ["propane", 1.0]]],
-	[68, [["paperboy", 3.0], ["wagon", 2.0], ["cruiser", 2.0], ["propane", 0.7]]],
-	[60, [["wagon", 3.0], ["pickup", 2.0], ["cruiser", 1.0]]],
-	[72, [["paperboy", 5.0], ["wagon", 2.0], ["propane", 1.0]]],
-	[76, [["paperboy", 3.0], ["wagon", 2.0], ["pickup", 1.0], ["cruiser", 1.0]]],
-	[66, [["wagon", 2.0], ["pickup", 2.0], ["cruiser", 2.0]]],
+	[16, [["paperboy", 3.5], ["wagon", 1.5], ["propane", 0.4]]],
+	[28, [["paperboy", 2.5], ["wagon", 2.5], ["cruiser", 0.8], ["propane", 0.6]]],
+	[36, [["wagon", 3.0], ["pickup", 1.5], ["cruiser", 1.0], ["propane", 0.6]]],
+	[48, [["paperboy", 4.0], ["wagon", 2.0], ["pickup", 1.0], ["cruiser", 1.0], ["propane", 0.8]]],
+	[54, [["paperboy", 3.5], ["wagon", 2.0], ["cruiser", 2.0], ["propane", 0.7]]],
+	[62, [["paperboy", 4.5], ["wagon", 2.0], ["pickup", 1.0], ["propane", 0.9]]],
+	[68, [["paperboy", 3.0], ["wagon", 2.0], ["pickup", 1.5], ["cruiser", 1.5]]],
+	[72, [["paperboy", 4.5], ["wagon", 2.0], ["propane", 1.0]]],
+	[74, [["wagon", 2.5], ["pickup", 2.0], ["cruiser", 2.0]]],
+	[76, [["paperboy", 4.5], ["wagon", 2.0], ["cruiser", 1.5], ["propane", 1.0]]],
+	[74, [["cruiser", 3.5], ["paperboy", 2.5], ["pickup", 1.0], ["propane", 0.8]]],
+	[72, [["wagon", 3.0], ["pickup", 2.0], ["cruiser", 2.0]]],
 	[76, [["paperboy", 5.0], ["wagon", 2.0], ["propane", 1.1]]],
 	[68, [["cruiser", 4.0], ["paperboy", 2.0], ["pickup", 1.0]]],
 	[76, [["paperboy", 4.0], ["wagon", 2.0], ["cruiser", 2.0], ["propane", 0.8]]],
 	[72, [["wagon", 3.0], ["pickup", 2.0], ["cruiser", 2.0]]],
 ]
-const LOOP := 4 # rows 16 to 19 repeat
+const LOOP := 4 # rows 13 to 16 repeat
 const AFTER_MIDNIGHT := 0.8
 
 
 static func quotas() -> Array:
 	return [
-		{"kind": "griller", "from": GRILLERS_FROM, "count": [1, 4], "full_at": 840.0, "respawn": 6.0},
-		{"kind": "jingle", "from": JINGLES_FROM, "count": [1, 2], "full_at": 840.0, "respawn": 22.0, "warn": "drummer"},
-		{"kind": SuburbHopper.KIND, "from": HOPPERS_FROM, "count": [1, 4], "full_at": 960.0, "respawn": 14.0, "warn": "hopper"},
-		{"kind": "removal", "from": REMOVALS_FROM, "count": [1, 2], "full_at": 960.0, "respawn": 26.0, "warn": "carrier"},
-		{"kind": SuburbMortar.KIND, "from": MORTARS_FROM, "count": [1, 2], "full_at": 1200.0, "respawn": 18.0, "warn": "mortar"},
+		{"kind": "griller", "from": GRILLERS_FROM, "count": [1, 4], "full_at": 360.0, "respawn": 6.0},
+		{"kind": "jingle", "from": JINGLES_FROM, "count": [1, 2], "full_at": 360.0, "respawn": 22.0, "warn": "drummer"},
+		{"kind": SuburbHopper.KIND, "from": HOPPERS_FROM, "count": [1, 4], "full_at": 420.0, "respawn": 14.0, "warn": "hopper"},
+		{"kind": "removal", "from": REMOVALS_FROM, "count": [1, 2], "full_at": 420.0, "respawn": 26.0, "warn": "carrier"},
+		{"kind": SuburbMortar.KIND, "from": MORTARS_FROM, "count": [1, 2], "full_at": 520.0, "respawn": 18.0, "warn": "mortar"},
 	]
 
 
 static func waves() -> Array:
 	var out := []
-	for minute in 35:
+	var midnight_min := int(Biome.MIDNIGHT / 60.0)
+	for minute in 18:
 		var row: Array = SHEET[minute] if minute < SHEET.size() else SHEET[SHEET.size() - LOOP + (minute - SHEET.size()) % LOOP]
-		var field := float(row[0]) * (AFTER_MIDNIGHT if minute >= 30 else 1.0)
+		var field := float(row[0]) * (AFTER_MIDNIGHT if minute >= midnight_min else 1.0)
 		out.append([field + _specialists_at(float(minute) * 60.0), row[1]])
 	return out
 
@@ -91,20 +89,20 @@ static func events() -> Array:
 		# A block party every 65 s: on the grid it waits down a side avenue
 		# (SuburbStreets.plan_ambush). Every third is Grillers, and from 7:00
 		# another third are Cruisers.
-		{"id": "party", "first": 65.0, "every": 65.0, "warn": 4.0, "packs": [
-			{"icon": "party", "kind": "paperboy", "size": [4, 16], "grow": 80.0, "spread": 0.2, "approach": "ahead"},
-			{"icon": "pursuit", "kind": "cruiser", "from": CRUISER_PARTIES_FROM, "size": [3, 6], "grow": 180.0, "grow_from": CRUISER_PARTIES_FROM, "spread": 0.2, "approach": "behind"},
-			{"icon": "fire", "kind": "griller", "from": GRILLERS_FROM, "size": [3, 6], "grow": 240.0, "grow_from": GRILLERS_FROM, "spread": 0.2, "approach": "ahead"},
+		{"id": "party", "first": 35.0, "every": 45.0, "warn": 4.0, "packs": [
+			{"icon": "party", "kind": "paperboy", "size": [4, 16], "grow": 40.0, "spread": 0.2, "approach": "ahead"},
+			{"icon": "pursuit", "kind": "cruiser", "from": CRUISER_PARTIES_FROM, "size": [3, 6], "grow": 90.0, "grow_from": CRUISER_PARTIES_FROM, "spread": 0.2, "approach": "behind"},
+			{"icon": "fire", "kind": "griller", "from": GRILLERS_FROM, "size": [3, 6], "grow": 105.0, "grow_from": GRILLERS_FROM, "spread": 0.2, "approach": "ahead"},
 		]},
-		{"id": "boss", "first": 300.0, "every": 165.0, "warn": 6.0, "packs": [
+		{"id": "boss", "first": 130.0, "every": 105.0, "warn": 6.0, "packs": [
 			{"icon": "boss", "kind": SuburbClubhouse.KIND, "big": true, "approach": "path", "distance": 150.0},
 		]},
-		{"id": "parcel", "first": 105.0, "every": 105.0, "warn": 3.5, "packs": [
+		{"id": "parcel", "first": 50.0, "every": 75.0, "warn": 3.5, "packs": [
 			{"icon": "hoarder", "kind": "parcel", "only_one": true, "approach": "path", "distance": 92.0},
 		]},
-		{"id": "bin_day", "first": BIN_DAY_FROM, "every": 80.0, "warn": 3.5, "packs": [
+		{"id": "bin_day", "first": BIN_DAY_FROM, "every": 55.0, "warn": 3.5, "packs": [
 			{
-				"icon": "swarm", "kind": SuburbBins.KIND, "size": [12, 18], "grow": 60.0, "grow_from": BIN_DAY_FROM,
+				"icon": "swarm", "kind": SuburbBins.KIND, "size": [12, 18], "grow": 30.0, "grow_from": BIN_DAY_FROM,
 				"approach": "across", "column": true, "distance": 95.0,
 			},
 		]},

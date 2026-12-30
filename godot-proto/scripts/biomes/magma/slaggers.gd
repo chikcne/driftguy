@@ -49,37 +49,20 @@ const HOT_WRECK_RADIUS := 2.2
 # alive against a row.
 const SHEET := [
 	[4, [[CINDER_BIKE, 1.0]]],
-	[12, [[CINDER_BIKE, 4.0], [CLINKER, 1.0]]],
-	[20, [[CINDER_BIKE, 3.0], [CLINKER, 2.0], [KILN, 0.6]]],
-	[28, [[CINDER_BIKE, 2.0], [CLINKER, 3.0], [KILN, 0.7]]],
-	[36, [[CINDER_BIKE, 4.0], [CLINKER, 2.0], [HAULER, 1.0], [KILN, 0.7]]],
-	[32, [[CLINKER, 3.0], [HAULER, 2.0], [KILN, 0.7]]],
-	[42, [[CINDER_BIKE, 5.0], [CLINKER, 1.0], [KILN, 0.9]]],
-	[48, [[CINDER_BIKE, 3.0], [RUNNER, 2.0], [KILN, 0.7]]],
-	[54, [[CINDER_BIKE, 3.0], [CLINKER, 2.0], [RUNNER, 1.0], [KILN, 0.7]]],
-	[46, [[CLINKER, 2.0], [HAULER, 2.0], [RUNNER, 2.0]]],
-	[56, [[CINDER_BIKE, 5.0], [CLINKER, 2.0], [KILN, 1.0]]],
-	[62, [[CINDER_BIKE, 3.0], [CLINKER, 2.0], [HAULER, 1.0], [RUNNER, 1.0]]],
-	[48, [[CINDER_BIKE, 3.0], [CLINKER, 2.0], [KILN, 0.7]]],
-	[54, [[CINDER_BIKE, 3.0], [RUNNER, 2.0], [KILN, 0.7]]],
-	[60, [[CINDER_BIKE, 4.0], [CLINKER, 2.0], [HAULER, 1.0], [KILN, 0.8]]],
-	[54, [[CLINKER, 2.0], [HAULER, 2.0], [RUNNER, 2.0]]],
-	[64, [[CINDER_BIKE, 5.0], [CLINKER, 2.0], [KILN, 1.0]]],
-	[68, [[CINDER_BIKE, 3.0], [CLINKER, 2.0], [RUNNER, 2.0], [KILN, 0.8]]],
-	[60, [[CLINKER, 3.0], [HAULER, 2.0], [RUNNER, 1.0], [KILN, 0.7]]],
-	[68, [[CINDER_BIKE, 4.0], [CLINKER, 2.0], [HAULER, 1.0], [RUNNER, 1.0]]],
-	[62, [[CINDER_BIKE, 3.0], [HAULER, 2.0], [RUNNER, 2.0]]],
-	[68, [[CINDER_BIKE, 4.0], [CLINKER, 2.0], [HAULER, 2.0], [KILN, 1.0]]],
-	[60, [[CLINKER, 2.0], [HAULER, 3.0], [RUNNER, 2.0]]],
-	[68, [[CINDER_BIKE, 3.0], [CLINKER, 2.0], [HAULER, 2.0], [RUNNER, 1.0]]],
-	[62, [[CINDER_BIKE, 3.0], [HAULER, 2.0], [RUNNER, 2.0], [KILN, 0.8]]],
-	[68, [[CINDER_BIKE, 4.0], [CLINKER, 2.0], [HAULER, 2.0], [KILN, 1.0]]],
+	[16, [[CINDER_BIKE, 3.5], [CLINKER, 1.5], [KILN, 0.5]]],
+	[30, [[CINDER_BIKE, 3.0], [CLINKER, 2.5], [HAULER, 0.8], [KILN, 0.6]]],
+	[40, [[CINDER_BIKE, 4.0], [CLINKER, 1.5], [RUNNER, 1.2], [KILN, 0.7]]],
+	[48, [[CINDER_BIKE, 3.0], [CLINKER, 2.0], [HAULER, 1.5], [RUNNER, 1.5]]],
+	[56, [[CINDER_BIKE, 4.5], [CLINKER, 2.0], [KILN, 0.9]]],
+	[52, [[CINDER_BIKE, 3.5], [CLINKER, 2.0], [HAULER, 1.0], [KILN, 0.7]]],
+	[60, [[CINDER_BIKE, 4.5], [CLINKER, 2.0], [RUNNER, 1.5], [KILN, 0.8]]],
+	[64, [[CLINKER, 2.5], [HAULER, 2.0], [RUNNER, 1.5], [KILN, 0.7]]],
+	[66, [[CINDER_BIKE, 4.0], [CLINKER, 2.0], [HAULER, 2.0], [KILN, 1.0]]],
 	[62, [[CLINKER, 2.0], [HAULER, 3.0], [RUNNER, 2.0]]],
-	[54, [[CLINKER, 2.0], [HAULER, 3.0], [RUNNER, 2.0]]],
-	[62, [[CINDER_BIKE, 3.0], [HAULER, 3.0], [RUNNER, 2.0]]],
-	[68, [[CINDER_BIKE, 2.0], [HAULER, 3.0], [RUNNER, 2.0], [KILN, 1.0]]],
+	[66, [[CINDER_BIKE, 3.5], [CLINKER, 2.0], [HAULER, 2.0], [RUNNER, 1.0]]],
+	[62, [[CLINKER, 2.0], [HAULER, 3.0], [RUNNER, 2.0]]],
 ]
-const LATE_SHARE := 0.8 # rows 26 to 29 again after midnight, thinned to leave room for Motherlode
+const LATE_SHARE := 0.8 # rows 9 to 12 again after midnight, thinned to leave room for Motherlode
 
 var tide: LavaTide
 var _kilns := {} # live Blast Kilns -> where each was last seen
@@ -93,34 +76,33 @@ var _near: Array[EnemySystem.Enemy] = []
 
 func quotas(skimmer: String) -> Array:
 	return [
-		{"kind": SLINGER, "from": 150.0, "count": [2, 5], "full_at": 720.0, "respawn": 5.0},
-		{"kind": BELLOWS, "from": 210.0, "count": [1, 2], "full_at": 720.0, "respawn": 18.0, "warn": "drummer"},
-		{"kind": CARRIER, "from": 330.0, "count": [1, 2], "full_at": 660.0, "respawn": 24.0, "warn": "carrier"},
-		{"kind": skimmer, "from": 540.0, "count": [1, 5], "full_at": 1620.0, "respawn": 14.0, "warn": "skimmer"},
-		{"kind": CINDERBACK, "from": 720.0, "count": [1, 3], "full_at": 1080.0, "respawn": 16.0, "warn": "herd"},
-		{"kind": EEL, "from": 740.0, "count": [1, 3], "full_at": 1200.0, "respawn": 22.0, "warn": "worm", "warn_always": true},
+		{"kind": SLINGER, "from": 65.0, "count": [2, 5], "full_at": 310.0, "respawn": 5.0},
+		{"kind": BELLOWS, "from": 90.0, "count": [1, 2], "full_at": 310.0, "respawn": 18.0, "warn": "drummer"},
+		{"kind": CARRIER, "from": 145.0, "count": [1, 2], "full_at": 285.0, "respawn": 24.0, "warn": "carrier"},
+		{"kind": skimmer, "from": 240.0, "count": [1, 5], "full_at": 700.0, "respawn": 14.0, "warn": "skimmer"},
+		{"kind": CINDERBACK, "from": 315.0, "count": [1, 3], "full_at": 470.0, "respawn": 16.0, "warn": "herd"},
+		{"kind": EEL, "from": 325.0, "count": [1, 3], "full_at": 520.0, "respawn": 22.0, "warn": "worm", "warn_always": true},
 	]
 
 
 static func events() -> Array:
 	return [
-		{"id": "ingot_runner", "first": 105.0, "every": "hoarder_interval", "warn": 3.5, "packs": [
+		{"id": "ingot_runner", "first": 50.0, "every": "hoarder_interval", "warn": 3.5, "packs": [
 			{"icon": "hoarder", "kind": INGOT, "only_one": true, "approach": "ahead", "distance": 92.0},
 		]},
-		# A Cinder Party; every third is a Slag Party from 2:30, and another
-		# third a Runner Pack from 7:00.
-		{"id": "war_party", "first": 65.0, "every": "war_party_interval", "warn": 4.0, "packs": [
-			{"icon": "party", "kind": CINDER_BIKE, "size": [4, 16], "grow": 35.0, "spread": 0.22, "approach": "across"},
-			{"icon": "fire", "kind": SLINGER, "from": 150.0, "size": [3, 6], "grow": 240.0, "grow_from": 150.0, "spread": 0.22, "approach": "across"},
-			{"icon": "pursuit", "kind": RUNNER, "from": 420.0, "size": [3, 6], "grow": 180.0, "grow_from": 420.0, "spread": 0.22, "approach": "behind"},
+		# A Cinder Party; every third is a Slag Party, and another third a Runner Pack from 3:00.
+		{"id": "war_party", "first": 35.0, "every": "war_party_interval", "warn": 4.0, "packs": [
+			{"icon": "party", "kind": CINDER_BIKE, "size": [4, 16], "grow": 20.0, "spread": 0.22, "approach": "across"},
+			{"icon": "fire", "kind": SLINGER, "from": 65.0, "size": [3, 6], "grow": 105.0, "grow_from": 65.0, "spread": 0.22, "approach": "across"},
+			{"icon": "pursuit", "kind": RUNNER, "from": 180.0, "size": [3, 6], "grow": 80.0, "grow_from": 180.0, "spread": 0.22, "approach": "behind"},
 		]},
-		{"id": "boss", "first": 180.0, "every": "boss_interval", "warn": 6.0, "packs": [
+		{"id": "boss", "first": 90.0, "every": "boss_interval", "warn": 6.0, "packs": [
 			{"icon": "boss", "kind": FOUNDRY, "big": true},
-			{"icon": "elder", "kind": OLD_EEL, "from": 840.0, "big": true},
+			{"icon": "elder", "kind": OLD_EEL, "from": 360.0, "big": true},
 		]},
-		{"id": "swarm", "first": 765.0, "every": "swarm_interval", "warn": 3.5, "packs": [
+		{"id": "swarm", "first": 335.0, "every": "swarm_interval", "warn": 3.5, "packs": [
 			{
-				"icon": "swarm", "kind": SKITTER, "size": [12, 20], "grow": 45.0, "grow_from": 765.0,
+				"icon": "swarm", "kind": SKITTER, "size": [12, 20], "grow": 25.0, "grow_from": 335.0,
 				"approach": "across", "column": true, "distance": 95.0,
 			},
 		]},
@@ -131,8 +113,8 @@ static func sheet(specials: Array) -> Array:
 	var out := []
 	for minute in SHEET.size():
 		out.append([float(SHEET[minute][0]) + _specials_at(specials, float(minute) * 60.0), SHEET[minute][1]])
-	for minute in range(26, 30):
-		out.append([float(SHEET[minute][0]) * LATE_SHARE + _specials_at(specials, 1800.0), SHEET[minute][1]])
+	for minute in range(SHEET.size() - 4, SHEET.size()):
+		out.append([float(SHEET[minute][0]) * LATE_SHARE + _specials_at(specials, Biome.MIDNIGHT), SHEET[minute][1]])
 	return out
 
 

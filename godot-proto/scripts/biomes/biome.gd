@@ -24,8 +24,8 @@ func index() -> int:
 # empty is the Desert's (Biomes.named() copies it over), so a biome with an
 # empty raiders() plays as the Desert on a harder baseline.
 
-const MIDNIGHT := 1800.0 # the round clock at which the nemesis comes
-const NEMESIS_EVERY := 240.0 # and how long until each harder copy joins it
+const MIDNIGHT := 780.0 # the round clock at which the nemesis comes (13:00)
+const NEMESIS_EVERY := 120.0 # and how long until each harder copy joins it
 
 # The round, one row a minute, the way Vampire Survivors lays a stage out:
 # [field, [[kind, weight], ...]]. `field` is how many enemies the waves work
@@ -439,7 +439,7 @@ var hard_border := false
 var junction_metres := 0.0
 var junction_path_share := 0.35
 # Metres of track between hoard depots, after the junction.
-var depot_spacing := 4200.0
+var depot_spacing := 1800.0
 # A hoard depot is not built where the track is close to the path. True
 # moves such a site east to open ground instead, so none goes missing.
 var depots_certain := false

@@ -18,21 +18,21 @@ extends RefCounted
 
 const BIOME := 3
 
-const HIGHWAY_FROM := 400.0
-const TOLL_AT := 2600.0
-const EXIT_AT := 5050.0
-const SPAN_AT := 5200.0 # the Fallen Span, on the highway's old line
-const RAMP_TO := 5290.0
-const STRIP_TO := 6400.0
-const GRID_FROM := 6404.0 # the first avenue's centre line
-const GRID_TO := 21600.0
-const OUTER_TO := 11000.0
-const TRACT_TO := 17000.0
+const HIGHWAY_FROM := 200.0
+const TOLL_AT := 1200.0
+const EXIT_AT := 2200.0
+const SPAN_AT := 2350.0 # the Fallen Span, on the highway's old line
+const RAMP_TO := 2440.0
+const STRIP_TO := 3000.0
+const GRID_FROM := 3004.0 # the first avenue's centre line
+const GRID_TO := 9052.0
+const OUTER_TO := 4900.0
+const TRACT_TO := 7200.0
 const HIGHWAY_HALF := 12.6
-const WAVE_FROM := 110.0
-const WAVE_FULL := 800.0
-const WAVE_FADE := 3700.0
-const WAVE_END := 4400.0
+const WAVE_FROM := 100.0
+const WAVE_FULL := 400.0
+const WAVE_FADE := 1600.0
+const WAVE_END := 1900.0
 
 const BLOCK_X := 112.0
 const BLOCK_Z := 84.0
@@ -50,11 +50,11 @@ const HOUSE_DEEP := 8.4
 const PARKWAY_SETBACK := 2.8 # houses on the Parkway stand this much further back
 const ALLEY_HALF := 4.0
 const ALLEY_V := 35.2 # the alley's centre line, north of the block's south edge
-const AVENUES := 135 # the last avenue the Parkway may turn at
-const LAST_BLOCK := 139
+const AVENUES := 50 # the last avenue the Parkway may turn at
+const LAST_BLOCK := 54
 const LEG_STEP := 4.0 # a leg of the Parkway crosses its avenue's centre line over this much either side
 const STREETS_OUT := 5 # the Parkway stays within this many streets of the outposts' own
-const NEAR_TRACK_AVENUES := 44 # west of this avenue it keeps to the side away from the railway
+const NEAR_TRACK_AVENUES := 16 # west of this avenue it keeps to the side away from the railway
 
 # Districts.
 const HIGHWAY := 0
@@ -83,9 +83,9 @@ const MIX := {
 	INNER: {"lots": [0.42, 0.16, 0.36], "open": 0, "open_chance": 0.6, "garage": 0.1, "alley_blocked": 0.4, "pinch": 1.0},
 }
 
-const CHECKPOINT_BLOCKS := Vector2i(6, 8) # blocks of Parkway between checkpoints
+const CHECKPOINT_BLOCKS := Vector2i(4, 6) # blocks of Parkway between checkpoints
 const CHECKPOINT_LOT := 3 # the lot a checkpoint stands in front of
-const STRIP_CHECKPOINT := 6300.0
+const STRIP_CHECKPOINT := 2940.0
 const GARAGE_DOOR := Vector2(3.1, 4.3) # the doorway of SuburbProps.house_garage(), to the right of and out from its middle
 
 static var _seed := -1
@@ -163,7 +163,7 @@ static func ensure() -> void:
 	var street := int(_away)
 	var at := 0
 	var last_dir := int(_away)
-	var endgame := AVENUES - 30
+	var endgame := AVENUES - 14
 	while true:
 		var run := 5 + int(floor(rng.next() * 5.0))
 		if at + run >= endgame - 4:
