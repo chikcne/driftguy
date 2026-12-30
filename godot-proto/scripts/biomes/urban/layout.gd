@@ -139,8 +139,9 @@ static func _block(site: Site, b: UrbanPlan.Block) -> void:
 		var mid := site.world(slab.bx, slab.bz)
 		if not site.layout.inside(mid.x, mid.y):
 			continue
-		_raise(site, slab, mid, b.c, b.r, UrbanPlan.is_approach(b.c, b.r) or UrbanPlan.is_approach(b.c, b.r + 1))
-		_on_the_roof(site, slab, b.c, b.r)
+		var blank := UrbanPlan.is_approach(b.c, b.r) or UrbanPlan.is_approach(b.c, b.r + 1)
+		_raise(site, slab, mid, b.c, b.r, blank)
+		_on_the_roof(site, slab, b.c, b.r, blank)
 	match b.kind:
 		UrbanPlan.SQUARE:
 			_square(site, b)
@@ -201,22 +202,73 @@ static func _wall_colliders(site: Site, slab: UrbanPlan.Slab) -> void:
 			layout.add_wall_collider(w.x, w.y, radius)
 
 
-static func _on_the_roof(site: Site, slab: UrbanPlan.Slab, c: int, r: int) -> void:
+static func _on_the_roof(site: Site, slab: UrbanPlan.Slab, c: int, r: int, blank: bool = false) -> void:
 	if slab.tower > 0:
-		var w := site.world(slab.bx, slab.bz)
+		# Shift towers slightly south on full solid blocks so their dramatic crowns
+		# and long shadows reach into the avenue view while staying well clear of
+		# the north street wall.
+		var tz := -5.0 if slab.hz >= 28.0 else 0.0
+		var w := site.world(slab.bx, slab.bz + tz)
+		var elev := UrbanMasonry.roof_elevation_at(slab, 0.0, tz, c, r, blank)
 		var turned := PI if UrbanPlan.dice(c, r, 61) < 0.5 else 0.0
-		site.layout.add_mesh("tower%d" % slab.tower, SimMath.sim_transform(w.x, DesertTerrain.ground_height(w.x, w.y) + slab.high, w.y, turned))
+		site.layout.add_mesh("tower%d" % slab.tower, SimMath.sim_transform(w.x, DesertTerrain.ground_height(w.x, w.y) + slab.high + elev, w.y, turned))
 	if slab.hx < 14.0 or slab.hz < 12.0:
 		return
-	for n in 7:
-		var roll := UrbanPlan.dice(c * 8 + n, r, 62)
-		var x := slab.bx + (UrbanPlan.dice(c * 8 + n, r, 63) * 2.0 - 1.0) * (slab.hx - 9.0)
-		var z := slab.bz + (UrbanPlan.dice(c * 8 + n, r, 64) * 2.0 - 1.0) * (slab.hz - 8.0)
-		# Clear of the tower and of the painted number.
-		if absf(z - slab.bz) < 9.5 and (slab.hx < 20.0 or x < slab.bx + 14.0):
+
+	# Bold retro-urban rooftop billboard mounted just behind the south parapet
+	# (faces south toward the avenue & camera; clamped inside chamfers so it never overhangs).
+	if not blank and slab.hx >= 20.0 and UrbanPlan.dice(c, r, 69) < 0.62:
+		var bz_off := -slab.hz + 2.7
+		var sb := UrbanMasonry.safe_x_bounds(slab, bz_off - 1.2, bz_off + 2.4, 7.2)
+		if sb.y >= sb.x:
+			var side := -1.0 if UrbanPlan.dice(c, r, 70) < 0.5 else 1.0
+			var bx_off := clampf(side * slab.hx * 0.44, sb.x, sb.y)
+			var bw := site.world(slab.bx + bx_off, slab.bz + bz_off)
+			var variant := int(UrbanPlan.dice(c, r, 73) * 3.0) % 3
+			site.layout.add_mesh("billboard%d" % variant, SimMath.sim_transform(bw.x, DesertTerrain.ground_height(bw.x, bw.y) + slab.high + 0.3, bw.y, 0.0))
+
+	# Curated rooftop landmarks & mechanical clusters placed across the visible
+	# perimeter zones at the exact stepped roof height (never clipping skylights).
+	var slots := 10 if slab.hx >= 34.0 else 6
+	for n in slots:
+		var roll := UrbanPlan.dice(c * 12 + n, r, 62)
+		var lx := (UrbanPlan.dice(c * 12 + n, r, 63) * 2.0 - 1.0) * (slab.hx - 7.5)
+		var lz: float
+		if n < 3:
+			# Visible north perimeter belt (low-profile equipment only so sightlines stay clear).
+			lz = slab.hz - 5.2 - UrbanPlan.dice(c * 12 + n, r, 64) * 5.2
+		elif n < 6:
+			# Visible south perimeter belt (stairheads, water towers, dishes, HVAC).
+			lz = -slab.hz + 5.5 + UrbanPlan.dice(c * 12 + n, r, 64) * 9.5
+		else:
+			lz = (UrbanPlan.dice(c * 12 + n, r, 64) * 2.0 - 1.0) * (slab.hz - 7.5)
+		# Keep clear of chamfer corners, central tower, painted sector number, and sawtooths/atriums.
+		if absf(lx) + absf(lz) > slab.hx + slab.hz - maxf(slab.cut.x, maxf(slab.cut.y, maxf(slab.cut.z, slab.cut.w))) - 4.5:
 			continue
-		var w := site.world(x, z)
-		site.layout.add_mesh("vent" if roll < 0.5 else ("skylight" if roll < 0.75 else "roofTank"), SimMath.sim_transform(w.x, DesertTerrain.ground_height(w.x, w.y) + slab.high, w.y, PI * 0.5 if roll * 10.0 - floorf(roll * 10.0) < 0.5 else 0.0))
+		if slab.tower > 0 and absf(lx) < 13.5 and absf(lz + (5.0 if slab.hz >= 28.0 else 0.0)) < 11.0:
+			continue
+		if absf(lz) < 8.5 and absf(lx + (slab.hx * 0.56 if slab.tower > 0 else 0.0)) < 13.0:
+			continue
+		if UrbanMasonry.roof_prop_blocked(slab, lx, lz, c, r, blank):
+			continue
+		var near_north := lz > slab.hz - 12.0
+		var prop_name: String
+		if near_north:
+			prop_name = "vent" if roll < 0.62 else "skylight"
+		elif roll < 0.30:
+			prop_name = "vent"
+		elif roll < 0.52:
+			prop_name = "roofTank"
+		elif roll < 0.72:
+			prop_name = "stairhead"
+		elif roll < 0.88:
+			prop_name = "dish"
+		else:
+			prop_name = "skylight"
+		var elev := UrbanMasonry.roof_elevation_at(slab, lx, lz, c, r, blank)
+		var w := site.world(slab.bx + lx, slab.bz + lz)
+		var yaw := PI * 0.5 if (prop_name in ["vent", "skylight"] and (roll * 10.0 - floorf(roll * 10.0) < 0.5)) else 0.0
+		site.layout.add_mesh(prop_name, SimMath.sim_transform(w.x, DesertTerrain.ground_height(w.x, w.y) + slab.high + elev, w.y, yaw))
 
 
 # Open paving inside a ring of bollards, with a dry fountain to circle.

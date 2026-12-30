@@ -68,16 +68,21 @@ static func defs() -> Dictionary:
 		"vent": plain.call("vent", vent()),
 		"roofTank": plain.call("roofTank", roof_tank()),
 		"skylight": plain.call("skylight", skylight(), false),
+		"stairhead": plain.call("stairhead", stairhead()),
+		"dish": plain.call("dish", roof_dish()),
+		"billboard0": plain.call("billboard0", billboard(0)),
+		"billboard1": plain.call("billboard1", billboard(1)),
+		"billboard2": plain.call("billboard2", billboard(2)),
 		"catenary": plain.call("catenary", catenary()),
 		"crossing": plain.call("crossing", SuburbProps.crossing_post()),
 		"panel": plain.call("panel", blast_panel()),
 		"gatehouse": plain.call("gatehouse", gatehouse()),
 		"floodlight": plain.call("floodlight", floodlight()),
-		"tower1": plain.call("tower1", tower(18.0, 13.0, 22.0, Color(0.5, 0.49, 0.5), 0)),
-		"tower2": plain.call("tower2", tower(14.0, 12.0, 26.0, Color(0.44, 0.45, 0.5), 1)),
-		"tower3": plain.call("tower3", tower(20.0, 14.0, 15.0, Color(0.55, 0.5, 0.46), 2)),
-		"tower4": plain.call("tower4", tower(12.0, 12.0, 20.0, Color(0.38, 0.38, 0.42), 1)),
-		"tower5": plain.call("tower5", tower(20.0, 12.0, 11.0, Color(0.58, 0.56, 0.54), 0)),
+		"tower1": plain.call("tower1", tower_deco()),
+		"tower2": plain.call("tower2", tower_brutalist()),
+		"tower3": plain.call("tower3", tower_silos()),
+		"tower4": plain.call("tower4", tower_ruin()),
+		"tower5": plain.call("tower5", tower_rotunda()),
 	}
 	return _defs
 
@@ -307,46 +312,289 @@ static func stair() -> ArrayMesh:
 
 # --- roofs ---
 
+# Industrial multi-unit HVAC chiller skid with twin fan cowls and duct elbow.
 static func vent() -> ArrayMesh:
-	return ModelKit.new() \
-		.box(Vector3(2.6, 1.0, 1.8), Vector3(0.0, 0.45, 0.0), ROOF.lightened(0.12)) \
-		.box(Vector3(2.0, 0.12, 1.3), Vector3(0.0, 1.0, 0.0), ROOF_DARK) \
-		.build()
-
-
-static func roof_tank() -> ArrayMesh:
-	return ModelKit.new() \
-		.cylinder(2.6, 2.6, 1.5, 9, Vector3(0.0, 0.7, 0.0), ROOF.lightened(0.16)) \
-		.cylinder(2.2, 2.6, 0.3, 9, Vector3(0.0, 1.55, 0.0), ROOF.lightened(0.06)) \
-		.build()
-
-
-static func skylight() -> ArrayMesh:
-	return ModelKit.new() \
-		.box(Vector3(5.0, 0.4, 2.4), Vector3(0.0, 0.15, 0.0), ROOF.lightened(0.14)) \
-		.box(Vector3(4.6, 0.1, 2.0), Vector3(0.0, 0.38, 0.0), GLASS) \
-		.build()
-
-
-# A set-back tower, standing on a 5 m podium. It throws the long shadows.
-static func tower(wide: float, deep: float, high: float, wall: Color, ruin: int) -> ArrayMesh:
 	var kit := ModelKit.new()
-	kit.box(Vector3(wide, high + 3.0, deep), Vector3(0.0, high * 0.5 - 1.5, 0.0), wall)
-	var y := 2.0
-	while y < high - 1.0:
-		kit.box(Vector3(wide + 0.14, 1.2, deep + 0.14), Vector3(0.0, y, 0.0), GLASS)
-		y += 3.1
-	kit.box(Vector3(wide + 0.4, 0.4, deep + 0.4), Vector3(0.0, high, 0.0), wall.lightened(0.22))
-	kit.box(Vector3(wide - 0.8, 0.1, deep - 0.8), Vector3(0.0, high + 0.22, 0.0), ROOF_DARK)
-	if ruin == 1:
-		kit.box(Vector3(wide * 0.6, 3.0, deep), Vector3(-wide * 0.18, high + 1.6, 0.0), wall.darkened(0.14))
-		kit.box(Vector3(wide * 0.3, 2.2, deep * 0.5), Vector3(-wide * 0.28, high + 3.9, -deep * 0.2), wall)
-		kit.box(Vector3(0.2, 3.4, 0.2), Vector3(wide * 0.3, high + 1.6, deep * 0.3), Palette.RUST_DARK, Vector3(0.1, 0.0, -0.3))
-	elif ruin == 2:
-		kit.box(Vector3(3.0, 1.6, 2.4), Vector3(wide * 0.25, high + 0.8, 0.0), wall.darkened(0.2))
-		kit.cylinder(2.8, 2.8, 2.2, 8, Vector3(-wide * 0.25, high + 1.1, 0.0), Palette.RUST_DARK)
+	var body := Color(0.56, 0.58, 0.60)
+	var trim := Color(0.72, 0.72, 0.70)
+	# Steel skid frame
+	kit.box(Vector3(3.8, 0.24, 2.5), Vector3(0.0, 0.12, 0.0), STEEL_DARK)
+	# Main chiller housing + top overhanging lid
+	kit.box(Vector3(3.5, 1.25, 2.2), Vector3(0.0, 0.85, 0.0), body)
+	kit.box(Vector3(3.7, 0.16, 2.4), Vector3(0.0, 1.54, 0.0), trim)
+	# Louvered side grille recesses
+	for sx: float in [-0.85, 0.85]:
+		kit.box(Vector3(1.25, 0.75, 2.28), Vector3(sx, 0.85, 0.0), STEEL_DARK)
+		# Top exhaust fan shrouds
+		kit.cylinder(1.15, 1.25, 0.34, 10, Vector3(sx, 1.76, 0.0), STEEL)
+		kit.cylinder(0.82, 0.82, 0.14, 10, Vector3(sx, 1.92, 0.0), INK)
+	# Connected sheet-metal duct elbow dropping to roof
+	kit.box(Vector3(1.1, 0.55, 0.9), Vector3(2.1, 0.72, 0.0), trim.darkened(0.08))
+	kit.box(Vector3(0.7, 0.65, 0.85), Vector3(2.45, 0.32, 0.0), body.darkened(0.1))
+	return kit.build()
+
+
+# Classic elevated rooftop water tower on braced steel trestle legs with conical roof.
+static func roof_tank() -> ArrayMesh:
+	var kit := ModelKit.new()
+	var barrel := Color(0.54, 0.44, 0.34)
+	var copper := Color(0.26, 0.48, 0.44)
+	# Four splayed steel legs + cross braces
+	for sx: float in [-1.05, 1.05]:
+		for sz: float in [-1.05, 1.05]:
+			kit.box(Vector3(0.24, 2.6, 0.24), Vector3(sx, 1.25, sz), STEEL_DARK, Vector3(-sz * 0.1, 0.0, sx * 0.1))
+	kit.box(Vector3(2.4, 0.16, 2.4), Vector3(0.0, 2.45, 0.0), STEEL)
+	kit.box(Vector3(2.2, 0.12, 0.12), Vector3(0.0, 1.25, 1.05), STEEL_DARK)
+	kit.box(Vector3(2.2, 0.12, 0.12), Vector3(0.0, 1.25, -1.05), STEEL_DARK)
+	kit.box(Vector3(0.12, 0.12, 2.2), Vector3(1.05, 1.25, 0.0), STEEL_DARK)
+	kit.box(Vector3(0.12, 0.12, 2.2), Vector3(-1.05, 1.25, 0.0), STEEL_DARK)
+	# Wooden/steel stave tank + iron tension hoops + conical copper cap
+	kit.cylinder(3.1, 3.2, 2.5, 12, Vector3(0.0, 3.75, 0.0), barrel)
+	for hy: float in [2.95, 3.75, 4.55]:
+		kit.cylinder(3.26, 3.26, 0.14, 12, Vector3(0.0, hy, 0.0), STEEL_DARK)
+	kit.cylinder(0.25, 3.5, 1.15, 12, Vector3(0.0, 5.55, 0.0), copper)
+	kit.cylinder(0.14, 0.14, 0.85, 6, Vector3(0.0, 6.4, 0.0), STEEL_DARK)
+	return kit.build()
+
+
+# Pitched glass skylight monitor with concrete curb and steel mullions.
+static func skylight() -> ArrayMesh:
+	var kit := ModelKit.new()
+	var teal_glass := Color(0.16, 0.28, 0.35)
+	kit.box(Vector3(6.2, 0.55, 3.2), Vector3(0.0, 0.25, 0.0), CONCRETE)
+	kit.box(Vector3(5.8, 0.18, 1.65), Vector3(0.0, 0.88, 0.72), teal_glass, Vector3(0.46, 0.0, 0.0))
+	kit.box(Vector3(5.8, 0.18, 1.65), Vector3(0.0, 0.88, -0.72), teal_glass.lightened(0.08), Vector3(-0.46, 0.0, 0.0))
+	kit.box(Vector3(6.1, 0.22, 0.3), Vector3(0.0, 1.28, 0.0), CONCRETE_LIGHT)
+	for x: float in [-2.85, -0.95, 0.95, 2.85]:
+		kit.box(Vector3(0.16, 0.85, 3.0), Vector3(x, 0.82, 0.0), STEEL_DARK)
+	return kit.build()
+
+
+# Brutalist rooftop stairwell bulkhead with cantilevered concrete rain hood.
+static func stairhead() -> ArrayMesh:
+	var kit := ModelKit.new()
+	var body := Color(0.66, 0.64, 0.60)
+	kit.box(Vector3(4.8, 2.8, 3.4), Vector3(0.0, 1.35, 0.0), body)
+	kit.box(Vector3(5.3, 0.34, 4.1), Vector3(0.0, 2.85, -0.25), CONCRETE_LIGHT)
+	# Recessed door facing south (-Z toward camera) + yellow safety header
+	kit.box(Vector3(1.4, 2.1, 0.2), Vector3(-0.8, 1.05, -1.72), STEEL_DARK)
+	kit.box(Vector3(1.6, 0.26, 0.32), Vector3(-0.8, 2.25, -1.78), HAZARD)
+	# Clerestory louver vent on east side
+	kit.box(Vector3(1.4, 0.7, 0.18), Vector3(1.1, 1.9, -1.72), GLASS)
+	return kit.build()
+
+
+# Rooftop communications relay shack + steel mast + parabolic dish + red beacon.
+static func roof_dish() -> ArrayMesh:
+	var kit := ModelKit.new()
+	kit.box(Vector3(3.4, 1.8, 2.8), Vector3(0.0, 0.85, 0.0), CONCRETE)
+	kit.box(Vector3(3.7, 0.22, 3.1), Vector3(0.0, 1.84, 0.0), CONCRETE_LIGHT)
+	kit.cylinder(0.18, 0.38, 6.2, 6, Vector3(0.4, 4.8, 0.2), STEEL)
+	kit.box(Vector3(2.4, 0.14, 0.14), Vector3(0.4, 6.3, 0.2), STEEL_DARK)
+	# Angled parabolic dish
+	kit.cylinder(2.6, 0.6, 0.55, 10, Vector3(-0.6, 4.6, -0.5), CONCRETE_LIGHT, Vector3(-0.85, 0.4, 0.0))
+	kit.cylinder(0.14, 0.14, 1.1, 6, Vector3(-0.9, 4.9, -0.9), STEEL_DARK, Vector3(-0.85, 0.4, 0.0))
+	# Red aviation warning beacon (self-lit)
+	kit.box(Vector3(0.32, 0.36, 0.32), Vector3(0.4, 8.05, 0.2), Color(1.0, 0.24, 0.18, 0.25))
+	return kit.build()
+
+
+# Bold retro-urban graphic rooftop billboard on steel A-frame trusses, facing south (-Z).
+static func billboard(variant: int) -> ArrayMesh:
+	var kit := ModelKit.new()
+	var bg := Color(0.68, 0.28, 0.22)
+	var stripe := Color(0.86, 0.80, 0.68)
+	var accent := Color(0.16, 0.22, 0.28)
+	if variant == 1:
+		bg = Color(0.20, 0.44, 0.46)
+		stripe = Color(0.82, 0.64, 0.24)
+		accent = Color(0.86, 0.83, 0.76)
+	elif variant == 2:
+		bg = Color(0.18, 0.19, 0.22)
+		stripe = HAZARD
+		accent = Color(0.86, 0.84, 0.78)
+	# Steel support legs & diagonal back braces
+	for x: float in [-4.4, -1.5, 1.5, 4.4]:
+		kit.box(Vector3(0.26, 5.2, 0.26), Vector3(x, 2.5, 0.35), STEEL_DARK)
+		kit.box(Vector3(0.2, 4.8, 0.2), Vector3(x, 2.3, 1.65), STEEL_DARK, Vector3(0.52, 0.0, 0.0))
+	# Service catwalk ledge along the bottom of the board
+	kit.box(Vector3(11.4, 0.18, 1.1), Vector3(0.0, 1.45, -0.35), STEEL)
+	# Framed graphic signboard
+	kit.box(Vector3(11.2, 3.8, 0.36), Vector3(0.0, 3.55, 0.0), STEEL_DARK)
+	kit.box(Vector3(10.6, 3.3, 0.16), Vector3(0.0, 3.55, -0.18), bg)
+	# Bold modernist graphic shapes on the south-facing front (-Z)
+	if variant == 0:
+		kit.box(Vector3(3.6, 3.3, 0.12), Vector3(-3.5, 3.55, -0.24), stripe)
+		kit.box(Vector3(5.6, 0.65, 0.12), Vector3(1.8, 4.2, -0.24), stripe)
+		kit.box(Vector3(4.2, 0.45, 0.12), Vector3(1.2, 3.1, -0.24), accent)
+	elif variant == 1:
+		kit.box(Vector3(10.6, 0.9, 0.12), Vector3(0.0, 4.45, -0.24), stripe)
+		kit.cylinder(2.1, 2.1, 0.16, 12, Vector3(-2.8, 3.1, -0.24), accent, Vector3(HALF_PI, 0.0, 0.0))
+		kit.box(Vector3(4.4, 0.55, 0.12), Vector3(2.2, 3.1, -0.24), accent)
 	else:
-		kit.box(Vector3(wide * 0.4, 1.4, deep * 0.4), Vector3(0.0, high + 0.7, 0.0), wall.darkened(0.2))
+		for n in 5:
+			kit.box(Vector3(1.1, 3.1, 0.12), Vector3(-4.0 + float(n) * 2.0, 3.55, -0.24), stripe if n % 2 == 0 else accent, Vector3(0.0, 0.0, 0.25))
+	# Three warm overhead sign floodlight arms (subtle self-lit lamps!)
+	for x: float in [-3.4, 0.0, 3.4]:
+		kit.box(Vector3(0.14, 0.14, 1.3), Vector3(x, 5.5, -0.65), STEEL_DARK)
+		kit.box(Vector3(0.55, 0.2, 0.35), Vector3(x, 5.45, -1.25), Color(1.0, 0.80, 0.45, 0.35))
+	return kit.build()
+
+
+# --- Set-back architectural towers (max 20x14 m footprint, <= 26 m tall) ---
+
+# Tower 1: Art-Deco Stepped Ziggurat Spire with fluted pilasters and copper crown.
+static func tower_deco() -> ArrayMesh:
+	var kit := ModelKit.new()
+	var stone := Color(0.75, 0.71, 0.63)
+	var trim := Color(0.86, 0.83, 0.75)
+	var copper := Color(0.24, 0.50, 0.47)
+	var glass := Color(0.14, 0.22, 0.28)
+	# Tier 1 base (18.5 x 13 x 9.5 m)
+	kit.box(Vector3(18.5, 11.5, 13.0), Vector3(0.0, 3.75, 0.0), stone)
+	for y: float in [2.2, 5.4, 8.2]:
+		kit.box(Vector3(18.75, 1.35, 13.25), Vector3(0.0, y, 0.0), glass)
+	# Vertical fluted Art-Deco pilasters wrapping Tier 1
+	for x: float in [-8.4, -4.2, 0.0, 4.2, 8.4]:
+		kit.box(Vector3(1.15, 10.6, 13.65), Vector3(x, 4.4, 0.0), trim)
+	for z: float in [-5.6, 0.0, 5.6]:
+		kit.box(Vector3(19.1, 10.6, 1.15), Vector3(0.0, 4.4, z), trim)
+	kit.box(Vector3(19.3, 0.6, 13.8), Vector3(0.0, 9.7, 0.0), trim)
+	kit.box(Vector3(17.8, 0.2, 12.2), Vector3(0.0, 10.05, 0.0), ROOF_DARK)
+
+	# Tier 2 setback (13.4 x 9.6 x 7.5 m)
+	kit.box(Vector3(13.4, 7.6, 9.6), Vector3(0.0, 13.6, 0.0), stone.lightened(0.04))
+	for y: float in [11.6, 14.6]:
+		kit.box(Vector3(13.6, 1.35, 9.8), Vector3(0.0, y, 0.0), glass)
+	for x: float in [-5.8, -2.0, 2.0, 5.8]:
+		kit.box(Vector3(0.95, 7.9, 10.1), Vector3(x, 13.7, 0.0), trim)
+	kit.box(Vector3(14.1, 0.55, 10.3), Vector3(0.0, 17.5, 0.0), copper)
+
+	# Tier 3 crown + verdigris copper ziggurat & radio spire (up to 25.5 m)
+	kit.box(Vector3(8.2, 4.4, 6.2), Vector3(0.0, 19.6, 0.0), trim)
+	kit.box(Vector3(8.45, 1.25, 6.45), Vector3(0.0, 19.6, 0.0), Color(1.0, 0.78, 0.44, 0.55))
+	kit.box(Vector3(6.4, 1.3, 4.6), Vector3(0.0, 22.3, 0.0), copper)
+	kit.box(Vector3(3.8, 1.0, 2.8), Vector3(0.0, 23.4, 0.0), copper.lightened(0.08))
+	kit.cylinder(0.18, 0.55, 3.6, 8, Vector3(0.0, 25.4, 0.0), trim)
+	kit.box(Vector3(0.36, 0.36, 0.36), Vector3(0.0, 27.3, 0.0), Color(1.0, 0.28, 0.20, 0.25))
+	return kit.build()
+
+
+# Tower 2: Brutalist Cantilevered Megastructure with exo-fins & asymmetric overhang.
+static func tower_brutalist() -> ArrayMesh:
+	var kit := ModelKit.new()
+	var conc := Color(0.56, 0.56, 0.55)
+	var conc_l := Color(0.72, 0.71, 0.69)
+	var conc_d := Color(0.38, 0.39, 0.41)
+	var ochre := Color(0.76, 0.56, 0.18)
+	# Core shaft (12.5 x 11 x 16.5 m)
+	kit.box(Vector3(12.5, 18.5, 11.0), Vector3(-1.2, 7.25, 0.0), conc)
+	for y: float in [2.6, 5.8, 9.0, 12.2, 15.2]:
+		kit.box(Vector3(12.75, 1.45, 11.25), Vector3(-1.2, y, 0.0), GLASS)
+	# Deep exterior brutalist concrete vertical ribs
+	for x: float in [-6.8, -4.0, -1.2, 1.6, 4.4]:
+		kit.box(Vector3(0.65, 17.0, 11.9), Vector3(x, 8.2, 0.0), conc_l)
+	# Dramatic cantilevered executive penthouse block jutting east (+3.8 m)!
+	kit.box(Vector3(16.6, 6.2, 11.6), Vector3(1.4, 19.6, 0.0), conc_d)
+	kit.box(Vector3(16.9, 1.6, 11.9), Vector3(1.4, 19.7, 0.0), GLASS)
+	kit.box(Vector3(17.2, 0.65, 12.2), Vector3(1.4, 22.9, 0.0), conc_l)
+	kit.box(Vector3(15.6, 0.2, 10.6), Vector3(1.4, 23.25, 0.0), ROOF_DARK)
+	kit.box(Vector3(16.9, 0.5, 11.85), Vector3(1.4, 17.0, 0.0), ochre)
+	# Heavy diagonal concrete knee-braces supporting the cantilever
+	for z: float in [-4.0, 0.0, 4.0]:
+		kit.box(Vector3(0.95, 5.8, 0.95), Vector3(6.2, 14.8, z), conc_l, Vector3(0.0, 0.0, -0.52))
+	# Twin elevator cores + rusted rooftop maintenance jib
+	kit.box(Vector3(4.2, 3.2, 4.4), Vector3(-3.8, 24.6, -2.0), conc)
+	kit.box(Vector3(3.4, 2.4, 3.4), Vector3(4.4, 24.2, 2.2), conc_d)
+	kit.box(Vector3(7.5, 0.35, 0.35), Vector3(1.2, 25.4, -2.0), Palette.RUST_DARK, Vector3(0.0, 0.25, 0.14))
+	return kit.build()
+
+
+# Tower 3: Industrial Twin Silos & Elevated Glazed Skybridge Complex.
+static func tower_silos() -> ArrayMesh:
+	var kit := ModelKit.new()
+	var brick := Color(0.62, 0.42, 0.34)
+	var conc := Color(0.56, 0.55, 0.54)
+	var trim := Color(0.76, 0.72, 0.66)
+	# Podium base
+	kit.box(Vector3(19.0, 6.2, 11.6), Vector3(0.0, 1.8, 0.0), brick)
+	kit.box(Vector3(19.4, 0.48, 12.0), Vector3(0.0, 5.0, 0.0), trim)
+	kit.box(Vector3(19.1, 0.55, 11.75), Vector3(0.0, 1.6, 0.0), HAZARD)
+	# Twin ribbed concrete/steel silos
+	for sx: float in [-5.2, 5.2]:
+		kit.cylinder(7.6, 7.8, 11.0, 12, Vector3(sx, 10.2, 0.0), conc)
+		for hy: float in [6.8, 10.2, 13.6]:
+			kit.cylinder(8.1, 8.1, 0.45, 12, Vector3(sx, hy, 0.0), STEEL_DARK)
+		kit.cylinder(8.2, 8.2, 0.55, 12, Vector3(sx, 15.8, 0.0), trim)
+		kit.cylinder(2.2, 7.4, 1.8, 12, Vector3(sx, 16.9, 0.0), brick.darkened(0.08))
+		kit.cylinder(1.4, 1.4, 2.2, 8, Vector3(sx, 18.6, 0.0), STEEL_DARK)
+	# Elevated glazed skybridge connecting the two silos
+	kit.box(Vector3(9.4, 2.8, 4.2), Vector3(0.0, 11.6, 0.0), STEEL_DARK)
+	kit.box(Vector3(8.8, 1.5, 4.4), Vector3(0.0, 11.6, 0.0), Color(0.16, 0.28, 0.34))
+	kit.box(Vector3(9.6, 0.3, 4.6), Vector3(0.0, 13.1, 0.0), trim)
+	# Exterior vertical industrial exhaust stacks
+	for sx: float in [-1.6, 1.6]:
+		kit.cylinder(0.95, 1.1, 14.5, 8, Vector3(sx, 11.8, -4.4), Palette.RUST_DARK)
+	return kit.build()
+
+
+# Tower 4: Sheared / Half-Collapsed Highrise Ruin with exposed steel girders.
+static func tower_ruin() -> ArrayMesh:
+	var kit := ModelKit.new()
+	var wall := Color(0.48, 0.50, 0.55)
+	var trim := Color(0.68, 0.70, 0.72)
+	# Intact west half (8 x 11 x 20 m) with strong structural frame
+	kit.box(Vector3(8.2, 21.5, 11.2), Vector3(-3.4, 8.75, 0.0), wall)
+	for y: float in [2.5, 5.8, 9.1, 12.4, 15.7, 18.5]:
+		kit.box(Vector3(8.5, 1.4, 11.5), Vector3(-3.4, y, 0.0), GLASS)
+		kit.box(Vector3(8.7, 0.36, 11.7), Vector3(-3.4, y + 0.9, 0.0), trim)
+	kit.box(Vector3(8.8, 0.45, 11.8), Vector3(-3.4, 19.7, 0.0), trim)
+	kit.box(Vector3(3.6, 2.4, 4.0), Vector3(-4.6, 21.0, -2.0), wall.darkened(0.12))
+
+	# Sheared east half: stepped broken lower floors + exposed steel I-beam girders!
+	kit.box(Vector3(7.6, 10.5, 11.0), Vector3(4.2, 3.25, 0.0), wall.darkened(0.08))
+	for y: float in [2.5, 5.8]:
+		kit.box(Vector3(7.8, 1.4, 11.2), Vector3(4.2, y, 0.0), GLASS)
+	kit.box(Vector3(8.0, 0.5, 11.4), Vector3(4.2, 8.6, 0.0), trim.darkened(0.1))
+	# Partially collapsed upper slab leaning diagonally down from the shear line
+	kit.box(Vector3(6.8, 0.55, 8.8), Vector3(3.4, 11.8, -0.6), trim, Vector3(0.12, 0.08, -0.46))
+	# Exposed dark-steel floor girders and bent rebar jutting out of the shear face!
+	for y: float in [12.4, 15.7, 18.5]:
+		for z: float in [-3.8, 0.0, 3.8]:
+			var reach := 4.4 if y < 14.0 else (3.1 if y < 17.0 else 2.2)
+			kit.box(Vector3(reach, 0.26, 0.26), Vector3(0.7 + reach * 0.5, y, z), Palette.RUST_DARK, Vector3(0.0, 0.0, -0.08))
+	# Tilted antenna mast
+	kit.box(Vector3(0.24, 5.4, 0.24), Vector3(-1.4, 21.8, 2.6), STEEL_DARK, Vector3(0.16, 0.0, -0.28))
+	return kit.build()
+
+
+# Tower 5: Mid-Century Civic Pavilion with Concrete Brise-Soleil & Copper Rotunda.
+static func tower_rotunda() -> ArrayMesh:
+	var kit := ModelKit.new()
+	var travertine := Color(0.80, 0.77, 0.70)
+	var copper := Color(0.25, 0.52, 0.48)
+	var teal := Color(0.14, 0.25, 0.32)
+	# Recessed teal-glass core (17.5 x 11 x 9.5 m)
+	kit.box(Vector3(17.5, 11.0, 11.0), Vector3(0.0, 4.0, 0.0), teal)
+	# Crisp floating horizontal floor slabs
+	for y: float in [3.2, 6.4]:
+		kit.box(Vector3(19.4, 0.48, 12.8), Vector3(0.0, y, 0.0), travertine)
+	# Rhythmic exterior white concrete brise-soleil cage fins
+	for n in 7:
+		var x := lerpf(-9.2, 9.2, float(n) / 6.0)
+		kit.box(Vector3(0.48, 9.8, 13.0), Vector3(x, 4.7, 0.0), travertine)
+	for z: float in [-6.2, 0.0, 6.2]:
+		kit.box(Vector3(19.6, 9.8, 0.48), Vector3(0.0, 4.7, z), travertine)
+	# Wide dramatic floating cantilevered roof slab!
+	kit.box(Vector3(21.2, 0.85, 14.4), Vector3(0.0, 9.9, 0.0), travertine.lightened(0.06))
+	kit.box(Vector3(19.6, 0.22, 12.8), Vector3(0.0, 10.4, 0.0), ROOF_DARK)
+	# Dramatic oxidized-copper & glass circular rotunda dome crown!
+	kit.cylinder(9.2, 9.6, 2.2, 14, Vector3(0.0, 11.4, 0.0), travertine)
+	kit.cylinder(8.6, 8.6, 1.35, 14, Vector3(0.0, 11.6, 0.0), teal)
+	kit.cylinder(9.8, 9.8, 0.4, 14, Vector3(0.0, 12.7, 0.0), travertine.lightened(0.05))
+	kit.cylinder(5.8, 8.8, 2.1, 14, Vector3(0.0, 13.9, 0.0), copper)
+	kit.cylinder(2.6, 5.6, 1.1, 14, Vector3(0.0, 15.45, 0.0), copper.lightened(0.08))
+	kit.cylinder(0.9, 0.9, 1.2, 8, Vector3(0.0, 16.5, 0.0), Color(1.0, 0.82, 0.48, 0.45))
 	return kit.build()
 
 
