@@ -371,17 +371,18 @@ vec3 city_paved_over(vec3 natural, vec2 surface, Stroke broad, Stroke fine) {
 	float to_cross = abs(off.x) - cross_road + worn;
 	float inside = step(city_span.x, plan.x) * step(plan.x, city_span.y);
 	float past_ring = step(plan.x, city_span.x);
-	// West of Cross Street 0: a 4-lane North-South Ring Road boulevard at bx = 54 m
-	// (plan.x = -46 m), linked to the city grid by continuing avenues & the Tramway,
-	// with paved concrete staging aprons around the outposts and esplanade medians.
-	float ring_off = plan.x + 46.0;
+	// West of Cross Street 0: a 4-lane North-South Ring Road boulevard directly
+	// fronting the Urban outposts (east wall at bx = -6 m, 5 m sidewalk to bx = -1 m,
+	// asphalt from bx = -1..+22 m centered at bx = 10.5 m / plan.x = -89.5 m), linked
+	// to the city grid by continuing avenues & the Tramway across a paved esplanade.
+	float ring_off = plan.x + 89.5;
 	float ring_road_half = 11.5;
-	float ring_verge_half = 15.0;
+	float ring_verge_half = 16.5;
 	float to_ring = abs(ring_off) - ring_road_half + worn;
 	float on_ring_road = 1.0 - smoothstep(-0.12, 0.12, to_ring);
 	// Avenues connect cleanly into the east side of the Ring Road (no orphaned stubs west of it),
 	// while the Tramway continues west all the way past the rail outpost.
-	float ave_west_limit = tramway ? -170.0 : -46.0;
+	float ave_west_limit = tramway ? -170.0 : -89.5;
 	float on_ring_ave = (1.0 - smoothstep(-0.12, 0.12, to_avenue)) * step(ave_west_limit, plan.x);
 	float on_ring_drive = max(on_ring_road, on_ring_ave);
 	float on_road = max((1.0 - smoothstep(-0.12, 0.12, min(to_avenue, to_cross))) * inside, on_ring_drive * past_ring);

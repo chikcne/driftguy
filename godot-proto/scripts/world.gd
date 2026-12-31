@@ -1368,7 +1368,7 @@ func _place_outposts(chunk: ChunkData, origin_x: float, origin_z: float) -> void
 			continue
 		var owner := chunk.prop_count
 		chunk.prop_count += 1
-		for local in Outposts.colliders(outpost["open"], outpost["kind"] == Route.KIND_RAIL):
+		for local in Outposts.colliders(outpost["open"], outpost["kind"] == Route.KIND_RAIL, int(outpost["border"]) == UrbanPlan.BIOME):
 			var x := centre.x + local.x
 			var z := centre.y + local.y
 			if x < origin_x or x >= origin_x + size or z < origin_z or z >= origin_z + size:

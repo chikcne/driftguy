@@ -34,8 +34,10 @@ var _nodes: Dictionary = {} # outpost id -> Array[MeshInstance3D]
 
 
 # What an outpost is built of, as [mesh, x, z] in the yard's frame. Each piece
-# stands on the ground under its own position.
-static func pieces(open: bool, is_rail: bool = false) -> Array:
+# stands on the ground under its own position. `on_street` is true when the
+# outpost faces directly onto Urban's Ring Road boulevard (so long exit kerbs
+# and bollards stay off the asphalt lanes).
+static func pieces(open: bool, is_rail: bool = false, on_street: bool = false) -> Array:
 	var side_z := (HALF_WIDTH + GATE_HALF) * 0.5
 	var state := "open" if open else "closed"
 	var list: Array = [
@@ -53,27 +55,34 @@ static func pieces(open: bool, is_rail: bool = false) -> Array:
 		["gate_" + state, -HALF_LENGTH, 0.0],
 		["garage", GARAGE_CENTRE.x, GARAGE_CENTRE.y],
 		["beacon_" + state, -HALF_LENGTH - 5.0, HALF_WIDTH - 1.0],
-		# Yard dressing & east departure apron framing (keeps the central drive lane wide open).
+		# Yard interior dressing + symmetrical east-wall floodlights.
 		["yard_supplies", -12.5, -11.5],
 		["fuel_island", 11.5, -11.2],
-		["yard_lamp", HALF_LENGTH + 2.5, HALF_WIDTH - 1.2],
-		["yard_lamp", HALF_LENGTH + 2.5, -HALF_WIDTH + 1.2],
-		["yard_supplies", HALF_LENGTH + 4.5, HALF_WIDTH - 3.6],
-		["apron_kerb", HALF_LENGTH + 11.0, 11.2],
-		["apron_kerb", HALF_LENGTH + 11.0, -11.2],
-		["exit_bollard", HALF_LENGTH + 20.5, 11.2],
-		["exit_bollard", HALF_LENGTH + 20.5, -11.2],
-		["exit_bollard", HALF_LENGTH + 29.0, 11.2],
-		["exit_bollard", HALF_LENGTH + 29.0, -11.2],
+		["yard_lamp", HALF_LENGTH + 2.2, HALF_WIDTH - 1.4],
+		["yard_lamp", HALF_LENGTH + 2.2, -HALF_WIDTH + 1.4],
 	]
+	if on_street:
+		# Sidewalk-flush supply stack on the north flank; the Ring Road begins
+		# right outside the 5 m sidewalk so no kerbs or bollards jut into traffic.
+		list.append(["yard_supplies", HALF_LENGTH + 2.6, HALF_WIDTH - 3.2])
+	else:
+		# Symmetrical east departure apron anchored flush to the east wall on both sides.
+		list.append(["yard_supplies", HALF_LENGTH + 5.2, HALF_WIDTH - 1.2])
+		list.append(["apron_kerb", HALF_LENGTH + 5.2, 10.2])
+		list.append(["apron_kerb", HALF_LENGTH + 5.2, -10.2])
+		list.append(["exit_bollard", HALF_LENGTH + 13.5, 10.2])
+		list.append(["exit_bollard", HALF_LENGTH + 13.5, -10.2])
+		list.append(["exit_bollard", HALF_LENGTH + 21.5, 10.2])
+		list.append(["exit_bollard", HALF_LENGTH + 21.5, -10.2])
 	if is_rail:
 		# Trackside freight loading platform & railway signal standing cleanly
-		# along the north edge of the track reserve (never obstructing the Urban Tramway lane).
+		# along the north edge of the track reserve.
 		list.append(["rail_dock", -2.0, -23.6])
 		list.append(["yard_lamp", -12.5, -22.2])
 		list.append(["yard_lamp", 8.5, -22.2])
-		list.append(["rail_signal", 32.0, -24.8])
-		list.append(["yard_supplies", HALF_LENGTH + 4.5, -HALF_WIDTH + 3.6])
+		if not on_street:
+			list.append(["rail_signal", 32.0, -24.8])
+			list.append(["yard_supplies", HALF_LENGTH + 5.2, -HALF_WIDTH + 1.2])
 	if open:
 		for along: float in [8.0, 18.0, 28.0, 38.0]:
 			list.append(["bollard", -HALF_LENGTH - along, GATE_HALF + 2.0])
@@ -83,7 +92,7 @@ static func pieces(open: bool, is_rail: bool = false) -> Array:
 
 # Its colliders, as (x, z, radius) in the yard's frame: the walls, the garage,
 # the east door, the gate when it is shut, and trackside rail docks.
-static func colliders(open: bool, is_rail: bool = false) -> Array[Vector3]:
+static func colliders(open: bool, is_rail: bool = false, on_street: bool = false) -> Array[Vector3]:
 	var list: Array[Vector3] = []
 	_wall_colliders(list, Vector2(-HALF_LENGTH, HALF_WIDTH), Vector2(HALF_LENGTH, HALF_WIDTH))
 	_wall_colliders(list, Vector2(-HALF_LENGTH, -HALF_WIDTH), Vector2(HALF_LENGTH, -HALF_WIDTH))
@@ -95,13 +104,17 @@ static func colliders(open: bool, is_rail: bool = false) -> Array[Vector3]:
 		_wall_colliders(list, Vector2(-HALF_LENGTH, -HALF_WIDTH), Vector2(-HALF_LENGTH, HALF_WIDTH))
 	for step in 4:
 		list.append(Vector3(GARAGE_CENTRE.x - GARAGE_HALF.x + 4.4 + float(step) * 5.8, GARAGE_CENTRE.y, GARAGE_HALF.y))
-	# Exterior east apron corner supplies & lamp posts (tight against exterior walls).
-	list.append(Vector3(HALF_LENGTH + 4.5, HALF_WIDTH - 3.6, 2.2))
+	# Exterior east apron corner supplies.
+	if on_street:
+		list.append(Vector3(HALF_LENGTH + 2.6, HALF_WIDTH - 3.2, 2.0))
+	else:
+		list.append(Vector3(HALF_LENGTH + 5.2, HALF_WIDTH - 1.2, 2.1))
 	if is_rail:
 		for step in 5:
 			list.append(Vector3(-11.0 + float(step) * 4.5, -23.6, 2.1))
-		list.append(Vector3(32.0, -24.8, 0.7))
-		list.append(Vector3(HALF_LENGTH + 4.5, -HALF_WIDTH + 3.6, 2.2))
+		if not on_street:
+			list.append(Vector3(32.0, -24.8, 0.7))
+			list.append(Vector3(HALF_LENGTH + 5.2, -HALF_WIDTH + 1.2, 2.1))
 	return list
 
 
@@ -131,16 +144,16 @@ func update_around(x: float, z: float) -> void:
 		var centre := Route.outpost_centre(outpost)
 		var close := absf(centre.x - x) < DRAW_RANGE and absf(centre.y - z) < DRAW_RANGE
 		if close and not _nodes.has(id):
-			_nodes[id] = _build(centre, outpost["open"], outpost["kind"] == Route.KIND_RAIL)
+			_nodes[id] = _build(centre, outpost["open"], outpost["kind"] == Route.KIND_RAIL, int(outpost["border"]) == UrbanPlan.BIOME)
 		elif not close and _nodes.has(id):
 			for node: MeshInstance3D in _nodes[id]:
 				node.queue_free()
 			_nodes.erase(id)
 
 
-func _build(centre: Vector2, open: bool, is_rail: bool = false) -> Array:
+func _build(centre: Vector2, open: bool, is_rail: bool = false, on_street: bool = false) -> Array:
 	var nodes: Array = []
-	for piece: Array in pieces(open, is_rail):
+	for piece: Array in pieces(open, is_rail, on_street):
 		var x := centre.x + float(piece[1])
 		var z := centre.y + float(piece[2])
 		var node := MeshInstance3D.new()
